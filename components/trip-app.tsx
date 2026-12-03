@@ -131,6 +131,7 @@ import {
   type Item,
 } from "@/lib/model";
 import { formatMoney as money } from "@/lib/money-format";
+import { readActiveTrip, rememberActiveTrip } from "@/lib/active-trip";
 import { FINANCIAL_FORMAT_REFUSAL, financialFormatHeaders, refusedFinancialFormat } from "@/lib/financial-format";
 const uid = () => crypto.randomUUID();
 const today = (timezone?: string) => localDate(new Date(), timezone);
@@ -263,7 +264,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const [ledger, setLedger] = useState<Ledger>({ trips: [] }),
     [revision, setRevision] = useState(0),
     [activityRefreshKey, setActivityRefreshKey] = useState<string | number>(0),
-    [selected, setSelected] = useState(""),
+    [selection, setSelection] = useState({ accountId: "", id: "" }),
     { view, navigate: setView, replaceEntryUrl } = useTripTabNavigation(),
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
@@ -365,6 +366,26 @@ export default function Home({ children }: { children: ReactNode }) {
   const activeProfile = useRef(profile);
   const initialProfileRead = useRef(refreshProfile);
   useLayoutEffect(() => { activeProfile.current = profile; }, [profile]);
+  const selectionAccountId = profile?.id ?? "";
+  const selected = selection.accountId === selectionAccountId ? selection.id : "";
+  const setSelected = useCallback((id: string) => {
+    // Async imports and bill creation can finish after an account switch.
+    // Never attribute their old selection to the new account.
+    if ((activeProfile.current?.id ?? "") !== selectionAccountId) return;
+    setSelection({ accountId: selectionAccountId, id });
+    rememberActiveTrip(safeStorage(), selectionAccountId, id);
+  }, [selectionAccountId]);
+  useLayoutEffect(() => {
+    // Do not read another account's selection, even if an old trip ID is
+    // still mounted during a session change. A signed-out tab has no key.
+    const storedId = readActiveTrip(safeStorage(), selectionAccountId);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setSelection(current => current.accountId === selectionAccountId
+        ? current : { accountId: selectionAccountId, id: storedId });
+    });
+    return () => { active = false; };
+  }, [selectionAccountId]);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
     if (snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
@@ -2247,7 +2268,7 @@ export default function Home({ children }: { children: ReactNode }) {
         // A failed refresh must not keep a confirmed deletion on screen.
         setLedger(previous => ({ ...previous, trips: previous.trips.filter(value => value.id !== t.id) }));
       }
-      if (selected === t.id) { closeReceiptEditor(); setBillOptions(false); }
+      if (selected === t.id) { closeReceiptEditor(); setBillOptions(false); setSelected(""); }
       setMenu(false);
       await load({ fresh: true });
     } catch (cause) {
