@@ -137,10 +137,20 @@ test('an installed worker cold-opens capture offline and replays one expense wit
     await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
     await expect(cold.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
     await expect(cold.locator('#offline-expense')).toBeVisible();
-    // Reload the fallback too: a second fresh navigation must not depend on the
-    // HTTP cache, app bundle or a browser being online a moment ago.
-    await cold.reload({ waitUntil: 'domcontentloaded' });
+    // A normal document reload must not depend on the HTTP cache or app bundle.
+    // Use the browser's Location API rather than WebKit's automation reload.
+    const firstDocument = await cold.evaluate(() => performance.timeOrigin);
+    await Promise.all([
+      cold.waitForEvent('framenavigated', frame => frame === cold.mainFrame()),
+      cold.evaluate(() => { window.setTimeout(() => window.location.reload(), 0); }),
+    ]);
     await expect(cold.locator('#offline-expense')).toBeVisible();
+    const reloaded = await cold.evaluate(() => ({
+      timeOrigin: performance.timeOrigin,
+      navigation: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type,
+    }));
+    expect(reloaded.timeOrigin).not.toBe(firstDocument);
+    expect(reloaded.navigation).toBe('reload');
 
     const cached = await cold.evaluate(async () => {
       const keys = await caches.keys();
