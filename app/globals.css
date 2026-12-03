@@ -1738,6 +1738,9 @@ footer {
     padding-top: env(safe-area-inset-top);
     height: calc(65px + env(safe-area-inset-top));
   }
+  .join-panel h2 {
+    scroll-margin-top: calc(75px + env(safe-area-inset-top));
+  }
   .mobile-account {
     display: inline-grid;
   }
