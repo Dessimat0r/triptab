@@ -295,13 +295,15 @@ const expenseItemSchema = rawItemSchema.extend({
 // 'scoped-adjustments': as 'native-minor-units', plus separate discount and
 // charge records (F-02). Only entries that have adjustments use it, so every
 // other entry, and every earlier one, keeps its rule and result.
-const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers']);
+const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers', 'native-settlement-v2']);
 export type CalculationRule = z.infer<typeof calculationRuleSchema>;
 /** Rule stamped on every new or changed entry. Earlier entries keep the rule they were saved with. */
 export const CURRENT_CALCULATION_RULE: CalculationRule = 'native-minor-units';
 /** Rule for a new or changed entry with discount or charge records. */
 export const SCOPED_ADJUSTMENTS_RULE: CalculationRule = 'scoped-adjustments';
 const RECEIPT_OFFERS_RULE: CalculationRule = 'receipt-offers';
+/** Whole settlement units from one exact conversion or explicit-member split. */
+export const NATIVE_SETTLEMENT_RULE: CalculationRule = 'native-settlement-v2';
 const ruleForAdjustments = (adjustments: Adjustment[] | undefined) => adjustments?.some(enhancedAdjustment) ? RECEIPT_OFFERS_RULE : SCOPED_ADJUSTMENTS_RULE;
 /**
  * A reader must refuse to calculate an entry whose rule it does not know: a
@@ -316,7 +318,7 @@ function assertReadableEntry(entry: { adjustmentAllocation?: unknown; adjustment
   if (entry.adjustments !== undefined && !Array.isArray(entry.adjustments)) throw new LedgerValidationError(NEWER_FORMAT_MESSAGE);
 }
 /** Rules that round on the receipt total in native minor units with rotating ties. */
-const nativeMinorRule = (rule: CalculationRule | undefined) => rule === 'native-minor-units' || rule === SCOPED_ADJUSTMENTS_RULE || rule === RECEIPT_OFFERS_RULE;
+const nativeMinorRule = (rule: CalculationRule | undefined) => rule === 'native-minor-units' || rule === SCOPED_ADJUSTMENTS_RULE || rule === RECEIPT_OFFERS_RULE || rule === NATIVE_SETTLEMENT_RULE;
 export type { Adjustment };
 /** Weighted equal shares in force when an entry was saved (only people counting as more than one). */
 const MAX_MEMBER_WEIGHT = 20;
@@ -465,8 +467,9 @@ export function tripMemberWeights(members: readonly { id: string; weight?: numbe
 }
 
 /** Apply the current calculation rule and traveller weights to an entry being saved or previewed. */
-export function stampCalculationRules<Entry extends { adjustmentAllocation?: CalculationRule; memberWeights?: Record<string, number>; adjustments?: Adjustment[] }>(entry: Entry, members: readonly { id: string; weight?: number }[]): Entry {
-  entry.adjustmentAllocation = entry.adjustments?.length ? ruleForAdjustments(entry.adjustments) : CURRENT_CALCULATION_RULE;
+export function stampCalculationRules<Entry extends { adjustmentAllocation?: CalculationRule; memberWeights?: Record<string, number>; adjustments?: Adjustment[] }>(entry: Entry, members: readonly { id: string; weight?: number }[], settlementCurrency?: Currency): Entry {
+  entry.adjustmentAllocation = settlementCurrency && currencyQuantum(settlementCurrency) > 1 ? NATIVE_SETTLEMENT_RULE
+    : entry.adjustments?.length ? ruleForAdjustments(entry.adjustments) : CURRENT_CALCULATION_RULE;
   const weights = tripMemberWeights(members);
   if (weights) entry.memberWeights = weights;
   else delete entry.memberWeights;
@@ -509,8 +512,35 @@ export function receiptSplitError(expense: Pick<Expense, 'percentages'>): string
 
 function financialValue(entry:Expense|Draft) {
   return {currency:entry.currency,payer:entry.payer,bankAmount:entry.bankAmount,rate:entry.fx?.rate,percentages:entry.percentages,
-    tax:entry.tax,tip:entry.tip,discount:entry.discount,adjustments:entry.adjustments?.length?entry.adjustments:undefined,items:entry.items.map(item=>({id:item.id,amount:item.amount,members:item.members,percentages:item.percentages,units:item.units?{total:item.units.total,allocations:item.units.allocations}:undefined,quantity:entry.adjustments?.some(enhancedAdjustment)?item.quantity?.total:undefined}))};
+    tax:entry.tax,tip:entry.tip,discount:entry.discount,adjustments:entry.adjustments?.length ? entry.adjustments.map(adjustment => {
+      // Wording and receipt provenance do not affect allocation (the strict
+      // schema still validates source-line uniqueness before this comparison).
+      const financial = { ...adjustment };
+      delete financial.label;
+      delete financial.source;
+      delete financial.sourceLineIndex;
+      return financial;
+    }) : undefined,items:entry.items.map(item=>({id:item.id,amount:item.amount,members:item.members,percentages:item.percentages,units:item.units?{total:item.units.total,allocations:item.units.allocations}:undefined,quantity:entry.adjustments?.some(enhancedAdjustment)?item.quantity?.total:undefined}))};
 }
+/** Apply the same saved-rule decision before writes, comparisons and editor previews. */
+export function prepareCalculationRules<Entry extends Expense | Draft>(
+  entry: Entry,
+  members: readonly { id: string; weight?: number }[],
+  settlementCurrency: Currency,
+  options: { previous?: Expense | Draft; preserveCalculationRules?: boolean } = {},
+): Entry {
+  const previous = options.previous;
+  if (previous?.id === entry.id && sameStoredValue(financialValue(entry), financialValue(previous))) {
+    if (previous.adjustmentAllocation === undefined) delete entry.adjustmentAllocation;
+    else entry.adjustmentAllocation = previous.adjustmentAllocation;
+    if (previous.memberWeights === undefined) delete entry.memberWeights;
+    else entry.memberWeights = previous.memberWeights;
+  } else if (!options.preserveCalculationRules) {
+    stampCalculationRules(entry, members, settlementCurrency);
+  }
+  return entry;
+}
+
 /**
  * `claimEditedProposals`: this write is a person's (the web ledger route), so a
  * reading's discount proposal they changed becomes theirs (R05). Processing
@@ -587,15 +617,13 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         if (old?.adjustments?.length && expense.adjustments === undefined) {
           throw new LedgerValidationError('This entry has discounts that this version of TripTab cannot edit. Refresh TripTab and try again.');
         }
-        if (old && sameStoredValue(financialValue(expense),financialValue(old))) {
-          // Chats, translations and other descriptive changes cannot resplit
-          // an approved receipt or adopt today's family weights.
-          expense.adjustmentAllocation=old.adjustmentAllocation;
-          expense.memberWeights=old.memberWeights;
-          if(old.adjustmentAllocation===undefined)delete expense.adjustmentAllocation;
-          if(old.memberWeights===undefined)delete expense.memberWeights;
-        } else if (!options.preserveCalculationRules) stampCalculationRules(expense, trip.members);
-        if (expense.adjustments?.length && expense.adjustmentAllocation !== ruleForAdjustments(expense.adjustments)) {
+        // Descriptive changes keep the saved rule and weights, even if the
+        // bundle that submitted the edit already uses a newer calculation.
+        prepareCalculationRules(expense, trip.members, trip.currency, {
+          previous: old, preserveCalculationRules: options.preserveCalculationRules,
+        });
+        if (expense.adjustments?.length && expense.adjustmentAllocation !== NATIVE_SETTLEMENT_RULE
+          && expense.adjustmentAllocation !== ruleForAdjustments(expense.adjustments)) {
           throw new LedgerValidationError('Discount records need the current calculation rule. Refresh TripTab and try again.');
         }
         if (options.source === 'mcp' && receiptScanHumanReviewChanged(expense, old)) {
@@ -850,8 +878,9 @@ export function shares(entry: AllocatedAmounts, members: { id: string }[]): numb
 }
 
 /** Rates are units of settlement currency per one unit of receipt currency. */
-export function convertAmount(original: number, rate: number): number {
-  if (!Number.isSafeInteger(original) || original < 0 || !validExchangeRate(rate)) {
+export function convertAmount(original: number, rate: number, quantum = 1): number {
+  if (!Number.isSafeInteger(original) || original < 0 || !validExchangeRate(rate)
+    || !Number.isSafeInteger(quantum) || quantum < 1) {
     throw new LedgerValidationError('Conversion needs a non-negative whole amount and a positive finite rate');
   }
   // Parse the persisted decimal rate as a rational number, including scientific
@@ -861,9 +890,10 @@ export function convertAmount(original: number, rate: number): number {
   const scale = fraction.length - Number(exponentText);
   const power = BigInt(10) ** BigInt(Math.abs(scale));
   const numerator = BigInt(original) * BigInt(whole + fraction) * (scale < 0 ? power : BigInt(1));
-  const denominator = scale > 0 ? power : BigInt(1);
+  const unit = BigInt(quantum);
+  const denominator = (scale > 0 ? power : BigInt(1)) * unit;
   const rounded = numerator / denominator + (numerator % denominator * BigInt(2) >= denominator ? BigInt(1) : BigInt(0));
-  const converted = Number(rounded);
+  const converted = Number(rounded * unit);
   if (!Number.isSafeInteger(converted)) throw new LedgerValidationError('Converted amount is out of range. Check the exchange rate and receipt amounts.');
   return converted;
 }
@@ -884,14 +914,16 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
       throw new LedgerValidationError('The actual bank charge must be greater than zero');
     }
   }
+  const quantum = currencyQuantum(baseCurrency);
+  const exactSettlement = expense.adjustmentAllocation === NATIVE_SETTLEMENT_RULE;
   let converted = expense.bankAmount !== undefined ? expense.bankAmount
     : expense.currency === baseCurrency ? original
-      : expense.fx ? convertAmount(original, expense.fx.rate) : undefined;
+      : expense.fx ? convertAmount(original, expense.fx.rate, exactSettlement ? quantum : 1) : undefined;
   if (nativeMinorRule(expense.adjustmentAllocation)) {
     if (original % currencyQuantum(expense.currency)) throw new LedgerValidationError(`${expense.currency} receipt totals must be whole currency units`);
-    const quantum=currencyQuantum(baseCurrency);
     if (expense.bankAmount!==undefined && expense.bankAmount%quantum) throw new LedgerValidationError(`${baseCurrency} bank charges must be whole currency units`);
-    if (converted!==undefined && quantum>1) converted=expense.bankAmount!==undefined || expense.currency===baseCurrency ? converted : convertAmount(original,expense.fx!.rate/quantum)*quantum;
+    // Preserve how legacy records rounded the converted amount.
+    if (!exactSettlement && converted!==undefined && quantum>1) converted=expense.bankAmount!==undefined || expense.currency===baseCurrency ? converted : convertAmount(original,expense.fx!.rate/quantum)*quantum;
   }
   if (converted === undefined) throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
   if (!Number.isSafeInteger(converted) || converted > MAX_AMOUNT) throw new LedgerValidationError('Converted amount is out of range (maximum 1,000,000 settlement currency units)');
@@ -903,8 +935,11 @@ export function expenseShares(entry: Expense | Draft, members: { id: string }[],
   if (entry.adjustments?.some(adjustment => adjustment.memberSplit)) {
     const original = shares(entry, members);
     const amount = expenseTotal(entry, baseCurrency);
-    if (entry.currency === baseCurrency) return original;
     const quantum = currencyQuantum(baseCurrency);
+    if (entry.currency === baseCurrency && (entry.adjustmentAllocation !== NATIVE_SETTLEMENT_RULE
+      || original.every(value => value % quantum === 0))) return original;
+    // The unrounded receipt shares remain the weights. This keeps foreign
+    // receipts and explicit adjustments proportional before whole-unit rounding.
     return allocateExact(amount / quantum, original.map(value => BigInt(value)), receiptTieOrder(entry, members)).map(value => value * quantum);
   }
   const expense = netAdjusted(entry);

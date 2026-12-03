@@ -10,6 +10,22 @@
     people = document.getElementById('capture-people'),
     currency = document.getElementById('capture-currency');
   let context, shared, trip;
+  const quantum = (code) => ['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(code) ? 100 : 1;
+  // Same decimal rational as convertAmount on the server. Never divide the
+  // floating-point rate by the settlement quantum before rounding a tie.
+  function convertedAmount(amount, rate, currencyCode) {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isFinite(rate) || rate <= 0) return null;
+    const [mantissa, exponent = '0'] = rate.toString().toLowerCase().split('e');
+    const [whole, fraction = ''] = mantissa.split('.');
+    const scale = fraction.length - Number(exponent);
+    const power = BigInt(10) ** BigInt(Math.abs(scale));
+    const unit = BigInt(quantum(currencyCode));
+    const numerator = BigInt(amount) * BigInt(whole + fraction) * (scale < 0 ? power : BigInt(1));
+    const denominator = (scale > 0 ? power : BigInt(1)) * unit;
+    const result = Number((numerator / denominator
+      + (numerator % denominator * BigInt(2) >= denominator ? BigInt(1) : BigInt(0))) * unit);
+    return Number.isSafeInteger(result) && result > 0 && result <= 100000000 ? result : null;
+  }
   const option = (select, value, label) => {
     const item = document.createElement('option');
     item.value = value;
@@ -78,14 +94,14 @@
       rate = Number(
         document.getElementById('capture-rate').value.replace(',', '.'),
       );
+    const converted = trip && currency.value !== trip.currency
+      ? convertedAmount(Math.round(amount * 100), rate, trip.currency)
+      : null;
+    const digits = trip && quantum(trip.currency) > 1 ? 0 : 2;
     document.getElementById('capture-converted').textContent =
-      trip &&
-      currency.value !== trip.currency &&
-      Number.isFinite(amount * rate) &&
-      amount > 0 &&
-      rate > 0
-        ? t('Converted total: {amount} {currency}', { amount: new Intl.NumberFormat(globalThis.TripTabUi.locale, { minimumFractionDigits: ['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(trip.currency) ? 0 : 2, maximumFractionDigits: 2 }).format(amount * rate), currency: trip.currency })
-        : '';
+      converted === null
+        ? ''
+        : t('Converted total: {amount} {currency}', { amount: new Intl.NumberFormat(globalThis.TripTabUi.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(converted / 100), currency: trip.currency });
   }
   document
     .getElementById('capture-amount')
@@ -170,18 +186,13 @@
           t('Enter a manual rate in {currency}, or use that currency for the amount.', { currency: trip.currency }),
         );
       if (
-        ['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(currency.value) &&
-        amount % 100
+        amount % quantum(currency.value)
       )
         throw Error(t('{currency} totals must be whole currency units.', { currency: currency.value }));
       if (
         currency.value !== trip.currency &&
         (!document.getElementById('capture-rate-checked').checked ||
-          amount * rate > 100000000 ||
-          amount * rate <
-            (['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(trip.currency)
-              ? 50
-              : 0.5))
+          convertedAmount(amount, rate, trip.currency) === null)
       )
         throw Error(
           'Check the manual rate and converted total before saving. The converted amount must be within the expense limit.',
@@ -205,7 +216,7 @@
         tip: 0,
         discount: 0,
         source: 'manual',
-        adjustmentAllocation: 'native-minor-units',
+        adjustmentAllocation: quantum(trip.currency) > 1 ? 'native-settlement-v2' : 'native-minor-units',
         ...(Object.keys(memberWeights).length ? { memberWeights } : {}),
         ...(currency.value !== trip.currency
           ? { fx: { rate, asOf: date.value, source: 'manual' } }

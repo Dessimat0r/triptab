@@ -4198,5 +4198,29 @@
     "Fecha de compra no visible · añadido el {value0}",
     "Date d’achat non indiquée · ajouté le {value0}",
     "Kaufdatum nicht angegeben · hinzugefügt am {value0}"
+  ],
+  [
+    "Apply or cancel the discount before saving",
+    "Aplica o cancela el descuento antes de guardar",
+    "Appliquez ou annulez la réduction avant d’enregistrer",
+    "Rabatt vor dem Speichern anwenden oder verwerfen"
+  ],
+  [
+    "Apply or cancel the charge before saving",
+    "Aplica o cancela el cargo antes de guardar",
+    "Appliquez ou annulez les frais avant d’enregistrer",
+    "Gebühr vor dem Speichern anwenden oder verwerfen"
+  ],
+  [
+    "Preview only · New total {value0}",
+    "Vista previa · Nuevo total {value0}",
+    "Aperçu uniquement · Nouveau total {value0}",
+    "Nur Vorschau · Neuer Gesamtbetrag {value0}"
+  ],
+  [
+    "Preview only: {value0}",
+    "Vista previa: {value0}",
+    "Aperçu uniquement : {value0}",
+    "Nur Vorschau: {value0}"
   ]
 ]

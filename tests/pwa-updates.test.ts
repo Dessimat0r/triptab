@@ -19,12 +19,29 @@ function worker(cacheAssets: () => Promise<void> = async () => {}) {
     clients: { async claim() { calls.push('claim'); } },
   };
   const caches = {
-    async open() { return { async addAll(urls: string[]) { assert(urls.includes('/offline.html')); assert(urls.includes('/offline-language.js')); assert(urls.every(url => url === '/offline.html' || url === '/offline-store.js' || url === '/offline-capture.js' || url === '/offline-language.js' || url.startsWith('/icons/'))); calls.push('cache'); cached(); await cacheAssets(); } }; },
-    async keys() { return ['triptab-public-v4', 'triptab-public-v7', 'unrelated-cache']; },
+    async open() {
+      return { async addAll(requests: Request[]) {
+        const urls = requests.map(request => {
+          assert.equal(request.credentials, 'omit');
+          assert.equal(request.redirect, 'error');
+          const url = new URL(request.url);
+          assert.equal(url.origin, self.location.origin);
+          return url.pathname;
+        });
+        assert(urls.includes('/offline'));
+        assert(urls.includes('/offline-language.js'));
+        assert(urls.every(url => url === '/offline' || url === '/offline-store.js' || url === '/offline-capture.js' || url === '/offline-language.js' || url.startsWith('/icons/')));
+        calls.push('cache'); cached(); await cacheAssets();
+      } };
+    },
+    async keys() { return ['triptab-public-v4', 'triptab-public-v7', 'triptab-public-v8', 'triptab-public-v8-offline-navigation', 'unrelated-cache']; },
     async delete(key: string) { calls.push(`delete:${key}`); return true; },
-    async match() { return offline; },
+    async match(_path: string, options: { cacheName: string }) {
+      assert.equal(options.cacheName, 'triptab-public-v8-offline-navigation');
+      return offline;
+    },
   };
-  vm.runInNewContext(source, { importScripts() {}, self, caches, URL, Response, AbortController, setTimeout, clearTimeout, fetch: async () => {
+  vm.runInNewContext(source, { importScripts() {}, self, caches, URL, Request, Response, AbortController, setTimeout, clearTimeout, fetch: async () => {
     if (disconnected) throw Error('offline'); return new Response('Current server page');
   } });
   async function lifecycle(name: string) {
@@ -49,7 +66,7 @@ test('worker activates only after offline assets are cached and retains unrelate
   assert.deepEqual(fixture.calls, ['cache']); finish(); await installing;
   assert.deepEqual(fixture.calls, ['cache', 'activate']);
   await fixture.lifecycle('activate');
-  assert.deepEqual(fixture.calls, ['cache', 'activate', 'delete:triptab-public-v4', 'claim']);
+  assert.deepEqual(fixture.calls, ['cache', 'activate', 'delete:triptab-public-v4', 'delete:triptab-public-v7', 'delete:triptab-public-v8', 'claim']);
 });
 
 test('failed offline asset caching leaves the current worker active', async () => {

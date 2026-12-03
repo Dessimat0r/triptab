@@ -1,4 +1,5 @@
 "use client";
+import { rememberActiveTrip } from "@/lib/active-trip";
 import { t as uiText } from "@/lib/ui-language";
 
 import { useId, useState } from "react";
@@ -316,6 +317,7 @@ export default function AccountPanel({
                     body: JSON.stringify({ action: "logout" }),
                   });
                   if (!response.ok) throw Error("Unable to sign out.");
+                  try { rememberActiveTrip(window.localStorage, profile.id, ""); } catch { /* Storage is optional. */ }
                   clearAccountSavedExpenseEdits(profile.id);
                   await clearBrowserNotifications().catch(() => {});
                   await clearOfflineContext().catch(() => {});
