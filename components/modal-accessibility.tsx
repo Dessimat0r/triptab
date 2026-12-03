@@ -3,7 +3,9 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useVisualViewportBounds } from '@/components/visual-viewport';
 
-const openModals: HTMLElement[] = [];
+type ModalLayer = { root: HTMLElement; revealKeyboardFocus: boolean };
+
+const openModals: ModalLayer[] = [];
 let originalOverflow: { body: string; document: string } | null = null;
 
 const focusableSelector = [
@@ -30,21 +32,62 @@ function availableElements(root: HTMLElement) {
   );
 }
 
-function focusFirst(root: HTMLElement, preferInput = false) {
+function revealFocusedControl(root: HTMLElement, target: HTMLElement) {
+  if (!root.contains(target) || root === target) return;
+  // Reveal the target from the inside out: an inner scrollbox can expose
+  // the control but still be clipped by the enclosing dialog. Re-measure
+  // after each scroll, and stop at this layer so the page stays put.
+  for (let scroller = target.parentElement; scroller; scroller = scroller.parentElement) {
+    if (scroller.scrollHeight > scroller.clientHeight &&
+        /^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) {
+      const bounds = target.getBoundingClientRect();
+      const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+      let bottom = top + scroller.clientHeight;
+      let gap = 6;
+      // The editors' sticky actions obscure part of the scroll viewport, but
+      // must not obscure themselves when one of their own controls has focus.
+      const footer = scroller.querySelector<HTMLElement>('.editor-footer, .payment-actions');
+      if (footer && !footer.contains(target) && getComputedStyle(footer).position === 'sticky') {
+        const footerTop = footer.getBoundingClientRect().top;
+        if (footerTop > top && footerTop < bottom) {
+          bottom = footerTop;
+          gap = 12;
+        }
+      }
+      if (bounds.top < top || (bounds.bottom > bottom && bounds.height > bottom - top)) {
+        scroller.scrollTop += bounds.top - top - gap;
+      } else if (bounds.bottom > bottom) {
+        scroller.scrollTop += bounds.bottom - bottom + gap;
+      }
+    }
+    if (scroller === root) return;
+  }
+}
+
+function focusControl(target: HTMLElement, layer?: ModalLayer) {
+  target.focus({ preventScroll: true });
+  if (layer?.revealKeyboardFocus && document.activeElement === target) {
+    revealFocusedControl(layer.root, target);
+  }
+}
+
+function focusFirst(layer: ModalLayer, preferInput = false) {
+  const { root } = layer;
   const elements = availableElements(root);
   const preferred = elements.find(element => element.matches('[autofocus], [data-autofocus]')) ||
     (preferInput ? elements.find(element => element.matches('input, textarea, select')) : undefined);
-  (preferred || elements[0] || root.querySelector<HTMLElement>('[role="dialog"]') || root)
-    .focus({ preventScroll: true });
+  focusControl(preferred || elements[0] || root.querySelector<HTMLElement>('[role="dialog"]') || root, layer);
 }
 
-export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, onClose, initialFocus, restoreFocus }: {
+export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, onClose, initialFocus, restoreFocus, revealKeyboardFocus = false }: {
   active: boolean;
   onClose: () => void;
   /** Where focus starts; by default the first field, then the first focusable element. */
   initialFocus?: (root: HTMLElement) => HTMLElement | null;
   /** Where focus returns on close; by default the element focused when the layer opened. */
   restoreFocus?: () => HTMLElement | null;
+  /** Scroll the nearest in-layer overflow area when moving keyboard focus. */
+  revealKeyboardFocus?: boolean;
 }) {
   const closeRef = useRef(onClose);
   const focusTargets = useRef({ initialFocus, restoreFocus });
@@ -70,8 +113,9 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
       document.body.style.overflow = 'hidden';
       document.documentElement.style.overflow = 'hidden';
     }
-    openModals.push(root);
-    const isTopModal = () => openModals[openModals.length - 1] === root;
+    const layer = { root, revealKeyboardFocus };
+    openModals.push(layer);
+    const isTopModal = () => openModals[openModals.length - 1] === layer;
 
     function onKeyDown(event: KeyboardEvent) {
       if (!isTopModal() || event.defaultPrevented || event.isComposing) return;
@@ -81,7 +125,7 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
       } else if (event.key === 'Tab') {
         const elements = availableElements(root!);
         event.preventDefault();
-        if (!elements.length) focusFirst(root!);
+        if (!elements.length) focusFirst(layer);
         else {
           // Safari's keyboard-navigation setting can skip buttons/links and
           // move focus to browser chrome without a DOM focusin event. Advance
@@ -89,27 +133,27 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
           const index = elements.indexOf(document.activeElement as HTMLElement);
           const next = index < 0 ? (event.shiftKey ? elements.length - 1 : 0)
             : (index + (event.shiftKey ? -1 : 1) + elements.length) % elements.length;
-          elements[next].focus({ preventScroll: true });
+          focusControl(elements[next], layer);
         }
       }
     }
 
     function onFocusIn(event: FocusEvent) {
-      if (isTopModal() && event.target instanceof Node && !root!.contains(event.target)) focusFirst(root!);
+      if (isTopModal() && event.target instanceof Node && !root!.contains(event.target)) focusFirst(layer);
     }
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
     const initial = focusTargets.current.initialFocus?.(root);
-    if (initial) initial.focus({ preventScroll: true });
-    else focusFirst(root, true);
+    if (initial) focusControl(initial, layer);
+    else focusFirst(layer, true);
 
     return () => {
       previousFocusRef.current = null;
       const wasTop = isTopModal();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('focusin', onFocusIn);
-      const index = openModals.indexOf(root);
+      const index = openModals.indexOf(layer);
       if (index !== -1) openModals.splice(index, 1);
       if (dialog && dialogTabIndex === null) dialog.removeAttribute('tabindex');
       if (!openModals.length && originalOverflow) {
@@ -120,11 +164,11 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
       if (wasTop) {
         const remaining = openModals[openModals.length - 1];
         const target = focusTargets.current.restoreFocus?.() ?? previousFocus;
-        if (target?.isConnected && (!remaining || remaining.contains(target))) target.focus({ preventScroll: true });
+        if (target?.isConnected && (!remaining || remaining.root.contains(target))) focusControl(target, remaining);
         else if (remaining) focusFirst(remaining);
       }
     };
-  }, [active, rootRef]);
+  }, [active, rootRef, revealKeyboardFocus]);
 
 }
 
@@ -138,7 +182,7 @@ export default function ModalA11y({ children, onClose, className, initialFocus }
   // Declared first so that on close its cleanup clears data-keyboard-open, which
   // hides the page, before the layer restores focus to an element on that page.
   useVisualViewportBounds(rootRef);
-  useModalLayer(rootRef, { active: true, onClose, initialFocus });
+  useModalLayer(rootRef, { active: true, onClose, initialFocus, revealKeyboardFocus: true });
 
   return <div ref={rootRef} className={className} role="none" tabIndex={-1}>{children}</div>;
 }
