@@ -94,6 +94,20 @@ test('the save checklist names each remaining step and is empty once the expense
   assert.deepEqual(expenseSaveBlockers({ ...ready, bankAmount: 0 }, trip).map(blocker => blocker.key), ['bank']);
 });
 
+test('an unapplied discount or charge targets its inline action without changing other readiness rules', () => {
+  const entry = assignUnassignedItems(receipt(), ['alice']);
+  assert.deepEqual(expenseSaveBlockers(entry, trip), []);
+  for (const kind of ['discount', 'charge'] as const) {
+    const blockers = expenseSaveBlockers(entry, trip, { pendingAdjustment: kind });
+    assert.deepEqual(visibleExpenseBlockers(blockers, 'manual'), [{
+      key: 'adjustment',
+      message: `Apply or cancel the ${kind} before saving`,
+      target: EXPENSE_TARGETS.adjustment,
+      focus: '[data-apply-adjustment]:not(:disabled)',
+    }]);
+  }
+});
+
 test('the save checklist reports unreadable prices, unfinished item splits and review points', () => {
   const entry = receipt({
     items: [{ id: 'soup', name: '', amount: null, members: ['alice'] }, { id: 'pizza', name: 'Pizza', amount: 1200, members: ['alice', 'bob'], percentages: { alice: 10, bob: 10 } }],
