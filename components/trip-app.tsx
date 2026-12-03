@@ -11,7 +11,7 @@ import { canonicalJson, sha256Hex } from "@/lib/data-utils";
 import { TripTabLink as Link } from "@/components/trip-routing";
 import { TripTabRouteProvider, TripTabNavigation, useTripTabNavigation, useTripTabEntryQuery } from "@/components/trip-routing";
 import type { TripSection } from "@/lib/trip-routes";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type FocusEvent } from "react";
 import PagedList, { useListPaging } from "@/components/paged-list";
 import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
@@ -82,6 +82,7 @@ import type { ActivityEvent } from "@/lib/store";
 import {
   Camera,
   Plus,
+  Ellipsis,
   Minus,
   Pencil,
   Plane,
@@ -259,6 +260,21 @@ function hasPendingReceiptQuestions(messages?: ReceiptMessage[]) {
   return !!messages?.some(message => message.role === "user" && !answered.has(message.id));
 }
 type ReceiptAIState = { accountId: string; configured: boolean; connected: boolean; provider: "api" | "siwc"; eligible: boolean; manageable: boolean; siwcAvailable: boolean; reason?: string; managementReason?: string };
+// The modal trap deliberately focuses with preventScroll. Reveal clipped
+// controls in this drawer only, leaving the document and other modals alone.
+function revealSidebarFocus({ currentTarget: drawer, target }: FocusEvent<HTMLElement>) {
+  if (!(target instanceof HTMLElement) || target === drawer || !drawer.contains(target)) return;
+  const bounds = target.getBoundingClientRect();
+  const viewportTop = drawer.getBoundingClientRect().top + drawer.clientTop;
+  const viewportBottom = viewportTop + drawer.clientHeight;
+  // Leave room for the focus outline when scrolling.
+  const inset = 6;
+  if (bounds.top < viewportTop) drawer.scrollTop += bounds.top - viewportTop - inset;
+  else if (bounds.bottom > viewportBottom) {
+    drawer.scrollTop += bounds.bottom - viewportBottom + inset;
+  }
+}
+
 export default function Home({ children }: { children: ReactNode }) {
   const entryQuery = useTripTabEntryQuery();
   const [ledger, setLedger] = useState<Ledger>({ trips: [] }),
@@ -324,7 +340,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [adjustmentDraft, setAdjustmentDraft] = useState<AdjustmentDraft | null>(null),
     [mergeChoices, setMergeChoices] = useState<Record<string, MergeChoice>>({}),
     [mergeNotice, setMergeNotice] = useState<string[] | null>(null),
-    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo } | null>(null),
+    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo; opener?: HTMLElement; openerAccountId?: string } | null>(null),
     [restoration, setRestoration] = useState<RestorationInfo | null>(null),
     [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false),
     [statement, setStatement] = useState(""),
@@ -1818,10 +1834,14 @@ export default function Home({ children }: { children: ReactNode }) {
       if (request === fxRequest.current) setFxLoading(false);
     }
   }
-  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment) {
+  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement) {
     if (!trip || saving || loading) return;
+    const focused = document.activeElement;
+    const trigger = opener ?? (focused instanceof HTMLElement && focused !== document.body ? focused : undefined);
+    const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
     const fresh = await load();
+    if (activeProfile.current?.id !== openerAccountId) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
     const original = existing && current.payments.find(value => value.id === existing.id);
@@ -1832,7 +1852,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
-    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid() });
+    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid(), opener: trigger, openerAccountId });
     setError("");
   }
   async function savePayment(payment: Payment) {
@@ -2409,7 +2429,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 <b className="payment-amount">{money(p.amount, trip.currency)}</b></div>
                                 <div className="payment-line"><small className="payment-meta">{expenseDate(p.date)}{p.time ? ` · ${p.time}` : ""}{p.method ? ` · ${p.method}` : ""}</small>
                                 <span className="payment-row-actions">
-                                <button className="quiet" disabled={saving || loading} onClick={() => void openPayment(undefined, p)}>{uiText("Edit")}</button>
+                                <button className="quiet" disabled={saving || loading} data-payment-opener={JSON.stringify([trip.id, p.id])} onClick={event => void openPayment(undefined, p, event.currentTarget)}>{uiText("Edit")}</button>
                                 <RowActionsMenu label={uiText("Actions for {value0}", { value0: `${name(p.from)} → ${name(p.to)}` })} disabled={saving || loading} actions={[
                                   { label: "Edit", onSelect: () => void openPayment(undefined, p) },
                                   { label: "Delete payment", destructive: true, onSelect: () => void removePayment(p) },
@@ -2439,7 +2459,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
-    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={suggestion => void openPayment(suggestion)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
+    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
         {trip.expenses.length >= 3 && breakdown && <SpendingBreakdownPanel breakdown={breakdown} members={trip.members} currency={trip.currency} category={expenseFilter.category} onCategory={category => setExpenseFilter({ ...expenseFilter, category })} filtered={expenseFilterActive(expenseFilter)} />}
         {/* F-05: bills get the same search and filters as holidays; the breakdown's categories filter this list too. */}
@@ -2498,7 +2518,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       {groupBalance(true)}
                       <div className="sectionheading">
                         <h2>{uiText("Settle up")}</h2>
-                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={() => void openPayment()}><Plus size={16} />{uiText(" Record payment")}</button>
+                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
                       <div className="panel">
@@ -2513,7 +2533,7 @@ export default function Home({ children }: { children: ReactNode }) {
                               <button
                                 className="quiet"
                                 disabled={saving}
-                                onClick={() => void openPayment(d)}
+                                onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{uiText(" Record paid")}</button>
                               <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />
@@ -2851,6 +2871,7 @@ export default function Home({ children }: { children: ReactNode }) {
         aria-modal={menu && narrow ? true : undefined}
         aria-label={uiText("Holidays")}
         inert={narrow && !menu}
+        onFocusCapture={menu && narrow ? revealSidebarFocus : undefined}
         id="holiday-sidebar"
         className={"sidebar " + (menu ? "visible" : "")}
       >
@@ -2892,10 +2913,22 @@ export default function Home({ children }: { children: ReactNode }) {
             <RowActionsMenu label={uiText("Actions for {value0}", { value0: t.name })} disabled={loading || saving || drawerBusy} actions={drawerActions(t)} /></div></SwipeRow>;
         })}</div>{!allBills && ledger.trips.filter(isBill).length > 5 && <button type="button" className="textbutton" onClick={() => setAllBills(true)}>{uiText("Show all bills")}</button>}</>}
         {drawerError && <p className="error" role="alert">{uiText(drawerError)}</p>}
-        <div className="holiday-actions"><button className="newtrip" onClick={()=>{setCreate(true);setMenu(false);}} disabled={loading||auth||saving}><Plus size={17}/>{uiText("New holiday")}</button>
-          <button className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}><Receipt size={17}/>{uiText("Split a bill")}</button>
-          {!auth && ledger.trips.length > 0 && <button className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}><Users size={17}/>{uiText("Activity and people")}</button>}
-          <button className="iconbutton" aria-label={uiText("More holiday options")} onClick={()=>{setHolidayToolsOpen(true);setMenu(false);}}>•••</button></div>
+        <div className="holiday-actions">
+          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving}>
+            <Plus size={17} aria-hidden="true" /><span>{uiText("New holiday")}</span>
+          </button>
+          <button type="button" className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}>
+            <Receipt size={17} aria-hidden="true" /><span>{uiText("Split a bill")}</span>
+          </button>
+          {!auth && ledger.trips.length > 0 && (
+            <button type="button" className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}>
+              <Users size={17} aria-hidden="true" /><span>{uiText("Activity and people")}</span>
+            </button>
+          )}
+          <button type="button" className="newtrip" onClick={() => { setHolidayToolsOpen(true); setMenu(false); }}>
+            <Ellipsis size={17} aria-hidden="true" /><span>{uiText("More holiday options")}</span>
+          </button>
+        </div>
         <div className="side-bottom">
           {chatgptConnected ? (
             <div className="assistant-status">
@@ -2908,7 +2941,6 @@ export default function Home({ children }: { children: ReactNode }) {
             <div className="account-note">
               <Sparkles size={19} />
               <strong>{uiText("Your assistant, optionally.")}</strong>
-              <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
               <button className="textbutton" onClick={() => setHelp(true)}>{uiText("How to connect ")}<CircleHelp size={15} />
               </button>
             </div>
@@ -3140,7 +3172,12 @@ export default function Home({ children }: { children: ReactNode }) {
           </footer>
         </main>
       </div>
-      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
+      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} restoreOpener={() => {
+        if (!paymentEditor.opener || activeProfile.current?.id !== paymentEditor.openerAccountId) return null;
+        if (paymentEditor.opener.isConnected) return paymentEditor.opener;
+        const openerKey = paymentEditor.opener.dataset.paymentOpener;
+        return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
+      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}
@@ -3279,6 +3316,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <X />
               </button>
             </div>
+            <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
             <ol className="steps">
               <li>
                 <strong>{uiText("Enable TripTab tools for optional external assistance")}</strong>
