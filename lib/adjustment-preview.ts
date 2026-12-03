@@ -1,5 +1,5 @@
 import { applyAdjustments, type Adjustment, type AdjustmentResult } from './adjustments';
-import { shares, stampCalculationRules } from './model';
+import { currencyQuantum, expenseShares, prepareCalculationRules, shares, stampCalculationRules, total, type Currency, type Draft, type Expense } from './model';
 import type { ReceiptEditor } from './receipt-processing';
 import { canonicalJson } from './data-utils';
 
@@ -35,12 +35,17 @@ export type AdjustmentPreview = {
 type Member = { id: string; weight?: number };
 
 /** Entry shares under the calculation rule a save would stamp now, not the rule it was opened with. */
-function stampedShares(entry: ReceiptEditor, adjustments: Adjustment[], members: readonly Member[]): number[] {
-  const stamped = stampCalculationRules({ ...entry, adjustments }, members);
-  return shares(stamped, [...members]);
+function stampedShares(entry: ReceiptEditor, adjustments: Adjustment[], members: readonly Member[], settlementCurrency?: Currency, previous?: Expense | Draft): number[] {
+  const proposal = { ...entry, adjustments, status: 'review' as const };
+  const stamped = settlementCurrency ? prepareCalculationRules(proposal, members, settlementCurrency, { previous })
+    : stampCalculationRules(proposal, members);
+  // This panel is labelled in receipt currency. Use the final settled shares
+  // when it is also the native settlement currency, otherwise retain weights.
+  return settlementCurrency && entry.currency === settlementCurrency && currencyQuantum(settlementCurrency) > 1 && total(stamped) > 0
+    ? expenseShares({ ...stamped, status: 'review' }, [...members], settlementCurrency) : shares(stamped, [...members]);
 }
 
-export function previewAdjustment(entry: ReceiptEditor, members: readonly Member[], candidate: Adjustment | null, editing?: string): AdjustmentPreview {
+export function previewAdjustment(entry: ReceiptEditor, members: readonly Member[], candidate: Adjustment | null, editing?: string, settlementCurrency?: Currency, previous?: Expense | Draft): AdjustmentPreview {
   const current = entry.adjustments ?? [];
   const others = current.filter(value => value.id !== editing);
   const before = applyAdjustments(entry.items, others, entry.currency);
@@ -51,8 +56,8 @@ export function previewAdjustment(entry: ReceiptEditor, members: readonly Member
   if (!after.errors.length && !entry.items.some(item => item.amount === null)) {
     try {
       // The comparison is the entry as it stands without this adjustment.
-      const old = stampedShares(entry, others, members);
-      const next = stampedShares(entry, list, members);
+      const old = stampedShares(entry, others, members, settlementCurrency, previous);
+      const next = stampedShares(entry, list, members, settlementCurrency, previous);
       const total = after.net.reduce<number>((sum, net) => sum + (net ?? 0), 0) + after.receiptDelta + entry.tax + entry.tip - entry.discount;
       outcome = { total, changes: members.map((member, index) => ({ id: member.id, change: next[index] - old[index] })).filter(value => value.change) };
     } catch { outcome = null; }

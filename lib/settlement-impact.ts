@@ -1,4 +1,4 @@
-import { balances, settlements, type Expense, type Trip } from './model';
+import { balances, prepareCalculationRules, settlements, type Expense, type Trip } from './model';
 
 /**
  * What an edit or deletion does to who owes whom (F-13). Recorded payments
@@ -20,11 +20,16 @@ export type SettlementImpact = {
 
 export function settlementImpact(trip: Trip, change: { replace: Expense } | { remove: string }): SettlementImpact {
   const hasPayments = trip.payments.length > 0;
-  const next: Trip = 'remove' in change
-    ? { ...trip, expenses: trip.expenses.filter(expense => expense.id !== change.remove) }
-    : { ...trip, expenses: trip.expenses.some(expense => expense.id === change.replace.id)
-      ? trip.expenses.map(expense => expense.id === change.replace.id ? change.replace : expense)
-      : [change.replace, ...trip.expenses] };
+  let next: Trip;
+  if ('remove' in change) {
+    next = { ...trip, expenses: trip.expenses.filter(expense => expense.id !== change.remove) };
+  } else {
+    const previous = trip.expenses.find(expense => expense.id === change.replace.id);
+    const replacement = prepareCalculationRules({ ...change.replace }, trip.members, trip.currency, { previous });
+    next = { ...trip, expenses: previous
+      ? trip.expenses.map(expense => expense.id === replacement.id ? replacement : expense)
+      : [replacement, ...trip.expenses] };
+  }
   try {
     const before = balances(trip), after = balances(next);
     return {

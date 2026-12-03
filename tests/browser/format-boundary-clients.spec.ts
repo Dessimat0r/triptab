@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Trip } from '../../lib/model';
+import { expenseTotal, type Trip } from '../../lib/model';
 
 /**
  * R01 on the clients: the export/audit downloads and the offline sync now declare the money format (their routes
@@ -16,16 +16,16 @@ const trip: Trip = {
 const REFUSAL = 'TripTab has been updated. Reload this page to see current amounts. Nothing was saved.';
 type Seen = { path: string; method: string; format: string | undefined };
 
-async function fixtures(page: Page, offline: { mode: 'ok' | 'refuse' }) {
+async function fixtures(page: Page, offline: { mode: 'ok' | 'refuse' }, testTrip = trip) {
   const seen: Seen[] = [];
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     seen.push({ path, method: request.method(), format: request.headers()['x-triptab-financial-format'] });
     let json: unknown = {};
     if (path === '/api/offline-expenses') {
-      if (offline.mode === 'refuse') return route.fulfill({ status: 426, headers: { 'X-TripTab-Financial-Format-Required': '3', 'Cache-Control': 'private, no-store' }, json: { error: REFUSAL } });
+      if (offline.mode === 'refuse') return route.fulfill({ status: 426, headers: { 'X-TripTab-Financial-Format-Required': '4', 'Cache-Control': 'private, no-store' }, json: { error: REFUSAL } });
       json = { saved: true };
-    } else if (path === '/api/ledger') json = { data: { trips: [trip] }, revision: 1 };
+    } else if (path === '/api/ledger') json = { data: { trips: [testTrip] }, revision: 1 };
     else if (path === '/api/profile') json = { id: 'alice', displayName: 'Alice', email: 'alice@example.test', authMethod: 'password', hasPassword: true, emailVerified: true, uiLanguage: 'en' };
     else if (path === '/api/account') json = { sessions: [] };
     else if (path === '/api/notification-preferences') json = { scope: 'all', delivery: 'immediate', reminders: true, receiptReady: false };
@@ -54,7 +54,7 @@ const queued = (page: Page) => page.evaluate(() => new Promise<number>((resolve,
   open.onsuccess = () => { const count = open.result.transaction('queue').objectStore('queue').count(); count.onsuccess = () => resolve(count.result); count.onerror = () => reject(count.error); };
 }));
 
-test('a refused (426) offline sync keeps the queued expense, shows the guidance, declares format 3 and does not retry on focus or reconnect; a reload then syncs it', async ({ page }) => {
+test('a refused (426) offline sync keeps the queued expense, shows the guidance, declares format 4 and does not retry on focus or reconnect; a reload then syncs it', async ({ page }) => {
   const offline = { mode: 'refuse' as 'ok' | 'refuse' };
   const seen = await fixtures(page, offline);
   await queueOneEntry(page);
@@ -64,7 +64,7 @@ test('a refused (426) offline sync keeps the queued expense, shows the guidance,
   expect(await queued(page)).toBe(1);
   const attempts = () => seen.filter(entry => entry.path === '/api/offline-expenses');
   expect(attempts().length).toBeGreaterThanOrEqual(1);
-  expect(attempts().every(entry => entry.format === '3')).toBe(true);
+  expect(attempts().every(entry => entry.format === '4')).toBe(true);
   const afterFirst = attempts().length;
   for (let i = 0; i < 3; i++) await page.evaluate(() => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); });
   await page.waitForTimeout(500);
@@ -74,7 +74,35 @@ test('a refused (426) offline sync keeps the queued expense, shows the guidance,
   offline.mode = 'ok';
   await page.reload();
   await expect.poll(() => queued(page)).toBe(0);
-  expect(attempts().filter(entry => entry.format === '3').length).toBeGreaterThan(afterFirst);
+  expect(attempts().filter(entry => entry.format === '4').length).toBeGreaterThan(afterFirst);
+});
+
+test('offline capture displays an exact half-yen conversion and queues the same calculation rule', async ({ page }) => {
+  await fixtures(page, { mode: 'refuse' }, { ...trip, currency: 'JPY', expenses: [] });
+  await page.goto('/travellers');
+  await page.getByRole('button', { name: 'Enable on this device' }).click();
+  await page.getByRole('link', { name: 'Open capture form' }).click();
+  await page.locator('#capture-title').fill('Train tickets');
+  await page.locator('#capture-currency').selectOption('GBP');
+  await page.locator('#capture-amount').fill('12.50');
+  await page.locator('#capture-rate').fill('140.04');
+  await expect(page.locator('#capture-converted')).toContainText('1,751 JPY');
+  await page.locator('#capture-rate-checked').check();
+  await page.getByRole('button', { name: 'Save on this device' }).click();
+  await expect(page.locator('#capture-status')).toContainText('Saved on this device');
+
+  const records = await page.evaluate(() => new Promise<Array<{ expense: Trip['expenses'][number] }>>((resolve, reject) => {
+    const open = indexedDB.open('triptab-capture-v1', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const result = open.result.transaction('queue').objectStore('queue').getAll();
+      result.onsuccess = () => resolve(result.result);
+      result.onerror = () => reject(result.error);
+    };
+  }));
+  expect(records).toHaveLength(1);
+  expect(records[0].expense.adjustmentAllocation).toBe('native-settlement-v2');
+  expect(expenseTotal(records[0].expense, 'JPY')).toBe(175100);
 });
 
 test('the receipt audit report and the trip history load and download with the declared format (a plain link could not send it)', async ({ page }) => {
@@ -84,9 +112,9 @@ test('the receipt audit report and the trip history load and download with the d
   await expect(page.getByText('No discrepancies found in the available evidence.', { exact: false })).toBeVisible();
   const audits = () => seen.filter(entry => entry.path === '/api/receipt/audit');
   expect(audits().length).toBeGreaterThanOrEqual(1);
-  expect(audits().every(entry => entry.format === '3')).toBe(true);
+  expect(audits().every(entry => entry.format === '4')).toBe(true);
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download this report' }).click()]);
   expect(download.suggestedFilename()).toBe('receipt-discrepancies.json');
   expect(audits().length).toBeGreaterThanOrEqual(2);
-  expect(audits().every(entry => entry.format === '3')).toBe(true);
+  expect(audits().every(entry => entry.format === '4')).toBe(true);
 });

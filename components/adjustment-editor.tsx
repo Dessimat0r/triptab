@@ -8,6 +8,7 @@ import { parseAmountText } from "@/lib/amount-text";
 import { formatMoney } from "@/lib/money-format";
 import { previewAdjustment } from "@/lib/adjustment-preview";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
+import type { Currency, Draft, Expense } from "@/lib/model";
 
 /** Values for opening the form, e.g. from an unmapped receipt line or a reconciliation difference. */
 export type AdjustmentDraft = Partial<Omit<Adjustment, "scope">> & { scope?: Adjustment["scope"]; editing?: string };
@@ -36,8 +37,10 @@ function describeScope(adjustment: Adjustment, entry: ReceiptEditor) {
  */
 type Member = { id: string; name: string; weight?: number };
 
-export default function AdjustmentEditor({ entry, members, onChange, draft, onDraft, highlightedGroup }: {
+export default function AdjustmentEditor({ entry, members, settlementCurrency, previous, onChange, draft, onDraft, highlightedGroup }: {
   entry: ReceiptEditor;
+  settlementCurrency: Currency;
+  previous?: Expense | Draft;
   members: Member[];
   onChange: (entry: ReceiptEditor) => void;
   /** The open form, or null. Owned by the parent so other controls can open it. */
@@ -77,7 +80,7 @@ export default function AdjustmentEditor({ entry, members, onChange, draft, onDr
       })}
     </ul>}
     {!!result.errors.length && <p className="error" role="alert">{uiText(result.errors[0])}</p>}
-    {draft ? <AdjustmentForm key={draft.editing || draft.id || "new"} entry={entry} members={members} draft={draft}
+    {draft ? <AdjustmentForm key={draft.editing || draft.id || "new"} entry={entry} members={members} settlementCurrency={settlementCurrency} previous={previous} draft={draft}
       onCancel={() => onDraft(null)}
       onSave={(next, items) => { onChange({ ...entry, adjustments: next, items }); onDraft(null); }} />
       : <div className="action-row">
@@ -87,8 +90,8 @@ export default function AdjustmentEditor({ entry, members, onChange, draft, onDr
   </section>;
 }
 
-function AdjustmentForm({ entry, members, draft, onSave, onCancel }: {
-  entry: ReceiptEditor; members: Member[]; draft: AdjustmentDraft;
+function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, onSave, onCancel }: {
+  entry: ReceiptEditor; members: Member[]; settlementCurrency: Currency; previous?: Expense | Draft; draft: AdjustmentDraft;
   /** Receives the complete ordered list that was previewed (R03). */
   onSave: (adjustments: Adjustment[], items: ReceiptEditor['items']) => void; onCancel: () => void;
 }) {
@@ -201,7 +204,7 @@ function AdjustmentForm({ entry, members, draft, onSave, onCancel }: {
   }
   // R03: one ordered list, with an edited row kept in place, for the
   // preview, its validation and Save. Shares use the rule Save stamps.
-  const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing);
+  const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
   const problem = !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
     : after?.errors[0] ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
