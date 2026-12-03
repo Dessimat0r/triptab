@@ -323,7 +323,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [adjustmentDraft, setAdjustmentDraft] = useState<AdjustmentDraft | null>(null),
     [mergeChoices, setMergeChoices] = useState<Record<string, MergeChoice>>({}),
     [mergeNotice, setMergeNotice] = useState<string[] | null>(null),
-    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo } | null>(null),
+    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo; opener?: HTMLElement; openerAccountId?: string } | null>(null),
     [restoration, setRestoration] = useState<RestorationInfo | null>(null),
     [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false),
     [statement, setStatement] = useState(""),
@@ -1797,10 +1797,14 @@ export default function Home({ children }: { children: ReactNode }) {
       if (request === fxRequest.current) setFxLoading(false);
     }
   }
-  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment) {
+  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement) {
     if (!trip || saving || loading) return;
+    const focused = document.activeElement;
+    const trigger = opener ?? (focused instanceof HTMLElement && focused !== document.body ? focused : undefined);
+    const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
     const fresh = await load();
+    if (activeProfile.current?.id !== openerAccountId) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
     const original = existing && current.payments.find(value => value.id === existing.id);
@@ -1811,7 +1815,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
-    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid() });
+    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid(), opener: trigger, openerAccountId });
     setError("");
   }
   async function savePayment(payment: Payment) {
@@ -2388,7 +2392,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 <b className="payment-amount">{money(p.amount, trip.currency)}</b></div>
                                 <div className="payment-line"><small className="payment-meta">{expenseDate(p.date)}{p.time ? ` · ${p.time}` : ""}{p.method ? ` · ${p.method}` : ""}</small>
                                 <span className="payment-row-actions">
-                                <button className="quiet" disabled={saving || loading} onClick={() => void openPayment(undefined, p)}>{uiText("Edit")}</button>
+                                <button className="quiet" disabled={saving || loading} data-payment-opener={JSON.stringify([trip.id, p.id])} onClick={event => void openPayment(undefined, p, event.currentTarget)}>{uiText("Edit")}</button>
                                 <RowActionsMenu label={uiText("Actions for {value0}", { value0: `${name(p.from)} → ${name(p.to)}` })} disabled={saving || loading} actions={[
                                   { label: "Edit", onSelect: () => void openPayment(undefined, p) },
                                   { label: "Delete payment", destructive: true, onSelect: () => void removePayment(p) },
@@ -2418,7 +2422,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
-    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={suggestion => void openPayment(suggestion)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
+    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
         {trip.expenses.length >= 3 && breakdown && <SpendingBreakdownPanel breakdown={breakdown} members={trip.members} currency={trip.currency} category={expenseFilter.category} onCategory={category => setExpenseFilter({ ...expenseFilter, category })} filtered={expenseFilterActive(expenseFilter)} />}
         {/* F-05: bills get the same search and filters as holidays; the breakdown's categories filter this list too. */}
@@ -2477,7 +2481,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       {groupBalance(true)}
                       <div className="sectionheading">
                         <h2>{uiText("Settle up")}</h2>
-                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={() => void openPayment()}><Plus size={16} />{uiText(" Record payment")}</button>
+                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
                       <div className="panel">
@@ -2492,7 +2496,7 @@ export default function Home({ children }: { children: ReactNode }) {
                               <button
                                 className="quiet"
                                 disabled={saving}
-                                onClick={() => void openPayment(d)}
+                                onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{uiText(" Record paid")}</button>
                               <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />
@@ -3119,7 +3123,12 @@ export default function Home({ children }: { children: ReactNode }) {
           </footer>
         </main>
       </div>
-      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
+      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} restoreOpener={() => {
+        if (!paymentEditor.opener || activeProfile.current?.id !== paymentEditor.openerAccountId) return null;
+        if (paymentEditor.opener.isConnected) return paymentEditor.opener;
+        const openerKey = paymentEditor.opener.dataset.paymentOpener;
+        return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
+      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}
