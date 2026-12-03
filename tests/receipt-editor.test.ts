@@ -122,7 +122,7 @@ type Controller = {
   openExpense(expense: Expense, resumeDraft?: boolean): void; openDraft(draft: Draft): void; newExpense(): void; keepExpenseEdits(choices?: Record<string, 'mine' | 'theirs'>): boolean; editorIsCurrent(): boolean; conflictState: { latest: Expense | null } | null; mergeNotice: string[] | null;
   editorIsCurrent(): boolean; resetReceiptReview(): void;
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
-  submitExpense(event: { preventDefault(): void }): Promise<void>;
+  submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
   reviewProcessedReceipt():void;
   closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
   upload(file:File,options?:{notes:string;location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}}):Promise<void>;deferLayout():void;view:string;help:boolean;
@@ -153,6 +153,16 @@ function fixture(draft = pending()): Trip {
   return { id:'trip',name:'Holiday',currency:'GBP',members:[{id:'a',name:'Alice',userId:'owner'},{id:'b',name:'Bob'}],expenses:[structuredClone(posted)],drafts:[draft,{id:'unrelated',title:'Separate receipt',currency:'GBP',payer:'a',items:[],tax:0,tip:0,discount:0,status:'waiting'}],payments:[] };
 }
 const submit = (editor: Controller) => editor.submitExpense({ preventDefault() {} });
+
+test('posting does not persist the receipt while its inline adjustment is pending', async () => {
+  const initial = fixture();
+  const editor = controller(initial);
+  editor.openExpense(initial.expenses[0]);
+  await editor.submitExpense({ preventDefault() {} }, "discount");
+  assert.equal(editor.updates.length, 0);
+  assert.equal(editor.editing?.id, posted.id);
+  assert.deepEqual(editor.trip.expenses, initial.expenses);
+});
 
 test('opening a posted expense reopens all saved replacement-draft edits and keeps the posted conflict baseline', async () => {
   const initial = fixture(); const editor = controller(initial); editor.openExpense(initial.expenses[0]);

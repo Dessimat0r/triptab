@@ -1,17 +1,19 @@
 "use client";
 import { t as uiText } from "@/lib/ui-language";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Minus, Pencil, Plus } from "lucide-react";
 import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type Adjustment } from "@/lib/adjustments";
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
 import { parseAmountText } from "@/lib/amount-text";
 import { formatMoney } from "@/lib/money-format";
 import { previewAdjustment } from "@/lib/adjustment-preview";
+import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import type { Currency, Draft, Expense } from "@/lib/model";
 
 /** Values for opening the form, e.g. from an unmapped receipt line or a reconciliation difference. */
 export type AdjustmentDraft = Partial<Omit<Adjustment, "scope">> & { scope?: Adjustment["scope"]; editing?: string };
+export type AdjustmentDraftStatus = { draft: AdjustmentDraft; changed: boolean; kind: Adjustment["kind"]; previewTotal: number | null };
 
 const money = (amount: number, currency: string | null | undefined) => currency ? formatMoney(amount, currency) : (amount / 100).toFixed(2);
 const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `adjustment-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -37,7 +39,7 @@ function describeScope(adjustment: Adjustment, entry: ReceiptEditor) {
  */
 type Member = { id: string; name: string; weight?: number };
 
-export default function AdjustmentEditor({ entry, members, settlementCurrency, previous, onChange, draft, onDraft, highlightedGroup }: {
+export default function AdjustmentEditor({ entry, members, settlementCurrency, previous, onChange, draft, onDraft, onDraftStatus, highlightedGroup }: {
   entry: ReceiptEditor;
   settlementCurrency: Currency;
   previous?: Expense | Draft;
@@ -46,6 +48,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
   /** The open form, or null. Owned by the parent so other controls can open it. */
   draft: AdjustmentDraft | null;
   onDraft: (draft: AdjustmentDraft | null) => void;
+  onDraftStatus: (status: AdjustmentDraftStatus) => void;
   highlightedGroup?: string;
 }) {
   const adjustments = entry.adjustments ?? [];
@@ -81,7 +84,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
     </ul>}
     {!!result.errors.length && <p className="error" role="alert">{uiText(result.errors[0])}</p>}
     {draft ? <AdjustmentForm key={draft.editing || draft.id || "new"} entry={entry} members={members} settlementCurrency={settlementCurrency} previous={previous} draft={draft}
-      onCancel={() => onDraft(null)}
+      onDraftStatus={onDraftStatus} onCancel={() => onDraft(null)}
       onSave={(next, items) => { onChange({ ...entry, adjustments: next, items }); onDraft(null); }} />
       : <div className="action-row">
         <button type="button" className="quiet" onClick={() => onDraft({ kind: "discount" })}><Plus size={16} aria-hidden="true" />{uiText(" Add discount")}</button>
@@ -90,12 +93,14 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
   </section>;
 }
 
-function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, onSave, onCancel }: {
+function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, onDraftStatus, onSave, onCancel }: {
   entry: ReceiptEditor; members: Member[]; settlementCurrency: Currency; previous?: Expense | Draft; draft: AdjustmentDraft;
+  onDraftStatus: (status: AdjustmentDraftStatus) => void;
   /** Receives the complete ordered list that was previewed (R03). */
   onSave: (adjustments: Adjustment[], items: ReceiptEditor['items']) => void; onCancel: () => void;
 }) {
   const formId = useId();
+  const [changed, setChanged] = useState(false);
   const [kind, setKind] = useState<Adjustment["kind"]>(draft.kind ?? "discount");
   const [label, setLabel] = useState(draft.label ?? "");
   const [mode, setMode] = useState<"amount" | "percent" | "rule">(draft.rule ? "rule" : draft.percent !== undefined ? "percent" : "amount");
@@ -214,7 +219,14 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const defaultParts = previewedAdjustment?.allocation;
   const pairCount = previewedAdjustment?.pairCount;
 
-  return <fieldset className="adjustment-form" aria-labelledby={`${formId}-legend`}>
+  const previewTotal = preview?.total ?? null;
+  // Register the draft independently of whether its present inputs can be applied.
+  // Publish before paint so footer Save and keyboard submit use the same gate.
+  useLayoutEffect(() => {
+    onDraftStatus({ draft, changed, kind, previewTotal });
+  }, [draft, changed, kind, previewTotal, onDraftStatus]);
+
+  return <fieldset id={EXPENSE_TARGETS.adjustment} className="adjustment-form" aria-labelledby={`${formId}-legend`} onChangeCapture={() => setChanged(true)}>
     <legend id={`${formId}-legend`}>{draft.editing ? uiText("Edit discount or charge") : kind === "discount" ? uiText("Add discount") : uiText("Add charge")}</legend>
     <div className="segmented" role="radiogroup" aria-label={uiText("Type")}>
       {(["discount", "charge"] as const).map(value => <label key={value}><input type="radio" name={`${formId}-kind`} checked={kind === value} onChange={() => { setKind(value); if (value === "charge" && mode === "rule") setMode("amount"); }} />{value === "discount" ? uiText("Discount") : uiText("Charge")}</label>)}
@@ -316,7 +328,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
     {problem ? <p className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">
-      {uiText("New total {value0}", { value0: money(preview.total, entry.currency) })}
+      {uiText("Preview only · New total {value0}", { value0: money(preview.total, entry.currency) })}
       {pairCount ? ` · ${pairCount} ${pairCount === 1 ? "pair" : "pairs"}` : ""}
       {preview.changes.map(value => <span className="adjustment-preview-share" key={value.id}>
         {` · ${value.name} ${value.change < 0 ? "−" : "+"}${money(Math.abs(value.change), entry.currency)}`}
@@ -324,7 +336,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     </p>}
     {before.errors.length > 0 && <p className="footnote">{uiText(before.errors[0])}</p>}
     <div className="action-row">
-      <button type="button" className="primary" disabled={!candidate || !!problem} onClick={() => list && !problem && onSave(list, items)}>{draft.editing ? uiText("Save changes") : uiText("Add")}</button>
+      <button type="button" className="primary" data-apply-adjustment disabled={!candidate || !!problem} onClick={() => list && !problem && onSave(list, items)}>{draft.editing ? uiText("Save changes") : uiText("Add")}</button>
       <button type="button" className="quiet" onClick={onCancel}>{uiText("Cancel")}</button>
     </div>
   </fieldset>;

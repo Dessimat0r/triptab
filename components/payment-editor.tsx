@@ -2,12 +2,13 @@
 import { t as uiText } from "@/lib/ui-language";
 
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
 import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { localDate } from "@/lib/dates";
 import { useStickyFooterReveal } from "./editor-footer-reveal";
 import ModalA11y from "./modal-accessibility";
+import { useConfirmation } from "./confirmation-dialog";
 import RestorationNotice, { type RestorationInfo } from "./restoration-notice";
 
 export type PaymentEditorProps = {
@@ -16,6 +17,7 @@ export type PaymentEditorProps = {
   busy: boolean;
   error?: string;
   restoredFrom?: RestorationInfo;
+  restoreOpener?: () => HTMLElement | null;
   onClose: () => void;
   onSave: (payment: Payment) => Promise<boolean>;
 };
@@ -29,7 +31,7 @@ function amountInMinorUnits(value: string): number {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, onClose, onSave }: PaymentEditorProps) {
+export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, restoreOpener, onClose, onSave }: PaymentEditorProps) {
   const id = useId();
   const footerRef = useStickyFooterReveal(".payment-editor");
   const [paymentId] = useState(initial.id);
@@ -41,6 +43,18 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const [timezone, setTimezone] = useState(() => initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London");
   const [method, setMethod] = useState(initial.method || "");
   const [note, setNote] = useState(initial.note || "");
+  // Compare the raw fields (including invalid input) with the form as opened.
+  // Review stores a validated snapshot but doesn't save or reset these fields.
+  const fields = [from, to, amount, date, time, timezone, method, note];
+  const [openedFields] = useState(fields);
+  const dirty = fields.some((value, index) => value !== openedFields[index]);
+  const { confirm, confirming, dialog: discardDialog } = useConfirmation(paymentId);
+  const [discardApproved, setDiscardApproved] = useState(false);
+  // First commit the disappearance of the nested confirmation. Its focus
+  // trap can then release before the payment editor itself restores focus.
+  useEffect(() => {
+    if (discardApproved && !confirming) onClose();
+  }, [discardApproved, confirming, onClose]);
   const [review, setReview] = useState<Payment | null>(null);
   const [localError, setLocalError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -48,6 +62,16 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const existing = trip.payments.some(payment => payment.id === paymentId);
   const name = (memberId: string) => trip.members.find(member => member.id === memberId)?.name || "Traveller";
   const money = (value: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: trip.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
+
+  async function requestClose() {
+    if (locked) return;
+    if (!dirty) { onClose(); return; }
+    if (await confirm({
+      title: "Discard unsaved changes?",
+      message: "These payment changes haven’t been saved. Closing now loses what you entered.",
+      confirmLabel: "Discard changes", cancelLabel: "Keep editing", destructive: true,
+    })) setDiscardApproved(true);
+  }
 
   function validate(payment: Payment): Payment {
     const parsed = paymentSchema.safeParse(payment);
@@ -88,15 +112,21 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
     }
   }
 
-  return (
-    <ModalA11y className="overlay" onClose={() => { if (!locked) onClose(); }}>
+  return (<>
+    <ModalA11y className="overlay" onClose={() => void requestClose()}
+      restoreFocus={() => {
+        const opener = restoreOpener?.();
+        return opener?.isConnected && !opener.matches(":disabled") &&
+          !opener.closest('[inert], [aria-hidden="true"]') && opener.getClientRects().length > 0 &&
+          getComputedStyle(opener).visibility === "visible" ? opener : null;
+      }}>
       <section className="modal small payment-editor" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
         <div className="modalheading">
           <div>
             <span className="eyebrow">{uiText("MONEY ALREADY TRANSFERRED")}</span>
             <h2 id={`${id}-title`}>{review ? uiText("Review payment") : existing ? uiText("Edit payment") : uiText("Record a payment")}</h2>
           </div>
-          <button type="button" className="iconbutton" aria-label={uiText("Close payment editor")} disabled={locked} onClick={onClose}><X /></button>
+          <button type="button" className="iconbutton" aria-label={uiText("Close payment editor")} disabled={locked} onClick={() => void requestClose()}><X /></button>
         </div>
         {restoredFrom && <RestorationNotice info={restoredFrom} />}
         <form onSubmit={async event => {
@@ -179,5 +209,6 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
         </form>
       </section>
     </ModalA11y>
-  );
+    {discardDialog}
+  </>);
 }
