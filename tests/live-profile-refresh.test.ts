@@ -4,6 +4,8 @@ import test from 'node:test';
 import { createSourceFile, isFunctionDeclaration, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, ModuleKind, ScriptKind, ScriptTarget, transpileModule } from 'typescript';
 import type { Profile } from '../components/account-panel';
 
+import { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent } from '../lib/unsaved-entry';
+
 const source = await readFile(new URL('../components/trip-app.tsx', import.meta.url), 'utf8');
 const syntax = createSourceFile('trip-app.tsx', source, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
@@ -24,8 +26,16 @@ function visit(node: import('typescript').Node) {
 }
 visit(home);
 assert(onSaved);
-const compiled = transpileModule(`return function controller(fetch, initialProfile) {
+const compiled = transpileModule(`return function controller(fetch, initialProfile, draftHelpers) {
+  const { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent } = draftHelpers;
+  const draftLedgerAccount = {current:''}, savedExpenseDraftSession = {current:null}, savedExpenseWrite = {current:null};
+  const savedExpenseOpened = {current:null}, resumedExpense = {current:null}, activeReceiptEditor = {current:null};
+  let savedExpenseRecoveryUnavailable = false;
+  const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
+  // These extracted handlers run without a browser; exercise the real helpers' unavailable-storage contract.
+  const safeStorage = () => undefined;
   let profile=initialProfile, ledger={trips:[{id:'private-holiday'}]}, editing={id:'unsaved-receipt'}, receiptAI={connected:true}, paymentEditor={id:'unsaved-payment'}, receiptResets=0, account=true, auth=false;
+  const editorBaseline = {current:null};
   const profileReadRequest={current:0}, profileReadInFlight={current:null}, activeProfile={current:profile};
   const receiptSessionScope={current:{accountId:profile?.id||'',tripId:''}};
   const loadRequest={current:0}, latestSnapshot={current:{data:ledger,revision:3}}, savedEtag={current:'old-account'}, loadCalls=[];
@@ -54,7 +64,9 @@ type Controller = {
   captureNotes:string;uploadOpen:boolean;
   account: boolean;
 };
-const controller = new Function(compiled)() as (fetcher: (url: string, options?: RequestInit) => Promise<Response>, profile: Profile | null) => Controller;
+const draftHelpers = { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent };
+const createController = new Function(compiled)() as (fetcher: (url: string, options?: RequestInit) => Promise<Response>, profile: Profile | null, helpers: typeof draftHelpers) => Controller;
+const controller = (fetcher: Parameters<typeof createController>[0], profile: Profile | null) => createController(fetcher, profile, draftHelpers);
 const owner: Profile = { id: 'owner', email: 'owner@example.test', displayName: 'Original name', hasPassword: true, chatgptConnected: false };
 const second: Profile = { id: 'second', email: 'second@example.test', displayName: 'Second account' };
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };

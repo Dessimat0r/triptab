@@ -7,6 +7,8 @@ import { ledgerEtag } from '../lib/ledger-freshness';
 import type { Ledger } from '../lib/model';
 import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_HEADER, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_STATUS } from '../lib/financial-format';
 
+import { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent } from '../lib/unsaved-entry';
+
 const source = await readFile(new URL('../components/trip-app.tsx', import.meta.url), 'utf8');
 const syntax = createSourceFile('page.tsx', source, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
@@ -31,7 +33,14 @@ function findPanel(node: import('typescript').Node) {
 }
 findPanel(syntax);
 assert(panelKeys.length);
-const controllerSource = `return function controller(fetch) {
+const controllerSource = `return function controller(fetch, draftHelpers) {
+  const { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent } = draftHelpers;
+  const draftLedgerAccount = {current:''}, savedExpenseDraftSession = {current:null}, savedExpenseWrite = {current:null};
+  const savedExpenseOpened = {current:null}, resumedExpense = {current:null}, activeReceiptEditor = {current:null};
+  let savedExpenseRecoveryUnavailable = false;
+  const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
+  // These extracted handlers run without a browser; exercise the real helpers' unavailable-storage contract.
+  const safeStorage = () => undefined;
   let ledger = {trips: []}, revision = 0, activityRefreshKey = 0, loading = false, error = '', refreshError = '', auth = false, profile = {id: 'current-account'};
   let editing = {id:'private-receipt'}, receiptAI = {connected:true}, receiptResets = 0, captureNotes='Private upload guidance',uploadOpen=true;
   const setCaptureNotes=next=>{captureNotes=next},setUploadOpen=next=>{uploadOpen=next};
@@ -54,7 +63,9 @@ const controllerSource = `return function controller(fetch) {
 const compiled = transpileModule(controllerSource, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
 type Snapshot = {data: Ledger; revision: number};
 type Controller = {load(options?: {background?: boolean;fresh?:boolean}): Promise<unknown>; applySnapshot(snapshot: Snapshot, etag?: string, invalidateRefresh?: boolean): boolean; accountAuthenticated(profile: object): Promise<void>; setError(message: string): void; revision: number; ledger: Ledger; refreshKey: string | number; panelKeys: (string | number)[]; loading: boolean; error: string; refreshError:string; auth: boolean; profile: {id: string} | null; editing:object|null;receiptAI:object|null;receiptResets:number;captureNotes:string;uploadOpen:boolean;signals:string[];profileRefreshes:string[]};
-const controller = new Function(compiled)() as (fetch: (url: string, options: RequestInit) => Promise<Response>) => Controller;
+const draftHelpers = { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent };
+const createController = new Function(compiled)() as (fetch: (url: string, options: RequestInit) => Promise<Response>, helpers: typeof draftHelpers) => Controller;
+const controller = (fetch: Parameters<typeof createController>[0]) => createController(fetch, draftHelpers);
 
 test('an invitation event refreshes the History panel with no ledger revision change', async () => {
   const sqlite = new DatabaseSync(':memory:');
