@@ -65,12 +65,8 @@ async function disconnectablePreview(baseURL: string) {
   const upstream = new URL(baseURL);
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
     throw Error('Cold-offline tests can only proxy the local preview.');
-  let reachable = true;
   const api = syntheticApi();
   const server = createServer((incoming, response) => {
-    // Cut the transport, rather than emulating browser offline mode. In
-    // WebKit that mode can reject a fresh navigation before its worker runs.
-    if (!reachable) { incoming.socket.destroy(); return; }
     const pathname = new URL(incoming.url ?? '/', upstream).pathname;
     // An installed WebKit worker can make network requests that page routing
     // cannot intercept. Serve synthetic private endpoints at the test origin.
@@ -96,21 +92,38 @@ async function disconnectablePreview(baseURL: string) {
     response.on('close', () => forwarded.destroy());
     incoming.pipe(forwarded);
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
+  function start(port: number) {
+    return new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => { server.off('listening', onListening); reject(error); };
+      const onListening = () => { server.off('error', onError); resolve(); };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, '127.0.0.1');
+    });
+  }
+  async function stop() {
+    if (!server.listening) return;
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+  }
+  await start(0);
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Local preview proxy failed to bind.');
+  const port = address.port;
   return {
     posts: api.posts,
     ledgerWrites: api.ledgerWrites,
-    url: (pathname: string) => `http://127.0.0.1:${address.port}${pathname}`,
-    setReachable(value: boolean) { reachable = value; },
-    async close() {
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    url: (pathname: string) => `http://127.0.0.1:${port}${pathname}`,
+    // Stop the origin and drain its sockets instead of resetting individual
+    // requests. This leaves the browser online and the service worker active,
+    // but neither a new connection nor a retained socket can reach the origin.
+    async setReachable(value: boolean) {
+      if (value && !server.listening) await start(port);
+      if (!value) await stop();
     },
+    close: stop,
   };
 }
 
@@ -133,12 +146,13 @@ test('an installed worker cold-opens capture offline and replays one expense wit
     // cold navigation failure. Keep only the installed worker and local settings.
     await page.close();
     const cold = await context.newPage();
-    preview.setReachable(false);
+    await preview.setReachable(false);
     await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
     await expect(cold.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
     await expect(cold.locator('#offline-expense')).toBeVisible();
     // A normal document reload must not depend on the HTTP cache or app bundle.
     // Use the browser's Location API rather than WebKit's automation reload.
+    await cold.waitForLoadState('load');
     const firstDocument = await cold.evaluate(() => performance.timeOrigin);
     await Promise.all([
       cold.waitForEvent('framenavigated', frame => frame === cold.mainFrame()),
@@ -186,7 +200,7 @@ test('an installed worker cold-opens capture offline and replays one expense wit
     expect(await countQueued()).toBe(1);
     expect(posts).toEqual([]);
 
-    preview.setReachable(true);
+    await preview.setReachable(true);
     await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
     await expect(cold.getByText(title, { exact: true })).toBeVisible();
     await expect.poll(countQueued).toBe(0);
