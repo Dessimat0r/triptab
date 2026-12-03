@@ -11,7 +11,7 @@ import { canonicalJson, sha256Hex } from "@/lib/data-utils";
 import { TripTabLink as Link } from "@/components/trip-routing";
 import { TripTabRouteProvider, TripTabNavigation, useTripTabNavigation, useTripTabEntryQuery } from "@/components/trip-routing";
 import type { TripSection } from "@/lib/trip-routes";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type FocusEvent } from "react";
 import PagedList, { useListPaging } from "@/components/paged-list";
 import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
@@ -31,7 +31,7 @@ import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-l
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { parseAmountText } from "@/lib/amount-text";
-import AdjustmentEditor, { OfferBadge, type AdjustmentDraft } from "@/components/adjustment-editor";
+import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
 import PersonalActivity from "@/components/personal-activity";
@@ -82,6 +82,7 @@ import type { ActivityEvent } from "@/lib/store";
 import {
   Camera,
   Plus,
+  Ellipsis,
   Minus,
   Pencil,
   Plane,
@@ -108,12 +109,13 @@ import {
   travellerFinancialPreview,
   isBill,
   balances,
+  currencyQuantum,
   settlements,
   total,
   expenseTotal,
   expenseShares,
   CURRENT_CALCULATION_RULE,
-  stampCalculationRules,
+  prepareCalculationRules,
   defaultParticipants,
   itemSchema,
   draftItemSchema,
@@ -131,6 +133,7 @@ import {
   type Item,
 } from "@/lib/model";
 import { formatMoney as money } from "@/lib/money-format";
+import { readActiveTrip, rememberActiveTrip } from "@/lib/active-trip";
 import { FINANCIAL_FORMAT_REFUSAL, financialFormatHeaders, refusedFinancialFormat } from "@/lib/financial-format";
 const uid = () => crypto.randomUUID();
 const today = (timezone?: string) => localDate(new Date(), timezone);
@@ -139,20 +142,26 @@ const expenseDate = formatCalendarDate;
 function safeStorage(): Storage | undefined {
   try { return typeof window !== "undefined" ? window.localStorage : undefined; } catch { return undefined; }
 }
-/** Saved entries keep their own rule; an open editor previews what saving will stamp. */
+function previousTripEntry(trip: Trip, id: string) {
+  return trip.expenses.find(value => value.id === id) ?? trip.drafts.find(value => value.id === id);
+}
+function prepareTripEntry<T extends Expense | Draft>(entry: T, trip: Trip) {
+  return prepareCalculationRules(entry, trip.members, trip.currency, { previous: previousTripEntry(trip, entry.id) });
+}
+/** Saved entries keep their own rule; editor edits preview the rule Sync actually applies. */
 function previewShares(e: ReceiptEditor, t: Trip, saved = false) {
   const parsed = expenseSchema.safeParse(e);
-  try { return parsed.success && total(parsed.data) > 0 ? expenseShares(saved ? parsed.data : stampCalculationRules(parsed.data, t.members), t.members, t.currency) : null; }
+  try { return parsed.success && total(parsed.data) > 0 ? expenseShares(saved ? parsed.data : prepareTripEntry(parsed.data, t), t.members, t.currency) : null; }
   catch { return null; }
 }
-function previewTotal(e: ReceiptEditor, t: Trip) {
+function previewTotal(e: ReceiptEditor, t: Trip, saved = true) {
   const parsed = expenseSchema.safeParse(e);
-  try { return parsed.success ? expenseTotal(parsed.data, t.currency) : null; }
+  try { return parsed.success ? expenseTotal(saved ? parsed.data : prepareTripEntry(parsed.data, t), t.currency) : null; }
   catch { return null; }
 }
 /** The settlement-currency total of the amounts entered so far, whoever shares them. */
 function conversionPreview(e: ReceiptEditor, t: Trip): { amount: number } | { unavailable: "incomplete" | "range" } {
-  try { return { amount: expenseTotal(e as Draft, t.currency) }; }
+  try { return { amount: expenseTotal(prepareTripEntry({ ...e, status: "review" as const }, t), t.currency) }; }
   catch (cause) { return { unavailable: cause instanceof Error && /out of range/i.test(cause.message) ? "range" : "incomplete" }; }
 }
 /** Rates are stored exactly; six significant figures are plenty to read. */
@@ -258,12 +267,27 @@ function hasPendingReceiptQuestions(messages?: ReceiptMessage[]) {
   return !!messages?.some(message => message.role === "user" && !answered.has(message.id));
 }
 type ReceiptAIState = { accountId: string; configured: boolean; connected: boolean; provider: "api" | "siwc"; eligible: boolean; manageable: boolean; siwcAvailable: boolean; reason?: string; managementReason?: string };
+// The modal trap deliberately focuses with preventScroll. Reveal clipped
+// controls in this drawer only, leaving the document and other modals alone.
+function revealSidebarFocus({ currentTarget: drawer, target }: FocusEvent<HTMLElement>) {
+  if (!(target instanceof HTMLElement) || target === drawer || !drawer.contains(target)) return;
+  const bounds = target.getBoundingClientRect();
+  const viewportTop = drawer.getBoundingClientRect().top + drawer.clientTop;
+  const viewportBottom = viewportTop + drawer.clientHeight;
+  // Leave room for the focus outline when scrolling.
+  const inset = 6;
+  if (bounds.top < viewportTop) drawer.scrollTop += bounds.top - viewportTop - inset;
+  else if (bounds.bottom > viewportBottom) {
+    drawer.scrollTop += bounds.bottom - viewportBottom + inset;
+  }
+}
+
 export default function Home({ children }: { children: ReactNode }) {
   const entryQuery = useTripTabEntryQuery();
   const [ledger, setLedger] = useState<Ledger>({ trips: [] }),
     [revision, setRevision] = useState(0),
     [activityRefreshKey, setActivityRefreshKey] = useState<string | number>(0),
-    [selected, setSelected] = useState(""),
+    [selection, setSelection] = useState({ accountId: "", id: "" }),
     { view, navigate: setView, replaceEntryUrl } = useTripTabNavigation(),
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
@@ -322,9 +346,10 @@ export default function Home({ children }: { children: ReactNode }) {
     [lastRefreshed, setLastRefreshed] = useState<Date | null>(null),
     [editorConflict, setEditorConflict] = useState<{ latest: Expense | null } | null>(null),
     [adjustmentDraft, setAdjustmentDraft] = useState<AdjustmentDraft | null>(null),
+    [adjustmentDraftStatus, setAdjustmentDraftStatus] = useState<AdjustmentDraftStatus | null>(null),
     [mergeChoices, setMergeChoices] = useState<Record<string, MergeChoice>>({}),
     [mergeNotice, setMergeNotice] = useState<string[] | null>(null),
-    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo } | null>(null),
+    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo; opener?: HTMLElement; openerAccountId?: string } | null>(null),
     [restoration, setRestoration] = useState<RestorationInfo | null>(null),
     [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false),
     [statement, setStatement] = useState(""),
@@ -336,6 +361,14 @@ export default function Home({ children }: { children: ReactNode }) {
     [summaryOpen, setSummaryOpen] = useState(false),
     [repeatOpen, setRepeatOpen] = useState(""),
     [referenceRate, setReferenceRate] = useState<{ rate: number; currency: Currency; date: string; time: string; timezone: string } | null>(null);
+  const currentAdjustmentStatus = adjustmentDraftStatus?.draft === adjustmentDraft ? adjustmentDraftStatus : null;
+  const prefilledAdjustment = adjustmentDraft && !adjustmentDraft.editing && (
+    adjustmentDraft.amount !== undefined || adjustmentDraft.percent !== undefined || !!adjustmentDraft.rule ||
+    adjustmentDraft.sourceLineIndex !== undefined || !!adjustmentDraft.label
+  );
+  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment)
+    ? currentAdjustmentStatus?.kind ?? adjustmentDraft.kind ?? "discount" : undefined;
+  const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
   const billDefaults = useRef<BillDefaults | null>(null);
   const editorBaseline = useRef<{ tripId: string; expense?: Expense } | null>(null);
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
@@ -366,6 +399,26 @@ export default function Home({ children }: { children: ReactNode }) {
   const activeProfile = useRef(profile);
   const initialProfileRead = useRef(refreshProfile);
   useLayoutEffect(() => { activeProfile.current = profile; }, [profile]);
+  const selectionAccountId = profile?.id ?? "";
+  const selected = selection.accountId === selectionAccountId ? selection.id : "";
+  const setSelected = useCallback((id: string) => {
+    // Async imports and bill creation can finish after an account switch.
+    // Never attribute their old selection to the new account.
+    if ((activeProfile.current?.id ?? "") !== selectionAccountId) return;
+    setSelection({ accountId: selectionAccountId, id });
+    rememberActiveTrip(safeStorage(), selectionAccountId, id);
+  }, [selectionAccountId]);
+  useLayoutEffect(() => {
+    // Do not read another account's selection, even if an old trip ID is
+    // still mounted during a session change. A signed-out tab has no key.
+    const storedId = readActiveTrip(safeStorage(), selectionAccountId);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setSelection(current => current.accountId === selectionAccountId
+        ? current : { accountId: selectionAccountId, id: storedId });
+    });
+    return () => { active = false; };
+  }, [selectionAccountId]);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
     if (snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
@@ -1194,7 +1247,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   async function requestCloseEditor() {
     if (uploading || saving) return;
-    if (editorDirty && !await confirm({
+    if (hasUnsavedExpenseWork && !await confirm({
       title: "Discard unsaved changes?",
       message: editing?.draftId
         ? isBill(trip) ? "Your receipt photo and its saved draft stay on this bill, but the changes you made since opening it will be lost." : "Your receipt photo and its saved draft stay on this holiday, but the changes you made since opening it will be lost."
@@ -1630,16 +1683,16 @@ export default function Home({ children }: { children: ReactNode }) {
       setError("Clipboard is unavailable. Use the instructions in this panel.");
     }
   }
-  async function submitExpense(e: React.FormEvent) {
+  async function submitExpense(e: React.FormEvent, adjustmentPending?: AdjustmentDraft["kind"]) {
     e.preventDefault();
     if (receiptHistoryOpen) return;
     if (!trip || !editing || saving || expenseSubmitInFlight.current) return;
     const blockers = visibleExpenseBlockers(expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading,
+      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending,
     }), quickMode);
     if (blockers.length) {
       setSaveAttempted(true);
-      setSaveAnnouncement(previous => ({ id: (previous?.id || 0) + 1, message: blockers.map(blocker => blocker.message).join(". ") }));
+      setSaveAnnouncement(previous => ({ id: (previous?.id || 0) + 1, message: blockers.map(blocker => uiText(blocker.message)).join(". ") }));
       const first = blockers[0];
       if (first.target) focusExpenseTarget(first.target, first.focus);
       return;
@@ -1690,7 +1743,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const awaitingReply = !!latestDraft && hasPendingReceiptQuestions(expense.conversation);
     // A retained draft locks the bill's currency, so adoption waits for a save that consumes it.
     const adopted = firstBillExpense(trip, expense, awaitingReply ? null : billDefaults.current);
-    expense = adopted.expense;
+    expense = prepareTripEntry(adopted.expense, adopted.trip);
     expense.languageViewId = editing.languageViewId || editing.expenseId || editing.id;
     if (!exists && expense.id === draftId && awaitingReply) expense.id = uid();
     const retainedDraft: Draft | null = awaitingReply && latestDraft ? {
@@ -1799,10 +1852,14 @@ export default function Home({ children }: { children: ReactNode }) {
       if (request === fxRequest.current) setFxLoading(false);
     }
   }
-  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment) {
+  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement) {
     if (!trip || saving || loading) return;
+    const focused = document.activeElement;
+    const trigger = opener ?? (focused instanceof HTMLElement && focused !== document.body ? focused : undefined);
+    const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
     const fresh = await load();
+    if (activeProfile.current?.id !== openerAccountId) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
     const original = existing && current.payments.find(value => value.id === existing.id);
@@ -1810,10 +1867,13 @@ export default function Home({ children }: { children: ReactNode }) {
     let updatedSuggestion;
     try { updatedSuggestion = suggestion && settlements(current).find(value => value.from === suggestion.from && value.to === suggestion.to); }
     catch { setError("Review the flagged receipts before recording a suggested payment."); return; }
+    if (updatedSuggestion && updatedSuggestion.amount % currencyQuantum(current.currency)) {
+      setError("This historical balance includes a fraction of a whole currency unit and cannot be recorded as suggested."); return;
+    }
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
-    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid() });
+    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid(), opener: trigger, openerAccountId });
     setError("");
   }
   async function savePayment(payment: Payment) {
@@ -1990,12 +2050,13 @@ export default function Home({ children }: { children: ReactNode }) {
     return editorWorkValue({ ...stored, date: stored.date ?? editing.date, time: stored.time ?? editing.time, timezone: stored.timezone ?? editing.timezone,
       fieldSources: filled.length ? { ...stored.fieldSources, ...Object.fromEntries(filled.map(field => [field, "default" as const])) } : stored.fieldSources }) !== value;
   }, [editing, editorIdentity, captureNotes, trip]);
+  const hasUnsavedExpenseWork = editorDirty || (!!editing && !!pendingAdjustment);
   useEffect(() => {
-    if (!editorDirty) return;
+    if (!hasUnsavedExpenseWork) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [editorDirty]);
+  }, [hasUnsavedExpenseWork]);
   const editorFooterRef = useStickyFooterReveal();
   useEffect(() => {
     if (!savedNotice) return;
@@ -2092,12 +2153,12 @@ export default function Home({ children }: { children: ReactNode }) {
   const billEditorTrip = useMemo(() => billEditorAdopts && trip && editing?.currency ? { ...trip, currency: editing.currency } : trip, [billEditorAdopts, trip, editing?.currency]);
   const billEditorExpense = useMemo(() => billEditorAdopts && editing ? { ...editing, fx: undefined, bankAmount: undefined } : editing, [billEditorAdopts, editing]);
   const editorShares = useMemo(() => billEditorExpense && billEditorTrip ? previewShares(billEditorExpense, billEditorTrip) : null, [billEditorExpense, billEditorTrip]);
-  const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip) : null, [billEditorExpense, billEditorTrip]);
+  const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip, false) : null, [billEditorExpense, billEditorTrip]);
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading,
-  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading]);
+    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment,
+  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading, pendingAdjustment]);
   // Save stays available to explain and focus blockers. Only an active save request disables it.
   const saveDisabled = saving;
   const manualFxWarning = editing && trip ? manualFxReview(editing, trip.currency, referenceRate) : undefined;
@@ -2249,7 +2310,7 @@ export default function Home({ children }: { children: ReactNode }) {
         // A failed refresh must not keep a confirmed deletion on screen.
         setLedger(previous => ({ ...previous, trips: previous.trips.filter(value => value.id !== t.id) }));
       }
-      if (selected === t.id) { closeReceiptEditor(); setBillOptions(false); }
+      if (selected === t.id) { closeReceiptEditor(); setBillOptions(false); setSelected(""); }
       setMenu(false);
       await load({ fresh: true });
     } catch (cause) {
@@ -2390,7 +2451,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 <b className="payment-amount">{money(p.amount, trip.currency)}</b></div>
                                 <div className="payment-line"><small className="payment-meta">{expenseDate(p.date)}{p.time ? ` · ${p.time}` : ""}{p.method ? ` · ${p.method}` : ""}</small>
                                 <span className="payment-row-actions">
-                                <button className="quiet" disabled={saving || loading} onClick={() => void openPayment(undefined, p)}>{uiText("Edit")}</button>
+                                <button className="quiet" disabled={saving || loading} data-payment-opener={JSON.stringify([trip.id, p.id])} onClick={event => void openPayment(undefined, p, event.currentTarget)}>{uiText("Edit")}</button>
                                 <RowActionsMenu label={uiText("Actions for {value0}", { value0: `${name(p.from)} → ${name(p.to)}` })} disabled={saving || loading} actions={[
                                   { label: "Edit", onSelect: () => void openPayment(undefined, p) },
                                   { label: "Delete payment", destructive: true, onSelect: () => void removePayment(p) },
@@ -2420,7 +2481,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
-    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={suggestion => void openPayment(suggestion)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
+    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
         {trip.expenses.length >= 3 && breakdown && <SpendingBreakdownPanel breakdown={breakdown} members={trip.members} currency={trip.currency} category={expenseFilter.category} onCategory={category => setExpenseFilter({ ...expenseFilter, category })} filtered={expenseFilterActive(expenseFilter)} />}
         {/* F-05: bills get the same search and filters as holidays; the breakdown's categories filter this list too. */}
@@ -2479,9 +2540,10 @@ export default function Home({ children }: { children: ReactNode }) {
                       {groupBalance(true)}
                       <div className="sectionheading">
                         <h2>{uiText("Settle up")}</h2>
-                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={() => void openPayment()}><Plus size={16} />{uiText(" Record payment")}</button>
+                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
+                      {due.some(value => value.amount % currencyQuantum(trip.currency)) && <p className="footnote" role="status">{uiText("Some historical amounts include a fraction of a whole currency unit. The exact balances are shown, but fractional transfers cannot be recorded. Review the original expenses before settling those amounts.")}</p>}
                       <div className="panel">
                         {calculationError ? <p className="error">{uiText("Review the flagged receipts before using settlement suggestions.")}</p> : due.length ? (
                           <PagedList {...page("settlements", 10)} noun={uiText("suggested transfers")} items={due} itemKey={d => `${d.from}:${d.to}`} renderItem={(d, i) => (
@@ -2493,12 +2555,12 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving}
-                                onClick={() => void openPayment(d)}
+                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0}
+                                onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{uiText(" Record paid")}</button>
-                              <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />
-                              {payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />}
+                              {d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
+                              {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />}
                             </div>
                           )} />
                         ) : (
@@ -2832,6 +2894,7 @@ export default function Home({ children }: { children: ReactNode }) {
         aria-modal={menu && narrow ? true : undefined}
         aria-label={uiText("Holidays")}
         inert={narrow && !menu}
+        onFocusCapture={menu && narrow ? revealSidebarFocus : undefined}
         id="holiday-sidebar"
         className={"sidebar " + (menu ? "visible" : "")}
       >
@@ -2873,10 +2936,22 @@ export default function Home({ children }: { children: ReactNode }) {
             <RowActionsMenu label={uiText("Actions for {value0}", { value0: t.name })} disabled={loading || saving || drawerBusy} actions={drawerActions(t)} /></div></SwipeRow>;
         })}</div>{!allBills && ledger.trips.filter(isBill).length > 5 && <button type="button" className="textbutton" onClick={() => setAllBills(true)}>{uiText("Show all bills")}</button>}</>}
         {drawerError && <p className="error" role="alert">{uiText(drawerError)}</p>}
-        <div className="holiday-actions"><button className="newtrip" onClick={()=>{setCreate(true);setMenu(false);}} disabled={loading||auth||saving}><Plus size={17}/>{uiText("New holiday")}</button>
-          <button className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}><Receipt size={17}/>{uiText("Split a bill")}</button>
-          {!auth && ledger.trips.length > 0 && <button className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}><Users size={17}/>{uiText("Activity and people")}</button>}
-          <button className="iconbutton" aria-label={uiText("More holiday options")} onClick={()=>{setHolidayToolsOpen(true);setMenu(false);}}>•••</button></div>
+        <div className="holiday-actions">
+          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving}>
+            <Plus size={17} aria-hidden="true" /><span>{uiText("New holiday")}</span>
+          </button>
+          <button type="button" className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}>
+            <Receipt size={17} aria-hidden="true" /><span>{uiText("Split a bill")}</span>
+          </button>
+          {!auth && ledger.trips.length > 0 && (
+            <button type="button" className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}>
+              <Users size={17} aria-hidden="true" /><span>{uiText("Activity and people")}</span>
+            </button>
+          )}
+          <button type="button" className="newtrip" onClick={() => { setHolidayToolsOpen(true); setMenu(false); }}>
+            <Ellipsis size={17} aria-hidden="true" /><span>{uiText("More holiday options")}</span>
+          </button>
+        </div>
         <div className="side-bottom">
           {chatgptConnected ? (
             <div className="assistant-status">
@@ -2889,7 +2964,6 @@ export default function Home({ children }: { children: ReactNode }) {
             <div className="account-note">
               <Sparkles size={19} />
               <strong>{uiText("Your assistant, optionally.")}</strong>
-              <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
               <button className="textbutton" onClick={() => setHelp(true)}>{uiText("How to connect ")}<CircleHelp size={15} />
               </button>
             </div>
@@ -3123,7 +3197,12 @@ export default function Home({ children }: { children: ReactNode }) {
           </footer>
         </main>
       </div>
-      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
+      {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} restoreOpener={() => {
+        if (!paymentEditor.opener || activeProfile.current?.id !== paymentEditor.openerAccountId) return null;
+        if (paymentEditor.opener.isConnected) return paymentEditor.opener;
+        const openerKey = paymentEditor.opener.dataset.paymentOpener;
+        return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
+      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}
@@ -3262,6 +3341,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <X />
               </button>
             </div>
+            <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
             <ol className="steps">
               <li>
                 <strong>{uiText("Enable TripTab tools for optional external assistance")}</strong>
@@ -3316,7 +3396,7 @@ export default function Home({ children }: { children: ReactNode }) {
           >
             <form noValidate onSubmit={async event => {
               const title = editing.title.trim();
-              if (await submitExpense(event)) setSavedNotice({ title, at: Date.now() });
+              if (await submitExpense(event, pendingAdjustment)) setSavedNotice({ title, at: Date.now() });
             }}>
               <div className="modalheading">
                 <ExpenseIconPicker entry={editing} disabled={saving || uploading} onChange={icon => setEditing(previous => previous && { ...previous, icon })} />
@@ -3614,9 +3694,9 @@ export default function Home({ children }: { children: ReactNode }) {
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
                       {!adjustmentsShown && <button type="button" className="quiet" onClick={() => setAdjustmentsFor(editing.id)}><Plus size={16} aria-hidden="true" />{uiText(" Tip, tax or discount")}</button>}
                     </div>
-                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members}
+                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
-                      onChange={setEditing} draft={adjustmentDraft} onDraft={draft => {
+                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={draft => {
                         setAdjustmentDraft(draft);
                         if (draft) requestAnimationFrame(() => focusExpenseTarget("expense-discounts", ".adjustment-form input[type=radio]:checked"));
                       }} />}
@@ -3766,10 +3846,11 @@ export default function Home({ children }: { children: ReactNode }) {
               <div className="editor-footer" ref={editorFooterRef}>
                 <div className="expense-save-announcement sr-only" role="alert" aria-atomic="true">{saveAnnouncement && <span key={saveAnnouncement.id}>{saveAnnouncement.message}</span>}</div>
                 <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
-                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict} />
+                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
                   <strong>{editorOriginalTotal === null ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
+                  {pendingAdjustmentTotal !== null && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
                   {convertedTotal && "amount" in convertedTotal && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
                 </div>
                 <div className="footer-actions">
@@ -3792,7 +3873,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   {!isBill(trip) && trip.expenses.some((e) => e.id === editing.id) && <button type="button" className="quiet" disabled={saving}
                     title={uiText("Copy the saved expense onto later days")}
                     onClick={() => {
-                      if (editorDirty) { setError("Save or discard your changes first. Repeat copies the saved expense."); return; }
+                      if (hasUnsavedExpenseWork) { setError("Save or discard your changes first. Repeat copies the saved expense."); return; }
                       const id = editing.id; closeReceiptEditor(); setRepeatOpen(id);
                     }}><Repeat size={16} aria-hidden="true" /><span>{uiText("Repeat")}</span></button>}
                   <button

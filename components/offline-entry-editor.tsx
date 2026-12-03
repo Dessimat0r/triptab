@@ -7,7 +7,7 @@ import {
   CURRENCIES,
   expenseSchema,
   expenseTotal,
-  stampCalculationRules,
+  prepareCalculationRules,
   type Currency,
   type Trip,
 } from '@/lib/model';
@@ -41,20 +41,21 @@ export default function OfflineEntryEditor({
     if (trip)
       converted = formatMoney(
         expenseTotal(
-          {
+          prepareCalculationRules({
             ...entry.expense,
-            currency,
+            currency, payer,
             items: [
               {
                 ...entry.expense.items[0],
                 amount: Math.round(Number(amount) * 100),
+                members,
               },
             ],
             fx:
               currency === trip.currency
                 ? undefined
                 : { rate: Number(rate), source: 'manual', asOf: date },
-          },
+          }, trip.members, trip.currency, { previous: entry.expense }),
           trip.currency,
         ),
         trip.currency,
@@ -118,7 +119,7 @@ export default function OfflineEntryEditor({
                   )
                 )
                   throw Error('Choose travellers in this holiday.');
-                stampCalculationRules(expense, trip.members);
+                prepareCalculationRules(expense, trip.members, trip.currency, { previous: entry.expense });
                 expenseTotal(expense, trip.currency);
                 const store = await offlineStore();
                 await store.enqueue({

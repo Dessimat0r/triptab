@@ -18,6 +18,7 @@ export const EXPENSE_TARGETS = {
   shared: 'expense-quick-shared',
   splitStep: 'expense-split-step',
   summary: 'expense-check-summary',
+  adjustment: 'expense-adjustment-draft',
 } as const;
 
 /** The element that holds one receipt line's controls. */
@@ -53,6 +54,7 @@ const plural = (count: number, one: string, many = one + 's') => `${count} ${cou
  */
 export type ExpenseSaveState = {
   uploading?: boolean; processing?: boolean; conflict?: boolean; offline?: boolean; fxLookupPending?: boolean;
+  pendingAdjustment?: 'discount' | 'charge';
 };
 
 export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'currency'>, state: ExpenseSaveState = {}): SaveBlocker[] {
@@ -68,6 +70,9 @@ export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'curr
   if (state.offline) add('offline', 'You’re offline. Reconnect to save');
   // The proposal will supply these values; wait for it before requesting edits.
   if (state.processing || state.uploading) return blockers;
+  if (state.pendingAdjustment) add('adjustment', state.pendingAdjustment === 'discount'
+    ? 'Apply or cancel the discount before saving'
+    : 'Apply or cancel the charge before saving', EXPENSE_TARGETS.adjustment, '[data-apply-adjustment]:not(:disabled)');
   if (entry.bankAmount !== undefined && entry.currency === trip.currency) {
     add('bank-currency', 'Remove the conversion bank charge for an expense in the holiday currency', EXPENSE_TARGETS.fx);
   }

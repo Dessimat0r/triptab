@@ -11,6 +11,7 @@ import * as dates from '../lib/dates';
 import * as clientLedger from '../lib/client-ledger';
 import * as expenseMerge from '../lib/expense-merge';
 import * as unsavedEntry from '../lib/unsaved-entry';
+import * as activeTrip from '../lib/active-trip';
 import * as duplicates from '../lib/duplicates';
 import * as calculationHealthModule from '../lib/calculation-health';
 import * as moneyFormat from '../lib/money-format';
@@ -61,7 +62,7 @@ function fixture(count = 100): model.Trip {
   })) };
 }
 function controller(trip: model.Trip, fetcher?: typeof fetch) {
-  const state: Record<string, unknown> = { view: 'expenses', ledger: { trips: [trip] }, selected: trip.id, loading: false, profile: { id: 'account-alice', displayName: 'Alice', email: 'alice@example.test' } };
+  const state: Record<string, unknown> = { view: 'expenses', ledger: { trips: [trip] }, selection: { accountId: 'account-alice', id: trip.id }, loading: false, profile: { id: 'account-alice', displayName: 'Alice', email: 'alice@example.test' } };
   const refs: { current: unknown }[] = [], memos: { dependencies: unknown[]; value: unknown }[] = [];
   const calls = { balances: 0, settlements: 0, expenseShares: 0, expenseTotal: 0 };
   const models = { ...model };
@@ -104,6 +105,7 @@ function controller(trip: model.Trip, fetcher?: typeof fetch) {
     if (name === '@/lib/client-ledger') return clientLedger;
     if (name === '@/lib/expense-merge') return expenseMerge;
     if (name === '@/lib/unsaved-entry') return unsavedEntry;
+    if (name === '@/lib/active-trip') return activeTrip;
     if (name === '@/lib/duplicates') return duplicates;
     if (name === '@/lib/calculation-health') return calculationHealthModule;
     if (name === '@/lib/money-format') return moneyFormat;
