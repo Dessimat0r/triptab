@@ -31,7 +31,7 @@ import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-l
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { parseAmountText } from "@/lib/amount-text";
-import AdjustmentEditor, { OfferBadge, type AdjustmentDraft } from "@/components/adjustment-editor";
+import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
 import PersonalActivity from "@/components/personal-activity";
@@ -321,6 +321,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [lastRefreshed, setLastRefreshed] = useState<Date | null>(null),
     [editorConflict, setEditorConflict] = useState<{ latest: Expense | null } | null>(null),
     [adjustmentDraft, setAdjustmentDraft] = useState<AdjustmentDraft | null>(null),
+    [adjustmentDraftStatus, setAdjustmentDraftStatus] = useState<AdjustmentDraftStatus | null>(null),
     [mergeChoices, setMergeChoices] = useState<Record<string, MergeChoice>>({}),
     [mergeNotice, setMergeNotice] = useState<string[] | null>(null),
     [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo } | null>(null),
@@ -335,6 +336,14 @@ export default function Home({ children }: { children: ReactNode }) {
     [summaryOpen, setSummaryOpen] = useState(false),
     [repeatOpen, setRepeatOpen] = useState(""),
     [referenceRate, setReferenceRate] = useState<{ rate: number; currency: Currency; date: string; time: string; timezone: string } | null>(null);
+  const currentAdjustmentStatus = adjustmentDraftStatus?.draft === adjustmentDraft ? adjustmentDraftStatus : null;
+  const prefilledAdjustment = adjustmentDraft && !adjustmentDraft.editing && (
+    adjustmentDraft.amount !== undefined || adjustmentDraft.percent !== undefined || !!adjustmentDraft.rule ||
+    adjustmentDraft.sourceLineIndex !== undefined || !!adjustmentDraft.label
+  );
+  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment)
+    ? currentAdjustmentStatus?.kind ?? adjustmentDraft.kind ?? "discount" : undefined;
+  const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
   const billDefaults = useRef<BillDefaults | null>(null);
   const editorBaseline = useRef<{ tripId: string; expense?: Expense } | null>(null);
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
@@ -1192,7 +1201,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   async function requestCloseEditor() {
     if (uploading || saving) return;
-    if (editorDirty && !await confirm({
+    if (hasUnsavedExpenseWork && !await confirm({
       title: "Discard unsaved changes?",
       message: editing?.draftId
         ? isBill(trip) ? "Your receipt photo and its saved draft stay on this bill, but the changes you made since opening it will be lost." : "Your receipt photo and its saved draft stay on this holiday, but the changes you made since opening it will be lost."
@@ -1628,16 +1637,16 @@ export default function Home({ children }: { children: ReactNode }) {
       setError("Clipboard is unavailable. Use the instructions in this panel.");
     }
   }
-  async function submitExpense(e: React.FormEvent) {
+  async function submitExpense(e: React.FormEvent, adjustmentPending?: AdjustmentDraft["kind"]) {
     e.preventDefault();
     if (receiptHistoryOpen) return;
     if (!trip || !editing || saving || expenseSubmitInFlight.current) return;
     const blockers = visibleExpenseBlockers(expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading,
+      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending,
     }), quickMode);
     if (blockers.length) {
       setSaveAttempted(true);
-      setSaveAnnouncement(previous => ({ id: (previous?.id || 0) + 1, message: blockers.map(blocker => blocker.message).join(". ") }));
+      setSaveAnnouncement(previous => ({ id: (previous?.id || 0) + 1, message: blockers.map(blocker => uiText(blocker.message)).join(". ") }));
       const first = blockers[0];
       if (first.target) focusExpenseTarget(first.target, first.focus);
       return;
@@ -1988,12 +1997,13 @@ export default function Home({ children }: { children: ReactNode }) {
     return editorWorkValue({ ...stored, date: stored.date ?? editing.date, time: stored.time ?? editing.time, timezone: stored.timezone ?? editing.timezone,
       fieldSources: filled.length ? { ...stored.fieldSources, ...Object.fromEntries(filled.map(field => [field, "default" as const])) } : stored.fieldSources }) !== value;
   }, [editing, editorIdentity, captureNotes, trip]);
+  const hasUnsavedExpenseWork = editorDirty || (!!editing && !!pendingAdjustment);
   useEffect(() => {
-    if (!editorDirty) return;
+    if (!hasUnsavedExpenseWork) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [editorDirty]);
+  }, [hasUnsavedExpenseWork]);
   const editorFooterRef = useStickyFooterReveal();
   useEffect(() => {
     if (!savedNotice) return;
@@ -2094,8 +2104,8 @@ export default function Home({ children }: { children: ReactNode }) {
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading,
-  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading]);
+    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment,
+  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading, pendingAdjustment]);
   // Save stays available to explain and focus blockers. Only an active save request disables it.
   const saveDisabled = saving;
   const manualFxWarning = editing && trip ? manualFxReview(editing, trip.currency, referenceRate) : undefined;
@@ -3312,7 +3322,7 @@ export default function Home({ children }: { children: ReactNode }) {
           >
             <form noValidate onSubmit={async event => {
               const title = editing.title.trim();
-              if (await submitExpense(event)) setSavedNotice({ title, at: Date.now() });
+              if (await submitExpense(event, pendingAdjustment)) setSavedNotice({ title, at: Date.now() });
             }}>
               <div className="modalheading">
                 <ExpenseIconPicker entry={editing} disabled={saving || uploading} onChange={icon => setEditing(previous => previous && { ...previous, icon })} />
@@ -3612,7 +3622,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     </div>
                     {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
-                      onChange={setEditing} draft={adjustmentDraft} onDraft={draft => {
+                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={draft => {
                         setAdjustmentDraft(draft);
                         if (draft) requestAnimationFrame(() => focusExpenseTarget("expense-discounts", ".adjustment-form input[type=radio]:checked"));
                       }} />}
@@ -3762,10 +3772,11 @@ export default function Home({ children }: { children: ReactNode }) {
               <div className="editor-footer" ref={editorFooterRef}>
                 <div className="expense-save-announcement sr-only" role="alert" aria-atomic="true">{saveAnnouncement && <span key={saveAnnouncement.id}>{saveAnnouncement.message}</span>}</div>
                 <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
-                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict} />
+                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
                   <strong>{editorOriginalTotal === null ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
+                  {pendingAdjustmentTotal !== null && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
                   {convertedTotal && "amount" in convertedTotal && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
                 </div>
                 <div className="footer-actions">
@@ -3788,7 +3799,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   {!isBill(trip) && trip.expenses.some((e) => e.id === editing.id) && <button type="button" className="quiet" disabled={saving}
                     title={uiText("Copy the saved expense onto later days")}
                     onClick={() => {
-                      if (editorDirty) { setError("Save or discard your changes first. Repeat copies the saved expense."); return; }
+                      if (hasUnsavedExpenseWork) { setError("Save or discard your changes first. Repeat copies the saved expense."); return; }
                       const id = editing.id; closeReceiptEditor(); setRepeatOpen(id);
                     }}><Repeat size={16} aria-hidden="true" /><span>{uiText("Repeat")}</span></button>}
                   <button

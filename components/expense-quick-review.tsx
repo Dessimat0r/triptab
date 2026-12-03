@@ -34,7 +34,9 @@ export function focusExpenseTarget(id: string, focus?: string) {
     if (parent instanceof HTMLDetailsElement) parent.open = true;
   }
   // Complete the jump before another pointer action or footer resize can interrupt it.
-  target.scrollIntoView({ behavior: "instant", block: "start" });
+  // A valid adjustment’s action can sit far below its heading and behind the pinned footer.
+  const reveal = control?.hasAttribute("data-apply-adjustment") ? control : target;
+  reveal.scrollIntoView({ behavior: "instant", block: reveal === target ? "start" : "center" });
   control?.focus({ preventScroll: true });
 }
 
@@ -81,8 +83,8 @@ export function SaveChecklist({ blockers, attempted = false, hidden = false }: {
     <ul>
       {shown.map(blocker => <li key={blocker.key}>
         {blocker.target ? <button type="button" className="save-checklist-item" onClick={() => focusExpenseTarget(blocker.target!, blocker.focus)}>
-          {blocker.message}<ChevronRight size={14} aria-hidden="true" />
-        </button> : <span className="save-checklist-note">{blocker.message}</span>}
+          {uiText(blocker.message)}<ChevronRight size={14} aria-hidden="true" />
+        </button> : <span className="save-checklist-note">{uiText(blocker.message)}</span>}
       </li>)}
     </ul>
     {blockers.length > 1 && !attempted && <button type="button" className="save-checklist-more" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>

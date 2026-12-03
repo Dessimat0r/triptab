@@ -172,7 +172,16 @@ test('a BOGOF offer adds badges only to the selected portions and previews an in
   await expect(form.locator('.adjustment-preview')).toContainText('Bob −£5.00');
   await form.locator('.adjustment-preview').scrollIntoViewIfNeeded();
   await auditScreenshot(page, 'mobile-manual-preview', name => testInfo.outputPath(name));
-  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await save(page).click();
+  const apply = form.getByRole('button', { name: 'Add', exact: true });
+  await expect(apply).toBeFocused();
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const action = await apply.boundingBox();
+    const footer = await page.locator('.editor-footer').boundingBox();
+    return !!action && !!footer && action.y + action.height <= footer.y;
+  }).toBe(true);
+  await apply.click();
   await expect(page.locator('.item-offer-badges button')).toHaveCount(2);
   const badge = page.locator('summary .item-offer-badges button[aria-label="Group A"]').first();
   await expect(badge).toBeVisible();
@@ -197,6 +206,12 @@ test('scan R1: the BOGOF line becomes a discount on both Pringles, reconciles, a
   await expect(form).toContainText('Pringles £1.50, Pringles £1.50');
   await expect(form.locator('.adjustment-preview')).toContainText('New total £4.50');
   await expect(form.locator('.adjustment-preview')).toContainText('Alice −£3.00');
+  await expect(page.locator('.editor-footer-total')).toContainText('Preview only: £4.50');
+  await save(page).click();
+  await expect(add).toBeFocused();
+  await expect(page.locator('.editor-footer').getByRole('group', { name: 'Before you can save' }))
+    .toContainText('Apply or cancel the discount before saving');
+  expect(state.posts).toBe(0);
   await add.click();
   await expect(discounts(page).locator('.adjustment-row')).toContainText('−£3.00');
   await expect(discounts(page)).toContainText('Pringles £3.00 → £1.50');
@@ -263,7 +278,12 @@ test('R03: editing the first of two discounts previews, saves and stores the sam
   const form = discounts(page).locator('.adjustment-form');
   await form.getByRole('textbox', { name: 'Discount amount' }).fill('2.00');
   await expect(form.locator('.adjustment-preview')).toContainText('New total £4.00');
-  await form.getByRole('button', { name: 'Save changes' }).click();
+  // Pressing Enter in the adjustment also reaches the parent form's Save gate.
+  await form.getByRole('textbox', { name: 'Discount amount' }).press('Enter');
+  const apply = form.getByRole('button', { name: 'Save changes' });
+  await expect(apply).toBeFocused();
+  expect(state.posts).toBe(0);
+  await apply.click();
   await expect(discounts(page).locator('.adjustment-row').first()).toContainText('Coupon');
   await save(page).click();
   await expect(page.locator('.editor')).toHaveCount(0);
@@ -271,6 +291,79 @@ test('R03: editing the first of two discounts previews, saves and stores the sam
   expect(expense.adjustments?.map(value => [value.id, value.amount ?? value.percent])).toEqual([['coupon', 200], ['half', 50]]);
   expect(expense.adjustmentAllocation).toBe('scoped-adjustments');
   expect(expenseShares(expense, members, 'GBP').reduce((sum, share) => sum + share, 0)).toBe(400);
+});
+
+test('an untouched charge form does not block Save, and an invalid charge can be cancelled', async ({ page }) => {
+  const draft = r1();
+  delete draft.receiptScan;
+  const state = await fixtures(page, { ...structuredClone(base), drafts: [draft, { ...structuredClone(draft), id: 'untouched-charge', title: 'Second receipt', receiptId: 'second-photo' }] });
+  await open(page);
+  await discounts(page).getByRole('button', { name: 'Add charge', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Service');
+  await save(page).click();
+  await expect(page.locator('.editor-footer').getByRole('group', { name: 'Before you can save' }))
+    .toContainText('Apply or cancel the charge before saving');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  expect(state.posts).toBe(0);
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses[0].adjustments ?? []).toEqual([]);
+  expect(expenseShares(state.trip.expenses[0], members, 'GBP').reduce((sum, share) => sum + share, 0)).toBe(750);
+
+  await page.goto('/expenses?receiptDraft=untouched-charge&receiptTrip=r1-trip');
+  await expect(page.locator('.editor')).toBeVisible();
+  await discounts(page).getByRole('button', { name: 'Add charge', exact: true }).click();
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses).toHaveLength(2);
+  expect(state.trip.expenses[1].adjustments ?? []).toEqual([]);
+});
+
+test('a pending edit of a saved discount guards Repeat and unload until cancelled', async ({ page }) => {
+  const trip = structuredClone(base);
+  trip.expenses = [{
+    id: 'saved-lunch', title: 'Lunch', date: '2026-11-06', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'bob',
+    tax: 0, tip: 0, discount: 0,
+    items: [{ id: 'a', name: 'Soup', amount: 500, members: ['alice'] }, { id: 'b', name: 'Salad', amount: 500, members: ['bob'] }],
+    adjustments: [{ id: 'coupon', kind: 'discount', label: 'Coupon', amount: 100, scope: { type: 'receipt' }, source: 'user' }],
+  }];
+  const state = await fixtures(page, trip);
+  await page.goto('/expenses');
+  const openExpense = page.locator('.expense-open').first();
+  const repeatButton = page.locator('.editor-footer').getByRole('button', { name: 'Repeat', exact: true });
+  const repeat = page.getByRole('dialog', { name: 'Repeat “Lunch”', exact: true });
+  const unloadPrevented = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await openExpense.click();
+  await expect(page.locator('.editor')).toBeVisible();
+  expect(await unloadPrevented()).toBe(false);
+  await repeatButton.click();
+  await expect(repeat).toHaveCount(1);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await repeat.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await openExpense.click();
+  await discounts(page).getByRole('button', { name: 'Edit Coupon' }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  const amount = form.getByRole('textbox', { name: 'Discount amount' });
+  await amount.fill('2.00');
+  await expect(form.locator('.adjustment-preview')).toContainText('New total £8.00');
+  expect(await unloadPrevented()).toBe(true);
+  await repeatButton.click();
+  await expect(repeat).toHaveCount(0);
+  await expect(page.locator('.editor div.error[role="alert"]'))
+    .toHaveText('Save or discard your changes first. Repeat copies the saved expense.');
+  await expect(amount).toHaveValue('2.00');
+  expect(state.posts).toBe(0);
+
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(await unloadPrevented()).toBe(false);
+  await repeatButton.click();
+  await expect(repeat).toHaveCount(1);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(0);
 });
 
 test('R04: a change to discounts alone is unsaved work on Close, Escape and unload', async ({ page }) => {
