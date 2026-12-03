@@ -317,6 +317,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [profile, setProfile] = useState<Profile | null>(null),
     [account, setAccount] = useState(false),
     [invite, setInvite] = useState(""),
+    [inviteHandoff, setInviteHandoff] = useState<{ token: string; accountId: string } | null>(null),
     [offline, setOffline] = useState(false),
     [lastRefreshed, setLastRefreshed] = useState<Date | null>(null),
     [editorConflict, setEditorConflict] = useState<{ latest: Expense | null } | null>(null),
@@ -660,6 +661,7 @@ export default function Home({ children }: { children: ReactNode }) {
     });
   }
   async function accountAuthenticated(p: Profile) {
+    setInviteHandoff(invite ? { token: invite, accountId: p.id } : null);
     resetReceiptReview(); setEditing(null); setReceiptAI(null); setUploadOpen(false); setCaptureNotes("");
     setPaymentEditor(null);
     profileReadRequest.current++;
@@ -2966,6 +2968,8 @@ export default function Home({ children }: { children: ReactNode }) {
               key={`${profile?.id || "anonymous"}:${invite}`}
               accountId={profile?.id}
               token={invite}
+              revealAfterAuth={inviteHandoff?.token === invite && inviteHandoff.accountId === profile?.id}
+              onRevealed={() => setInviteHandoff(null)}
               onAuthenticate={requestAccount}
               onJoined={async (id) => {
                 setInvite("");

@@ -156,8 +156,8 @@ type JoinInfo = {
   tripId: string; tripName: string; kind?: Trip["kind"]; memberName: string; alreadyMember?: boolean;
   history: TravellerFinancialPreview; historySnapshot: string; error?: string;
 };
-export function JoinTrip({ token, accountId, onJoined, onAuthenticate }: {
-  token: string; accountId?: string; onJoined: (id: string) => void; onAuthenticate?: () => void;
+export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoined, onAuthenticate }: {
+  token: string; accountId?: string; revealAfterAuth?: boolean; onRevealed?: () => void; onJoined: (id: string) => void; onAuthenticate?: () => void;
 }) {
   const [info, setInfo] = useState<JoinInfo | null>(null),
     [error, setError] = useState(""),
@@ -203,11 +203,21 @@ export function JoinTrip({ token, accountId, onJoined, onAuthenticate }: {
     };
   }, [token, accountId, checkInvitation]);
   useLiveRefresh(checkInvitation, { accountId });
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const revealed = useRef(false);
+  useLayoutEffect(() => {
+    const heading = headingRef.current;
+    if (!revealAfterAuth || !info || !heading || revealed.current) return;
+    revealed.current = true;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    onRevealed?.();
+  }, [info, revealAfterAuth, onRevealed]);
   const history = info?.history;
   const money = (value: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: history!.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
   return <div className="panel join-panel">
     <div className="large-icon"><Users size={30} aria-hidden="true" /></div>
-    <h2>{info ? uiText("Join {value0}", { value0: info.tripName }) : uiText("Your holiday invitation")}</h2>
+    <h2 ref={headingRef} tabIndex={-1}>{info ? uiText("Join {value0}", { value0: info.tripName }) : uiText("Your holiday invitation")}</h2>
     <p>{info ? uiText(info.kind === "bill" ? "You’ve been invited as {value0}. Your account will take over this person’s recorded history and share access to this bill." : "You’ve been invited as {value0}. Your account will take over this traveller’s recorded history and share access to this holiday.", { value0: info.memberName }) : uiText("Sign in to view your invitation and join the holiday.")}</p>
     {error && <p className="error" role="alert">{uiText(error)}</p>}
     {auth ? onAuthenticate ? <button className="primary" type="button" onClick={onAuthenticate}>{uiText("Create an account or sign in")}</button>
