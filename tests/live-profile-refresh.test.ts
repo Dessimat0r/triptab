@@ -24,7 +24,7 @@ function visit(node: import('typescript').Node) {
 }
 visit(home);
 assert(onSaved);
-const compiled = transpileModule(`return function controller(fetch, initialProfile) {
+const compiled = transpileModule(`return function controller(fetch, initialProfile, invite = '') {
   let profile=initialProfile, ledger={trips:[{id:'private-holiday'}]}, editing={id:'unsaved-receipt'}, receiptAI={connected:true}, paymentEditor={id:'unsaved-payment'}, receiptResets=0, account=true, auth=false;
   const profileReadRequest={current:0}, profileReadInFlight={current:null}, activeProfile={current:profile};
   const receiptSessionScope={current:{accountId:profile?.id||'',tripId:''}};
@@ -34,11 +34,13 @@ const compiled = transpileModule(`return function controller(fetch, initialProfi
   const load=async options=>{loadCalls.push(options);};
   const resetReceiptReview=()=>{receiptResets++;},setEditing=next=>{editing=next;},setReceiptAI=next=>{receiptAI=next;},setPaymentEditor=next=>{paymentEditor=next;};
   const setLedger=next=>{ledger=next;},setRevision=()=>{},setActivityRefreshKey=()=>{},setAuth=next=>{auth=next;},setError=()=>{},setAccount=next=>{account=next;};
+  let inviteHandoff = null;
+  const setInviteHandoff = next => { inviteHandoff = next; };
   let captureNotes='Private upload guidance',uploadOpen=true;
   const setCaptureNotes=next=>{captureNotes=next},setUploadOpen=next=>{uploadOpen=next};
   ${handlers}
   const saveProfile=${onSaved};
-  return {refreshProfile,accountAuthenticated,saveProfile,loadCalls,get profile(){return profile;},get editing(){return editing;},get receiptAI(){return receiptAI;},get paymentEditor(){return paymentEditor;},get ledger(){return ledger;},get receiptResets(){return receiptResets;},get captureNotes(){return captureNotes;},get uploadOpen(){return uploadOpen;},get account(){return account;},get auth(){return auth;}};
+  return {refreshProfile,accountAuthenticated,saveProfile,loadCalls,get profile(){return profile;},get editing(){return editing;},get receiptAI(){return receiptAI;},get paymentEditor(){return paymentEditor;},get ledger(){return ledger;},get receiptResets(){return receiptResets;},get inviteHandoff(){return inviteHandoff;},get captureNotes(){return captureNotes;},get uploadOpen(){return uploadOpen;},get account(){return account;},get auth(){return auth;}};
 }`, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
 type Controller = {
   refreshProfile(accountId: string): Promise<void>;
@@ -51,10 +53,11 @@ type Controller = {
   paymentEditor: object | null;
   ledger: { trips: { id: string }[] };
   receiptResets: number;
+  inviteHandoff: { token: string; accountId: string } | null;
   captureNotes:string;uploadOpen:boolean;
   account: boolean;
 };
-const controller = new Function(compiled)() as (fetcher: (url: string, options?: RequestInit) => Promise<Response>, profile: Profile | null) => Controller;
+const controller = new Function(compiled)() as (fetcher: (url: string, options?: RequestInit) => Promise<Response>, profile: Profile | null, invite?: string) => Controller;
 const owner: Profile = { id: 'owner', email: 'owner@example.test', displayName: 'Original name', hasPassword: true, chatgptConnected: false };
 const second: Profile = { id: 'second', email: 'second@example.test', displayName: 'Second account' };
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
@@ -120,11 +123,12 @@ test('an old account response arriving after authentication cannot replace the n
   const app = controller(async () => {
     if (firstRead) { firstRead = false; return new Promise(resolve => { finish = resolve; }); }
     return Response.json(second);
-  }, owner);
+  }, owner, 'pending-invite');
   const reading = app.refreshProfile(owner.id);
   await app.accountAuthenticated(second);
   finish(Response.json(owner)); await reading;
   assert.equal(app.profile?.id, second.id);
+  assert.deepEqual(app.inviteHandoff, { token: 'pending-invite', accountId: second.id });
   assert.equal(app.receiptResets, 1);
   assert.equal(app.captureNotes,'');assert.equal(app.uploadOpen,false);
 });
