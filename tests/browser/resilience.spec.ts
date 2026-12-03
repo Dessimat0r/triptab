@@ -14,8 +14,16 @@ const base: Trip = { id: 'res-trip', ownerId: 'owner', name: 'London', currency:
 
 async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean } = {}) {
   let current = options.raw ? structuredClone(trip) : validateLedger({ trips: [trip] }).trips[0], revision = 1, posts = 0;
+  let session = true;
+  const profile = { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' };
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
+    if (pathname === '/api/auth' && request.method() === 'POST' && request.postDataJSON().action === 'login') {
+      session = true;
+      return route.fulfill({ json: { profile } });
+    }
+    if (!session && (pathname === '/api/ledger' || pathname === '/api/profile'))
+      return route.fulfill({ status: 401, json: { error: 'Session expired' } });
     if (pathname === '/api/ledger' && request.method() === 'POST') {
       try { current = validateLedger(request.postDataJSON().data, { source: 'web', previous: { trips: [current] } }).trips[0]; }
       catch (error) { return route.fulfill({ status: 400, json: { error: String(error) } }); }
@@ -23,14 +31,17 @@ async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean 
       return route.fulfill({ json: { data: { trips: [current] }, revision: ++revision }, headers: { 'X-TripTab-Account': 'owner' } });
     }
     const json = pathname === '/api/ledger' ? { data: { trips: [current] }, revision }
-      : pathname === '/api/profile' ? { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' }
+      : pathname === '/api/profile' ? profile
       : pathname === '/api/receipt/ai-status' ? { configured: false, connected: false, provider: 'api', eligible: false, manageable: false, siwcAvailable: false }
       : pathname === '/api/expense-creator' ? { accountId: 'owner', tripId: url.searchParams.get('tripId'), expenseId: url.searchParams.get('expenseId'), name: url.searchParams.get('expenseId') === 'pizza' ? 'Gary' : null }
       : pathname === '/api/trip-language' ? { accountId: 'owner', tripId: trip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
       : { events: [], notifications: [], items: [] };
     return route.fulfill({ json, headers: pathname === '/api/ledger' ? { 'X-TripTab-Account': 'owner' } : {} });
   });
-  return { get trip() { return current; }, get posts() { return posts; } };
+  return { get trip() { return current; }, get posts() { return posts; },
+    replace(trip: Trip) { current = validateLedger({ trips: [trip] }).trips[0]; revision++; },
+    expireSession() { session = false; },
+  };
 }
 async function enter(page: Page, name: string, amount: string) {
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
@@ -113,4 +124,119 @@ test('D05: a saved expense says who added it (from history) and who paid; one ol
   await page.locator('.expense-open', { hasText: 'Old taxi' }).click();
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Old taxi');
   await expect(page.locator('.expense-provenance')).toHaveCount(0);
+});
+
+test('TT-07: editing a saved expense survives reload; Resume never posts, explicit Save keeps one record', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Dinner with friends');
+  await page.reload();
+  const banner = page.locator('.saved-expense-recovery');
+  await expect(banner).toContainText('Unsaved edits to “Pizza Express”');
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Dinner with friends');
+  expect(state.posts).toBe(0);
+  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(1);
+  expect(state.trip.expenses.map(value => [value.id, value.title])).toEqual([['pizza', 'Dinner with friends']]);
+  await page.reload();
+  await expect(banner).toHaveCount(0);
+});
+
+test('TT-07: a remote field conflict is explicit after reload; keeping latest drops recovery', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Mine');
+  state.replace({ ...base, expenses: [{ ...pizza, title: 'Their name' }] });
+  await page.reload();
+  const banner = page.locator('.saved-expense-recovery');
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  const conflict = page.getByRole('region', { name: 'Expense changed' });
+  await expect(conflict).toContainText('Mine');
+  await expect(conflict).toContainText('Their name');
+  expect(state.posts).toBe(0);
+  await conflict.getByRole('button', { name: 'Keep their version' }).click();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Their name');
+  await page.reload();
+  await expect(banner).toHaveCount(0);
+});
+
+test('TT-07: an expired session keeps the saved manual edit for same-account sign-in', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Name kept after sign-in');
+  state.expireSession();
+  await page.reload();
+  const panel = page.locator('.auth-panel');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.saved-expense-recovery')).toHaveCount(0);
+  const switchMode = panel.getByRole('button', { name: 'Sign in', exact: true }).filter({ hasText: 'Sign in' });
+  if (await panel.getByRole('heading', { name: 'Create your TripTab account' }).isVisible()) await switchMode.click();
+  await panel.getByRole('textbox', { name: 'Email' }).fill('gary@example.invalid');
+  await panel.getByLabel('Password', { exact: true }).fill('synthetic-only-credential');
+  await panel.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Name kept after sign-in');
+  expect(state.posts).toBe(0);
+});
+
+test('TT-07: Resume rereads permission and refuses an expense removed after the banner appeared', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Unposted change');
+  await page.reload();
+  const banner = page.locator('.saved-expense-recovery');
+  await expect(banner).toBeVisible();
+  state.replace({ ...base, expenses: [] });
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(0);
+});
+
+test('TT-07: opening and closing the saved original without Resume does not discard a pending edit', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  const original = page.locator('.expense-open', { hasText: 'Pizza Express' });
+  await original.click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Pending draft');
+  await page.reload();
+  const banner = page.locator('.saved-expense-recovery');
+  await expect(banner).toBeVisible();
+  await original.click();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Pizza Express');
+  await expect(page.getByText('Local recovery is unavailable for this form', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+  await expect(banner).toBeVisible();
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Pending draft');
+  expect(state.posts).toBe(0);
+});
+
+test('TT-07: a previously authenticated tab cannot recreate drafts by opening an editor after sibling logout', async ({ page }) => {
+  const state = await fixtures(page);
+  await page.goto('/expenses');
+  const original = page.locator('.expense-open', { hasText: 'Pizza Express' });
+  await original.click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Before logout');
+  const draftKey = 'triptab:expense-edit:v1:owner:res-trip:pizza';
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), draftKey)).toContain('Before logout');
+  await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  // Emulate the storage changes from a sibling tab's successful logout while
+  // this tab is still displaying the old authenticated profile.
+  await page.evaluate(key => {
+    localStorage.setItem('triptab:expense-edit-logout:v1:owner', crypto.randomUUID());
+    localStorage.removeItem(key);
+  }, draftKey);
+  await original.click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Stale tab must not persist this');
+  expect(await page.evaluate(key => localStorage.getItem(key), draftKey)).toBeNull();
+  expect(state.posts).toBe(0);
 });

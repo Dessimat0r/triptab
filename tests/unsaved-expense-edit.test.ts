@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit } from '../lib/unsaved-entry';
+import { mergeExpenseEdits } from '../lib/expense-merge';
+import type { Expense, Trip } from '../lib/model';
+
+const base: Expense = { id: 'bill-entry', title: 'Manual dinner', date: '2026-12-01', time: '19:00', timezone: 'Europe/London',
+  currency: 'GBP', payer: 'a', tax: 0, tip: 0, discount: 0,
+  items: [{ id: 'line', name: 'Dinner', amount: 2020, members: ['a', 'b'] }] };
+const mine: Expense = { ...base, title: 'My dinner edit', items: [{ ...base.items[0], amount: 2323 }] };
+const now = new Date('2026-12-03T09:00:00.000Z');
+function store() {
+  const entries = new Map<string, string>();
+  const storage = { get length() { return entries.size; }, key: (index: number) => Array.from(entries.keys())[index] ?? null,
+    getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => entries.set(key, value),
+    removeItem: (key: string) => { entries.delete(key); }, clear: () => entries.clear() } satisfies Storage;
+  return { storage, entries };
+}
+
+test('TT-07: saved manual edits are allowlisted, scoped, revisioned and expire', () => {
+  const { storage, entries } = store();
+  // Extra runtime values can never ride along with the saved manual edit.
+  assert.ok(writeSavedExpenseEdit(storage, 'a:1', 'trip', base,
+    { ...mine, raw: 'private-OCR', image: 'blob:private' } as Expense, 10, now));
+  const [contents] = entries.values();
+  assert.doesNotMatch(contents, /private-OCR|blob:private/);
+  assert.equal(readSavedExpenseEdit(storage, 'a:1', 'trip', base.id, now.getTime())?.revision, 10);
+  for (const [accountId, tripId, expenseId] of [['other', 'trip', base.id], ['a:1', 'other', base.id], ['a:1', 'trip', 'other']])
+    assert.equal(readSavedExpenseEdit(storage, accountId, tripId, expenseId, now.getTime()), null);
+  assert.equal(writeSavedExpenseEdit(storage, 'a:1', 'trip', { ...base, receiptId: 'photo' }, mine, 10, now), null);
+  assert.equal(writeSavedExpenseEdit(storage, 'a:1', 'trip', base, { ...mine, source: 'ai' }, 10, now), null);
+  assert.equal(readSavedExpenseEdit(storage, 'a:1', 'trip', base.id, now.getTime() + 7 * 86400_000), null);
+  assert.equal(entries.size, 0);
+});
+
+test('TT-07: same authoritative ledger scope prunes moved, deleted or already saved edits only', () => {
+  const { storage, entries } = store();
+  const trip: Trip = { id: 'trip', ownerId: 'owner', name: 'Trip', currency: 'GBP', expenses: [mine],
+    payments: [], drafts: [], members: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] };
+  assert.ok(writeSavedExpenseEdit(storage, 'owner', trip.id, base, mine, 1));
+  assert.ok(writeSavedExpenseEdit(storage, 'other', trip.id, base, mine, 1));
+  purgeUnavailableExpenseEdits(storage, 'owner', [trip]);
+  assert.equal(savedExpenseEdits(storage, 'owner', trip.id).length, 0);
+  assert.equal(savedExpenseEdits(storage, 'other', trip.id).length, 1, 'never reads or purges another account');
+  assert.ok(writeSavedExpenseEdit(storage, 'owner', trip.id, base, mine, 1));
+  purgeUnavailableExpenseEdits(storage, 'owner', [{ ...trip, id: 'moved-trip', expenses: [base] }]);
+  assert.equal(entries.size, 1, 'a record in a different trip cannot be recovered into that trip');
+});
+
+test('TT-07: reverting an edit clears only this editor’s persisted write', () => {
+  const { storage } = store();
+  const sameMillisecond = new Date();
+  const first = writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1, sameMillisecond)!;
+  const second = writeSavedExpenseEdit(storage, 'owner', 'trip', base, { ...mine, title: 'Other browser edit' }, 2, sameMillisecond, first.generation)!;
+  assert.notEqual(first.generation, second.generation, 'ownership cannot rely on wall clock precision');
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 3, sameMillisecond), null, 'clean original editor never owns another draft');
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 3, sameMillisecond, first.generation), null, 'older tab cannot overwrite a newer draft');
+  assert.equal(clearSavedExpenseEditIfCurrent(storage, first), false, 'stale close or banner discard cannot delete newer generation');
+  assert.equal(clearRevertedSavedExpenseEdit(storage, 'owner', 'trip', base, base, first.generation), true);
+  assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id)?.changes.title, 'Other browser edit');
+  assert.equal(clearRevertedSavedExpenseEdit(storage, 'owner', 'trip', base, base, second.generation), true);
+  assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id), null);
+});
+
+test('TT-07: successful logout rotates only the active account’s draft epoch and clears its drafts', () => {
+  const { storage } = store();
+  const existing = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } });
+  try {
+    assert.ok(writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1));
+    assert.ok(writeSavedExpenseEdit(storage, 'other', 'trip', base, mine, 1));
+    const before = savedExpenseLogoutEpoch(storage, 'owner');
+    const activeSession = bindSavedExpenseDraftSession(storage, null, 'owner');
+    const otherBefore = savedExpenseLogoutEpoch(storage, 'other');
+    clearAccountSavedExpenseEdits('owner');
+    assert.notEqual(savedExpenseLogoutEpoch(storage, 'owner'), before);
+    assert.equal(bindSavedExpenseDraftSession(storage, activeSession, 'owner'), activeSession, 'same-profile refresh cannot adopt the new epoch');
+    assert.equal(savedExpenseDraftSessionIsCurrent(storage, activeSession, 'owner'), false, 'opening after logout cannot revive a stale session');
+    const signedInAgain = bindSavedExpenseDraftSession(storage, null, 'owner');
+    assert.equal(savedExpenseDraftSessionIsCurrent(storage, signedInAgain, 'owner'), true);
+    assert.equal(savedExpenseLogoutEpoch(storage, 'other'), otherBefore);
+    assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id), null);
+    assert.ok(readSavedExpenseEdit(storage, 'other', 'trip', base.id));
+  } finally {
+    if (existing) Object.defineProperty(globalThis, 'window', existing);
+    else delete (globalThis as { window?: Window }).window;
+  }
+});
+
+test('TT-07: projection rehydrates with fresh metadata and existing three-way conflicts', () => {
+  const { storage } = store();
+  writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1, now);
+  const draft = readSavedExpenseEdit(storage, 'owner', 'trip', base.id, now.getTime())!;
+  const latest: Expense = { ...base, title: 'Their edit', tip: 100, languageViewId: 'server-metadata' };
+  const actual = mergeExpenseEdits(applySavedExpenseEdit(latest, draft.base), applySavedExpenseEdit(latest, draft.changes), latest);
+  assert.deepEqual(actual.conflicts.map(value => value.key), ['title']);
+  const resolved = mergeExpenseEdits(applySavedExpenseEdit(latest, draft.base), applySavedExpenseEdit(latest, draft.changes), latest, { title: 'mine' });
+  assert.equal(resolved.merged.title, mine.title);
+  assert.equal(resolved.merged.tip, 100);
+  assert.equal(resolved.merged.languageViewId, 'server-metadata');
+  assert.equal(resolved.merged.items[0].amount, 2323);
+});

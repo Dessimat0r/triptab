@@ -7,6 +7,7 @@ import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
 import AccountSecurity from "./account-security";
 import { clearOfflineContext } from "@/lib/offline-store";
+import { clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
 import DataExport from "./data-export";
 import AccountActivityPanel from "./account-activity-panel";
 import ReceiptAISettings from "./receipt-ai-settings";
@@ -315,6 +316,7 @@ export default function AccountPanel({
                     body: JSON.stringify({ action: "logout" }),
                   });
                   if (!response.ok) throw Error("Unable to sign out.");
+                  clearAccountSavedExpenseEdits(profile.id);
                   await clearBrowserNotifications().catch(() => {});
                   await clearOfflineContext().catch(() => {});
                   const destination =

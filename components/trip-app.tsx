@@ -37,7 +37,10 @@ import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-imp
 import PersonalActivity from "@/components/personal-activity";
 import { findLikelyDuplicates } from "@/lib/duplicates";
 import { calculationHealth } from "@/lib/calculation-health";
-import { clearUnsavedEntry, readUnsavedEntry, writeUnsavedEntry } from "@/lib/unsaved-entry";
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, clearUnsavedEntry,
+  purgeUnavailableExpenseEdits, readSavedExpenseEdit, readUnsavedEntry, savedExpenseDraftSessionIsCurrent, savedExpenseEdits,
+  savedExpenseStillNeedsRecovery, supportsSavedExpenseEdit, writeSavedExpenseEdit, writeUnsavedEntry,
+  type SavedExpenseDraftSession, type SavedExpenseEdit, type SavedExpenseEditOwnership } from "@/lib/unsaved-entry";
 import { clearReading, markReading, readingState } from "@/lib/reading-status";
 import ReceiptScanReview, { ReceiptReviewSummary, receiptMoney } from "@/components/receipt-scan-review";
 import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewActions, receiptScanSaveError, receiptWarningLabel, reconcileReceiptScan } from "@/lib/receipt-scan";
@@ -289,6 +292,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [billPhotoPending, setBillPhotoPending] = useState<{ tripId: string; file: File } | null>(null),
     [personalView, setPersonalView] = useState(false),
     [unsavedVersion, setUnsavedVersion] = useState(0),
+    [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState(false),
     [readingTick, setReadingTick] = useState(0),
     [help, setHelp] = useState(false),
     [editing, setEditing] = useState<ReceiptEditor | null>(
@@ -337,6 +341,11 @@ export default function Home({ children }: { children: ReactNode }) {
     [referenceRate, setReferenceRate] = useState<{ rate: number; currency: Currency; date: string; time: string; timezone: string } | null>(null);
   const billDefaults = useRef<BillDefaults | null>(null);
   const editorBaseline = useRef<{ tripId: string; expense?: Expense } | null>(null);
+  const draftLedgerAccount = useRef("");
+  const savedExpenseWrite = useRef<SavedExpenseEditOwnership | null>(null);
+  const savedExpenseDraftSession = useRef<SavedExpenseDraftSession | null>(null);
+  const savedExpenseOpened = useRef<{ accountId: string; tripId: string; expenseId: string } | null>(null);
+  const resumedExpense = useRef<{ accountId: string; tripId: string; expenseId: string } | null>(null);
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
@@ -387,6 +396,7 @@ export default function Home({ children }: { children: ReactNode }) {
     tripRevisions.current = new WeakMap();
     setLedger({ trips: [] }); setRevision(0); setActivityRefreshKey(0);
     setRefreshError(""); setLoading(false);
+    draftLedgerAccount.current = "";
     setFormatRefused(true);
     setError(FINANCIAL_FORMAT_REFUSAL);
   }, []);
@@ -490,6 +500,8 @@ export default function Home({ children }: { children: ReactNode }) {
         if (r.status === 401) {
           profileReadRequest.current++;
           setAuth(true);
+          draftLedgerAccount.current = "";
+          savedExpenseDraftSession.current = null;
           latestSnapshot.current = { data: { trips: [] }, revision: 0 };
           savedEtag.current = "";
           setLedger({ trips: [] });
@@ -503,6 +515,11 @@ export default function Home({ children }: { children: ReactNode }) {
         if (requestId !== loadRequest.current) return latestSnapshot.current;
         if (!r.ok) throw Error(b.error);
         if (!applySnapshot(b, r.headers.get("etag") || "")) return latestSnapshot.current;
+        draftLedgerAccount.current = responseAccountId || "";
+        const storage = safeStorage();
+        if (responseAccountId && savedExpenseDraftSessionIsCurrent(storage, savedExpenseDraftSession.current, responseAccountId)) {
+          purgeUnavailableExpenseEdits(storage, responseAccountId, b.data.trips);
+        }
         setAuth(false);
         if (accountId === receiptSessionScope.current.accountId) dispatchLiveRefresh(accountId);
         const baseline = editorBaseline.current;
@@ -660,6 +677,15 @@ export default function Home({ children }: { children: ReactNode }) {
     });
   }
   async function accountAuthenticated(p: Profile) {
+    // Session loss (unlike explicit sign-out) must not discard the on-device edit.
+    draftLedgerAccount.current = "";
+    savedExpenseWrite.current = null;
+    savedExpenseOpened.current = null;
+    savedExpenseDraftSession.current = bindSavedExpenseDraftSession(safeStorage(), null, p.id);
+    setSavedExpenseRecoveryUnavailable(false);
+    resumedExpense.current = null;
+    editorBaseline.current = null;
+    activeReceiptEditor.current = null;
     resetReceiptReview(); setEditing(null); setReceiptAI(null); setUploadOpen(false); setCaptureNotes("");
     setPaymentEditor(null);
     profileReadRequest.current++;
@@ -695,6 +721,12 @@ export default function Home({ children }: { children: ReactNode }) {
         if (requestId !== profileReadRequest.current || (activeProfile.current?.id || "") !== accountId
           || !next.id || typeof next.displayName !== "string" || typeof next.email !== "string") return;
         if (accountId && next.id !== accountId) { await accountAuthenticated(next); return; }
+        const storage = safeStorage();
+        const previousDraftSession = savedExpenseDraftSession.current;
+        savedExpenseDraftSession.current = bindSavedExpenseDraftSession(storage, previousDraftSession, next.id);
+        if (!previousDraftSession && draftLedgerAccount.current === next.id) {
+          purgeUnavailableExpenseEdits(storage, next.id, latestSnapshot.current.data.trips);
+        }
         setProfile(previous => equalSavedValue(previous, next) ? previous : next);
       } catch { /* A later background check retries without disturbing forms. */ }
     })();
@@ -1004,6 +1036,10 @@ export default function Home({ children }: { children: ReactNode }) {
     return true;
   }
   function openExpense(expense: Expense, resumeDraft = true) {
+    savedExpenseWrite.current = null;
+    savedExpenseOpened.current = profile && trip ? { accountId: profile.id, tripId: trip.id, expenseId: expense.id } : null;
+    setSavedExpenseRecoveryUnavailable(false);
+    resumedExpense.current = null;
     setCaptureNotes("");
     setReceiptHistoryOpen(false);
     setRestoration(null);
@@ -1013,6 +1049,7 @@ export default function Home({ children }: { children: ReactNode }) {
       openDraft(pending);
       return;
     }
+    resumedExpense.current = null;
     editorBaseline.current = { tripId: trip.id, expense: structuredClone(expense) };
     setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null); resetReceiptReview();
     if (pending) editorDraftBinding.current = { draftId: pending.id, receiptId: pending.receiptId, expenseId: pending.expenseId };
@@ -1020,6 +1057,40 @@ export default function Home({ children }: { children: ReactNode }) {
       draftId: pending?.id, conversation: mergeReceiptConversation(expense.conversation, pending?.conversation),
       memory: pending?.memory ?? expense.memory,
     }));
+  }
+  async function resumeSavedExpense(draft: SavedExpenseEdit) {
+    if (!profile || !trip || draft.accountId !== profile.id || draft.tripId !== trip.id || editing || offline) return;
+    const recoverySession = savedExpenseDraftSession.current;
+    if (!savedExpenseDraftSessionIsCurrent(safeStorage(), recoverySession, draft.accountId)) return;
+    const fresh = await load({ fresh: true });
+    if (activeProfile.current?.id !== draft.accountId || draftLedgerAccount.current !== draft.accountId
+      || recoverySession !== savedExpenseDraftSession.current || !savedExpenseDraftSessionIsCurrent(safeStorage(), recoverySession, draft.accountId)
+      || receiptSessionScope.current.tripId !== draft.tripId || activeReceiptEditor.current) return;
+    if (!fresh) { setError("Refresh your holiday before resuming these edits."); return; }
+    const current = latestSnapshot.current.data.trips.find(value => value.id === draft.tripId);
+    const latest = current?.expenses.find(expense => expense.id === draft.expenseId);
+    const stored = readSavedExpenseEdit(safeStorage(), draft.accountId, draft.tripId, draft.expenseId);
+    if (!stored || stored.generation !== draft.generation) {
+      setUnsavedVersion(value => value + 1);
+      return;
+    }
+    if (!latest || current?.drafts.some(value => value.expenseId === draft.expenseId)
+      || !savedExpenseStillNeedsRecovery(stored, latest)) {
+      clearSavedExpenseEditIfCurrent(safeStorage(), stored);
+      setUnsavedVersion(value => value + 1);
+      return;
+    }
+    openExpense(latest, false);
+    const mine = applySavedExpenseEdit(latest, stored.changes);
+    const base = applySavedExpenseEdit(latest, stored.base);
+    activeReceiptEditor.current = { ...mine, adjustmentAllocation: CURRENT_CALCULATION_RULE };
+    // The persisted base was originally a valid saved expense; optional
+    // editor currency/item fields on the projection must never be saved here.
+    editorBaseline.current = { tripId: draft.tripId, expense: base as Expense };
+    setEditing(activeReceiptEditor.current);
+    savedExpenseWrite.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId, generation: stored.generation };
+    resumedExpense.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId };
+    reportEditorConflict(latest);
   }
   /**
    * A newer saved version arrived while editing. Changes only the other
@@ -1059,6 +1130,7 @@ export default function Home({ children }: { children: ReactNode }) {
       setEditing(result.merged);
       setMergeNotice(result.applied.map(change => change.label));
     } else {
+      if (resumedExpense.current) return false;
       editorBaseline.current = { tripId: trip.id };
       resetReceiptReview(); setRestoration(null);
       setEditing({ ...editing, id: uid(), expenseId: undefined, draftId: undefined, sourceDraftId: undefined });
@@ -1114,6 +1186,9 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   function openDraft(d: Draft) {
     if (!trip) return;
+    savedExpenseWrite.current = null;
+    savedExpenseOpened.current = null;
+    resumedExpense.current = null;
     setCaptureNotes("");
     setReceiptHistoryOpen(false);
     setRestoration(null);
@@ -1181,10 +1256,20 @@ export default function Home({ children }: { children: ReactNode }) {
     setReceiptItemized(false);
     setProcessedReceipt(null);
   }
-  function closeReceiptEditor() {
+  function closeReceiptEditor(disposition: 'preserve' | 'discard' = 'preserve', ownership = savedExpenseWrite.current) {
     setCaptureNotes("");
     // F-18: an explicit close (saved or discarded) ends recovery for this entry.
-    if (trip) clearUnsavedEntry(safeStorage(), profile?.id, trip.id);
+    const baseline = editorBaseline.current;
+    if (trip && !baseline?.expense) clearUnsavedEntry(safeStorage(), profile?.id, trip.id);
+    if (disposition === 'discard' && ownership && ownership.accountId === profile?.id
+      && ownership.accountId === draftLedgerAccount.current && ownership.tripId === baseline?.tripId && ownership.expenseId === baseline.expense?.id
+      && savedExpenseDraftSessionIsCurrent(safeStorage(), savedExpenseDraftSession.current, ownership.accountId)) {
+      clearSavedExpenseEditIfCurrent(safeStorage(), ownership);
+    }
+    savedExpenseWrite.current = null;
+    savedExpenseOpened.current = null;
+    setSavedExpenseRecoveryUnavailable(false);
+    resumedExpense.current = null;
     // A rate lookup belongs to the editor that asked for it; never let a
     // pending one keep the next expense busy.
     fxRequest.current++; setFxLoading(false);
@@ -1199,7 +1284,7 @@ export default function Home({ children }: { children: ReactNode }) {
         : "This expense hasn’t been saved. Closing now loses what you entered.",
       confirmLabel: "Discard changes", cancelLabel: "Keep editing", destructive: true,
     })) return;
-    closeReceiptEditor();
+    closeReceiptEditor('discard');
     await discardNewBill();
   }
   function isReceiptSessionCurrent(session: number, tripId: string, accountId: string, requireEditor = true) {
@@ -1697,6 +1782,7 @@ export default function Home({ children }: { children: ReactNode }) {
       expenseId: expense.id,
       status: "waiting",
     } : null;
+    const committedDraft = savedExpenseWrite.current;
     expenseSubmitInFlight.current = true;
     try {
       if (
@@ -1709,7 +1795,7 @@ export default function Home({ children }: { children: ReactNode }) {
         })
       ) {
         if (billDefaults.current?.tripId === trip.id) billDefaults.current = null;
-        closeReceiptEditor();
+        closeReceiptEditor('discard', committedDraft);
         return true;
       }
       return false;
@@ -1922,6 +2008,44 @@ export default function Home({ children }: { children: ReactNode }) {
     const stored = readUnsavedEntry<ReceiptEditor>(safeStorage(), profile.id, trip.id);
     return stored && !trip.expenses.some(value => value.id === stored.entry.id) ? stored : null;
   }, [editing, trip, profile?.id, unsavedVersion]);
+  // Synchronously persist the committed form edit; no debounce window where
+  // refreshing or losing the session can lose the last changed amount.
+  useLayoutEffect(() => {
+    const baseline = editorBaseline.current;
+    if (auth || !editing || !profile?.id || profile.id !== draftLedgerAccount.current || !trip
+      || baseline?.tripId !== trip.id || !baseline.expense || !trip.expenses.some(value => value.id === baseline.expense?.id)) return;
+    const storage = safeStorage(), wrote = savedExpenseWrite.current, opened = savedExpenseOpened.current;
+    if (!opened || opened.accountId !== profile.id || opened.tripId !== trip.id || opened.expenseId !== editing.id
+      || !savedExpenseDraftSessionIsCurrent(storage, savedExpenseDraftSession.current, profile.id)) return;
+    const owned = wrote?.accountId === profile.id && wrote.tripId === trip.id && wrote.expenseId === editing.id ? wrote : null;
+    const existing = readSavedExpenseEdit(storage, profile.id, trip.id, editing.id);
+    const anotherDraft = !!existing && existing.generation !== owned?.generation;
+    setSavedExpenseRecoveryUnavailable(anotherDraft);
+    if (anotherDraft) return;
+    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation);
+    if (next) savedExpenseWrite.current = next;
+    else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation)) {
+      savedExpenseWrite.current = null;
+    }
+  }, [auth, editing, profile?.id, revision, trip, unsavedVersion]);
+  useEffect(() => {
+    function updateRecovery(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith("triptab:expense-edit")) setUnsavedVersion(value => value + 1);
+    }
+    window.addEventListener("storage", updateRecovery);
+    return () => window.removeEventListener("storage", updateRecovery);
+  }, []);
+  const savedExpenseRecoveries = useMemo(() => {
+    void unsavedVersion;
+    if (auth || editing || !profile?.id || profile.id !== draftLedgerAccount.current || !trip) return [];
+    const storage = safeStorage();
+    if (!savedExpenseDraftSessionIsCurrent(storage, savedExpenseDraftSession.current, profile.id)) return [];
+    return savedExpenseEdits(storage, profile.id, trip.id).flatMap(draft => {
+      const expense = trip.expenses.find(value => value.id === draft.expenseId);
+      return expense && supportsSavedExpenseEdit(expense) && !trip.drafts.some(value => value.expenseId === expense.id)
+        && savedExpenseStillNeedsRecovery(draft, expense) ? [{ draft, expense }] : [];
+    });
+  }, [auth, editing, profile?.id, trip, unsavedVersion]);
   // Saved balances do not depend on form keystrokes or which panel is open.
   const { balance, due, spent, calculationError } = useMemo(() => {
     let balance: number[] = [], due: ReturnType<typeof settlements> = [], spent = 0, calculationError = "";
@@ -1977,7 +2101,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }, [editorIdentity]);
   const editorDirty = useMemo(() => {
     if (!editing) return false;
-    if (captureNotes.trim()) return true;
+    if (captureNotes.trim() || resumedExpense.current?.expenseId === editing.id) return true;
     const snapshot = editorSnapshot.current, value = editorWorkValue(editing);
     if (!snapshot || snapshot.key !== editorIdentity || snapshot.value === value) return false;
     const stored = trip?.drafts.find(draft => draft.id === editing.draftId);
@@ -2947,6 +3071,11 @@ export default function Home({ children }: { children: ReactNode }) {
             <button type="button" className="quiet" onClick={() => { const stored = unsavedEntry.entry; newExpense(undefined, trip); setEditing({ ...stored }); }}>{uiText("Resume")}</button>
             <button type="button" className="quiet" onClick={() => { clearUnsavedEntry(safeStorage(), profile?.id, trip.id); setUnsavedVersion(value => value + 1); }}>{uiText("Discard")}</button>
           </p>}
+          {savedExpenseRecoveries.map(({ draft, expense }) => <p key={expense.id} className="saved-banner unsaved-entry saved-expense-recovery" role="status">
+            <span>{uiText("Unsaved edits to “{value0}” from {value1}.", { value0: expense.title, value1: formatClockTime(new Date(draft.savedAt)) })}</span>
+            <button type="button" className="quiet" disabled={loading || offline} onClick={() => void resumeSavedExpense(draft)}>{uiText("Resume")}</button>
+            <button type="button" className="quiet" onClick={() => { const storage = safeStorage(); if (savedExpenseDraftSessionIsCurrent(storage, savedExpenseDraftSession.current, draft.accountId)) clearSavedExpenseEditIfCurrent(storage, draft); setUnsavedVersion(value => value + 1); }}>{uiText("Discard")}</button>
+          </p>)}
           {undoNotice && undoNotice.tripId === trip?.id && undoNotice.accountId === profile?.id && !editing && undoBanner(undoNotice)}
           {deletedBill && deletedBill.accountId === profile?.id && <p className="saved-banner" role="status">
             <span>{uiText("Deleted the bill “{value0}”. You can restore it for 30 days from Archived holidays.", { value0: deletedBill.name })}</span>
@@ -3706,6 +3835,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   {uiText(error)}
                 </div>
               )}
+              {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
               {editorConflict && <section id={EXPENSE_TARGETS.conflict} className="conflict-review" role="region" aria-labelledby="expense-conflict-title">
                 <h3 id="expense-conflict-title">{uiText("Expense changed")}</h3>
                 <p>{uiText("Another traveller changed this expense while you were editing. Compare the saved details with your edits before continuing.")}</p>
@@ -3744,8 +3874,8 @@ export default function Home({ children }: { children: ReactNode }) {
                   {!!pendingMerge.applied.length && <p className="footnote">{uiText("Their other changes will be kept: ")}{pendingMerge.applied.map(change => uiText(change.label)).join(", ")}</p>}
                 </fieldset>}
                 <div className="conflict-actions">
-                  <button type="button" className="quiet" onClick={() => { if (editorConflict.latest) openExpense(editorConflict.latest, false); else { closeReceiptEditor(); void discardNewBill(); } setError(""); }}>{editorConflict.latest ? uiText("Keep their version") : uiText("Discard my edits")}</button>
-                  <button type="button" className="primary" disabled={!!pendingMerge && pendingMerge.unresolved > 0} onClick={() => keepExpenseEdits(mergeChoices)}>{editorConflict.latest ? uiText("Merge my changes") : uiText("Save as a new expense")}</button>
+                  <button type="button" className="quiet" onClick={() => { if (editorConflict.latest) { closeReceiptEditor('discard'); openExpense(editorConflict.latest, false); } else { closeReceiptEditor('discard'); void discardNewBill(); } setError(""); }}>{editorConflict.latest ? uiText("Keep their version") : uiText("Discard my edits")}</button>
+                  {(editorConflict.latest || !resumedExpense.current) && <button type="button" className="primary" disabled={!!pendingMerge && pendingMerge.unresolved > 0} onClick={() => keepExpenseEdits(mergeChoices)}>{editorConflict.latest ? uiText("Merge my changes") : uiText("Save as a new expense")}</button>}
                 </div>
                 <p className="footnote">{uiText("Review your split and press Save expense to commit your choice.")}</p>
               </section>}
