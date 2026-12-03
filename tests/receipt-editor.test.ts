@@ -15,7 +15,7 @@ import { acknowledgeReceiptDifference, acknowledgeReceiptReview, RECEIPT_DIFFERE
 import { expenseSaveBlockers, visibleExpenseBlockers } from '../lib/expense-readiness';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { financialFormatHeaders, refusedFinancialFormat } from '../lib/financial-format';
-import { isBill, CURRENT_CALCULATION_RULE, stampCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, itemSplitError, ledgerSchema, receiptSplitError, total, validateLedger, type Draft, type Expense, type ReceiptMessage, type Trip } from '../lib/model';
+import { isBill, CURRENT_CALCULATION_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, itemSplitError, ledgerSchema, receiptSplitError, total, validateLedger, type Draft, type Expense, type ReceiptMessage, type Trip } from '../lib/model';
 
 // Execute the actual page handlers against a small state/persistence boundary.
 // JSX, network, clipboard and React hooks are excluded; receipt transitions and
@@ -54,10 +54,11 @@ const controllerSource = `return function createController(initial, boundary) {
   const receiptAIStatusRequest={current:0},receiptAIStatusInFlight={current:null};
   const updates = [], editorBaseline = {current:null};
   const latestSnapshot = {current:{data:{trips:[trip]},revision:0}};
-  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,stampCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,expenseSchema,acknowledgeReceiptReview,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor} = boundary;
+  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,stampCalculationRules,prepareCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,expenseSchema,acknowledgeReceiptReview,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor} = boundary;
   const uid = boundary.uid, today = () => '2026-10-04', localTime = () => '12:00';
   const money = (amount, currency) => currency+' '+amount/100;
   const previewTotal = entry => total(entry);
+  const prepareTripEntry = (entry, trip) => prepareCalculationRules(entry,trip.members,trip.currency,{previous:trip.expenses.find(value=>value.id===entry.id) ?? trip.drafts.find(value=>value.id===entry.id)});
   const confirm = async () => true;
   const load = async () => ({data:{trips:[trip]},revision:updates.length});
   const setPaymentEditor = () => {};
@@ -121,7 +122,7 @@ type Controller = {
   openExpense(expense: Expense, resumeDraft?: boolean): void; openDraft(draft: Draft): void; newExpense(): void; keepExpenseEdits(choices?: Record<string, 'mine' | 'theirs'>): boolean; editorIsCurrent(): boolean; conflictState: { latest: Expense | null } | null; mergeNotice: string[] | null;
   editorIsCurrent(): boolean; resetReceiptReview(): void;
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
-  submitExpense(event: { preventDefault(): void }): Promise<void>;
+  submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
   reviewProcessedReceipt():void;
   closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
   upload(file:File,options?:{notes:string;location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}}):Promise<void>;deferLayout():void;view:string;help:boolean;
@@ -137,7 +138,7 @@ type Controller = {
   restoring(): void; restoration: unknown;
 };
 const createController = new Function(compiled)() as (initial: Trip, boundary: object) => Controller;
-const controller = (trip: Trip) => createController(trip, { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, stampCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError });
+const controller = (trip: Trip) => createController(trip, { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError });
 const stamp = '2026-10-04T12:00:00Z';
 const question: ReceiptMessage = { id: 'question', role: 'user', text: 'Check the replacement image', createdAt: stamp };
 const reply: ReceiptMessage = { id: 'reply', role: 'assistant', replyTo: question.id, text: 'Reviewed replacement image', createdAt: stamp };
@@ -152,6 +153,16 @@ function fixture(draft = pending()): Trip {
   return { id:'trip',name:'Holiday',currency:'GBP',members:[{id:'a',name:'Alice',userId:'owner'},{id:'b',name:'Bob'}],expenses:[structuredClone(posted)],drafts:[draft,{id:'unrelated',title:'Separate receipt',currency:'GBP',payer:'a',items:[],tax:0,tip:0,discount:0,status:'waiting'}],payments:[] };
 }
 const submit = (editor: Controller) => editor.submitExpense({ preventDefault() {} });
+
+test('posting does not persist the receipt while its inline adjustment is pending', async () => {
+  const initial = fixture();
+  const editor = controller(initial);
+  editor.openExpense(initial.expenses[0]);
+  await editor.submitExpense({ preventDefault() {} }, "discount");
+  assert.equal(editor.updates.length, 0);
+  assert.equal(editor.editing?.id, posted.id);
+  assert.deepEqual(editor.trip.expenses, initial.expenses);
+});
 
 test('opening a posted expense reopens all saved replacement-draft edits and keeps the posted conflict baseline', async () => {
   const initial = fixture(); const editor = controller(initial); editor.openExpense(initial.expenses[0]);

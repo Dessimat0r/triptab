@@ -106,6 +106,7 @@ async function opensHelp(page: Page, connected: boolean) {
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Copy receipt-reading prompt', exact: true })).toBeVisible();
   await expect(dialog).toContainText('Enable TripTab tools');
+  await expect(dialog).toContainText('Manual entry always works.');
 }
 
 for (const viewport of [

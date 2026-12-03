@@ -21,6 +21,38 @@
 .interface-language select { min-height: 44px; width: 100%; }
 .interface-language small { display: block; margin-top: 6px; }
 
-.holiday-actions {display:flex;align-items:center;gap:4px;margin-top:10px;}
-.holiday-actions .newtrip {flex:1;margin-top:0;min-width:0;}
-.holiday-actions .iconbutton {flex-shrink:0;}
+.holiday-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+.holiday-actions .newtrip {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 0;
+  padding: var(--space-2);
+  text-align: start;
+}
+.holiday-actions .newtrip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Keep this entry point compact: the full instructions are in its dialog. */
+.sidebar .account-note {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: var(--space-2);
+}
+.sidebar .account-note > svg { margin: 0; }
+.sidebar .account-note .textbutton {
+  grid-column: 2;
+  justify-self: start;
+  min-height: 44px;
+}

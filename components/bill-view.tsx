@@ -11,7 +11,7 @@ const subscribeCapabilities = () => () => {};
 
 export default function BillView({ trip, receipts, payments, calculationError, due, busy, onStatement, onPayment, onArchive, onPhotoChange }: {
   trip: Trip; receipts: ReactNode; payments: ReactNode; calculationError: string; due: { from: string; to: string; amount: number }[]; busy: boolean;
-  onStatement: (memberId: string) => void; onPayment: (suggestion?: { from: string; to: string; amount: number }) => void; onArchive: () => Promise<void>;
+  onStatement: (memberId: string) => void; onPayment: (suggestion: { from: string; to: string; amount: number } | undefined, opener: HTMLButtonElement) => void; onArchive: () => Promise<void>;
   onPhotoChange: (file: File | null) => Promise<boolean>;
 }) {
   const previews = useMemo(() => trip.members.map(member => travellerFinancialPreview(trip, member.id)), [trip]);
@@ -64,8 +64,8 @@ export default function BillView({ trip, receipts, payments, calculationError, d
           {!!(preview.paymentsSent || preview.paymentsReceived) && <small>{uiText('Payments sent {value0} · received {value1}', { value0: money(preview.paymentsSent, trip.currency), value1: money(preview.paymentsReceived, trip.currency) })}</small>}
         </button>;
       })}</div>}
-      {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || trip.members.length < 2} onClick={() => onPayment()}>{uiText('Record payment')}</button></div><div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
-        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy} onClick={() => onPayment(transfer)}>{uiText('Mark paid')}</button>
+      {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || trip.members.length < 2} onClick={event => onPayment(undefined, event.currentTarget)}>{uiText('Record payment')}</button></div><div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
+        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy} onClick={event => onPayment(transfer, event.currentTarget)}>{uiText('Mark paid')}</button>
         <SettlementPayActions payee={trip.members.find(member => member.id === transfer.to)!} amount={transfer.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />
       </div>) : !trip.expenses.length && !trip.payments.length ? <div className="empty"><h3>{uiText('Add a receipt to see who owes what.')}</h3></div> : <div className="empty"><h3>{uiText('Everyone’s settled')}</h3>{trip.expenses.length > 0 && <button type="button" className="quiet" disabled={busy || trip.drafts.length > 0} onClick={() => void onArchive()}>{uiText('Archive bill')}</button>}</div>}</div></>}
       {!failed && trip.expenses.length > 0 && <div className="bill-share-actions"><button type="button" className="quiet" onClick={() => void share(true)}>{uiText('Copy summary')}</button>{canShare && <button type="button" className="quiet" onClick={() => void share(false)}>{uiText('Share')}</button>}</div>}
