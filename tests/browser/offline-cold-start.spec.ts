@@ -1,0 +1,195 @@
+import { createServer, request as forwardRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import { expect, test } from '@playwright/test';
+import type { Expense, Trip } from '../../lib/model';
+
+// Unlike the warm-tab specs, this exercises the real installed worker against
+// the built static-assets router, then opens a fresh tab in the same context.
+test.use({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 } });
+
+const accountId = 'offline-test-owner';
+const title = 'Synthetic offline tickets';
+const trip: Trip = {
+  id: 'offline-test-trip', ownerId: accountId, name: 'Offline test holiday', currency: 'GBP',
+  members: [
+    { id: 'alice', name: 'Alice', userId: accountId },
+    { id: 'bob', name: 'Bob' },
+  ],
+  expenses: [], drafts: [], payments: [],
+};
+const offlineAssets = [
+  '/offline',
+  '/offline-store.js',
+  '/offline-language.js',
+  '/offline-capture.js',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/maskable-192.png',
+  '/icons/maskable-512.png',
+  '/icons/apple-touch-icon.png',
+].sort();
+
+function syntheticApi() {
+  const current: Trip = structuredClone(trip);
+  const posts: { accountId: string; tripId: string; expense: Expense }[] = [];
+  const ledgerWrites: string[] = [];
+  let revision = 1;
+  async function respond(req: IncomingMessage, res: ServerResponse, path: string) {
+    let json: unknown = { events: [], notifications: [], items: [] };
+    if (path === '/api/offline-expenses' && req.method === 'POST') {
+      const parts: Buffer[] = [];
+      for await (const chunk of req) parts.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(parts).toString()) as typeof posts[number];
+      posts.push(body);
+      current.expenses.push(body.expense);
+      revision++;
+      json = { saved: true };
+    } else if (path === '/api/ledger') {
+      if (req.method !== 'GET') ledgerWrites.push(req.method ?? '');
+      json = { data: { trips: [current] }, revision };
+    } else if (path === '/api/profile') {
+      json = { id: accountId, displayName: 'Alice', email: 'alice@example.invalid',
+        authMethod: 'password', hasPassword: true, emailVerified: true, uiLanguage: 'en' };
+    } else if (path === '/api/invite') {
+      json = { invitations: [], hasMore: false };
+    } else if (path === '/api/trip-language') {
+      json = { accountId, tripId: trip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } };
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
+      ...(path === '/api/ledger' ? { 'X-TripTab-Account': accountId } : {}) });
+    res.end(JSON.stringify(json));
+  }
+  return { posts, ledgerWrites, respond };
+}
+
+async function disconnectablePreview(baseURL: string) {
+  const upstream = new URL(baseURL);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
+    throw Error('Cold-offline tests can only proxy the local preview.');
+  let reachable = true;
+  const api = syntheticApi();
+  const server = createServer((incoming, response) => {
+    // Cut the transport, rather than emulating browser offline mode. In
+    // WebKit that mode can reject a fresh navigation before its worker runs.
+    if (!reachable) { incoming.socket.destroy(); return; }
+    const pathname = new URL(incoming.url ?? '/', upstream).pathname;
+    // An installed WebKit worker can make network requests that page routing
+    // cannot intercept. Serve synthetic private endpoints at the test origin.
+    if (pathname.startsWith('/api/')) {
+      void api.respond(incoming, response, pathname).catch(() => response.destroy());
+      return;
+    }
+    const forwarded = forwardRequest(upstream, {
+      method: incoming.method,
+      path: incoming.url,
+      headers: { ...incoming.headers, host: upstream.host },
+    }, upstreamResponse => {
+      const headers = { ...upstreamResponse.headers };
+      if (headers.location) {
+        const destination = new URL(headers.location, upstream);
+        if (destination.origin === upstream.origin)
+          headers.location = destination.pathname + destination.search + destination.hash;
+      }
+      response.writeHead(upstreamResponse.statusCode ?? 502, headers);
+      upstreamResponse.pipe(response);
+    });
+    forwarded.on('error', () => response.destroy());
+    response.on('close', () => forwarded.destroy());
+    incoming.pipe(forwarded);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Local preview proxy failed to bind.');
+  return {
+    posts: api.posts,
+    ledgerWrites: api.ledgerWrites,
+    url: (pathname: string) => `http://127.0.0.1:${address.port}${pathname}`,
+    setReachable(value: boolean) { reachable = value; },
+    async close() {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    },
+  };
+}
+
+test('an installed worker cold-opens capture offline and replays one expense without caching private requests', async ({ page, context, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    const { posts, ledgerWrites } = preview;
+
+    await page.goto(preview.url('/travellers'), { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Enable on this device' }).click();
+    const captureLink = page.getByRole('link', { name: 'Open capture form' });
+    await expect(captureLink).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await expect.poll(() => page.evaluate(async () => {
+      const keys = await caches.keys();
+      return keys.some(key => key.startsWith('triptab-public-'));
+    })).toBe(true);
+
+    // Initial app is no longer open; an existing tab or loaded JS cannot hide a
+    // cold navigation failure. Keep only the installed worker and local settings.
+    await page.close();
+    const cold = await context.newPage();
+    preview.setReachable(false);
+    await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
+    await expect(cold.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
+    await expect(cold.locator('#offline-expense')).toBeVisible();
+    // Reload the fallback too: a second fresh navigation must not depend on the
+    // HTTP cache, app bundle or a browser being online a moment ago.
+    await cold.reload({ waitUntil: 'domcontentloaded' });
+    await expect(cold.locator('#offline-expense')).toBeVisible();
+
+    const cached = await cold.evaluate(async () => {
+      const keys = await caches.keys();
+      const workerKeys = keys.filter(key => key.startsWith('triptab-public-'));
+      return {
+        exactAllowlist: (await Promise.all(workerKeys.map(async key =>
+          (await (await caches.open(key)).keys()).map(req => new URL(req.url).pathname),
+        ))).flat().sort(),
+        redirected: (await caches.match('/offline'))?.redirected,
+        anyPrivate: (await Promise.all(['/expenses', '/api/ledger', '/api/profile', '/api/receipt?id=private'].map(path => caches.match(path)))).some(Boolean),
+      };
+    });
+    expect(cached).toEqual({ exactAllowlist: offlineAssets, redirected: false, anyPrivate: false });
+    expect(await cold.evaluate(async () => {
+      try { await fetch('/api/ledger', { cache: 'no-store' }); return false; }
+      catch { return true; }
+    })).toBe(true);
+
+    await cold.locator('#capture-title').fill(title);
+    await cold.locator('#capture-amount').fill('8.50');
+    await cold.getByRole('button', { name: 'Save on this device' }).click();
+    await expect(cold.locator('#capture-status')).toContainText('Saved on this device');
+    const countQueued = () => cold.evaluate(() => new Promise<number>((resolve, reject) => {
+      const open = indexedDB.open('triptab-capture-v1', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const count = db.transaction('queue').objectStore('queue').count();
+        count.onerror = () => { db.close(); reject(count.error); };
+        count.onsuccess = () => { db.close(); resolve(count.result); };
+      };
+    }));
+    expect(await countQueued()).toBe(1);
+    expect(posts).toEqual([]);
+
+    preview.setReachable(true);
+    await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
+    await expect(cold.getByText(title, { exact: true })).toBeVisible();
+    await expect.poll(countQueued).toBe(0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ accountId, tripId: trip.id,
+      expense: { title, currency: 'GBP', items: [{ amount: 850 }] } });
+
+    await cold.reload({ waitUntil: 'domcontentloaded' });
+    await expect(cold.getByText(title, { exact: true })).toHaveCount(1);
+    await expect.poll(countQueued).toBe(0);
+    expect(posts).toHaveLength(1);
+    expect(ledgerWrites).toEqual([]);
+  } finally {
+    await preview.close();
+  }
+});

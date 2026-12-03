@@ -287,7 +287,7 @@ export default function OfflineCapture({
         {enabled ? uiText('Disable on this device') : uiText('Enable on this device')}
       </button>
       {enabled && (
-        <a className="quiet" href="/offline.html">
+        <a className="quiet" href="/offline">
           {uiText('Open capture form')}
         </a>
       )}
