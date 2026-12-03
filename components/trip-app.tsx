@@ -109,12 +109,13 @@ import {
   travellerFinancialPreview,
   isBill,
   balances,
+  currencyQuantum,
   settlements,
   total,
   expenseTotal,
   expenseShares,
   CURRENT_CALCULATION_RULE,
-  stampCalculationRules,
+  prepareCalculationRules,
   defaultParticipants,
   itemSchema,
   draftItemSchema,
@@ -141,20 +142,26 @@ const expenseDate = formatCalendarDate;
 function safeStorage(): Storage | undefined {
   try { return typeof window !== "undefined" ? window.localStorage : undefined; } catch { return undefined; }
 }
-/** Saved entries keep their own rule; an open editor previews what saving will stamp. */
+function previousTripEntry(trip: Trip, id: string) {
+  return trip.expenses.find(value => value.id === id) ?? trip.drafts.find(value => value.id === id);
+}
+function prepareTripEntry<T extends Expense | Draft>(entry: T, trip: Trip) {
+  return prepareCalculationRules(entry, trip.members, trip.currency, { previous: previousTripEntry(trip, entry.id) });
+}
+/** Saved entries keep their own rule; editor edits preview the rule Sync actually applies. */
 function previewShares(e: ReceiptEditor, t: Trip, saved = false) {
   const parsed = expenseSchema.safeParse(e);
-  try { return parsed.success && total(parsed.data) > 0 ? expenseShares(saved ? parsed.data : stampCalculationRules(parsed.data, t.members), t.members, t.currency) : null; }
+  try { return parsed.success && total(parsed.data) > 0 ? expenseShares(saved ? parsed.data : prepareTripEntry(parsed.data, t), t.members, t.currency) : null; }
   catch { return null; }
 }
-function previewTotal(e: ReceiptEditor, t: Trip) {
+function previewTotal(e: ReceiptEditor, t: Trip, saved = true) {
   const parsed = expenseSchema.safeParse(e);
-  try { return parsed.success ? expenseTotal(parsed.data, t.currency) : null; }
+  try { return parsed.success ? expenseTotal(saved ? parsed.data : prepareTripEntry(parsed.data, t), t.currency) : null; }
   catch { return null; }
 }
 /** The settlement-currency total of the amounts entered so far, whoever shares them. */
 function conversionPreview(e: ReceiptEditor, t: Trip): { amount: number } | { unavailable: "incomplete" | "range" } {
-  try { return { amount: expenseTotal(e as Draft, t.currency) }; }
+  try { return { amount: expenseTotal(prepareTripEntry({ ...e, status: "review" as const }, t), t.currency) }; }
   catch (cause) { return { unavailable: cause instanceof Error && /out of range/i.test(cause.message) ? "range" : "incomplete" }; }
 }
 /** Rates are stored exactly; six significant figures are plenty to read. */
@@ -1734,7 +1741,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const awaitingReply = !!latestDraft && hasPendingReceiptQuestions(expense.conversation);
     // A retained draft locks the bill's currency, so adoption waits for a save that consumes it.
     const adopted = firstBillExpense(trip, expense, awaitingReply ? null : billDefaults.current);
-    expense = adopted.expense;
+    expense = prepareTripEntry(adopted.expense, adopted.trip);
     expense.languageViewId = editing.languageViewId || editing.expenseId || editing.id;
     if (!exists && expense.id === draftId && awaitingReply) expense.id = uid();
     const retainedDraft: Draft | null = awaitingReply && latestDraft ? {
@@ -1858,6 +1865,9 @@ export default function Home({ children }: { children: ReactNode }) {
     let updatedSuggestion;
     try { updatedSuggestion = suggestion && settlements(current).find(value => value.from === suggestion.from && value.to === suggestion.to); }
     catch { setError("Review the flagged receipts before recording a suggested payment."); return; }
+    if (updatedSuggestion && updatedSuggestion.amount % currencyQuantum(current.currency)) {
+      setError("This historical balance includes a fraction of a whole currency unit and cannot be recorded as suggested."); return;
+    }
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
@@ -2141,7 +2151,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const billEditorTrip = useMemo(() => billEditorAdopts && trip && editing?.currency ? { ...trip, currency: editing.currency } : trip, [billEditorAdopts, trip, editing?.currency]);
   const billEditorExpense = useMemo(() => billEditorAdopts && editing ? { ...editing, fx: undefined, bankAmount: undefined } : editing, [billEditorAdopts, editing]);
   const editorShares = useMemo(() => billEditorExpense && billEditorTrip ? previewShares(billEditorExpense, billEditorTrip) : null, [billEditorExpense, billEditorTrip]);
-  const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip) : null, [billEditorExpense, billEditorTrip]);
+  const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip, false) : null, [billEditorExpense, billEditorTrip]);
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
@@ -2531,6 +2541,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
+                      {due.some(value => value.amount % currencyQuantum(trip.currency)) && <p className="footnote" role="status">{uiText("Some historical amounts include a fraction of a whole currency unit. The exact balances are shown, but fractional transfers cannot be recorded. Review the original expenses before settling those amounts.")}</p>}
                       <div className="panel">
                         {calculationError ? <p className="error">{uiText("Review the flagged receipts before using settlement suggestions.")}</p> : due.length ? (
                           <PagedList {...page("settlements", 10)} noun={uiText("suggested transfers")} items={due} itemKey={d => `${d.from}:${d.to}`} renderItem={(d, i) => (
@@ -2542,12 +2553,12 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving}
+                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{uiText(" Record paid")}</button>
-                              <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />
-                              {payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />}
+                              {d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
+                              {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />}
                             </div>
                           )} />
                         ) : (
@@ -3679,7 +3690,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
                       {!adjustmentsShown && <button type="button" className="quiet" onClick={() => setAdjustmentsFor(editing.id)}><Plus size={16} aria-hidden="true" />{uiText(" Tip, tax or discount")}</button>}
                     </div>
-                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members}
+                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
                       onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={draft => {
                         setAdjustmentDraft(draft);
