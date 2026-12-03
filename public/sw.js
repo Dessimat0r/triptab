@@ -1,6 +1,7 @@
 importScripts('/offline-store.js');
-const CACHE_NAME = 'triptab-public-v8';
-const OFFLINE_URL = '/offline.html';
+const CACHE_NAME = 'triptab-public-v8-offline-navigation';
+// The static-assets router redirects /offline.html to this canonical URL.
+const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [
   OFFLINE_URL,
   '/offline-store.js',
@@ -18,7 +19,12 @@ self.addEventListener('install', (event) => {
   // after those assets are ready; open pages and their unsaved forms stay put.
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(PUBLIC_ASSETS);
+    // A followed redirect cannot be returned to a navigation request whose
+    // redirect mode is manual. Require public, direct responses for this cache.
+    await cache.addAll(PUBLIC_ASSETS.map(path => new Request(
+      new URL(path, self.location.origin),
+      { credentials: 'omit', redirect: 'error', cache: 'reload' },
+    )));
     await self.skipWaiting();
   })());
 });
@@ -62,7 +68,7 @@ self.addEventListener('fetch', (event) => {
       try {
         return await fetch(event.request, { cache: 'no-store' });
       } catch {
-        return (await caches.match(OFFLINE_URL)) || new Response(
+        return (await caches.match(OFFLINE_URL, { cacheName: CACHE_NAME })) || new Response(
           'TripTab needs an internet connection. Reconnect and try again.',
           { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
         );
@@ -74,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   // Only the offline screen and app icons are eligible for local storage.
   // Authenticated pages, APIs, and receipts always use the network.
   if (PUBLIC_ASSETS.includes(url.pathname) && !url.search) {
-    event.respondWith(caches.match(url.pathname).then((cached) => cached || fetch(event.request)));
+    event.respondWith(caches.match(url.pathname, { cacheName: CACHE_NAME }).then((cached) => cached || fetch(event.request)));
   }
 });
 

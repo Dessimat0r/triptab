@@ -287,7 +287,8 @@ export default function OfflineCapture({
         {enabled ? uiText('Disable on this device') : uiText('Enable on this device')}
       </button>
       {enabled && (
-        <a className="quiet" href="/offline.html">
+        // eslint-disable-next-line @next/next/no-html-link-for-pages -- The static offline shell must use a full service-worker navigation, not Next routing.
+        <a className="quiet" href="/offline">
           {uiText('Open capture form')}
         </a>
       )}
