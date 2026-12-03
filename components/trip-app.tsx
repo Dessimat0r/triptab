@@ -11,7 +11,7 @@ import { canonicalJson, sha256Hex } from "@/lib/data-utils";
 import { TripTabLink as Link } from "@/components/trip-routing";
 import { TripTabRouteProvider, TripTabNavigation, useTripTabNavigation, useTripTabEntryQuery } from "@/components/trip-routing";
 import type { TripSection } from "@/lib/trip-routes";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type FocusEvent } from "react";
 import PagedList, { useListPaging } from "@/components/paged-list";
 import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
@@ -82,6 +82,7 @@ import type { ActivityEvent } from "@/lib/store";
 import {
   Camera,
   Plus,
+  Ellipsis,
   Minus,
   Pencil,
   Plane,
@@ -258,6 +259,21 @@ function hasPendingReceiptQuestions(messages?: ReceiptMessage[]) {
   return !!messages?.some(message => message.role === "user" && !answered.has(message.id));
 }
 type ReceiptAIState = { accountId: string; configured: boolean; connected: boolean; provider: "api" | "siwc"; eligible: boolean; manageable: boolean; siwcAvailable: boolean; reason?: string; managementReason?: string };
+// The modal trap deliberately focuses with preventScroll. Reveal clipped
+// controls in this drawer only, leaving the document and other modals alone.
+function revealSidebarFocus({ currentTarget: drawer, target }: FocusEvent<HTMLElement>) {
+  if (!(target instanceof HTMLElement) || target === drawer || !drawer.contains(target)) return;
+  const bounds = target.getBoundingClientRect();
+  const viewportTop = drawer.getBoundingClientRect().top + drawer.clientTop;
+  const viewportBottom = viewportTop + drawer.clientHeight;
+  // Leave room for the focus outline when scrolling.
+  const inset = 6;
+  if (bounds.top < viewportTop) drawer.scrollTop += bounds.top - viewportTop - inset;
+  else if (bounds.bottom > viewportBottom) {
+    drawer.scrollTop += bounds.bottom - viewportBottom + inset;
+  }
+}
+
 export default function Home({ children }: { children: ReactNode }) {
   const entryQuery = useTripTabEntryQuery();
   const [ledger, setLedger] = useState<Ledger>({ trips: [] }),
@@ -2834,6 +2850,7 @@ export default function Home({ children }: { children: ReactNode }) {
         aria-modal={menu && narrow ? true : undefined}
         aria-label={uiText("Holidays")}
         inert={narrow && !menu}
+        onFocusCapture={menu && narrow ? revealSidebarFocus : undefined}
         id="holiday-sidebar"
         className={"sidebar " + (menu ? "visible" : "")}
       >
@@ -2875,10 +2892,22 @@ export default function Home({ children }: { children: ReactNode }) {
             <RowActionsMenu label={uiText("Actions for {value0}", { value0: t.name })} disabled={loading || saving || drawerBusy} actions={drawerActions(t)} /></div></SwipeRow>;
         })}</div>{!allBills && ledger.trips.filter(isBill).length > 5 && <button type="button" className="textbutton" onClick={() => setAllBills(true)}>{uiText("Show all bills")}</button>}</>}
         {drawerError && <p className="error" role="alert">{uiText(drawerError)}</p>}
-        <div className="holiday-actions"><button className="newtrip" onClick={()=>{setCreate(true);setMenu(false);}} disabled={loading||auth||saving}><Plus size={17}/>{uiText("New holiday")}</button>
-          <button className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}><Receipt size={17}/>{uiText("Split a bill")}</button>
-          {!auth && ledger.trips.length > 0 && <button className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}><Users size={17}/>{uiText("Activity and people")}</button>}
-          <button className="iconbutton" aria-label={uiText("More holiday options")} onClick={()=>{setHolidayToolsOpen(true);setMenu(false);}}>•••</button></div>
+        <div className="holiday-actions">
+          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving}>
+            <Plus size={17} aria-hidden="true" /><span>{uiText("New holiday")}</span>
+          </button>
+          <button type="button" className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}>
+            <Receipt size={17} aria-hidden="true" /><span>{uiText("Split a bill")}</span>
+          </button>
+          {!auth && ledger.trips.length > 0 && (
+            <button type="button" className="newtrip" disabled={loading} onClick={() => { setPersonalView(true); setMenu(false); }}>
+              <Users size={17} aria-hidden="true" /><span>{uiText("Activity and people")}</span>
+            </button>
+          )}
+          <button type="button" className="newtrip" onClick={() => { setHolidayToolsOpen(true); setMenu(false); }}>
+            <Ellipsis size={17} aria-hidden="true" /><span>{uiText("More holiday options")}</span>
+          </button>
+        </div>
         <div className="side-bottom">
           {chatgptConnected ? (
             <div className="assistant-status">
@@ -2891,7 +2920,6 @@ export default function Home({ children }: { children: ReactNode }) {
             <div className="account-note">
               <Sparkles size={19} />
               <strong>{uiText("Your assistant, optionally.")}</strong>
-              <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
               <button className="textbutton" onClick={() => setHelp(true)}>{uiText("How to connect ")}<CircleHelp size={15} />
               </button>
             </div>
@@ -3267,6 +3295,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <X />
               </button>
             </div>
+            <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
             <ol className="steps">
               <li>
                 <strong>{uiText("Enable TripTab tools for optional external assistance")}</strong>
