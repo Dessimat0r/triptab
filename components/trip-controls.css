@@ -41,3 +41,18 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Keep this entry point compact: the full instructions are in its dialog. */
+.sidebar .account-note {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: var(--space-2);
+}
+.sidebar .account-note > svg { margin: 0; }
+.sidebar .account-note .textbutton {
+  grid-column: 2;
+  justify-self: start;
+  min-height: 44px;
+}

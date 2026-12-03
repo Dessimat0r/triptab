@@ -2916,7 +2916,6 @@ export default function Home({ children }: { children: ReactNode }) {
             <div className="account-note">
               <Sparkles size={19} />
               <strong>{uiText("Your assistant, optionally.")}</strong>
-              <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
               <button className="textbutton" onClick={() => setHelp(true)}>{uiText("How to connect ")}<CircleHelp size={15} />
               </button>
             </div>
@@ -3287,6 +3286,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <X />
               </button>
             </div>
+            <p>{uiText("Link your ChatGPT identity in Your account. External ChatGPT or Codex receipt assistance also requires the TripTab tools to be enabled in that conversation. Manual entry always works.")}</p>
             <ol className="steps">
               <li>
                 <strong>{uiText("Enable TripTab tools for optional external assistance")}</strong>
