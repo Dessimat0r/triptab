@@ -7,7 +7,7 @@ import { focusExpenseTarget } from "@/components/expense-quick-review";
 import { CURRENCIES } from "@/lib/model";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
-import { acknowledgeReceiptDifference, canConfirmReceiptWarning, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
+import { acknowledgeReceiptDifference, canConfirmReceiptWarning, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
 import { formatMoney } from "@/lib/money-format";
 
 export function receiptMoney(amount: number, currency: string | null | undefined) {
@@ -59,6 +59,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
   const scan = useMemo(() => entry.receiptScan && reconcileReceiptScan(entry), [entry]);
   if (!entry.receiptId && !entry.receiptScan) return null;
   const calculated = receiptEditorTotal(entry);
+  const separateTip = scan && calculated !== null ? receiptAmountBreakdown(entry).separateTip : 0;
   const unknown = entry.items.filter(item => item.amount === null).length;
   // A printed-total difference is explained and resolved once, under Check & save.
   const warnings = scan?.warnings.filter(warning => !warning.resolved && warning.code !== "unassigned-item" && !isDifference(warning.code) && !canConfirmReceiptWarning(entry, warning)) || [];
@@ -68,7 +69,11 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
       {!scan && <p>{uiText("Your photo is stored. Uploading a photo or copying a prompt does not mean its items have been read.")}</p>}
       <dl className="receipt-scan-totals">
         <div><dt>{uiText("Printed receipt total")}</dt><dd>{scan?.printedTotal === null || scan?.printedTotal === undefined ? uiText("Not verified") : receiptMoney(scan.printedTotal, scan.printedCurrency || entry.currency)}</dd></div>
-        <div><dt>{uiText("Itemised total")}</dt><dd>{!entry.items.length ? uiText("Not processed") : calculated === null ? uiText("Incomplete prices") : receiptMoney(calculated, entry.currency)}</dd></div>
+        <div><dt>{uiText("Itemised total")}</dt><dd>{!entry.items.length ? uiText("Not processed") : calculated === null ? uiText("Incomplete prices") : receiptMoney(calculated - separateTip, entry.currency)}</dd></div>
+        {separateTip > 0 && calculated !== null && <>
+          <div><dt>{uiText("Tip added separately")}</dt><dd>{receiptMoney(separateTip, entry.currency)}</dd></div>
+          <div><dt>{uiText("Expense total including tip")}</dt><dd>{receiptMoney(calculated, entry.currency)}</dd></div>
+        </>}
         {scan?.printedSubtotal !== undefined && scan.printedSubtotal !== null && <div><dt>{uiText("Printed subtotal")}</dt><dd>{receiptMoney(scan.printedSubtotal, scan.printedCurrency || entry.currency)}</dd></div>}
       </dl>
       {(!entry.items.length || unknown > 0 || !entry.currency) && <p className="receipt-review-counts">{entry.items.length} {entry.items.length === 1 ? uiText("line") : uiText("lines")}{unknown ? uiText(" · {value0} missing {value1}", { value0: unknown, value1: unknown === 1 ? "price" : "prices" }) : ""}{!entry.currency ? uiText(" · currency needs review") : ""}</p>}
@@ -87,7 +92,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
       </details>}
     </div>;
   if (compact && scan?.status === 'matched' && calculated !== null) return <section className="receipt-scan-review receipt-scan-review--compact">
-    {photo}<details><summary><strong>{uiText('Receipt totals match exactly')}</strong><b>{receiptMoney(calculated, entry.currency)}</b></summary>{body}</details>
+    {photo}{separateTip > 0 && <p>{uiText("Tip added separately")}: {receiptMoney(separateTip, entry.currency)}</p>}<details><summary><strong>{uiText('Receipt totals match exactly')}</strong><b>{receiptMoney(calculated - separateTip, entry.currency)}</b></summary>{body}</details>
   </section>;
   return <section className="receipt-scan-review" aria-labelledby={titleId}>{photo}{body}</section>;
 }

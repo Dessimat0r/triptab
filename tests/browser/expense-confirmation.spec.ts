@@ -428,3 +428,18 @@ test('F-07: the receipt inbox without a typed name lets the merchant name it', a
 // The fourth entry point, Split a bill → (More options) Name → Scan receipt, is
 // covered in bill.spec.ts "[P4] explicit name and settlement currency survive the
 // first foreign-currency scan" (typed name kept, stored as the person's).
+
+test('a tip added after the receipt was printed saves without changing the photographed total', async ({ page }) => {
+  const state = await fixtures(page, { draft: proposal({ items: [{ id: 'coffee', name: 'Coffee', amount: 4210, members: ['gary', 'sam'] }] }) });
+  await openDraft(page);
+  await page.getByRole('button', { name: 'Tip, tax or discount', exact: true }).click();
+  await page.locator('#expense-adjustments').getByRole('textbox', { name: 'tip', exact: true }).fill('5.00');
+  await expect(page.locator('.receipt-difference')).toHaveCount(0);
+  await expect(page.getByText(/Tip added separately/).first()).toBeAttached();
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(1);
+  const saved = state.trip.expenses[0];
+  expect(saved.tip).toBe(500);
+  expect(saved.receiptScan).toMatchObject({ printedTotal: 4210, calculatedTotal: 4210, status: 'matched' });
+});

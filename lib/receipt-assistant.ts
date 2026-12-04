@@ -26,7 +26,8 @@ function calculatedReceipt(draft: Draft) {
     receiptAdjustmentNet: complete ? amounts.adjusted.receiptDelta : null,
     extraTax: draft.tax, tip: draft.tip, legacyDiscount: draft.discount,
     total: complete ? amounts.calculatedTotal : null,
-    differenceFromPrintedTotal: complete && printedTotal != null && (!printedCurrency || printedCurrency === draft.currency) ? amounts.calculatedTotal - printedTotal : null,
+    ...(amounts.separateTip ? { separateTip: amounts.separateTip, receiptTotalBeforeSeparateTip: amounts.receiptTotal } : {}),
+    differenceFromPrintedTotal: complete && printedTotal != null && (!printedCurrency || printedCurrency === draft.currency) ? amounts.receiptTotal - printedTotal : null,
     appliedAdjustments: complete ? amounts.adjusted.applied.map(({ id, amount, expected, pairCount }) => ({ id, amount, expected, pairCount })) : [],
     adjustmentErrors: amounts.adjusted.errors,
   };
