@@ -155,7 +155,17 @@ export function receiptAmountBreakdown(entry: ScannableReceipt) {
     || ![calculatedSubtotal, calculatedTotal].every(Number.isSafeInteger)) {
     throw new Error('Receipt amounts must be integer hundredths');
   }
-  return { calculatedSubtotal, calculatedTotal, adjustedItems, adjusted };
+  const scan = entry.receiptScan;
+  // A manually added gratuity can be outside the photographed bill. Treat it
+  // that way only if the rest already matches the independent printed total,
+  // and no receipt evidence says this tip was printed. The expense always
+  // includes the tip, regardless of the basis used to compare the receipt.
+  const separateTip = entry.tip > 0 && entry.fieldSources?.tip === 'user'
+    && scan?.printedTotal != null && !!entry.currency
+    && (!scan.printedCurrency || scan.printedCurrency === entry.currency)
+    && !scan.sourceLines?.some(line => line.mappedTo === 'tip')
+    && calculatedTotal - entry.tip === scan.printedTotal ? entry.tip : 0;
+  return { calculatedSubtotal, calculatedTotal, receiptTotal: calculatedTotal - separateTip, separateTip, adjustedItems, adjusted };
 }
 
 /** Reconcile integer hundredths against independently observed printed values.
@@ -221,8 +231,8 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     const resolved = scan.warnings.find(warning => warningKey(warning) === warningKey(candidate) && warning.resolved);
     add(resolved || candidate);
   }
-  // Discount and charge records (F-02) count once each against the printed total.
-  const { adjusted, calculatedSubtotal, calculatedTotal } = receiptAmountBreakdown(entry);
+  // Compare only the costs on the receipt with its printed totals.
+  const { adjusted, calculatedSubtotal, receiptTotal: calculatedTotal } = receiptAmountBreakdown(entry);
   if (!entry.currency) {
     incomplete = true;
     add({ code: 'ambiguous-currency' });

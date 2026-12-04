@@ -36,6 +36,36 @@ test('receipt scan matches independently observed subtotal and total in integer 
   assert.equal(result.printedTotal, 750);
 });
 
+test('a separately entered tip leaves receipt evidence matched and is posted and split once', () => {
+  const entry = draft({ tip: 150, fieldSources: { tip: 'user' } });
+  assert.equal(reconcileReceiptScan(entry)!.calculatedTotal, 750);
+  assert.equal(receiptScanSaveError(entry), null);
+  const trip = validateLedger({ trips: [holiday([posted(entry)])] }, { source: 'web' }).trips[0];
+  assert.equal(trip.expenses[0].receiptScan?.printedTotal, 750);
+  assert.equal(trip.expenses[0].tip, 150);
+  assert.equal(total(trip.expenses[0]), 900);
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'EUR'), [420, 480]);
+});
+
+test('printed tips still reconcile including the tip, and recorded tip evidence cannot be ignored', () => {
+  const recordedTip = [{ kind: 'adjustment', mappedTo: 'tip', amount: 150 }] satisfies NonNullable<ReceiptScan['sourceLines']>;
+  for (const fieldSources of [{ tip: 'receipt' }, { tip: 'user' }] as const) {
+    const entry = draft({ tip: 150, fieldSources, receiptScan: scan({ printedTotal: 900, sourceLines: recordedTip }) });
+    assert.equal(receiptScanSaveError(entry), null);
+    assert.equal(reconcileReceiptScan(entry)!.calculatedTotal, 900);
+    assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ sourceLines: recordedTip }) })!, /do not match/);
+  }
+  assert.match(receiptScanSaveError(draft({ tip: 150, fieldSources: { tip: 'ai' } }))!, /do not match/);
+});
+
+test('adding a tip does not waive a genuine difference or unavailable printed evidence', () => {
+  const entry = draft({ tip: 150, fieldSources: { tip: 'user' } });
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedTotal: 751 }) })!, /do not match/);
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedSubtotal: 751 }) })!, /do not match/);
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedTotal: null }) })!, /printed receipt total/);
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedCurrency: 'GBP' }) })!, /scan warnings/);
+});
+
 test('even a one-cent total mismatch cannot be forged as matched', () => {
   const entry = draft({ receiptScan: scan({ printedTotal: 751, status: 'matched', calculatedTotal: 751 }) });
   const result = reconcileReceiptScan(entry)!;
