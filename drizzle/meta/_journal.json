@@ -141,6 +141,13 @@
       "when": 1795480287315,
       "tag": "0019_receipt_offer_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797035465078,
+      "tag": "0020_receipt_upload_leases",
+      "breakpoints": true
     }
   ]
 }

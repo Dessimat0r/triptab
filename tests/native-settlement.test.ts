@@ -119,7 +119,7 @@ test('changing an adjustment label and taking ownership never resplits the poste
 
 test('financial format 3 cannot read or write a ledger saved by the newer client', () => {
   const request = (declared: string) => new Request('https://triptab.test/api/ledger', { headers: { [FINANCIAL_FORMAT_HEADER]: declared } });
-  assert.equal(FINANCIAL_FORMAT, 4);
+  assert.equal(FINANCIAL_FORMAT, 5);
   assert.equal(financialFormatRefusal(request('3'))?.status, 426);
   assert.equal(financialFormatRefusal(request(String(FINANCIAL_FORMAT))), null);
 });

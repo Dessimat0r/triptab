@@ -28,7 +28,7 @@ test('R01-E: only the exact supported format is accepted. Missing, invalid, olde
   const request = (value?: string, method = 'GET') => new Request('https://triptab.test/api/ledger', { method, ...(value === undefined ? {} : { headers: { [FINANCIAL_FORMAT_HEADER]: value } }) });
   assert.equal(financialFormatRefusal(request(String(FINANCIAL_FORMAT))), null, 'the supported format proceeds');
   assert.equal(financialFormatRefusal(request(` ${FINANCIAL_FORMAT} `)), null, 'surrounding spaces are tolerated, as before');
-  for (const value of [undefined, '', 'x', '0', '1', '2', '3', '5', '9999', '2.0', '-2']) {
+  for (const value of [undefined, '', 'x', '0', '1', '2', '3', '4', '6', '9999', '2.0', '-2']) {
     const refusal = financialFormatRefusal(request(value));
     assert.equal(refusal?.status, 426, `declaration ${JSON.stringify(value)}`);
     assert.equal(refusal?.headers.get('Cache-Control'), 'private, no-store');

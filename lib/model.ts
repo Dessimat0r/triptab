@@ -295,7 +295,7 @@ const expenseItemSchema = rawItemSchema.extend({
 // 'scoped-adjustments': as 'native-minor-units', plus separate discount and
 // charge records (F-02). Only entries that have adjustments use it, so every
 // other entry, and every earlier one, keeps its rule and result.
-const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers', 'native-settlement-v2']);
+const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers', 'native-settlement-v2', 'exact-fx-v1']);
 export type CalculationRule = z.infer<typeof calculationRuleSchema>;
 /** Rule stamped on every new or changed entry. Earlier entries keep the rule they were saved with. */
 export const CURRENT_CALCULATION_RULE: CalculationRule = 'native-minor-units';
@@ -304,6 +304,9 @@ export const SCOPED_ADJUSTMENTS_RULE: CalculationRule = 'scoped-adjustments';
 const RECEIPT_OFFERS_RULE: CalculationRule = 'receipt-offers';
 /** Whole settlement units from one exact conversion or explicit-member split. */
 export const NATIVE_SETTLEMENT_RULE: CalculationRule = 'native-settlement-v2';
+// Opt-in only: unlike prior versions, equal adjustment shares and base
+// shares do not independently lose their fractional receipt cents before FX.
+export const EXACT_FX_RULE: CalculationRule = 'exact-fx-v1';
 const ruleForAdjustments = (adjustments: Adjustment[] | undefined) => adjustments?.some(enhancedAdjustment) ? RECEIPT_OFFERS_RULE : SCOPED_ADJUSTMENTS_RULE;
 /**
  * A reader must refuse to calculate an entry whose rule it does not know: a
@@ -318,7 +321,7 @@ function assertReadableEntry(entry: { adjustmentAllocation?: unknown; adjustment
   if (entry.adjustments !== undefined && !Array.isArray(entry.adjustments)) throw new LedgerValidationError(NEWER_FORMAT_MESSAGE);
 }
 /** Rules that round on the receipt total in native minor units with rotating ties. */
-const nativeMinorRule = (rule: CalculationRule | undefined) => rule === 'native-minor-units' || rule === SCOPED_ADJUSTMENTS_RULE || rule === RECEIPT_OFFERS_RULE || rule === NATIVE_SETTLEMENT_RULE;
+const nativeMinorRule = (rule: CalculationRule | undefined) => rule === 'native-minor-units' || rule === SCOPED_ADJUSTMENTS_RULE || rule === RECEIPT_OFFERS_RULE || rule === NATIVE_SETTLEMENT_RULE || rule === EXACT_FX_RULE;
 export type { Adjustment };
 /** Weighted equal shares in force when an entry was saved (only people counting as more than one). */
 const MAX_MEMBER_WEIGHT = 20;
@@ -522,6 +525,18 @@ function financialValue(entry:Expense|Draft) {
       return financial;
     }) : undefined,items:entry.items.map(item=>({id:item.id,amount:item.amount,members:item.members,percentages:item.percentages,units:item.units?{total:item.units.total,allocations:item.units.allocations}:undefined,quantity:entry.adjustments?.some(enhancedAdjustment)?item.quantity?.total:undefined}))};
 }
+export function canReviewExactFx(entry: Expense, base: Currency) {
+  if (entry.currency === base || entry.adjustmentAllocation === EXACT_FX_RULE
+    || !nativeMinorRule(entry.adjustmentAllocation) || (entry.bankAmount === undefined && !entry.fx)) return false;
+  if (entry.adjustments?.some(value => value.memberSplit)) return true;
+  // Native whole-unit receipts before v2 sometimes rounded a decimal half
+  // down by first dividing the rate as a floating-point number.
+  if (currencyQuantum(base) === 1 || entry.bankAmount !== undefined || entry.adjustmentAllocation === NATIVE_SETTLEMENT_RULE) return false;
+  try {
+    return expenseTotal(entry, base) !== expenseTotal({ ...entry, adjustmentAllocation: EXACT_FX_RULE }, base);
+  } catch { return false; }
+}
+
 /** Apply the same saved-rule decision before writes, comparisons and editor previews. */
 export function prepareCalculationRules<Entry extends Expense | Draft>(
   entry: Entry,
@@ -532,11 +547,18 @@ export function prepareCalculationRules<Entry extends Expense | Draft>(
   const previous = options.previous;
   if (previous?.id === entry.id && sameStoredValue(financialValue(entry), financialValue(previous))) {
     if (previous.adjustmentAllocation === undefined) delete entry.adjustmentAllocation;
-    else entry.adjustmentAllocation = previous.adjustmentAllocation;
+    else if (!(entry.adjustmentAllocation === EXACT_FX_RULE && !('status' in previous) && canReviewExactFx(previous, settlementCurrency))) {
+      entry.adjustmentAllocation = previous.adjustmentAllocation;
+    }
     if (previous.memberWeights === undefined) delete entry.memberWeights;
     else entry.memberWeights = previous.memberWeights;
   } else if (!options.preserveCalculationRules) {
     stampCalculationRules(entry, members, settlementCurrency);
+    // A financial edit does not undo a reviewed choice while it still applies.
+    if (previous?.id === entry.id && previous.adjustmentAllocation === EXACT_FX_RULE
+        && entry.currency && entry.currency !== settlementCurrency && entry.adjustments?.some(value => value.memberSplit)) {
+      entry.adjustmentAllocation = EXACT_FX_RULE;
+    }
   }
   return entry;
 }
@@ -640,12 +662,30 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         if (old?.adjustments?.length && expense.adjustments === undefined) {
           throw new LedgerValidationError('This entry has discounts that this version of TripTab cannot edit. Refresh TripTab and try again.');
         }
+        if (expense.adjustmentAllocation === EXACT_FX_RULE && old?.adjustmentAllocation !== EXACT_FX_RULE
+          && !options.preserveCalculationRules) {
+          // An ordinary ledger write can opt in only for a saved expense, as
+          // the sole financial change to this trip, never a new row or draft.
+          if (!prior || !old || 'status' in old || 'status' in expense || options.source !== 'web'
+            || !canReviewExactFx(old, trip.currency) || prior.currency !== trip.currency
+            || !sameStoredValue(prior.members.map(m => m.id), trip.members.map(m => m.id))
+            || !sameStoredValue(prior.payments, trip.payments)
+            || !sameStoredValue(prior.expenses, trip.expenses.map(value => value === expense
+              ? { ...value, adjustmentAllocation: old.adjustmentAllocation } : value))) {
+            throw new LedgerValidationError('Review FX rounding on the saved expense before applying it.');
+          }
+        }
         // Descriptive changes keep the saved rule and weights, even if the
         // bundle that submitted the edit already uses a newer calculation.
         prepareCalculationRules(expense, trip.members, trip.currency, {
           previous: old, preserveCalculationRules: options.preserveCalculationRules,
         });
+        if (expense.adjustmentAllocation === EXACT_FX_RULE && (expense.currency === trip.currency
+          || !expense.currency || (!expense.adjustments?.some(value => value.memberSplit) && currencyQuantum(trip.currency) === 1))) {
+          throw new LedgerValidationError('Exact FX rounding requires an eligible foreign receipt.');
+        }
         if (expense.adjustments?.length && expense.adjustmentAllocation !== NATIVE_SETTLEMENT_RULE
+          && expense.adjustmentAllocation !== EXACT_FX_RULE
           && expense.adjustmentAllocation !== ruleForAdjustments(expense.adjustments)) {
           throw new LedgerValidationError('Discount records need the current calculation rule. Refresh TripTab and try again.');
         }
@@ -694,7 +734,8 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
       }
       expenseTotal(expense, trip.currency);
-      if (expense.adjustments?.some(adjustment => adjustment.memberSplit)) shares(expense, trip.members);
+      if (expense.adjustmentAllocation === EXACT_FX_RULE) expenseShares(expense, trip.members, trip.currency);
+      else if (expense.adjustments?.some(adjustment => adjustment.memberSplit)) shares(expense, trip.members);
     }
     for (const payment of trip.payments) {
       if (!options.preserveCalculationRules && !sameStoredValue(payment,prior?.payments.find(old=>old.id===payment.id)) && payment.amount%currencyQuantum(trip.currency)) throw new LedgerValidationError(`${trip.currency} payments must be whole currency units`);
@@ -944,7 +985,7 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
     }
   }
   const quantum = currencyQuantum(baseCurrency);
-  const exactSettlement = expense.adjustmentAllocation === NATIVE_SETTLEMENT_RULE;
+  const exactSettlement = expense.adjustmentAllocation === NATIVE_SETTLEMENT_RULE || expense.adjustmentAllocation === EXACT_FX_RULE;
   let converted = expense.bankAmount !== undefined ? expense.bankAmount
     : expense.currency === baseCurrency ? original
       : expense.fx ? convertAmount(original, expense.fx.rate, exactSettlement ? quantum : 1) : undefined;
@@ -960,15 +1001,74 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
   return converted;
 }
 
+/**
+ * The proportional base and each named adjustment share a rational denominator.
+ * Use the saved applied amount (including any printed override), not a new
+ * interpretation of the offer. Explicit exact amounts are already integers;
+ * equal amounts must be divided here, before rounding, not via explicitMembers.
+ */
+function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency) {
+  const converted = expenseTotal(entry, baseCurrency);
+  const base = netAdjusted(entry, true);
+  const original = total(base);
+  if (!entry.currency || entry.currency === baseCurrency || original < 0 || !entry.adjustments?.some(value => value.memberSplit)) {
+    throw new LedgerValidationError('Review this foreign receipt and its adjustment splits.');
+  }
+  if (base.percentages !== undefined) {
+    const error = receiptSplitError(base);
+    if (error || Object.keys(base.percentages).some(id => !members.some(m => m.id === id))) {
+      throw new LedgerValidationError(error || 'Check receipt percentage assignments');
+    }
+  }
+  const weights = base.percentages !== undefined
+    ? members.map(member => BigInt(Math.round((base.percentages![member.id] ?? 0) * 100)))
+    : receiptWeights(base, members);
+  let denominator = weights.reduce((sum, weight) => sum + weight, BigInt(0)) || BigInt(1);
+  let parts = weights.map(weight => weight * BigInt(original));
+  const { applied } = applyAdjustments(entry.items, entry.adjustments, entry.currency);
+  for (const adjustment of entry.adjustments) {
+    const split = adjustment.memberSplit;
+    if (!split) continue;
+    const amount = applied.find(value => value.id === adjustment.id)?.amount;
+    const ids = split.mode === 'equal' ? split.memberIds : Object.keys(split.amounts);
+    if (amount === undefined || !ids.length || ids.some(id => !members.some(member => member.id === id))) {
+      throw new LedgerValidationError('Check who shares this adjustment.');
+    }
+    const divisor = BigInt(split.mode === 'equal' ? ids.length : 1);
+    const factor = divisor / gcd(denominator, divisor);
+    denominator *= factor;
+    const scale = (adjustment.kind === 'discount' ? -denominator : denominator) / divisor;
+    parts = parts.map((part, index) => {
+      const id = members[index].id;
+      const share = !ids.includes(id) ? 0 : split.mode === 'equal' ? amount : split.amounts[id];
+      return part * factor + BigInt(share) * scale;
+    });
+  }
+  if (parts.some(part => part < BigInt(0)) || parts.reduce((sum, part) => sum + part, BigInt(0)) !== BigInt(total(entry)) * denominator) {
+    throw new LedgerValidationError('Check the adjustment splits. Each share must be non-negative and add up to the receipt.');
+  }
+  const quantum = currencyQuantum(baseCurrency);
+  // Rotate ties over financially involved travellers only. Appending an
+  // unrelated person must not change who receives the final settlement unit.
+  const selected = members.filter((_, index) => parts[index] > BigInt(0));
+  const ordered = [...new Set([...entry.items.flatMap(item => item.members), ...selected.map(m => m.id)])]
+    .filter(id => selected.some(member => member.id === id));
+  const ranks = rotatedTieOrder(ordered.map((_, index) => index), entry.id);
+  return allocateExact(converted / quantum, parts, members.map(member => ranks[ordered.indexOf(member.id)] ?? members.length))
+    .map(value => value * quantum);
+}
+
 export function expenseShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency): number[] {
+  if (entry.adjustmentAllocation === EXACT_FX_RULE && entry.adjustments?.some(value => value.memberSplit)) {
+    return exactFxShares(entry, members, baseCurrency);
+  }
   if (entry.adjustments?.some(adjustment => adjustment.memberSplit)) {
     const original = shares(entry, members);
     const amount = expenseTotal(entry, baseCurrency);
     const quantum = currencyQuantum(baseCurrency);
     if (entry.currency === baseCurrency && (entry.adjustmentAllocation !== NATIVE_SETTLEMENT_RULE
       || original.every(value => value % quantum === 0))) return original;
-    // The unrounded receipt shares remain the weights. This keeps foreign
-    // receipts and explicit adjustments proportional before whole-unit rounding.
+    // Preserve prior versions’ receipt-cent rounding on unchanged entries.
     return allocateExact(amount / quantum, original.map(value => BigInt(value)), receiptTieOrder(entry, members)).map(value => value * quantum);
   }
   const expense = netAdjusted(entry);

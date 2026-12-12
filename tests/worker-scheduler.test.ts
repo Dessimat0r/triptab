@@ -1,5 +1,6 @@
 import { transpileWithSharedImports } from './helpers/transpile';
 import assert from 'node:assert/strict';
+import { reserveReceipt } from '../lib/receipt-lifecycle';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
@@ -222,4 +223,22 @@ test('the Worker entry exports only handlers and its default handler object (wor
   // secureResponse is a plain function export the runtime accepts as a (never invoked) handler shape; constants are not.
   assert.deepEqual(named.filter(name => !/^[a-z]/.test(name) || /^[A-Z_]+$/.test(name)), []);
   assert(!/^export\s+const\s+[A-Z_]+\s*=/m.test(source), 'no exported constants');
+});
+
+test('quarter-hour worker releases abandoned quota and revisits a late upload without an uploader', async () => {
+  const database = await storage(), id = crypto.randomUUID();
+  const db = database.asD1(), key = 'absent-owner/' + id;
+  await reserveReceipt(db, 'absent-owner', 'quiet-holiday', id);
+  database.sqlite.exec("UPDATE receipt_upload_leases SET until='2000-01-01T00:00:00.000Z'");
+  const objects = new Set<string>();
+  const env = { DB: db, RECEIPTS: {
+    async list() { return { objects: [...objects].map(key => ({ key })), truncated: false }; },
+    async delete(keys: string[]) { for (const path of keys) objects.delete(path); },
+  } };
+  await dispatch(env);
+  assert.equal(database.sqlite.prepare('SELECT id FROM receipts WHERE id=?').get(id), undefined);
+  objects.add(key);
+  await dispatch(env);
+  assert.equal(objects.size, 0);
+  assert.equal(database.sqlite.prepare("SELECT COUNT(*) n FROM activity_events WHERE entity_id=? AND action='delete'").get(id)?.n, 1);
 });

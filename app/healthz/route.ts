@@ -14,7 +14,7 @@ export async function GET() {
       pr.deleted_at,pr.ui_language,np.scope,np.delivery,np.reminders,np.receipt_ready,nd.updates,sr.sent_at,rp.receipt_id,
       ro.operation_key,ro.status,ro.attempt_id,ro.lease_until,
       ro.request_json,ro.grant_kind,ro.grant_ref,ro.grant_expires_at,ro.provider,ro.provider_started_at,ro.auto_resumes
-      ,ofr.user_id,ofr.rule_key,ofr.data
+      ,ofr.user_id,ofr.rule_key,ofr.data,ul.receipt_id,ul.until,ur.receipt_id,ur.start_sequence
       FROM auth_credentials ac CROSS JOIN auth_email_tokens et CROSS JOIN trip_archives ta
       CROSS JOIN receipt_restore_holds rh CROSS JOIN auth_sessions os CROSS JOIN profiles pr
       CROSS JOIN notification_preferences np CROSS JOIN notification_digests nd
@@ -27,6 +27,8 @@ export async function GET() {
       CROSS JOIN receipt_history_links h INDEXED BY receipt_history_links_snapshot_idx
       CROSS JOIN trip_language_preferences lp INDEXED BY trip_language_preferences_trip_idx
       CROSS JOIN receipt_offer_rules ofr
+      CROSS JOIN receipt_upload_leases ul INDEXED BY receipt_upload_leases_due_idx
+      CROSS JOIN receipt_upload_retirements ur
       CROSS JOIN receipt_ai_settings ai CROSS JOIN chatgpt_plan_connections pc
       CROSS JOIN chatgpt_plan_transactions pt INDEXED BY chatgpt_plan_transactions_user_idx LIMIT 0`).all();
     const receiptHistoryIndexes = ['account_activity_events_id_idx', 'account_activity_events_user_sequence_idx',
@@ -41,7 +43,10 @@ export async function GET() {
     const indexes = await db().prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${receiptHistoryIndexes.map(() => '?').join(',')})`)
       .bind(...receiptHistoryIndexes).all<{ name: string }>();
     if (indexes.results.length !== receiptHistoryIndexes.length) throw Error('Missing receipt history migration');
-    const receiptLinkTriggers = ['current_receipt_links_insert', 'current_receipt_links_update', 'current_receipt_links_delete',
+    const inventory = await db().prepare('SELECT 1 FROM receipt_inventory WHERE id=1 AND cursor IS NOT NULL AND generation>=0').all();
+    if (!inventory.results.length) throw Error('Missing receipt inventory');
+    const receiptLinkTriggers = ['receipt_upload_start', 'receipt_upload_finish', 'receipt_upload_retire', 'receipt_upload_no_reuse',
+      'current_receipt_links_insert', 'current_receipt_links_update', 'current_receipt_links_delete',
       'receipt_history_links_insert', 'receipt_history_links_no_update', 'receipt_history_links_no_delete', 'receipt_history_links_no_replace',
       // F-16 (0014): per-trip revisions must be maintained for every writer.
       'trips_revision_update', 'memberships_revision_insert', 'memberships_revision_delete', 'memberships_revision_update'];
@@ -58,7 +63,7 @@ export async function GET() {
       .bind(...receiptMessageTriggers).all<{ name: string }>();
     if (messageTriggers.results.length !== receiptMessageTriggers.length) throw Error('Missing receipt message maintenance');
     const storage = bucket();
-    if (typeof storage.get !== 'function' || typeof storage.put !== 'function' || typeof storage.delete !== 'function') throw Error('Missing receipt binding');
+    if (typeof storage.get !== 'function' || typeof storage.put !== 'function' || typeof storage.delete !== 'function' || typeof storage.list !== 'function') throw Error('Missing receipt binding');
     return Response.json({ status: 'ready' }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     return Response.json({ status: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });

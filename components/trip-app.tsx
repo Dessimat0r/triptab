@@ -110,6 +110,8 @@ import {
 } from "lucide-react";
 import {
   travellerFinancialPreview,
+  canReviewExactFx,
+  EXACT_FX_RULE,
   isBill,
   balances,
   currencyQuantum,
@@ -847,11 +849,11 @@ export default function Home({ children }: { children: ReactNode }) {
     return { data: { trips: changed }, revision: token,
       tripRevisions: Object.fromEntries(changed.flatMap(value => revisions[value.id] === undefined ? [] : [[value.id, revisions[value.id]]])) };
   }
-  async function save(data: Ledger) {
+  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }) {
     setSaving(true);
     setError("");
     try {
-      let proposed = data, token = revision, base = ledger;
+      let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(ledgerSaveBody(proposed, base, token)) });
         const body = await response.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
@@ -866,6 +868,7 @@ export default function Home({ children }: { children: ReactNode }) {
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
         applySnapshot(fresh, freshResponse.headers.get("etag") || "", true);
+        if (reviewed) throw Error("The bill changed. Review FX rounding again before applying it.");
         const currentSnapshot = latestSnapshot.current;
         if (hasNewMatchingPayment(ledger, data, currentSnapshot.data)) throw Error("Another traveller just recorded a matching payment. Your details are still here; review the duplicate warning and confirm again only if a separate transfer occurred.");
         const rebased = rebaseLedger(ledger, data, currentSnapshot.data);
@@ -2020,7 +2023,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!trip || !event.before || event.tripId !== trip.id) return;
     const fresh = await load({ fresh: true });
     const current = fresh?.data.trips.find(value => value.id === trip.id);
-    if (!current) return;
+    if (!fresh || !current) return;
     if (event.entityType === "payment") {
       if (current.payments.some(value => value.id === event.entityId)) { setError("This payment is already recorded. Edit it from Balances if needed."); return; }
       setPaymentEditor({ entry: structuredClone(event.before) as Payment, tripId: current.id, key: uid(), restoredFrom: { actorName: event.actorName, createdAt: event.createdAt, adjustments: [] } });
@@ -2049,6 +2052,21 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     setRestoration({ actorName: event.actorName, createdAt: event.createdAt, adjustments });
     setCaptureNotes("");
+    if (expense.adjustmentAllocation === EXACT_FX_RULE) {
+      // Submit the unmodified history snapshot; the server verifies it against
+      // its deletion record. Opening the editor would add new provenance.
+      try {
+        const restored = { ...current, expenses: [expense, ...current.expenses] };
+        const transfers = settlements(restored).map(payment => `${name(payment.from)} pays ${name(payment.to)} ${money(payment.amount, current.currency)}`).join("; ");
+        if (!await confirm({ title: "Restore exact FX expense?", message: [expense.title, ...adjustments,
+          `After: ${transfers || "Settled"}`, "Recorded payments are not changed."].join("\n"), confirmLabel: "Restore expense" })) return;
+        if (canonicalJson(latestSnapshot.current.data.trips.find(value => value.id === current.id)) !== canonicalJson(current)) {
+          setError("The bill changed. Review the restoration again."); return;
+        }
+        await save({ trips: fresh.data.trips.map(value => value.id === current.id ? restored : value) }, fresh);
+      } catch (error) { setError(error instanceof Error ? error.message : "Review the deleted expense before restoring."); }
+      return;
+    }
     setEditing({ ...expense, adjustmentAllocation: CURRENT_CALCULATION_RULE, expenseId: undefined });
   }
   // D05: who added the saved expense being edited, from the trip's history.
@@ -2470,6 +2488,43 @@ export default function Home({ children }: { children: ReactNode }) {
         : { label: "Leave bill", destructive: true, onSelect: () => void drawerAction(t, "leave") },
     ];
   };
+  async function reviewFxRounding(current: Trip, expense: Expense) {
+    if (!canReviewExactFx(expense, current.currency) || saving || loading) return;
+    try {
+      const replacement = { ...expense, adjustmentAllocation: EXACT_FX_RULE };
+      const next = { ...current, expenses: current.expenses.map(value => value.id === expense.id ? replacement : value) };
+      const formatted = (value: number) => money(value, current.currency);
+      const before = expenseShares(expense, current.members, current.currency);
+      const after = expenseShares(replacement, current.members, current.currency);
+      const changes = current.members.flatMap((member, index) => before[index] === after[index] ? [] :
+        [`${member.name}: ${formatted(before[index])} → ${formatted(after[index])}`]);
+      const transfers = (value: Trip) => settlements(value).map(payment =>
+        `${name(payment.from)} pays ${name(payment.to)} ${formatted(payment.amount)}`).join("; ") || "Settled";
+      const previousTransfers = transfers(current), nextTransfers = transfers(next);
+      const basis = expense.bankAmount !== undefined ? "Recorded bank charge" :
+        `Saved rate: 1 ${expense.currency} = ${expense.fx!.rate} ${current.currency} (${expense.fx!.asOf})`;
+      const message = [
+        `${expense.title} · ${basis}`,
+        "Keep fractional shares until the final split in the settlement currency. Only this expense changes.",
+        `Total: ${formatted(expenseTotal(expense, current.currency))} → ${formatted(expenseTotal(replacement, current.currency))}`,
+        ...(changes.length ? changes : ["No individual shares change."]),
+        `Before: ${previousTransfers}`,
+        `After: ${nextTransfers}`,
+        ...(current.payments.length ? ["Recorded payments are not changed. This can reopen a settled balance."] : []),
+      ].join("\n");
+      if (!await confirm({ title: "Review FX rounding", message, confirmLabel: "Apply exact FX rounding", cancelLabel: "Cancel" })) return;
+      // Saving via the normal revision check is safe only without an automatic
+      // retry: a concurrent payment can change the reviewed effect entirely.
+      const latest = latestSnapshot.current.data.trips.find(value => value.id === current.id);
+      if (!latest || canonicalJson(latest) !== canonicalJson(current)) {
+        setError("The bill changed. Review FX rounding again before applying it.");
+        return;
+      }
+      await save({ trips: ledger.trips.map(value => value.id === current.id ? next : value) }, { data: ledger, revision });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Review the receipt before applying FX rounding.");
+    }
+  }
   const renderExpenseRow = (e: Expense) => {
     if (!trip) return null;
     return (
@@ -2519,6 +2574,7 @@ export default function Home({ children }: { children: ReactNode }) {
                               </button>
                               <RowActionsMenu label={uiText("Actions for {value0}", { value0: e.title })} disabled={saving || loading} actions={[
                                 { label: "Edit", onSelect: () => { setPaste(""); openExpense(e); } },
+                                ...(canReviewExactFx(e, trip.currency) ? [{ label: "Review FX rounding", onSelect: () => void reviewFxRounding(trip, e) }] : []),
                                 { label: "Duplicate", onSelect: () => duplicateExpense(trip, e) },
                                 { label: "Delete", destructive: true, onSelect: () => void requestDeleteExpense(trip, e) },
                               ]} />

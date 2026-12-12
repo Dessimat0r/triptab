@@ -8,7 +8,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ModuleKind, ScriptTarget } from 'typescript';
 import {
-  activateReceipt, deleteReceipt, maintainReceipts, maintainSystemReceipts, markRemovedReceipts,
+  activateReceipt, deleteReceipt, maintainAbandonedUploads, maintainReceipts, maintainSystemReceipts, markRemovedReceipts,
   purgeDeletingReceipts, RECEIPT_LIMITS, ReceiptLifecycleError, reserveReceipt,
   storeReceipt, sweepReceiptOrphans,
 } from '../lib/receipt-lifecycle';
@@ -70,7 +70,16 @@ class MemoryR2 {
     const object = this.objects.get(key);
     return object ? { body: new Uint8Array(object.bytes), httpMetadata: { contentType: object.contentType } } : null;
   }
-  async delete(key: string) {
+  pageSize = 256;
+  cursors: (string | undefined)[] = [];
+  async list({ cursor, limit }: { cursor?: string; limit: number }) {
+    this.cursors.push(cursor);
+    const all = [...this.objects.keys()].sort().filter(path => !cursor || path > cursor);
+    const objects = all.slice(0, Math.min(limit, this.pageSize)).map(key => ({ key }));
+    return { objects, truncated: objects.length < all.length, cursor: objects.at(-1)?.key };
+  }
+  async delete(key: string | string[]): Promise<void> {
+    if (Array.isArray(key)) { for (const path of key) await this.delete(path); return; }
     this.deleteCalls.push(key);
     await this.beforeDelete?.(key);
     if (this.failDelete) throw new Error('Simulated R2 outage');
@@ -690,7 +699,7 @@ test('Undo preserves the photo and trusted historical shares even after travelle
 
 const offlineSource=transpileWithSharedImports(await readFile(new URL('../app/api/offline-expenses/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ModuleKind.ESNext,target:ScriptTarget.ES2022}}).outputText.replace("'@/lib/store'",JSON.stringify(storeUrl)).replace("'@/lib/model'",JSON.stringify(new URL('../lib/model.ts',import.meta.url).href));
 const offlineRoute=await import(dataUrl(offlineSource)) as typeof import('../app/api/offline-expenses/route');
-function offlineRequest(accountId=actor,entry=expense('')) {const {receiptId,...value}=entry;void receiptId;return new Request('https://triptab.test/api/offline-expenses',{method:'POST',headers:{...provider(),'X-TripTab-Financial-Format':'4','origin':'https://triptab.test','content-type':'application/json'},body:JSON.stringify({accountId,tripId:'trip-1',expense:value})});}
+function offlineRequest(accountId=actor,entry=expense('')) {const {receiptId,...value}=entry;void receiptId;return new Request('https://triptab.test/api/offline-expenses',{method:'POST',headers:{...provider(),'X-TripTab-Financial-Format':'5','origin':'https://triptab.test','content-type':'application/json'},body:JSON.stringify({accountId,tripId:'trip-1',expense:value})});}
 test('offline append retries concurrent financial writes without overwriting them and stable IDs are idempotent',async()=>{
   const {database}=await storage();let state=await store.readLedger(actor);
   database.beforeWriteBatch=async()=>{const fresh=await store.readLedger(actor);fresh.data.trips[0].expenses=[{...expense(''),receiptId:undefined,id:'other-writer'}];await store.writeLedger(actor,fresh.data,fresh.revision);};
@@ -716,4 +725,118 @@ test('exact Undo of a historical fractional króna payment preserves its origina
   state.data.trips[0].payments=[];state=await store.writeLedger(actor,state.data,state.revision);
   state.data.trips[0].payments=[payment];state=await store.writeLedger(actor,state.data,state.revision);
   assert.deepEqual(state.data.trips[0].payments,[payment]);
+});
+
+const expireAttempts = (db: SQLiteD1) => db.sqlite.exec("UPDATE receipt_upload_leases SET until='2001-01-01T00:00:00.000Z'");
+const reap = (db: SQLiteD1, r2: MemoryR2, sweepLimit?: number) => maintainAbandonedUploads(db.asD1(), r2.asR2(), { sweepLimit });
+
+test('interrupted POST: a lost writer may finish after retirement, an empty pass and an earlier successful delete', async () => {
+  const { database, bucket } = await storage();
+  const id = crypto.randomUUID(), path = imageKey(id);
+  await reserveReceipt(database.asD1(), actor, 'trip-1', id);
+  // No catch/finally ever runs for this attempt.
+  expireAttempts(database);
+  bucket.objects.set(path, { bytes: png, contentType: 'image/png' });
+  assert.deepEqual(await reap(database, bucket), { retired: 1, removed: 1 });
+  assert.equal(count(database), 0);
+  assert.equal(count(database, 'receipt_upload_retirements'), 1);
+  assert.equal(receiptEvents(database, id).at(-1)?.before?.reason, 'upload-expired');
+  await assert.rejects(activateReceipt(database.asD1(), actor, 'trip-1', id), /upload or your trip access/);
+  await assert.rejects(reserveReceipt(database.asD1(), actor, 'trip-1', id), /already retired/);
+  assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 0 });
+  bucket.objects.set(path, { bytes: png, contentType: 'image/png' });
+  bucket.objects.set(imageKey(id, outsider), { bytes: png, contentType: 'image/png' });
+  bucket.failDelete = true;
+  await assert.rejects(reap(database, bucket), /R2 outage/);
+  bucket.failDelete = false;
+  assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 1 });
+  assert.deepEqual([...bucket.objects.keys()], [imageKey(id, outsider)]);
+  assert.equal(receiptEvents(database, id).length, 2);
+});
+
+test('actual POST: a delayed put cannot activate after expiry or recreate a reservation', async () => {
+  const { database, bucket } = await storage();
+  bucket.beforePut = async () => {
+    assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 0 });
+    expireAttempts(database);
+    assert.deepEqual(await reap(database, bucket), { retired: 1, removed: 0 });
+  };
+  const result = await route.POST(request('POST', 'tripId=trip-1', { body: png }));
+  assert.equal(result.status, 409);
+  assert.equal(count(database), 0);
+  assert.equal(bucket.objects.size, 1);
+  assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 1 });
+  assert.equal(bucket.objects.size, 0);
+});
+
+test('activation or renewal wins the final lease comparison, and audit failure rolls back retirement', async () => {
+  const { database, bucket } = await storage();
+  const id = crypto.randomUUID(), current = crypto.randomUUID();
+  for (const attempt of [id, current]) {
+    await reserveReceipt(database.asD1(), actor, 'trip-1', attempt);
+    bucket.objects.set(imageKey(attempt), { bytes: png, contentType: 'image/png' });
+  }
+  expireAttempts(database);
+  database.beforeReceiptBatch = async () => {
+    await activateReceipt(database.asD1(), actor, 'trip-1', id);
+    database.sqlite.prepare("UPDATE receipt_upload_leases SET until='2099-01-01T00:00:00.000Z' WHERE receipt_id=?").run(current);
+  };
+  assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 0 });
+  expireAttempts(database);
+  failReceiptAudit(database, "NEW.action='delete'");
+  await assert.rejects(reap(database, bucket), /receipt audit unavailable/);
+  assert.equal(count(database, 'receipt_upload_retirements'), 0);
+  assert.equal(count(database, 'receipt_upload_leases'), 1);
+  assert.equal(bucket.objects.size, 2);
+  database.sqlite.exec('DROP TRIGGER reject_receipt_audit');
+  const runs = await Promise.all([reap(database, bucket), reap(database, bucket)]);
+  assert.equal(runs[0].retired + runs[1].retired, 1);
+  assert.deepEqual([...bucket.objects.keys()], [imageKey(id)]);
+  assert.equal(receiptEvents(database, current).length, 2);
+});
+
+test('a lost activation acknowledgement cannot tear down an already committed photo', async () => {
+  const { database, bucket } = await storage();
+  bucket.beforePut = async path => {
+    await activateReceipt(database.asD1(), actor, 'trip-1', path.split('/')[1]);
+  };
+  await assert.rejects(upload(database, bucket), /upload or your trip access/);
+  assert.equal(database.sqlite.prepare('SELECT state FROM receipts').get()?.state, 'active');
+  assert.equal(bucket.objects.size, 1);
+  assert.equal(count(database, 'receipt_upload_retirements'), 0);
+});
+
+test('expired reservations respect bill, expense, draft and undo links, including claims made after discovery', async () => {
+  const { database, bucket } = await storage();
+  const ids = Array.from({ length: 4 }, () => crypto.randomUUID());
+  for (const id of ids) await reserveReceipt(database.asD1(), actor, 'trip-1', id);
+  expireAttempts(database);
+  database.beforeReceiptBatch = () => {
+    database.sqlite.prepare("UPDATE trips SET data=? WHERE id='trip-1'").run(JSON.stringify({
+      ...trip(), billPhotoId: ids[0], expenses: [expense(ids[1])], drafts: [{ ...expense(ids[2]), id: 'd' }],
+    }));
+    database.sqlite.prepare("INSERT INTO receipt_restore_holds VALUES (?, '2099-01-01T00:00:00.000Z')").run(ids[3]);
+  };
+  assert.deepEqual(await reap(database, bucket), { retired: 0, removed: 0 });
+  assert.equal(count(database), 4);
+  assert.equal(count(database, 'receipt_upload_retirements'), 0);
+});
+
+test('bounded inventory resumes beyond a failed page, cycles back, and keeps unrecognised keys', async () => {
+  const { database, bucket } = await storage();
+  const ids = Array.from({ length: 3 }, () => crypto.randomUUID()).sort();
+  for (const id of ids) {
+    await reserveReceipt(database.asD1(), actor, 'trip-1', id);
+    bucket.objects.set(imageKey(id), { bytes: png, contentType: 'image/png' });
+  }
+  expireAttempts(database);
+  bucket.pageSize = 1;
+  bucket.failDelete = true;
+  await assert.rejects(reap(database, bucket, 1), /R2 outage/);
+  assert.equal(count(database), 2);
+  bucket.failDelete = false;
+  for (let page = 0; page < 3; page++) assert.deepEqual(await reap(database, bucket, 1), { retired: page < 2 ? 1 : 0, removed: 1 });
+  assert.equal(bucket.objects.size, 0);
+  assert.deepEqual(bucket.cursors, [undefined, imageKey(ids[0]), imageKey(ids[1]), undefined]);
+  assert.equal(count(database, 'receipt_upload_leases'), 0);
 });
