@@ -225,7 +225,8 @@ export async function deleteAccount(
   // Queue unattached uploads for durable R2 cleanup, including uploads still in
   // flight. Photos referenced by the group's financial entries remain available.
   const unreferenced = `NOT EXISTS(SELECT 1 FROM trips t,json_each(t.data,'$.expenses') e WHERE t.id=r.trip_id AND json_extract(e.value,'$.receiptId')=r.id)
-    AND NOT EXISTS(SELECT 1 FROM trips t,json_each(t.data,'$.drafts') e WHERE t.id=r.trip_id AND json_extract(e.value,'$.receiptId')=r.id)`;
+    AND NOT EXISTS(SELECT 1 FROM trips t,json_each(t.data,'$.drafts') e WHERE t.id=r.trip_id AND json_extract(e.value,'$.receiptId')=r.id)
+    AND NOT EXISTS(SELECT 1 FROM trips t WHERE t.id=r.trip_id AND json_extract(t.data,'$.billPhotoId')=r.id)`;
   statements.push(
     database
       .prepare(

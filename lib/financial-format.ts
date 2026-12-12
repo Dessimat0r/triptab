@@ -21,7 +21,8 @@
  * format refuses this bundle the same way, and this bundle clears its amounts
  * when refused (fail closed).
  */
-export const FINANCIAL_FORMAT = 4;
+// Format 5 adds opt-in exact-fx-v1. Format 4 rounds adjustment shares before FX.
+export const FINANCIAL_FORMAT = 5;
 export const FINANCIAL_FORMAT_HEADER = 'X-TripTab-Financial-Format';
 export const FINANCIAL_FORMAT_REQUIRED_HEADER = 'X-TripTab-Financial-Format-Required';
 export const FINANCIAL_FORMAT_STATUS = 426;

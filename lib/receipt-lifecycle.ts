@@ -11,7 +11,7 @@ export const RECEIPT_LIMITS = { perUser: 500, perTrip: 200, sweepBatch: 20, orph
 type ReceiptRow = { id: string; owner: string; trip_id: string; created_at: string; state: 'pending' | 'active' | 'deleting'; content_type: string; size_bytes: number; sha256: string; legacy_cleanup_after: string };
 type AuditActor = { id: string; displayName: string };
 type ImageMetadata = { contentType: string; sizeBytes: number; sha256: string };
-type ReceiptReason = 'upload-started' | 'upload-complete' | 'receipt-detached' | 'image-deletion' | 'orphan-expired' | 'upload-failed' | 'cleanup-retry' | 'image-deleted';
+type ReceiptReason = 'upload-started' | 'upload-complete' | 'receipt-detached' | 'image-deletion' | 'orphan-expired' | 'upload-expired' | 'upload-failed' | 'cleanup-retry' | 'image-deleted';
 type ReceiptMutation = { statement: D1PreparedStatement; change: ActivityChange };
 /**
  * F2: a person's own upload or deletion also carries the credential that admitted
@@ -70,7 +70,9 @@ async function commitReceiptChanges(database: D1Database, mutations: ReceiptMuta
       indexes.push(statements.length); statements.push(mutation.statement, events[0]);
     }
     const results = await database.batch(statements);
-    changed += indexes.reduce((sum, index) => sum + results[index].meta.changes, 0);
+    // Each guarded statement targets one receipt ID. D1 counts trigger and
+    // cascade writes in meta.changes; count the logical mutation only once.
+    changed += indexes.reduce((sum, index) => sum + Number(results[index].meta.changes > 0), 0);
   }
   return changed;
 }
@@ -220,6 +222,100 @@ export async function maintainSystemReceipts(database: D1Database, bucket: R2Buc
   return { marked, ...await purgeReceiptRows(database, bucket, deleting.results) };
 }
 
+
+// A generated receipt UUID is the attempt ID (route.POST never accepts one
+// from the client). 0020 gives every writer, including old builds, a day.
+// A live request renews independently of R2; DB time, not a client-supplied
+// timestamp, determines whether a lease can expire. No running timer is
+// required for correctness: a lost lease can never resurrect a retired key.
+async function renewUpload(database: D1Database, user: string, tripId: string, id: string, authorization?: RequestWriteAuthorization) {
+  const fence = requestFence(authorization, user);
+  await database.prepare(`UPDATE receipt_upload_leases SET until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+24 hours')
+    WHERE receipt_id=? AND EXISTS(SELECT 1 FROM receipts r WHERE r.id=? AND r.owner=? AND r.trip_id=?
+    AND r.state='pending')${fence.sql}`).bind(id, id, user, tripId, ...fence.bindings).run();
+}
+
+// Do not remove unaudited legacy entries or ambiguous history. Keep the exact
+// same eligibility checks for discovery and the write, including undo holds.
+const reclaimable = `r.state='pending'
+  AND EXISTS (SELECT 1 FROM trips t WHERE t.id=r.trip_id AND ${unreferenced})
+  AND NOT EXISTS (SELECT 1 FROM receipt_restore_holds h WHERE h.receipt_id=r.id AND h.until>?)
+  AND EXISTS (SELECT 1 FROM activity_events e WHERE e.trip_id=r.trip_id AND e.entity_type='receipt' AND e.entity_id=r.id
+    AND e.action='create' AND json_extract(e.after_data,'$.state')='pending'
+    AND json_extract(e.after_data,'$.reason')='upload-started' AND json_extract(e.after_data,'$.uploaderId')=r.owner)
+  AND NOT EXISTS (SELECT 1 FROM activity_events e WHERE e.trip_id=r.trip_id AND e.entity_type='receipt' AND e.entity_id=r.id
+    AND json_extract(e.after_data,'$.state')='active')`;
+
+async function retireUploads(database: D1Database, current: string, limit: number) {
+  const due = `l.until<=? AND l.until<=strftime('%Y-%m-%dT%H:%M:%fZ','now')`;
+  const rows = await database.prepare(`SELECT r.*,l.until FROM receipt_upload_leases l INDEXED BY receipt_upload_leases_due_idx
+    JOIN receipts r ON r.id=l.receipt_id WHERE ${due} AND ${reclaimable}
+    ORDER BY l.until,l.receipt_id LIMIT ?`).bind(current, current, limit).all<ReceiptRow & { until: string }>();
+  if (!rows.results.length) return 0;
+  const { revision } = await auditContext(database);
+  // The trigger persists an immutable proof of retirement in this same
+  // transaction. Audit only the reservation deletion, not an R2 completion.
+  return commitReceiptChanges(database, rows.results.map(row => ({
+    statement: database.prepare(`DELETE FROM receipts AS r WHERE ${baseline}
+      AND EXISTS (SELECT 1 FROM receipt_upload_leases l WHERE l.receipt_id=r.id AND l.until=? AND ${due})
+      AND ${reclaimable}
+      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='receipt_upload_retire')`)
+      .bind(...baselineValues(row), row.until, current, current),
+    change: change(row, 'delete', snapshot(row, 'upload-expired', systemActor), null),
+  })), systemActor, revision, 'system');
+}
+
+// A put can finish after its request has disappeared and after *any* earlier
+// delete. Cycle over actual objects rather than polling every retired ID.
+// Never infer abandonment from a missing row or an old object alone.
+async function reconcileUploads(database: D1Database, bucket: R2Bucket) {
+  const scan = await database.prepare(`SELECT cursor,generation FROM receipt_inventory WHERE id=1
+    AND EXISTS (SELECT 1 FROM receipt_upload_retirements)`).first<{ cursor: string; generation: number }>();
+  if (!scan) return 0;
+  const advance = (cursor: string) => database.prepare(`UPDATE receipt_inventory SET cursor=?,generation=generation+1
+    WHERE id=1 AND generation=?`).bind(cursor, scan.generation).run();
+  let page: R2Objects;
+  try {
+    page = await bucket.list({ limit: 256, ...(scan.cursor ? { cursor: scan.cursor } : {}) });
+    if (page.truncated && (!page.cursor || page.cursor === scan.cursor)) throw new Error('Receipt inventory stalled.');
+  } catch (error) {
+    // A restored archive can contain an obsolete provider cursor.
+    if (scan.cursor) await advance('');
+    throw error;
+  }
+  const objects = new Set(page.objects.map(object => object.key));
+  const ids = [...objects].map(path => path.slice(path.lastIndexOf('/') + 1))
+    .filter(id => /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id));
+  const matches = ids.length ? (await database.prepare(`SELECT retired.receipt_id, json_extract(e.after_data,'$.uploaderId') AS owner
+    FROM json_each(?) ids JOIN receipt_upload_retirements retired ON retired.receipt_id=ids.value
+    JOIN activity_events e ON e.sequence=retired.start_sequence
+      AND e.entity_type='receipt' AND e.entity_id=retired.receipt_id AND e.action='create'
+      AND json_extract(e.after_data,'$.state')='pending' AND json_extract(e.after_data,'$.reason')='upload-started'
+    WHERE NOT EXISTS (SELECT 1 FROM receipts r WHERE r.id=retired.receipt_id)
+      AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=e.trip_id AND (
+        json_extract(t.data,'$.billPhotoId')=retired.receipt_id OR EXISTS (SELECT 1 FROM current_receipt_links c
+          WHERE c.trip_id=t.id AND c.receipt_id=retired.receipt_id)))
+      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='receipt_upload_no_reuse')`)
+    .bind(JSON.stringify(ids)).all<{ receipt_id: string; owner: string }>()).results : [];
+  const keys = [...new Set(matches.map(row => key(row.owner, row.receipt_id)).filter(path => objects.has(path)))];
+  try {
+    if (keys.length) await bucket.delete(keys);
+  } finally {
+    // A failed page comes round again. No permanently failing object should
+    // block the rest of the inventory, and competing scans cannot rewind it.
+    await advance(page.truncated ? page.cursor : '');
+  }
+  return keys.length;
+}
+
+export async function maintainAbandonedUploads(database: D1Database, bucket: R2Bucket, options: Pick<SystemReceiptMaintenanceOptions, 'now' | 'sweepLimit'> = {}) {
+  const current = new Date(options.now ?? Date.now()).toISOString();
+  const limit = maintenanceLimit(options.sweepLimit);
+  const retired = await retireUploads(database, current, limit);
+  const removed = await reconcileUploads(database, bucket);
+  return { retired, removed };
+}
+
 // A deleted holiday's objects are removed straight away, but each purge row is
 // kept for an hour so a later pass also catches an upload still in flight.
 const PURGE_RETENTION_MS = 60 * 60 * 1000;
@@ -248,19 +344,15 @@ export async function purgeDeletedTripReceipts(database: D1Database, bucket: R2B
 async function abandonUpload(database: D1Database, bucket: R2Bucket, user: string, tripId: string, id: string, now: string, image: ImageMetadata) {
   const existing = await database.prepare('SELECT * FROM receipts WHERE id = ?').bind(id).first<ReceiptRow>();
   const { actor: initiator, revision } = await auditContext(database, user);
-  if (!existing) {
-    const row: ReceiptRow = { id, owner: user, trip_id: tripId, created_at: now, state: 'deleting', content_type: image.contentType, size_bytes: image.sizeBytes, sha256: image.sha256, legacy_cleanup_after: '' };
-    await commitReceiptChanges(database, [{
-      statement: database.prepare(`INSERT OR IGNORE INTO receipts (id,owner,trip_id,created_at,state,content_type,size_bytes,sha256)
-        SELECT ?,?,?,?,'deleting',?,?,? WHERE EXISTS (SELECT 1 FROM trips WHERE id = ?)`)
-        .bind(id, user, tripId, now, image.contentType, image.sizeBytes, image.sha256, tripId),
-      change: change(row, 'create', null, snapshot(row, 'upload-failed', initiator)),
-    }], systemActor, revision, 'system');
-  } else if (existing.owner === user && existing.trip_id === tripId && ['pending', 'active'].includes(existing.state)) {
+  // Never undo an active commit after a lost response, recreate a retired
+  // attempt or take over a newer reservation. Late bytes use inventory.
+  if (existing && existing.owner === user && existing.trip_id === tripId && existing.state === 'pending'
+      && existing.created_at === now && existing.sha256 === image.sha256 && existing.size_bytes === image.sizeBytes
+      && existing.content_type === image.contentType) {
     await commitReceiptChanges(database, [{
       statement: database.prepare(`UPDATE receipts AS r SET state = 'deleting' WHERE ${baseline}
         AND EXISTS (SELECT 1 FROM trips t WHERE t.id = r.trip_id AND ${unreferenced})`).bind(...baselineValues(existing)),
-      change: change(existing, 'update', snapshot(existing, existing.state === 'pending' ? 'upload-started' : 'upload-complete'), snapshot({ ...existing, state: 'deleting' }, 'upload-failed', initiator)),
+      change: change(existing, 'update', snapshot(existing, 'upload-started'), snapshot({ ...existing, state: 'deleting' }, 'upload-failed', initiator)),
     }], systemActor, revision, 'system');
   }
   await purgeDeletingReceipts(database, bucket, user);
@@ -270,6 +362,11 @@ export async function storeReceipt(database: D1Database, bucket: R2Bucket, user:
   const now = new Date().toISOString();
   const image = { contentType, sizeBytes: bytes.byteLength, sha256: await sha256Hex(bytes) };
   await reserveReceipt(database, user, tripId, id, now, image, authorization);
+  const heartbeat = setInterval(() => {
+    void renewUpload(database, user, tripId, id, authorization).catch(() => {
+      console.warn('TripTab could not renew a pending receipt.');
+    });
+  }, 60 * 60 * 1000);
   try {
     await bucket.put(key(user, id), bytes, { httpMetadata: { contentType } });
     await activateReceipt(database, user, tripId, id, authorization);
@@ -280,6 +377,8 @@ export async function storeReceipt(database: D1Database, bucket: R2Bucket, user:
     // A withdrawn sign-in stays a 401; the abandoned upload above is cleaned up either way.
     if (error instanceof ReceiptLifecycleError || error instanceof AuthError) throw error;
     throw new ReceiptLifecycleError('Receipt storage is temporarily unavailable. Try again.', 503);
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

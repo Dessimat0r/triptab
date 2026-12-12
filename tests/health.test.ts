@@ -7,10 +7,11 @@ import { ModuleKind, ScriptTarget } from 'typescript';
 
 let sqlite: DatabaseSync;
 let receiptBinding = true;
+let supportsInventory = true;
 const binding = { db: () => ({ prepare: (sql: string) => {
   let values: (string | number | null)[] = [];
   return { bind(...bindings: (string | number | null)[]) { values = bindings; return this; }, all: async () => ({ results: sqlite.prepare(sql).all(...values) }) };
-} }), bucket: () => { if (!receiptBinding) throw Error('Missing secret resource'); return { get() {}, put() {}, delete() {} }; } };
+} }), bucket: () => { if (!receiptBinding) throw Error('Missing secret resource'); return { get() {}, put() {}, delete() {}, list: supportsInventory ? () => {} : undefined }; } };
 Object.defineProperty(globalThis, Symbol.for('triptab.health-test'), { value: binding, configurable: true });
 const boundary = 'data:text/javascript;base64,' + Buffer.from("export const {db,bucket}=globalThis[Symbol.for('triptab.health-test')];").toString('base64');
 const compiled = transpileWithSharedImports(await readFile(new URL('../app/healthz/route.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText.replace("'@/lib/store'", JSON.stringify(boundary));
@@ -167,4 +168,22 @@ test('R07: readiness requires the 0017 resume index on its own', async () => {
   assert.equal((await GET()).status, 200);
   sqlite.exec('DROP INDEX receipt_operations_resume_idx');
   assert.equal((await GET()).status, 503);
+});
+
+test('0020: readiness requires upload fencing, a cursor row and R2 list capability', async () => {
+  sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
+  for (const name of (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql')).sort()) {
+    if (name.startsWith('0020_')) assert.equal((await GET()).status, 503);
+    sqlite.exec(await readFile(new URL('../drizzle/' + name, import.meta.url), 'utf8'));
+  }
+  assert.equal((await GET()).status, 200);
+  supportsInventory = false;
+  try { assert.equal((await GET()).status, 503); } finally { supportsInventory = true; }
+  for (const change of ['DELETE FROM receipt_inventory', 'DROP INDEX receipt_upload_leases_due_idx',
+    'DROP TABLE receipt_upload_retirements', 'DROP TRIGGER receipt_upload_start', 'DROP TRIGGER receipt_upload_finish',
+    'DROP TRIGGER receipt_upload_retire', 'DROP TRIGGER receipt_upload_no_reuse']) {
+    sqlite.exec('BEGIN; ' + change);
+    assert.equal((await GET()).status, 503, change);
+    sqlite.exec('ROLLBACK');
+  }
 });

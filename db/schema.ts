@@ -250,3 +250,21 @@ export const settlementReminders = sqliteTable('settlement_reminders', {
 export const receiptRestoreHolds = sqliteTable('receipt_restore_holds', {
   receiptId:text('receipt_id').primaryKey().references(()=>receipts.id,{onDelete:'cascade'}),until:text('until').notNull(),
 },table=>[index('receipt_restore_holds_until_idx').on(table.until)]);
+
+// A fresh server UUID is allocated for each upload, never reused. No image bytes,
+// account IDs or trip names are copied into the expiry/reconciliation tables.
+export const receiptUploadLeases = sqliteTable('receipt_upload_leases', {
+  receiptId: text('receipt_id').primaryKey().references(() => receipts.id, { onDelete: 'cascade' }),
+  until: text('until').notNull(),
+}, table => [index('receipt_upload_leases_due_idx').on(table.until, table.receiptId)]);
+
+export const receiptUploadRetirements = sqliteTable('receipt_upload_retirements', {
+  receiptId: text('receipt_id').primaryKey(),
+  startSequence: integer('start_sequence').notNull(),
+});
+
+export const receiptInventory = sqliteTable('receipt_inventory', {
+  id: integer('id').primaryKey(),
+  cursor: text('cursor').notNull(),
+  generation: integer('generation').notNull(),
+});

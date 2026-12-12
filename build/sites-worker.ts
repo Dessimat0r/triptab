@@ -62,7 +62,9 @@ const worker = {
       try {
         const bindings = env as unknown as { DB?: D1Database; RECEIPTS?: R2Bucket };
         if (!bindings.DB || !bindings.RECEIPTS) throw new Error('Receipt maintenance bindings unavailable.');
-        const { maintainSystemReceipts, purgeDeletedTripReceipts } = await import("../lib/receipt-lifecycle");
+        const { maintainSystemReceipts, maintainAbandonedUploads, purgeDeletedTripReceipts } = await import("../lib/receipt-lifecycle");
+        const reconciled = await maintainAbandonedUploads(bindings.DB, bindings.RECEIPTS,
+          { now: controller.scheduledTime }).then(() => true, () => false);
         const { flushNotificationDigests } = await import('../lib/notifications');
         await flushNotificationDigests(bindings.DB, controller.scheduledTime);
         const result = await maintainSystemReceipts(bindings.DB, bindings.RECEIPTS, { now: controller.scheduledTime });
@@ -74,7 +76,7 @@ const worker = {
         // R07: also resume interrupted readings here, so they still finish if
         // only this trigger is active on the host.
         const resumed = await resumeReceiptOperations(env, controller.scheduledTime).then(() => true, () => false);
-        if (result.failed || purged.failed || !resumed) throw new Error('Receipt cleanup needs a retry.');
+        if (!reconciled || result.failed || purged.failed || !resumed) throw new Error('Receipt cleanup needs a retry.');
       } catch {
         // Database/provider exceptions can contain resource IDs or image keys.
         // Report failure to the scheduler without forwarding those values.

@@ -383,6 +383,8 @@ test('account deletion preserves shared money, removes contact and sign-in state
     b = await account(database, 'bob@example.test'),
     actor = b.state.profile!;
   const original = seedTrip(database, a.state.profile!.id, actor.id);
+  database.sqlite.prepare("UPDATE trips SET data=json_set(data,'$.billPhotoId','shared-photo') WHERE id='holiday'").run();
+  database.sqlite.prepare("INSERT INTO receipts (id,owner,trip_id) VALUES ('shared-photo',?,'holiday')").run(actor.id);
   database.sqlite.prepare("UPDATE profiles SET ui_language='fr' WHERE id=?").run(actor.id);
   await saveNotificationPreferences(database.asD1(), actor, {
     scope: 'involved',
@@ -409,6 +411,9 @@ test('account deletion preserves shared money, removes contact and sign-in state
     String(database.sqlite.prepare('SELECT data FROM trips').get()?.data),
   ) as Trip;
   assert.deepEqual(saved.expenses, original.expenses);
+  assert.equal(saved.billPhotoId, 'shared-photo');
+  assert.equal(database.sqlite.prepare("SELECT state FROM receipts WHERE id='shared-photo'").get()?.state, 'active');
+  assert.equal(database.sqlite.prepare("SELECT receipt_id FROM receipt_object_purges WHERE receipt_id='shared-photo'").get(), undefined);
   assert.equal(saved.members[1].payTo, undefined);
   assert.equal(saved.members[1].retired, true);
   assert.equal(
