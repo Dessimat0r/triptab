@@ -2,6 +2,48 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseCsv, previewImport } from '../lib/import-ledger';
 import { expenseShares, balances, type Trip } from '../lib/model';
+import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_REQUEST_BYTES } from '../lib/import-export-limits';
+
+test('JSON account export previews more than 50 bills, one selected trip at a time', () => {
+  const entries = Array.from({ length: 51 }, (_, index) => ({
+    id: `bill-${index}`, kind: 'bill', name: `Bill ${index}`, currency: 'GBP',
+    members: [{ id: 'alice', name: 'Alice' }], expenses: [], payments: [], drafts: [],
+  }));
+  const document = JSON.stringify({
+    schemaVersion: 1, amountScale: 100, data: { trips: entries },
+    // Account export metadata is not imported. It can make the file larger
+    // than a single-trip request without making the selected bill too large.
+    languagePreferences: 'x'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES),
+  });
+  const preview = previewImport(document, 'triptab-account.json');
+  assert.equal(preview.trips.length, 51);
+  assert.equal(preview.trips[50]?.kind, 'bill');
+  assert.equal(preview.trips[50]?.name, 'Bill 50');
+  requireImportRequestFits(JSON.stringify({ accountId: 'demo', trip: preview.trips[50], memberId: 'alice' }));
+  assert.match(preview.notes[0], /saved offer rules and language preferences are excluded/);
+});
+
+test('large JSON previews do not relax either CSV or upload limits', () => {
+  assert.throws(() => previewImport('x'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES + 1), 'trips.csv'), /CSV.*2 MB/);
+  assert.throws(() => previewImport(' '.repeat(TRIPTAB_EXPORT_FILE_BYTES + 1), 'trips.json'), /JSON.*8 MiB/);
+  assert.throws(() => requireImportRequestFits('£'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES / 2 + 1)), /selected trip is too large/);
+});
+
+test('TripTab CSV preserves bill kind and local timing on both expense and transfer', () => {
+  const header = 'record_type,title,transaction_date_local,transaction_time_local,transaction_timezone,settlement_currency,settlement_amount_hundredths,paid_by,from,to,Alice_cost_share_hundredths,Bob_cost_share_hundredths,kind';
+  const expense = 'expense,Dinner,2026-12-01,20:30,Europe/Paris,GBP,1001,Alice,,,501,500,bill';
+  const payment = 'payment,,2026-12-02,09:00,Europe/London,GBP,500,,Bob,Alice,,,bill';
+  const input = [header, expense, payment].join('\n');
+  const trip = previewImport(input, 'bills.csv').trips[0];
+  assert.equal(trip.kind, 'bill');
+  assert.equal(trip.expenses[0].time, '20:30');
+  assert.equal(trip.expenses[0].timezone, 'Europe/Paris');
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [501, 500]);
+  assert.equal(trip.payments[0].time, '09:00');
+  assert.equal(trip.payments[0].timezone, 'Europe/London');
+  assert.equal(trip.payments[0].amount, 500);
+  assert.throws(() => previewImport(input.replace(/bill$/, 'holiday'), 'bills.csv'), /one holiday or bill/);
+});
 test('CSV parser keeps commas, doubled quotes and multiline fields and rejects malformed records', () => {
   assert.deepEqual(
     parseCsv('Title,Note\r\n"Dinner, Prague","Bob said ""hello""\nthen paid"'),

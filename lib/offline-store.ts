@@ -8,6 +8,7 @@ export type OfflineExpense = {
   photo?: Blob;
   receiptId?: string;
   createdAt: number;
+  revision?: string;
 };
 export type OfflineContext = {
   accountId: string;
@@ -21,7 +22,10 @@ type Store = {
     method: 'get' | 'getAll' | 'put' | 'delete',
     value?: unknown,
   ) => Promise<T>;
-  enqueue: (entry: OfflineExpense) => Promise<void>;
+  enqueue: (entry: OfflineExpense, sharedId?: string) => Promise<OfflineExpense>;
+  replace: (expected: OfflineExpense, entry: OfflineExpense) => Promise<OfflineExpense>;
+  remove: (expected: OfflineExpense) => Promise<void>;
+  isCurrent: (expected: OfflineExpense) => Promise<boolean>;
   receivePhoto: (file: Blob) => Promise<string>;
 };
 declare global {

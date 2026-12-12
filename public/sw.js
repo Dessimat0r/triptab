@@ -1,5 +1,5 @@
 importScripts('/offline-store.js');
-const CACHE_NAME = 'triptab-public-v8-offline-navigation';
+const CACHE_NAME = 'triptab-public-v9-offline-revisions';
 // The static-assets router redirects /offline.html to this canonical URL.
 const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [

@@ -408,3 +408,53 @@ test('R04: a change to discounts alone is unsaved work on Close, Escape and unlo
   await expect.poll(() => unloadPrompt).toBe('beforeunload');
   expect(state.posts).toBe(0);
 });
+
+test('receipt shortcuts replace untouched fields but never overwrite a pending discount', async ({ page }) => {
+  const state = await fixtures(page);
+  await open(page);
+  const section = discounts(page);
+  const form = section.locator('.adjustment-form');
+  await section.getByRole('button', { name: 'Add charge', exact: true }).click();
+  await expect(form.getByRole('textbox', { name: 'Charge amount' })).toBeVisible();
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
+  const amount = form.getByRole('textbox', { name: 'Discount amount' });
+  await expect(amount).toHaveValue('3.00');
+  await page.getByRole('button', { name: 'Add a missing charge' }).click();
+  await expect(amount).toHaveValue('3.00');
+  await expect(form.getByRole('radio', { name: 'Discount', exact: true })).toBeFocused();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Add a missing charge' }).click();
+  await expect(form.getByRole('radio', { name: 'Whole receipt' })).toBeChecked();
+  await form.getByRole('radio', { name: 'Percent', exact: true }).check();
+  await expect(form.getByRole('textbox', { name: 'Charge percent' })).toBeVisible();
+  expect(state.posts).toBe(0);
+});
+
+test('invalid printed savings cannot silently fall back to a scan or calculated offer', async ({ page }) => {
+  const state = await fixtures(page);
+  await open(page);
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('radio', { name: 'Offer rule' }).check();
+  await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('bogof');
+  for (const box of await form.getByRole('checkbox', { name: /Pringles/ }).all()) await box.check();
+  const printed = form.getByLabel('Printed saving (optional)');
+  const add = form.getByRole('button', { name: 'Add', exact: true });
+  await expect(add).toBeEnabled();
+  for (const value of ['£5', '5.000', '0', '.']) {
+    await printed.fill(value);
+    await expect(printed).toHaveAttribute('aria-invalid', 'true');
+    await expect(add).toBeDisabled();
+    await expect(form.locator('.adjustment-preview')).toHaveCount(0);
+  }
+  await printed.fill('2,00');
+  await expect(form.locator('.adjustment-preview')).toContainText('New total £5.50');
+  await printed.fill('');
+  await expect(form.locator('.adjustment-preview')).toContainText('New total £4.50');
+  await add.click();
+  await discounts(page).getByRole('button', { name: 'Edit group A' }).click();
+  await expect(discounts(page).getByRole('button', { name: /^Remove / })).toBeDisabled();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(discounts(page).getByRole('button', { name: /^Remove / })).toBeEnabled();
+  expect(state.posts).toBe(0);
+});

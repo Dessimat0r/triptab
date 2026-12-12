@@ -30,6 +30,6 @@ test(process.platform === 'win32'
     timeout: 45_000,
     maxBuffer: 1024 * 1024,
   });
-  assert.match(stderr, /Ran 5 tests/);
+  assert.match(stderr, /Ran 9 tests/);
   assert.match(stderr, /\nOK\n/);
 });

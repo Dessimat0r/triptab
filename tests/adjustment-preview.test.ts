@@ -42,12 +42,16 @@ test('R03: the reported case previews and stores £4.00, and the old append orde
 
 test('R03: an edited adjustment keeps its position; only a new one is appended', () => {
   const list = [fixed('a', 1), fixed('b', 2), fixed('c', 3)];
-  assert.deepEqual(adjustmentCandidates(list, fixed('a', 9), 'a').map(value => [value.id, value.amount]), [['a', 9], ['b', 2], ['c', 3]]);
-  assert.deepEqual(adjustmentCandidates(list, fixed('b', 9), 'b').map(value => [value.id, value.amount]), [['a', 1], ['b', 9], ['c', 3]]);
-  assert.deepEqual(adjustmentCandidates(list, fixed('c', 9), 'c').map(value => [value.id, value.amount]), [['a', 1], ['b', 2], ['c', 9]]);
-  assert.deepEqual(adjustmentCandidates(list, fixed('d', 9)).map(value => value.id), ['a', 'b', 'c', 'd']);
-  // An unknown editing ID (the row was removed meanwhile) is a new row, never a silent drop.
-  assert.deepEqual(adjustmentCandidates(list, fixed('z', 9), 'gone').map(value => value.id), ['a', 'b', 'c', 'z']);
+  assert.deepEqual(adjustmentCandidates(list, fixed('a', 9), 'a')!.map(value => [value.id, value.amount]), [['a', 9], ['b', 2], ['c', 3]]);
+  assert.deepEqual(adjustmentCandidates(list, fixed('b', 9), 'b')!.map(value => [value.id, value.amount]), [['a', 1], ['b', 9], ['c', 3]]);
+  assert.deepEqual(adjustmentCandidates(list, fixed('c', 9), 'c')!.map(value => [value.id, value.amount]), [['a', 1], ['b', 2], ['c', 9]]);
+  assert.deepEqual(adjustmentCandidates(list, fixed('d', 9))!.map(value => value.id), ['a', 'b', 'c', 'd']);
+  assert.equal(adjustmentCandidates(list, fixed('gone', 9), 'gone'), null);
+  assert.equal(adjustmentCandidates(list, fixed('wrong', 9), 'a'), null);
+  const stale = previewAdjustment(editor([['p', 500, ['alice']]], list), members, fixed('gone', 9), 'gone');
+  assert.equal(stale.list, null);
+  assert.equal(stale.outcome, null);
+  assert.deepEqual(stale.after, stale.before);
 });
 
 test('R03: preview total and shares equal the stored payload and its persisted result for every position, kind, scope and odd penny', () => {

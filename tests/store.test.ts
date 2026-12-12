@@ -91,6 +91,12 @@ function trip(id = 'trip-1'): Trip {
 function dinner() {
   return { id: 'dinner', title: 'Dinner', currency: 'GBP' as const, payer: 'a', date: '2026-10-04', time: '20:30', timezone: 'Europe/Lisbon', items: [{ id: 'food', name: 'Dinner', amount: 12345, members: ['a', 'b'] }], tax: 0, tip: 0, discount: 0 };
 }
+// Order and speaker-history fixtures change the roster without changing the
+// money. Use an even split so a rotating penny cannot accidentally shift.
+function exactlySharedDinner() {
+  const meal = dinner();
+  return { ...meal, items: [{ ...meal.items[0], amount: 12346 }] };
+}
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 function nearContentLimit(bytes: number) {
   const expenses = Array.from({ length: 1000 }, (_, index) => ({
@@ -427,7 +433,7 @@ test('participant reorder-only changes preserve every collection order in immuta
 test('receipt and payment insertion/removal events explain order unless retained entries are reordered', async () => {
   const database = await storage();
   const holiday = trip();
-  holiday.expenses = ['e1', 'e2', 'e3'].map(id => ({ ...dinner(), id }));
+  holiday.expenses = ['e1', 'e2', 'e3'].map(id => ({ ...exactlySharedDinner(), id }));
   holiday.payments = ['p1', 'p2', 'p3'].map(id => ({ id, from: 'b', to: 'a', amount: 1, date: '2026-10-04' }));
   holiday.drafts = ['d1', 'd2', 'd3'].map(id => ({ ...dinner(), id, status: 'waiting' }));
   let state = await create(database, holiday);
@@ -455,6 +461,22 @@ test('receipt and payment insertion/removal events explain order unless retained
   const placement = lastEntity(await history(), 'trip', 'trip-1');
   assert.deepEqual(placement.before?.memberOrder, ['a', 'b']);
   assert.deepEqual(placement.after?.memberOrder, ['a', 'c', 'b']);
+});
+
+test('a roster-only ledger write cannot reopen a settled receipt', async () => {
+  const database = await storage();
+  const holiday = trip(), meal = dinner();
+  holiday.expenses = [{ ...meal, id: 'e1', payer: 'b', adjustmentAllocation: 'native-minor-units',
+    items: [{ ...meal.items[0], amount: 1001 }] }];
+  holiday.payments = [{ id: 'settled', from: 'a', to: 'b', amount: 500, date: meal.date }];
+  const state = await create(database, holiday);
+  const next = structuredClone(state.data);
+  next.trips[0].members.push({ id: 'c', name: 'Carol' });
+  const original = database.sqlite.prepare('SELECT data FROM trips WHERE id=?').get('trip-1')?.data;
+  const events = count(database);
+  await assert.rejects(store.writeLedger(actor, next, state.revision), /Changing travellers would redistribute/);
+  assert.equal(database.sqlite.prepare('SELECT data FROM trips WHERE id=?').get('trip-1')?.data, original);
+  assert.equal(count(database), events);
 });
 
 test('one participant’s financial metadata, units, receipt override, memory and chat edits retain exact snapshots', async () => {
@@ -1246,7 +1268,7 @@ test('saved message IDs cannot be reused to rewrite another traveller’s words 
 
 test('historical speakers and unlabelled legacy messages survive removed travellers and receipt copies', async () => {
   const database = await storage();
-  const holiday = trip(); holiday.members.push({ id: 'former', name: 'Former Traveller' }); holiday.expenses = [dinner()];
+  const holiday = trip(); holiday.members.push({ id: 'former', name: 'Former Traveller' }); holiday.expenses = [exactlySharedDinner()];
   let state = await create(database, holiday);
   state.data.trips[0].expenses[0].conversation = [
     { id: 'historical', role: 'user', text: 'I ordered this.', createdAt: '2026-10-03T20:31:00Z', itemId: 'removed-item', authorMemberId: 'former', authorName: 'Former Name' },

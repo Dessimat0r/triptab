@@ -373,6 +373,18 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment)
     ? currentAdjustmentStatus?.kind ?? adjustmentDraft.kind ?? "discount" : undefined;
   const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
+  function openAdjustment(draft: AdjustmentDraft | null, focus = "input[type=radio]:checked") {
+    // All launchers, including the receipt discrepancy shortcuts, use the
+    // same gate. Refocus an unfinished offer rather than overwriting it.
+    if (draft && pendingAdjustment) {
+      setSaveAttempted(true);
+      requestAnimationFrame(() => focusExpenseTarget(EXPENSE_TARGETS.adjustment, "input[type=radio]:checked"));
+      return;
+    }
+    // Give even an untouched replacement its own form state and stable ID.
+    setAdjustmentDraft(draft && { ...draft, id: draft.editing ?? draft.id ?? uid() });
+    if (draft) requestAnimationFrame(() => focusExpenseTarget(EXPENSE_TARGETS.adjustment, focus));
+  }
   const billDefaults = useRef<BillDefaults | null>(null);
   const editorBaseline = useRef<{ tripId: string; expense?: Expense } | null>(null);
   const draftLedgerAccount = useRef("");
@@ -3825,10 +3837,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     </div>
                     {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
-                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={draft => {
-                        setAdjustmentDraft(draft);
-                        if (draft) requestAnimationFrame(() => focusExpenseTarget("expense-discounts", ".adjustment-form input[type=radio]:checked"));
-                      }} />}
+                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
                     <div className="adjustments" id="expense-adjustments">
                       {(["tax", "tip", "discount"] as const).map((k) => (
@@ -3857,13 +3866,12 @@ export default function Home({ children }: { children: ReactNode }) {
                     <h3 id="expense-step-check" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">3</span>{uiText("Check & save")}</h3>
                     {quickMode && editorShareSummary}
                     <ReceiptReviewSummary key={`summary:${editing.id}`} entry={editing} fxWarning={manualFxWarning} onChange={setEditing} onAdjustment={(kind, amount) => {
-                      setAdjustmentDraft({ kind, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
-                      requestAnimationFrame(() => focusExpenseTarget("expense-discounts", ".adjustment-form input[type=radio]:checked"));
+                      openAdjustment({ kind, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
                     }} onApplyLine={line => {
                       // The qualifying items are a person's choice: the form asks for them (D01).
-                      setAdjustmentDraft({ kind: "discount", sourceLineIndex: line.lineIndex,
-                        ...(line.amount ? { amount: Math.abs(line.amount) } : {}), ...(line.observedText ? { label: line.observedText.slice(0, 80) } : {}) });
-                      requestAnimationFrame(() => focusExpenseTarget("expense-discounts", ".adjustment-items input[type=checkbox]"));
+                      openAdjustment({ kind: "discount", sourceLineIndex: line.lineIndex,
+                        ...(line.amount ? { amount: Math.abs(line.amount) } : {}), ...(line.observedText ? { label: line.observedText.slice(0, 80) } : {}) },
+                        ".adjustment-items input[type=checkbox]");
                     }} />
                     <MoreOptions key={`more:${editing.id}`} defaultOpen={toolsOpen} title={receiptContext ? uiText("Receipt tools") : uiText("More options")}
                       hint={[editing.receiptId && "photo", receiptContext && "language", discussionAvailable && "conversation", "import"].filter(Boolean).join(", ")}>

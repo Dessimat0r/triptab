@@ -11,6 +11,7 @@ import {
 import { prepareImportedTrip } from '@/lib/import-ledger';
 import { financialFormatRefusal } from '@/lib/financial-format';
 import { isBill, MAX_OPEN_BILLS, MAX_OPEN_HOLIDAYS } from '@/lib/model';
+import { TRIPTAB_IMPORT_REQUEST_BYTES } from '@/lib/import-export-limits';
 export async function POST(request: Request) {
   // R01: an import writes ledger money, so an undeclared or other-format bundle is refused before parsing or writing.
   const refused = financialFormatRefusal(request);
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
     sameOrigin(request);
     const actor = await ensureProfile(request);
     const body = JSON.parse(
-      new TextDecoder().decode(await readBoundedBody(request, 2_000_000)),
+      new TextDecoder().decode(await readBoundedBody(request, TRIPTAB_IMPORT_REQUEST_BYTES)),
     );
     if (body.accountId !== actor.id)
       throw new RequestError('Sign in again before importing.', 409);

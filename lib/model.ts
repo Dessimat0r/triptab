@@ -542,6 +542,27 @@ export function prepareCalculationRules<Entry extends Expense | Draft>(
 }
 
 /**
+ * The legacy all-traveller adjustment and rotating penny rules depend on
+ * roster membership/order. Do not let a roster edit silently redistribute
+ * a posted expense. Compare each entry, not net balances: opposing changes
+ * can cancel. An absent traveller and a zero share are equivalent.
+ */
+function checkRosterAllocation(previous: Expense, prior: Trip, expense: Expense, trip: Trip) {
+  const before = expenseShares(previous, prior.members, prior.currency);
+  const after = expenseShares(expense, trip.members, trip.currency);
+  const old = new Map(prior.members.map((member, index) => [member.id, before[index]]));
+  for (const [index, member] of trip.members.entries()) {
+    if (after[index] !== (old.get(member.id) ?? 0)) {
+      throw new LedgerValidationError(`Changing travellers would redistribute “${previous.title}”. Review and update its split before changing travellers. Nothing was saved.`);
+    }
+    old.delete(member.id);
+  }
+  if ([...old.values()].some(Boolean)) {
+    throw new LedgerValidationError(`A removed traveller still has a share of “${previous.title}”. Review its split first. Nothing was saved.`);
+  }
+}
+
+/**
  * `claimEditedProposals`: this write is a person's (the web ledger route), so a
  * reading's discount proposal they changed becomes theirs (R05). Processing
  * writes, imports and MCP never set it.
@@ -590,6 +611,8 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       throw new LedgerValidationError('Receipt draft targets an expense that is not in this trip');
     }
     if (!unique(draftTargets)) throw new LedgerValidationError('An expense can only have one pending receipt draft');
+    const rosterChanged = prior && prior.currency === trip.currency && (prior.members.length !== trip.members.length
+      || prior.members.some((member, index) => trip.members[index].id !== member.id));
     const unchanged = new Set<Expense | Draft>();
     if (options.claimEditedProposals && prior) {
       const earlier = new Map([...prior.expenses, ...prior.drafts].flatMap(entry => entry.adjustments ?? []).map(adjustment => [adjustment.id, adjustment]));
@@ -660,6 +683,12 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       }
     }
     for (const expense of trip.expenses) {
+      if (rosterChanged && prior) {
+        const saved = prior.expenses.find(value => value.id === expense.id);
+        if (saved && (unchanged.has(expense) || sameStoredValue(financialValue(expense), financialValue(saved)))) {
+          checkRosterAllocation(saved, prior, expense, trip);
+        }
+      }
       if (unchanged.has(expense)) continue;
       if (expense.currency !== trip.currency && expense.bankAmount === undefined && !expense.fx) {
         throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
@@ -1008,7 +1037,10 @@ export type TravellerFinancialPreview = {
 /** Aggregates for confirming an invitation's existing traveller identity. */
 export function travellerFinancialPreview(trip: Trip, memberId: string): TravellerFinancialPreview {
   const index = trip.members.findIndex(member => member.id === memberId);
-  const expenseCount = trip.expenses.filter(expense => expense.payer === memberId || (expense.percentages !== undefined
+  const expenseCount = trip.expenses.filter(expense => expense.payer === memberId
+    || expense.adjustments?.some(({ memberSplit }) => memberSplit?.mode === 'equal'
+      ? memberSplit.memberIds.includes(memberId) : memberSplit?.mode === 'exact' && Object.hasOwn(memberSplit.amounts, memberId))
+    || (expense.percentages !== undefined
     ? Object.hasOwn(expense.percentages, memberId)
     : expense.items.some(item => item.members.includes(memberId)))).length;
   const paymentCount = trip.payments.filter(payment => payment.from === memberId || payment.to === memberId).length;

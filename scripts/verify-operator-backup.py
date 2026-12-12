@@ -20,6 +20,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive')
     parser.add_argument('key')
+    parser.add_argument('--expect-applied-migration', action='append', default=[],
+                        help='Require this exact recorded D1 filename or Drizzle SHA-256 before any dry run. Repeatable.')
     parser.add_argument('--verify-command', action='append', default=[])
     args = parser.parse_args()
     os.umask(0o077)
@@ -66,6 +68,8 @@ def main():
             backup.compare_metadata_counts(metadata, tables)
             backup.compare_metadata_schema(metadata, restored)
             backup.verify_receipts(restored, objects)
+            expected = report.get('verified_applied_migrations', []) + args.expect_applied_migration
+            applied = backup.applied_migration_evidence(backup.migration_records(restored, tables), expected)
             migrations = []
             for migration in report['migration_verification']['migrations']:
                 path = content / 'migrations' / migration['name']
@@ -80,6 +84,7 @@ def main():
                           'table_count': len(tables), 'row_count': sum(table['row_count'] for table in tables.values()),
                           'object_count': len(objects), 'all_object_byte_checksums_verified': True,
                           'application_financial_verification_complete': bool(args.verify_command),
+                          'dry_run_migrations': [path.name for path in migrations], **applied,
                           'hosted_restore_verified': False}, indent=2))
 
 

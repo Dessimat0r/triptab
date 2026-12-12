@@ -256,6 +256,34 @@ def migration_records(database, tables):
     return result
 
 
+def applied_migration_evidence(records, expected):
+    """Check the restored source journal, never the locally migrated test copy."""
+    identities = set()
+    for record in records:
+        table = record['table'].lower()
+        if table == 'd1_migrations':
+            field = 'name'
+        elif table in ('drizzle_migrations', '__drizzle_migrations'):
+            field = 'hash'
+        else:
+            continue
+        for row in record['rows']:
+            value = dict(zip(record['columns'], row)).get(field)
+            if not isinstance(value, str):
+                continue
+            if field == 'name' and re.fullmatch(r'[\w.-]+\.sql', value):
+                identities.add(value)
+            elif field == 'hash' and re.fullmatch(r'[0-9a-fA-F]{64}', value):
+                identities.add(value.lower())
+    requested = sorted({value.lower() if re.fullmatch(r'[0-9a-fA-F]{64}', value) else value for value in expected})
+    if not all(identity in identities for identity in requested):
+        raise BackupError('Expected applied migration not found in the restored source journal.')
+    # No explicit expectation means no claim that a particular migration is applied.
+    return {'applied_migration_record_available': bool(requested),
+            'verified_applied_migrations': requested,
+            'source_migration_identity_count': len(identities)}
+
+
 def compare_metadata_counts(metadata, records):
     remote = metadata.get('database', {}).get('tables')
     if not isinstance(remote, list):
@@ -286,9 +314,11 @@ def compare_metadata_schema(metadata, database):
 
 def verify_receipts(database, objects):
     tables = table_records(database)
-    if 'receipts' not in tables:
-        raise BackupError('Backup is missing the receipts table.')
+    if not {'receipts', 'trips'} <= tables.keys():
+        raise BackupError('Backup is missing the trips or receipts table.')
     object_map = {item['key']: item for item in objects}
+    if len(object_map) != len(objects):
+        raise BackupError('Duplicate receipt object keys in backup.')
     columns = tables['receipts']['columns']
     receipts = [dict(zip(columns, row)) for row in database.execute('SELECT * FROM receipts')]
     referenced, active_missing, other_missing, checksum_mismatches = set(), [], [], []
@@ -303,21 +333,30 @@ def verify_receipts(database, objects):
             continue
         expected_digest = receipt.get('sha256')
         expected_size = receipt.get('size_bytes')
-        if (expected_digest and expected_digest.lower() != found['sha256']) or (
+        # Legacy rows lack digest/size, but still require a nonempty archived image.
+        if (receipt.get('state', 'active') == 'active' and not found['size_bytes']) or (
+                expected_digest and expected_digest.lower() != found['sha256']) or (
                 expected_size and expected_size != found['size_bytes']):
             checksum_mismatches.append(key)
     missing_live_rows = []
-    if 'trips' in tables:
-        for (data,) in database.execute('SELECT data FROM trips'):
-            try:
-                trip = json.loads(data)
-            except (ValueError, TypeError):
-                raise BackupError('Restored trip data contained invalid JSON.') from None
+    for trip_id, data in database.execute('SELECT id, data FROM trips'):
+        try:
+            trip = json.loads(data)
+            ids = [trip.get('billPhotoId')]
             for kind in ('expenses', 'drafts'):
-                for entry in trip.get(kind, []):
-                    receipt_id = entry.get('receiptId')
-                    if receipt_id and receipt_id not in id_to_receipt:
-                        missing_live_rows.append(receipt_id)
+                ids.extend(entry.get('receiptId') for entry in trip.get(kind, []))
+        except (ValueError, TypeError, AttributeError):
+            raise BackupError('Restored trip data contained invalid JSON or receipt links.') from None
+        for receipt_id in ids:
+            if receipt_id is None or receipt_id == '':
+                continue
+            if not isinstance(receipt_id, str):
+                raise BackupError('Invalid receipt reference in restored trip.')
+            receipt = id_to_receipt.get(receipt_id)
+            if not receipt:
+                missing_live_rows.append(receipt_id)
+            elif receipt.get('state', 'active') != 'active' or receipt['trip_id'] != trip_id:
+                raise BackupError('Live receipt does not belong to this trip or is not active.')
     result = {'receipt_row_count': len(receipts), 'active_missing_objects': active_missing,
               'pending_or_deleting_missing_objects': other_missing,
               'receipt_byte_mismatches': checksum_mismatches,
@@ -413,6 +452,8 @@ def main():
     parser.add_argument('--output-dir', required=True)
     parser.add_argument('--key-dir', required=True)
     parser.add_argument('--token-stdin', action='store_true')
+    parser.add_argument('--expect-applied-migration', action='append', default=[],
+                        help='Require this exact recorded D1 filename or Drizzle SHA-256 before any dry run. Repeatable.')
     parser.add_argument('--migration', action='append', default=[])
     parser.add_argument('--verify-command', action='append', default=[],
                         help='Repeat for each local verifier argv component; use = for components beginning with -.')
@@ -452,7 +493,9 @@ def main():
                 compare_metadata_counts(before, records)
                 compare_metadata_schema(before, database)
                 json_file(workspace / 'database-schema.json', schema_rows(database))
-                json_file(workspace / 'migration-records.json', migration_records(database, records))
+                journal = migration_records(database, records)
+                applied = applied_migration_evidence(journal, args.expect_applied_migration)
+                json_file(workspace / 'migration-records.json', journal)
                 objects = client.objects()
                 (workspace / 'objects').mkdir(mode=0o700)
                 total_bytes = 0
@@ -501,7 +544,7 @@ def main():
                           'object_size_bytes': total_bytes, 'sqlite_integrity_check': 'ok',
                           'sqlite_foreign_key_check': 'ok', 'source_schema_indexes_and_triggers_verified': True,
                           'receipts': receipt_report,
-                          'migration_verification': migration_report,
+                          'migration_verification': migration_report, **applied,
                           'd1_time_travel_bookmark': before.get('time_travel_bookmark', before.get('d1_time_travel_bookmark')),
                           'excluded_provider_internal_tables': before.get('database', {}).get('skipped', []),
                           'restore_limitations': ['No Cloudflare Time Travel bookmark is created by an application-level export.',
@@ -534,10 +577,9 @@ def main():
                        'sqlite_restore_verified': True, 'encryption_roundtrip_verified': True,
                        'two_complete_database_and_object_exports_matched': True,
                        'application_financial_verification_complete': bool(args.verify_command),
-                       'migrations_verified': [item['name'] for item in migration_report['migrations']],
+                       'dry_run_migrations': [item['name'] for item in migration_report['migrations']],
                        'd1_time_travel_bookmark_available': bool(report['d1_time_travel_bookmark']),
-                       'applied_migration_record_available': bool(
-                           json.loads((workspace / 'migration-records.json').read_text(encoding='utf-8'))),
+                       **applied,
                        'hosted_restore_verified': False}
             json_file(output_dir / (stamp + '.verification-summary.json'), summary)
             completed = True
