@@ -291,6 +291,22 @@ async function realVapidKey() {
   return JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey));
 }
 
+test('account notifications reach all five registered browsers, including the newest', async context => {
+  const database = await storage();
+  const devices = await notificationGroup(database, 1, 5);
+  const oldKey = environment.VAPID_PRIVATE_KEY;
+  environment.VAPID_PRIVATE_KEY = await realVapidKey();
+  const delivered: string[] = [];
+  context.mock.method(globalThis, 'fetch', async (url: string | URL | Request) => {
+    delivered.push(String(url));
+    return new Response(null, { status: 201 });
+  });
+  try {
+    await notifications.notifyAccountPush('traveller-00');
+    assert.deepEqual(delivered.sort(), devices.get('traveller-00'));
+  } finally { environment.VAPID_PRIVATE_KEY = oldKey; }
+});
+
 test('bounded push gives each traveller a device before extras and never exceeds six concurrent sends', async context => {
   const database = await storage();
   const devices = await notificationGroup(database, 20, 5);

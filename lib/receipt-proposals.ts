@@ -108,9 +108,12 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
     }
     if (next.payer && !trip.members.some(member => member.id === next.payer)) throw Error('Choose a current traveller as the payer.');
   }
+  // Offer and item indexes both address the input, never the array after
+  // same-response additions or removals. Scans have their own reading order.
+  const scannedItemIds = options.scannedItemIds ?? draft.items.map(item => item.id);
   const seen = new Set<string>();
   for (const patch of changes.items) {
-    const indexedId = patch.itemIndex === null ? undefined : (options.scannedItemIds ?? draft.items.map(item => item.id))[patch.itemIndex];
+    const indexedId = patch.itemIndex === null ? undefined : scannedItemIds[patch.itemIndex];
     if (patch.itemIndex !== null && !indexedId) throw Error('The assistant referenced a missing receipt line.');
     if (patch.id && indexedId && patch.id !== indexedId) throw Error('The assistant returned conflicting receipt line references.');
     const targetId = patch.id ?? indexedId;
@@ -157,10 +160,10 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
   }
   if (changes.offers?.length) {
     if (!options.recognition || knownAuthor) {
-      applyOfferProposals(trip, next, changes.offers, { scan: options.recognition, scannedItemIds: options.scannedItemIds, savedOffers: options.savedOffers });
+      applyOfferProposals(trip, next, changes.offers, { scan: options.recognition, scannedItemIds, savedOffers: options.savedOffers });
     } else {
       // A scan can identify an offer independently of anyone's personal split.
-      applyOfferProposals(trip, next, changes.offers.map(offer => ({ ...offer, split: null })), { scan: true, scannedItemIds: options.scannedItemIds, savedOffers: options.savedOffers });
+      applyOfferProposals(trip, next, changes.offers.map(offer => ({ ...offer, split: null })), { scan: true, scannedItemIds, savedOffers: options.savedOffers });
     }
   }
   if (total(next) < 0 || total(next) > MAX_AMOUNT) throw Error('The proposed receipt total is outside the supported range.');

@@ -20,7 +20,7 @@ const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? cr
 
 export function OfferBadge({ letter, onClick, active }: { letter: string; onClick?: () => void; active?: boolean }) {
   const style = `offer-badge offer-badge--${offerLetters.indexOf(letter) % 5}`;
-  return onClick ? <button type="button" className={style} aria-label={`Group ${letter}`} aria-pressed={active} onClick={event => { event.preventDefault(); onClick(); }}>{letter}</button>
+  return onClick ? <button type="button" className={style} aria-label={active === undefined ? `Edit group ${letter}` : `Group ${letter}`} aria-pressed={active} onClick={event => { event.preventDefault(); onClick(); }}>{letter}</button>
     : <span className={style} aria-label={`Group ${letter}`}>{letter}</span>;
 }
 
@@ -67,10 +67,10 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
               <small>{describeScope(adjustment, entry)}{adjustment.percent !== undefined ? ` · ${adjustment.percent}%` : ""}{applied?.pairCount ? ` · ${applied.pairCount} ${applied.pairCount === 1 ? "pair" : "pairs"}` : ""}</small>
             </span>
             <b>{applied ? `${sign}${money(applied.amount, entry.currency)}` : uiText("Check")}</b>
-            <button type="button" className="iconbutton" aria-label={uiText("Edit {value0}", { value0: adjustment.label || uiText("discount") })}
+            <button type="button" className="iconbutton" aria-label={uiText("Edit {value0}", { value0: adjustment.label || (adjustment.kind === "charge" ? uiText("charge") : uiText("discount")) })}
               onClick={() => onDraft({ ...adjustment, editing: adjustment.id })}><Pencil size={16} aria-hidden="true" /></button>
-            <button type="button" className="iconbutton" aria-label={uiText("Remove {value0}", { value0: adjustment.label || uiText("discount") })}
-              onClick={() => remove(adjustment.id)}><Minus size={16} aria-hidden="true" /></button>
+            <button type="button" className="iconbutton" aria-label={uiText("Remove {value0}", { value0: adjustment.label || (adjustment.kind === "charge" ? uiText("charge") : uiText("discount")) })}
+              disabled={draft?.editing === adjustment.id} onClick={() => remove(adjustment.id)}><Minus size={16} aria-hidden="true" /></button>
           </div>
           {applied?.expected !== undefined && applied.expected !== applied.amount && <small className="adjustment-lines">{`Receipt ${money(applied.amount, entry.currency)} · Rule calculates ${money(applied.expected, entry.currency)}`}</small>}
           {applied?.members && <small className="adjustment-lines">{Object.entries(applied.members).map(([id, amount]) => `${members.find(member => member.id === id)?.name ?? id} ${sign}${money(amount, entry.currency)}`).join(" · ")}</small>}
@@ -166,9 +166,10 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     cap: cap ? parseAmountText(cap)?.hundredths ?? NaN : undefined, limit: limit ? Number(limit) : undefined, currency: ruleCurrency,
     pairing: Number(buy) === 2 && Number(cheapest) === 1 ? pairing : undefined,
   });
-  const printed = parseAmountText(printedText)?.hundredths || undefined;
+  const printed = parseAmountText(printedText)?.hundredths;
+  const invalidPrinted = mode === "rule" && printedText.trim() !== "" && !printed;
   const fromEvidence = draft.sourceLineIndex === undefined ? undefined : entry.receiptScan?.sourceLines?.find(line => line.lineIndex === draft.sourceLineIndex)?.amount;
-  const printedAmount = printed ?? (fromEvidence && fromEvidence < 0 ? -fromEvidence : undefined);
+  const printedAmount = invalidPrinted ? undefined : printed ?? (fromEvidence && fromEvidence < 0 ? -fromEvidence : undefined);
   const rule = kind === "discount" && mode === "rule" && ruleResult.success ? ruleResult.data : undefined;
   const items = entry.items.map(item => {
     const total = Number(purchased[item.id]);
@@ -191,7 +192,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     ...(allocation && !rule ? { allocation } : {}),
     sourceLineIndex: draft.sourceLineIndex, source: "user",
   });
-  const candidate = parsed.success ? parsed.data : null;
+  const candidate = parsed.success && !invalidPrinted ? parsed.data : null;
   const existingGroups = [...new Map((entry.adjustments ?? []).flatMap(value => value.group && value.scope.type === "items" ? [[value.group, value.scope] as const] : [])).entries()].sort();
   async function saveRule(replace: boolean) {
     if (!rule || !savedName.trim() || savingRule) return;
@@ -211,7 +212,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   // preview, its validation and Save. Shares use the rule Save stamps.
   const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
-  const problem = !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
+  const problem = invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
+    : candidate && !list ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
+    : !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
     : after?.errors[0] ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
   const preview = !problem && outcome ? { total: outcome.total,
     changes: outcome.changes.map(value => ({ id: value.id, name: members.find(member => member.id === value.id)?.name ?? "", change: value.change })) } : null;
@@ -237,9 +240,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "percent"} onChange={() => { setMode("percent"); setManual(false); }} />{uiText("Percent")}</label>
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
     </div>
-    {mode === "amount" ? <label>{uiText("Amount")}<input aria-label={uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
+    {mode === "amount" ? <label>{uiText("Amount")}<input aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
       onChange={event => { if (parseAmountText(event.target.value)) setAmountText(event.target.value); }} /></label>
-      : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
+      : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
         <label>Offer rule<select value={ruleMode} onChange={event => {
           const key = event.target.value;
@@ -266,7 +269,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
           <summary>{limit ? `Offer limit · up to ${limit}` : "Offer limit · all complete groups"}</summary>
           <label>Maximum uses (optional)<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
         </details>}
-        <label>Printed saving (optional)<input inputMode="decimal" placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>
+        <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>
         {rule && <details><summary>Save this rule for future receipts</summary>
           <label>Rule name<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
           <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>Save rule</button>
@@ -327,7 +330,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
           value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value)) setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
-    {problem ? <p className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">
+    {problem ? <p id={`${formId}-error`} className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">
       {uiText("Preview only · New total {value0}", { value0: money(preview.total, entry.currency) })}
       {pairCount ? ` · ${pairCount} ${pairCount === 1 ? "pair" : "pairs"}` : ""}
       {preview.changes.map(value => <span className="adjustment-preview-share" key={value.id}>

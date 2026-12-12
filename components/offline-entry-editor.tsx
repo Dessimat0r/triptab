@@ -122,7 +122,8 @@ export default function OfflineEntryEditor({
                 prepareCalculationRules(expense, trip.members, trip.currency, { previous: entry.expense });
                 expenseTotal(expense, trip.currency);
                 const store = await offlineStore();
-                await store.enqueue({
+                if (!store.replace) throw Error('Reload TripTab before editing pending entries.');
+                await store.replace(entry, {
                   ...entry,
                   expense,
                   photo: photo ? entry.photo : undefined,

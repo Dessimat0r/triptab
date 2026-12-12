@@ -11,8 +11,10 @@ import { canonicalJson } from './data-utils';
  * its original position; only a new one is appended. Building this list once
  * and reusing it everywhere is what keeps the preview equal to the saved entry.
  */
-export function adjustmentCandidates(adjustments: readonly Adjustment[], candidate: Adjustment, editing?: string): Adjustment[] {
+export function adjustmentCandidates(adjustments: readonly Adjustment[], candidate: Adjustment, editing?: string): Adjustment[] | null {
   const index = editing === undefined ? -1 : adjustments.findIndex(value => value.id === editing);
+  // A stale edit must never recreate a deleted row or change the order of discounts.
+  if (editing !== undefined && (index < 0 || candidate.id !== editing)) return null;
   const before = index < 0 ? undefined : adjustments[index];
   const group = candidate.group && candidate.group === before?.group && canonicalJson(candidate.scope) !== canonicalJson(before.scope) ? candidate.group : undefined;
   const list = adjustments.map((value, position) => {
@@ -51,6 +53,7 @@ export function previewAdjustment(entry: ReceiptEditor, members: readonly Member
   const before = applyAdjustments(entry.items, others, entry.currency);
   if (!candidate) return { list: null, before, after: before, outcome: null };
   const list = adjustmentCandidates(current, candidate, editing);
+  if (!list) return { list: null, before, after: before, outcome: null };
   const after = applyAdjustments(entry.items, list, entry.currency);
   let outcome: AdjustmentPreview['outcome'] = null;
   if (!after.errors.length && !entry.items.some(item => item.amount === null)) {

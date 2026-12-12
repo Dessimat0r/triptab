@@ -186,7 +186,9 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
   const recordMembers = (adjustment: Adjustment, members: Record<string, number>) => {
     for (const [id, part] of Object.entries(members)) explicitMembers.set(id, (explicitMembers.get(id) ?? 0) + sign(adjustment) * part);
   };
-  const usedPortions = new Map<number, number>();
+  // An outer pair can consume the first and last units, leaving a hole.
+  // Keep exact unit identities, or a sentinel for whole-line discounts.
+  const usedPortions = new Map<number, Set<number> | 'all'>();
   const enhancedLines = new Set<number>();
   const unitPrices = new Map<number, number[]>();
   for (const adjustment of adjustments.filter(value => value.scope.type === 'items')) {
@@ -198,8 +200,17 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
     let parts: number[];
     let expected: number | undefined;
     let pairCount: number | undefined;
-    const used = new Map<number, number>();
+    let exactRewards: Map<number, Map<number, number>> | undefined;
     const selectedUnits = new Map<number, number[]>();
+    if (adjustment.allocation) {
+      const keys = Object.keys(adjustment.allocation);
+      if (keys.length !== scope.itemIds.length || keys.some(key => !scope.itemIds.includes(key))) {
+        errors.push(`Give each chosen item a part of ${label(adjustment)}`); continue;
+      }
+      if (Object.values(adjustment.allocation).reduce((sum, part) => sum + part, 0) !== adjustment.amount) {
+        errors.push(`The parts of ${label(adjustment)} must add up to its amount`); continue;
+      }
+    }
     if (adjustment.rule || scope.portions) {
       const priorErrors = errors.length;
       const portions: { line: number; price: number; unit: number }[] = [];
@@ -209,21 +220,21 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
         const purchased = line.quantity?.total ?? 1;
         const count = Number.isSafeInteger(purchased) && purchased <= 1000000 ? purchased : 1;
         const selections = explicit ?? (adjustment.rule?.buy ? count : 1);
-        const previous = usedPortions.get(index) ?? 0;
-        const start = adjustment.stacking ? 0 : previous;
+        const previous = adjustment.kind === 'discount' && !adjustment.stacking ? usedPortions.get(index) : undefined;
         const realUnits = explicit !== undefined || Boolean(adjustment.rule?.buy);
-        if (explicit !== undefined && (!Number.isSafeInteger(purchased) || explicit > purchased) || realUnits && count > 200) {
+        if (explicit !== undefined && (!Number.isSafeInteger(purchased) || explicit > purchased || explicit > count) || realUnits && count > 200) {
           errors.push('Choose a valid number of qualifying portions'); continue;
         }
-        if (adjustment.kind === 'discount' && !adjustment.stacking && (realUnits ? start + selections > count : previous > 0)) {
+        const units = realUnits ? Array.from({ length: count }, (_, unit) => unit)
+          .filter(unit => !previous || previous !== 'all' && !previous.has(unit)).slice(0, selections) : [0];
+        if (units.length !== selections || !realUnits && previous) {
           errors.push(`Confirm that ${label(adjustment)} can overlap another offer, or choose different portions`); continue;
         }
-        if (adjustment.kind === 'discount') used.set(index, realUnits ? Math.max(previous, start + selections) : count);
         const price = net[index]!;
         if (realUnits && !unitPrices.has(index)) unitPrices.set(index, split(price, Array(count).fill(1)));
-        if (realUnits) selectedUnits.set(index, Array.from({ length: selections }, (_, position) => start + position));
-        for (let j = 0; j < selections; j++) {
-          portions.push({ line: index, price: realUnits ? unitPrices.get(index)![start + j] : price, unit: start + j });
+        if (realUnits) selectedUnits.set(index, units);
+        for (const unit of units) {
+          portions.push({ line: index, price: realUnits ? unitPrices.get(index)![unit] : price, unit });
         }
       }
       if (!portions.length || errors.length !== priorErrors) continue;
@@ -247,18 +258,29 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       if (amount && (amount > weights.reduce((sum, weight) => sum + weight, 0)) && adjustment.kind === 'discount') {
         errors.push(`${label(adjustment)} is more than the qualifying portions`); continue;
       }
-      parts = split(amount, weights);
+      if (adjustment.allocation) {
+        parts = scope.itemIds.map(id => adjustment.allocation![id]);
+        if (adjustment.kind === 'discount' && parts.some((part, i) => part > weights[i])) {
+          errors.push(`${label(adjustment)} is more than the qualifying portions`); continue;
+        }
+      } else if (adjustment.rewardOnly && offer?.pairSavings.size && amount === offer.amount
+          && [...offer.pairSavings.values()].reduce((sum, value) => sum + value, 0) === amount) {
+        // Only exact pair totals have a known per-unit saving. Printed
+        // overrides and binding caps retain their existing prorated split.
+        exactRewards = new Map();
+        for (const [{ line, unit }, saving] of offer.pairSavings) {
+          const rewards = exactRewards.get(line) ?? new Map<number, number>();
+          rewards.set(unit, saving);
+          exactRewards.set(line, rewards);
+        }
+        parts = indexes.map(index => [...(exactRewards?.get(index)?.values() ?? [])].reduce((sum, saving) => sum + saving, 0));
+      } else {
+        parts = split(amount, weights.some(Boolean) ? weights : weights.map(() => 1));
+      }
     } else if (adjustment.percent !== undefined) {
       parts = indexes.map(index => percentOf(net[index]!, adjustment.percent!));
     } else if (adjustment.allocation) {
-      const keys = Object.keys(adjustment.allocation);
-      if (keys.length !== scope.itemIds.length || keys.some(key => !scope.itemIds.includes(key))) {
-        errors.push(`Give each chosen item a part of ${label(adjustment)}`); continue;
-      }
       parts = scope.itemIds.map(itemId => adjustment.allocation![itemId]);
-      if (parts.reduce((sum, part) => sum + part, 0) !== adjustment.amount) {
-        errors.push(`The parts of ${label(adjustment)} must add up to its amount`); continue;
-      }
     } else {
       // D01: in proportion to printed prices; equal prices share equally.
       const weights = indexes.map(index => items[index].amount!);
@@ -268,13 +290,14 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
     if (sign(adjustment) < 0 && indexes.some((index, position) => parts[position] > net[index]!)) {
       errors.push(`${label(adjustment)} is more than the items it applies to`); continue;
     }
-    if (!adjustment.rule && !scope.portions && adjustment.kind === 'discount') indexes.forEach(index => {
-      const count = items[index].quantity?.total ?? 1;
-      if (usedPortions.has(index) && (adjustment.group || enhancedLines.has(index)) && !adjustment.stacking) errors.push(`Confirm that ${label(adjustment)} can overlap another offer, or choose different portions`);
-      used.set(index, count);
-    });
-    for (const [index, count] of used) {
-      usedPortions.set(index, count);
+    if (adjustment.kind === 'discount') for (const index of indexes) {
+      const units = selectedUnits.get(index);
+      if (adjustment.rule?.pairing && !units) continue;
+      const previous = usedPortions.get(index);
+      if (!adjustment.rule && !scope.portions && previous && (adjustment.group || enhancedLines.has(index)) && !adjustment.stacking) {
+        errors.push(`Confirm that ${label(adjustment)} can overlap another offer, or choose different portions`);
+      }
+      usedPortions.set(index, !units || previous === 'all' ? 'all' : new Set([...(previous ?? []), ...units]));
       if (enhancedAdjustment(adjustment)) enhancedLines.add(index);
     }
     const amount = parts.reduce((sum, part) => sum + part, 0);
@@ -289,7 +312,9 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       if (prices && delta) {
         const selected = selectedUnits.get(index) ?? prices.map((_, unit) => unit);
         const weights = selected.map(unit => prices[unit]);
-        const units = split(Math.abs(delta), weights.some(Boolean) ? weights : weights.map(() => 1));
+        const rewards = exactRewards?.get(index);
+        const units = rewards ? selected.map(unit => rewards.get(unit) ?? 0)
+          : split(Math.abs(delta), weights.some(Boolean) ? weights : weights.map(() => 1));
         selected.forEach((unit, part) => { prices[unit] += Math.sign(delta) * units[part]; });
       }
       net[index] = net[index]! + delta;

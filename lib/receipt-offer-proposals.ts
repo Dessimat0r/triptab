@@ -46,15 +46,21 @@ export const receiptOfferComparisonJsonSchema = object({
   alternatives: { ...array(object({ preset, presetValue, savedRule, custom, maxUses }), 6), minItems: 2 },
 });
 
-export const receiptOfferInstructions = `Use changes.offers for offers. Match the stated or printed TERMS first against builtInOfferRules and savedOfferRules; the same cash saving does not prove a match. Use savedRule by name, preset with presetValue for priced, percentage and fixed presets, or custom when the clear terms need a new rule. The custom buy is the quantity per use, cheapest is how many cheapest portions receive the benefit, value and cap are integer hundredths except percent value, and limit caps uses per bill. For a clear printed amount with unknown terms, use only sourceLineIndex and qualifying items. Keep printed coupon text in sourceLines, mappedTo unmapped until the offer is applied. Do not also return the same offer in adjustments or metadata.discount. Only use itemIndex from this scan/current context or stable itemId; specify portions only when fewer than the purchased quantity qualify. Null items means the whole bill, unless using an existing group or changing an existing offer. Group is null for a new group and a letter only to reuse an existing group. For BOGOF or a set-price second item, select all clearly eligible mains when the user says mains, even when the offer is capped. Exclude drinks, sides and ambiguous items; ask only when eligibility cannot be resolved. The calculator pairs the highest-priced remaining portion with the lowest-priced remaining portion without reusing either. Set maxUses to the lower of any stated promotion cap and the number of uses explicitly requested (for example, max three but apply once means 1); otherwise null. Do not infer a cap from the merchant name. Use the preset rather than inventing a custom rule just to set maxUses. On scan omit personal splits unless explicitly requested by a named human in the context. For chat, leave split null unless requested; set items to follow shares, cheapest to give the saving to the discounted portions, equal for selected people, or exact with minor-unit amounts. Only set stacking when the evidence or the user explicitly confirms two offers use the same portions. For an existing offer supply its adjustmentId. Propose changes in the draft; never claim the balance has been posted. A new custom rule is local to this draft until a person saves it for reuse.`;
+export const receiptOfferInstructions = `Use changes.offers for offers. Match the stated or printed TERMS first against builtInOfferRules and savedOfferRules; the same cash saving does not prove a match. Use savedRule by name, preset with presetValue for priced, percentage and fixed presets (for bogof use null; for a nonzero second price use secondPrice), or custom when the clear terms need a new rule. The custom buy is the quantity per use, cheapest is how many cheapest portions receive the benefit, value and cap are integer hundredths except percent value, and limit caps uses per bill. For a clear printed amount with unknown terms, use only sourceLineIndex and qualifying items. Keep printed coupon text in sourceLines, mappedTo unmapped until the offer is applied. Do not also return the same offer in adjustments or metadata.discount. Only use itemIndex from this scan/current context or stable itemId; specify portions only when fewer than the purchased quantity qualify. Null items means the whole bill, unless using an existing group or changing an existing offer. Group is null for a new group and a letter only to reuse an existing group. For BOGOF or a set-price second item, select all clearly eligible mains when the user says mains, even when the offer is capped. Exclude drinks, sides and ambiguous items; ask only when eligibility cannot be resolved. The calculator pairs the highest-priced remaining portion with the lowest-priced remaining portion without reusing either. Set maxUses to the lower of any stated promotion cap and the number of uses explicitly requested (for example, max three but apply once means 1); otherwise null. Do not infer a cap from the merchant name. Use the preset rather than inventing a custom rule just to set maxUses. On scan omit personal splits unless explicitly requested by a named human in the context. For chat, leave split null unless requested; set items to follow shares, cheapest to give the saving to the discounted portions, equal for selected people, or exact with minor-unit amounts. Only set stacking when the evidence or the user explicitly confirms two offers use the same portions. For an existing offer supply its adjustmentId. Propose changes in the draft; never claim the balance has been posted. A new custom rule is local to this draft until a person saves it for reuse.`;
 
 export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer<typeof receiptOfferProposalSchema>[], options: { scan?: boolean; scannedItemIds?: string[]; savedOffers?: SavedOffer[] }) {
   let adjustments: Adjustment[] = [...(draft.adjustments ?? [])];
   for (const proposal of proposals) {
-    const line = draft.receiptScan?.sourceLines?.find(line => line.lineIndex === proposal.sourceLineIndex && line.kind === 'adjustment');
-    if (proposal.sourceLineIndex !== null && (!line || !line.amount)) throw Error('Choose the printed adjustment line for this offer.');
-    const previous = adjustments.find(value => value.id === proposal.adjustmentId || line && value.sourceLineIndex === line.lineIndex);
-    if (proposal.adjustmentId && !previous) throw Error('That offer is no longer on the receipt.');
+    const lines = proposal.sourceLineIndex === null ? [] : draft.receiptScan?.sourceLines?.filter(
+      line => line.lineIndex === proposal.sourceLineIndex && line.kind === 'adjustment',
+    ) ?? [];
+    const line = lines[0];
+    if (proposal.sourceLineIndex !== null && (lines.length !== 1 || !line.amount)) throw Error('Choose the printed adjustment line for this offer.');
+    const byId = adjustments.find(value => value.id === proposal.adjustmentId);
+    if (proposal.adjustmentId && !byId) throw Error('That offer is no longer on the receipt.');
+    const byLine = line && adjustments.find(value => value.sourceLineIndex === line.lineIndex);
+    if (byId && line && byId !== byLine) throw Error('The offer and printed adjustment line do not match.');
+    const previous = byId ?? byLine;
     if (options.scan && previous && personControlled(previous)) continue;
     const grouped = proposal.group ? adjustments.find(value => value.group === proposal.group) : undefined;
     if (proposal.group && !grouped) throw Error(`Group ${proposal.group} is no longer on the receipt.`);
@@ -62,7 +68,7 @@ export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer
     if (proposal.items) {
       const choices = proposal.items.map(choice => {
         const indexed = choice.itemIndex === null ? undefined : (options.scannedItemIds ?? draft.items.map(item => item.id))[choice.itemIndex];
-        if (choice.itemId && indexed && choice.itemId !== indexed) throw Error('Check which items qualify for the offer.');
+        if (choice.itemIndex !== null && (!indexed || (choice.itemId && choice.itemId !== indexed))) throw Error('Check which items qualify for the offer.');
         const itemId = choice.itemId ?? indexed;
         if (!itemId || !draft.items.some(item => item.id === itemId)) throw Error('Choose the qualifying receipt items.');
         return { itemId, quantity: choice.portions };
@@ -71,6 +77,9 @@ export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer
       scope = { type: 'items', itemIds: choices.map(choice => choice.itemId), ...(Object.keys(portions).length ? { portions } : {}) };
     }
     if ([proposal.preset, proposal.savedRule, proposal.custom].filter(Boolean).length > 1) throw Error('Choose one offer rule.');
+    if (proposal.preset === 'bogof' && proposal.presetValue !== null && proposal.presetValue !== 0) {
+      throw Error('Use the second-price offer instead of a free item for a nonzero price.');
+    }
     const preset = proposal.preset ? builtInOffers[proposal.preset] : undefined;
     const saved = proposal.savedRule ? options.savedOffers?.find(rule => rule.name.trim().normalize('NFKC').toLowerCase() === proposal.savedRule?.trim().normalize('NFKC').toLowerCase()) : undefined;
     if (proposal.savedRule && !saved) throw Error('That saved offer is unavailable.');

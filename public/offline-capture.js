@@ -224,6 +224,8 @@
       };
       const photo =
         document.getElementById('capture-photo').files[0] || shared?.photo;
+      const sharedId = !document.getElementById('capture-photo').files.length && shared?.id;
+      if (sharedId && !store.replace) throw Error('Reload TripTab to save this shared photo.');
       await store.enqueue({
         id,
         accountId: context.accountId,
@@ -231,9 +233,8 @@
         expense,
         photo,
         createdAt: Date.now(),
-      });
-      if (shared && !document.getElementById('capture-photo').files.length) {
-        await store.operation('shared', 'delete', shared.id);
+      }, sharedId);
+      if (sharedId) {
         shared = null;
         document.getElementById('capture-shared').hidden = true;
       }

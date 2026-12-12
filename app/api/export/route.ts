@@ -4,11 +4,11 @@ import { tripLanguagePreferencesSchema } from '@/lib/receipt-languages';
 import { financialFormatRefusal } from '@/lib/financial-format';
 import { readAccountActivity } from '@/lib/audit';
 import { readSavedOffers } from '@/lib/saved-offer-rules';
+import { TRIPTAB_EXPORT_FILE_BYTES } from '@/lib/import-export-limits';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
-const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 const ACCESS = '(t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))';
 type ProfileRow = { id: string; email: string; display_name: string; created_at: string };
@@ -188,7 +188,7 @@ export async function GET(request: Request) {
       const savedOfferRules = scope === 'account' ? await readSavedOffers(db(), actor) : undefined;
       body = format === 'json' ? JSON.stringify({ schemaVersion: 1, exportedAt, amountScale: 100,...(languagePreferences?{languagePreferences}:{}), ...(savedOfferRules?.length ? { savedOfferRules } : {}), profile: ownProfile, data: { trips }, ...(receiptMetadata ? { receiptMetadata } : {}) }) : financialCsv(trips[0]);
     }
-    if (new TextEncoder().encode(body).byteLength > MAX_DOWNLOAD_BYTES) throw new RequestError('This export is too large. Choose a smaller holiday or history page.', 413);
+    if (new TextEncoder().encode(body).byteLength > TRIPTAB_EXPORT_FILE_BYTES) throw new RequestError('This export is too large. Choose a smaller holiday or history page.', 413);
     const safeId = tripId?.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
     const filename = `triptab-${scope}${safeId ? `-${safeId}` : ''}-${exportedAt.slice(0, 10)}.${format}`;
     return new Response(body, { headers: {

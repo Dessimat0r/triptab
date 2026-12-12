@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic local tests only: no production access or paid API requests."""
 import hashlib
+import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,6 +15,77 @@ import unittest
 import urllib.parse
 
 HERE = Path(__file__).parents[1] / 'scripts'
+
+
+spec = importlib.util.spec_from_file_location('triptab_backup', HERE / 'operator-backup.py')
+backup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(backup)
+
+
+class IntegrityTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+          CREATE TABLE trips(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+          CREATE TABLE receipts(id TEXT PRIMARY KEY, owner TEXT, trip_id TEXT, state TEXT, size_bytes INTEGER, sha256 TEXT);
+          CREATE TABLE d1_migrations(name TEXT);
+          CREATE TABLE __drizzle_migrations(hash TEXT);
+        """)
+        self.image = {'key': 'owner/photo', 'size_bytes': 3, 'sha256': hashlib.sha256(b'img').hexdigest()}
+        self.db.execute("INSERT INTO receipts VALUES ('photo','owner','A','active',3,?)", (self.image['sha256'],))
+
+    def test_all_live_links_require_active_same_trip_receipts(self):
+        for link in [{'billPhotoId': 'photo'}, {'expenses': [{'receiptId': 'photo'}]},
+                     {'drafts': [{'receiptId': 'photo'}]}]:
+            with self.subTest(link=link):
+                self.db.execute("INSERT OR REPLACE INTO trips VALUES ('A',?)", (json.dumps(link),))
+                self.db.execute("UPDATE receipts SET state='active',trip_id='A'")
+                backup.verify_receipts(self.db, [self.image])
+                for state, trip in [('active', 'B'), ('pending', 'A'), ('deleting', 'A')]:
+                    self.db.execute('UPDATE receipts SET state=?,trip_id=?', (state, trip))
+                    with self.assertRaises(backup.BackupError):
+                        backup.verify_receipts(self.db, [self.image])
+                with self.assertRaises(backup.BackupError):
+                    backup.verify_receipts(self.db, [])
+        self.db.execute('DELETE FROM receipts')
+        self.db.execute("UPDATE trips SET data=?", (json.dumps({'billPhotoId': 'photo'}),))
+        with self.assertRaises(backup.BackupError):
+            backup.verify_receipts(self.db, [])
+
+    def test_image_parity_and_legacy_metadata(self):
+        self.db.execute("INSERT INTO trips VALUES ('A',?)", (json.dumps({'billPhotoId': 'photo'}),))
+        for manifest in [[], [self.image, self.image], [dict(self.image, size_bytes=2)],
+                         [dict(self.image, sha256='0' * 64)]]:
+            with self.assertRaises(backup.BackupError):
+                backup.verify_receipts(self.db, manifest)
+        self.db.execute("UPDATE receipts SET size_bytes=0, sha256=''")
+        backup.verify_receipts(self.db, [self.image])
+        with self.assertRaises(backup.BackupError):
+            backup.verify_receipts(self.db, [dict(self.image, size_bytes=0)])
+        self.db.execute("DELETE FROM trips")
+        self.db.execute("UPDATE receipts SET state='deleting'")
+        backup.verify_receipts(self.db, [])
+
+    def test_expected_migration_requires_actual_journal_identity(self):
+        def evidence(*expected):
+            rows = backup.migration_records(self.db, backup.table_records(self.db))
+            return backup.applied_migration_evidence(rows, expected)
+
+        name = '0019_receipt_offer_rules.sql'
+        digest = hashlib.sha256((HERE.parent / 'drizzle' / name).read_bytes()).hexdigest()
+        self.assertFalse(evidence()['applied_migration_record_available'])
+        with self.assertRaises(backup.BackupError):
+            evidence(name)
+        self.db.execute("INSERT INTO d1_migrations VALUES ('0018_receipt_ready_preference.sql')")
+        with self.assertRaises(backup.BackupError):
+            evidence(name)
+        self.db.execute("INSERT INTO d1_migrations VALUES (?)", (name,))
+        self.assertTrue(evidence(name)['applied_migration_record_available'])
+        with self.assertRaises(backup.BackupError):
+            evidence(name, digest)
+        self.db.execute("INSERT INTO __drizzle_migrations VALUES (?)", (digest,))
+        self.assertEqual(evidence(name, digest)['verified_applied_migrations'], sorted([name, digest]))
 
 
 class ClientTests(unittest.TestCase):
@@ -118,7 +190,7 @@ class ClientTests(unittest.TestCase):
         self.thread.join()
         self.temporary.cleanup()
 
-    def run_client(self):
+    def run_client(self, expected='0011_fixture.sql'):
         migrations = self.root / 'migrations'
         migrations.mkdir()
         mirror = HERE.parent
@@ -131,6 +203,7 @@ class ClientTests(unittest.TestCase):
         command = [sys.executable, str(HERE / 'operator-backup.py'), '--base-url', 'http://127.0.0.1:' + str(self.server.server_port),
                    '--allow-localhost-test', '--output-dir', str(self.root / 'backups'),
                    '--key-dir', str(self.root / 'keys'), '--token-stdin']
+        command.extend(['--expect-applied-migration', expected])
         for path in paths:
             command.extend(['--migration', str(path)])
         return subprocess.run(command, input=self.token + '\n', stdout=subprocess.PIPE,
@@ -141,6 +214,8 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         summary = json.loads(result.stdout)
         self.assertEqual(summary['object_count'], 1)
+        self.assertEqual(summary['verified_applied_migrations'], ['0011_fixture.sql'])
+        self.assertIn('0012_trip_lifecycle_email_recovery.sql', summary['dry_run_migrations'])
         self.assertEqual(self.dump_requests, 2)
         self.assertEqual(self.object_requests, 2)
         archive, key = Path(summary['encrypted_backup']), Path(summary['recovery_key'])
@@ -152,7 +227,19 @@ class ClientTests(unittest.TestCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertEqual(verified.returncode, 0, verified.stderr)
         self.assertEqual(json.loads(verified.stdout)['object_count'], 1)
+        self.assertEqual(json.loads(verified.stdout)['verified_applied_migrations'], ['0011_fixture.sql'])
+        wrong = subprocess.run([sys.executable, str(HERE / 'verify-operator-backup.py'), str(archive), str(key),
+                                '--expect-applied-migration', '0012_trip_lifecycle_email_recovery.sql'],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertNotEqual(wrong.returncode, 0)
+        self.assertIn('Expected applied migration not found', wrong.stderr)
         self.assertNotIn(self.token, result.stdout + result.stderr + verified.stdout + verified.stderr)
+
+    def test_dry_run_is_not_an_applied_migration(self):
+        result = self.run_client('0012_trip_lifecycle_email_recovery.sql')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Expected applied migration not found', result.stderr)
+        self.assertEqual(list((self.root / 'backups').iterdir()), [])
 
     def test_changed_second_object_fails_without_artifact(self):
         self.change_second_object = True

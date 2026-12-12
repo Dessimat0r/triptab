@@ -52,40 +52,58 @@
       };
     });
   }
-  async function enqueue(entry) {
-    if (
-      !entry ||
-      typeof entry.accountId !== 'string' ||
-      typeof entry.tripId !== 'string' ||
-      entry.id !== entry.expense?.id
-    )
+  // Legacy rows have no revision until their first update. Read and match in
+  // the SAME transaction as the write; a network response is not a queue lock.
+  function sameVersion(row, expected) {
+    return !!row && row.accountId === expected.accountId &&
+      row.tripId === expected.tripId && row.revision === expected.revision &&
+      row.createdAt === expected.createdAt && row.receiptId === expected.receiptId &&
+      JSON.stringify(row.expense) === JSON.stringify(expected.expense) &&
+      row.photo?.size === expected.photo?.size && row.photo?.type === expected.photo?.type;
+  }
+  async function change(expected, entry, sharedId) {
+    if (entry && (typeof entry.accountId !== 'string' ||
+      typeof entry.tripId !== 'string' || entry.id !== entry.expense?.id ||
+      (expected && (entry.id !== expected.id || entry.accountId !== expected.accountId ||
+        entry.tripId !== expected.tripId))))
       throw Error('Check the expense before saving.');
-    const packed = { ...entry, photo: await pack(entry.photo) };
+    const packed = entry && { ...entry, revision: crypto.randomUUID(), photo: await pack(entry.photo) };
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('queue', 'readwrite'),
-        store = tx.objectStore('queue');
+      const tx = db.transaction(sharedId ? ['queue', 'shared'] : 'queue', 'readwrite');
+      const queue = tx.objectStore('queue');
       let error = 'Unable to save on this device.';
-      const current = store.getAll();
+      function stop(message) {
+        error = message;
+        tx.abort();
+      }
+      const current = queue.getAll();
       current.onsuccess = () => {
-        const other = current.result.filter((row) => row.id !== entry.id);
-        if (
-          other.length >= 50 ||
-          (entry.photo?.size ?? 0) > 10 * 1024 * 1024 ||
-          other.reduce((sum, row) => sum + (row.photo?.size ?? 0), 0) +
-            (entry.photo?.size ?? 0) >
-            50 * 1024 * 1024
-        ) {
-          error =
-            'This device’s queue is full. Sync or remove pending expenses first.';
-          tx.abort();
+        const row = current.result.find(value => value.id === (expected ?? entry).id);
+        if (expected ? !sameVersion(row, expected) : !!row)
+          return stop('This pending expense changed or was already synced. Review the holiday and pending entries before retrying.');
+        if (!packed) {
+          queue.delete(expected.id);
           return;
         }
-        store.put(packed);
+        const other = current.result.filter(value => value.id !== entry.id);
+        if (other.length >= 50 || (entry.photo?.size ?? 0) > 10 * 1024 * 1024 ||
+          other.reduce((sum, value) => sum + (value.photo?.size ?? 0), 0) +
+            (entry.photo?.size ?? 0) > 50 * 1024 * 1024)
+          return stop('This device’s queue is full. Sync or remove pending expenses first.');
+        if (sharedId) {
+          const shared = tx.objectStore('shared');
+          const photo = shared.get(sharedId);
+          photo.onsuccess = () => {
+            if (!photo.result) return stop('This shared photo changed or was already saved. Reopen capture before retrying.');
+            shared.delete(sharedId);
+          };
+        }
+        queue.put(packed);
       };
       tx.oncomplete = () => {
         db.close();
-        resolve();
+        resolve(hydrate(packed));
       };
       tx.onabort = tx.onerror = () => {
         db.close();
@@ -93,6 +111,10 @@
       };
     });
   }
+  const enqueue = (entry, sharedId) => change(null, entry, sharedId);
+  const replace = (expected, entry) => change(expected, entry);
+  const remove = (expected) => change(expected, null);
+  const isCurrent = async (expected) => sameVersion(await operation('queue', 'get', expected.id), expected);
   async function receivePhoto(file) {
     if (
       !file ||
@@ -123,5 +145,5 @@
     });
     return entry.id;
   }
-  globalThis.TripTabOffline = { operation, enqueue, receivePhoto };
+  globalThis.TripTabOffline = { operation, enqueue, replace, remove, isCurrent, receivePhoto };
 })();

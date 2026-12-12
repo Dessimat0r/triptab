@@ -28,6 +28,7 @@ export default function OfflineCapture({
   onReview: (tripId: string) => void;
 }) {
   const [editing, setEditing] = useState<OfflineExpense | null>(null);
+  const editingId = useRef<string | null>(null);
   const [enabled, setEnabled] = useState(false),
     [entries, setEntries] = useState<OfflineExpense[]>([]),
     [busy, setBusy] = useState(false),
@@ -108,85 +109,98 @@ export default function OfflineCapture({
     const run = async () => {
       const store = await offlineStore(),
         rows = await store.operation<OfflineExpense[]>('queue', 'getAll');
+      if (!store.isCurrent) throw Error('Reload TripTab before syncing pending entries.');
       let saved = 0;
-      for (const queued of rows.filter(
-        (entry) => entry.accountId === accountId,
-      )) {
-        if (current.current !== accountId) return;
-        if (queued.photo && queued.receiptId) {
-          const check = await fetch(
-            `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
-            { headers: { 'X-TripTab-Account': accountId } },
-          );
-          await check.body?.cancel();
-          if (check.status === 404) {
-            delete queued.receiptId;
-            await store.enqueue(queued);
-          } else if (!check.ok)
-            throw Error('Sign in again to check the queued receipt photo.');
-        }
-        if (queued.photo && !queued.receiptId) {
-          const image = await prepareReceiptImage(
-            new File([queued.photo], 'Offline receipt', {
-              type: queued.photo.type,
-            }),
-          );
-          const response = await fetch(
-            `/api/receipt?tripId=${encodeURIComponent(queued.tripId)}`,
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': image.type,
-                'X-TripTab-Account': accountId,
-              },
-              body: image,
-            },
-          );
-          const body = (await response.json()) as {
-            receiptId?: string;
-            error?: string;
-          };
-          if (!response.ok || !body.receiptId)
-            throw Error(
-              body.error || 'The queued receipt photo could not be uploaded.',
+      let blocked = '';
+      try {
+        for (let queued of rows.filter(
+          (entry) => entry.accountId === accountId,
+        )) {
+          if (current.current !== accountId) return;
+          if (editingId.current === queued.id || !await store.isCurrent(queued)) continue;
+          if (queued.photo && queued.receiptId) {
+            const check = await fetch(
+              `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
+              { headers: { 'X-TripTab-Account': accountId } },
             );
-          queued.receiptId = body.receiptId;
-          await store.enqueue(queued);
+            await check.body?.cancel();
+            if (check.status === 404) {
+              queued = await store.replace(queued, { ...queued, receiptId: undefined });
+            } else if (!check.ok)
+              throw Error('Sign in again to check the queued receipt photo.');
+          }
+          if (queued.photo && !queued.receiptId) {
+            const image = await prepareReceiptImage(
+              new File([queued.photo], 'Offline receipt', {
+                type: queued.photo.type,
+              }),
+            );
+            const response = await fetch(
+              `/api/receipt?tripId=${encodeURIComponent(queued.tripId)}`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': image.type,
+                  'X-TripTab-Account': accountId,
+                },
+                body: image,
+              },
+            );
+            const body = (await response.json()) as {
+              receiptId?: string;
+              error?: string;
+            };
+            if (!response.ok || !body.receiptId)
+              throw Error(
+                body.error || 'The queued receipt photo could not be uploaded.',
+              );
+            queued = await store.replace(queued, { ...queued, receiptId: body.receiptId });
+          }
+          if (editingId.current === queued.id || !await store.isCurrent(queued)) continue;
+          if (current.current !== accountId) return;
+          const response = await fetch('/api/offline-expenses', {
+            method: 'POST',
+            headers: financialFormatHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              accountId,
+              tripId: queued.tripId,
+              expense: {
+                ...queued.expense,
+                ...(queued.receiptId ? { receiptId: queued.receiptId } : {}),
+              },
+            }),
+          });
+          const body = (await response.json()) as {
+            error?: string;
+            receiptId?: string;
+          };
+          if (refusedFinancialFormat(response)) stale.current = true;
+          // Any refusal, a 426 included, leaves this entry queued: it is deleted only after the server saved it.
+          if (response.status === 409 && (body.error === 'This holiday is unavailable or archived. Restore it before syncing.'
+            || body.error === 'This queued entry was already saved with different details. Review it before discarding the pending copy.')) {
+            blocked ||= body.error;
+            continue;
+          }
+          if (!response.ok)
+            throw Error(body.error || 'The queued expense could not be synced.');
+          saved++;
+          // The server may have saved an older version while another tab edited
+          // this row. Never delete a newer local edit with that acknowledgement.
+          await store.remove(queued);
+          if (queued.receiptId && body.receiptId !== queued.receiptId)
+            await fetch(
+              `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
+              { method: 'DELETE', headers: { 'X-TripTab-Account': accountId } },
+            ).catch(() => {});
         }
-        if (current.current !== accountId) return;
-        const response = await fetch('/api/offline-expenses', {
-          method: 'POST',
-          headers: financialFormatHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            accountId,
-            tripId: queued.tripId,
-            expense: {
-              ...queued.expense,
-              ...(queued.receiptId ? { receiptId: queued.receiptId } : {}),
-            },
-          }),
-        });
-        const body = (await response.json()) as {
-          error?: string;
-          receiptId?: string;
-        };
-        if (refusedFinancialFormat(response)) stale.current = true;
-        // Any refusal, a 426 included, leaves this entry queued: it is deleted only after the server saved it.
-        if (!response.ok)
-          throw Error(body.error || 'The queued expense could not be synced.');
-        await store.operation('queue', 'delete', queued.id);
-        saved++;
-        if (queued.receiptId && body.receiptId !== queued.receiptId)
-          await fetch(
-            `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
-            { method: 'DELETE', headers: { 'X-TripTab-Account': accountId } },
-          ).catch(() => {});
+      } finally {
+        if (current.current === accountId && saved) await syncedCallback.current();
       }
-      if (current.current === accountId && saved) {
+      if (current.current === accountId && blocked) setMessage(blocked);
+      else if (current.current === accountId && saved) {
         setMessage(
           `${saved} ${saved === 1 ? 'expense synced' : 'expenses synced'}.`,
         );
-        await syncedCallback.current();
       }
     };
     try {
@@ -316,7 +330,10 @@ export default function OfflineCapture({
                   <button
                     className="textbutton"
                     disabled={busy}
-                    onClick={() => setEditing(entry)}
+                    onClick={() => {
+                      editingId.current = entry.id;
+                      setEditing(entry);
+                    }}
                   >
                     {uiText('Edit pending')}
                   </button>
@@ -331,7 +348,12 @@ export default function OfflineCapture({
                     disabled={busy}
                     onClick={async () => {
                       const store = await offlineStore();
-                      await store.operation('queue', 'delete', entry.id);
+                      try {
+                        if (!store.remove) throw Error('Reload TripTab before discarding pending entries.');
+                        await store.remove(entry);
+                      } catch (error) {
+                        setMessage(error instanceof Error ? error.message : 'Could not discard this expense.');
+                      }
                       await refresh();
                     }}
                   >
@@ -352,7 +374,10 @@ export default function OfflineCapture({
         <OfflineEntryEditor
           entry={editing}
           trip={ledger.trips.find((trip) => trip.id === editing.tripId)}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            editingId.current = null;
+            setEditing(null);
+          }}
           onSaved={refresh}
         />
       )}

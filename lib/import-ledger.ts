@@ -8,7 +8,7 @@ import {
   type Trip,
 } from './model';
 
-const maximumBytes = 2_000_000;
+import { TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_PREVIEW_TRIPS, TRIPTAB_IMPORT_REQUEST_BYTES } from './import-export-limits';
 const newId = () => crypto.randomUUID();
 const supported = (value: string): Currency => {
   const currency = value.trim().toUpperCase();
@@ -28,8 +28,8 @@ const hundredths = (value: string) => {
 
 /** Bounded RFC 4180 parser, including escaped quotes and multiline fields. */
 export function parseCsv(text: string): string[][] {
-  if (new TextEncoder().encode(text).length > maximumBytes)
-    throw Error('Import files must be no larger than 2 MB.');
+  if (new TextEncoder().encode(text).byteLength > TRIPTAB_IMPORT_REQUEST_BYTES)
+    throw Error('CSV files must be no larger than 2 MB.');
   const rows: string[][] = [];
   let row: string[] = [],
     field = '',
@@ -125,9 +125,10 @@ function exactExpense(
 export type ImportPreview = { trips: Trip[]; notes: string[] };
 /** Imports are new holidays. No source account, payment destination or photo is adopted. */
 export function previewImport(text: string, filename: string): ImportPreview {
-  if (new TextEncoder().encode(text).length > maximumBytes)
-    throw Error('Import files must be no larger than 2 MB.');
-  if (filename.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
+  const json = filename.toLowerCase().endsWith('.json') || text.trimStart().startsWith('{');
+  if (json) {
+    if (new TextEncoder().encode(text).byteLength > TRIPTAB_EXPORT_FILE_BYTES)
+      throw Error('TripTab JSON files must be no larger than 8 MiB.');
     const document = JSON.parse(text);
     if (
       document.schemaVersion !== 1 ||
@@ -135,8 +136,8 @@ export function previewImport(text: string, filename: string): ImportPreview {
       !Array.isArray(document.data?.trips)
     )
       throw Error('Choose a TripTab JSON export with schema version 1.');
-    if (!document.data.trips.length || document.data.trips.length > 50)
-      throw Error('Choose an export containing 1–50 holidays.');
+    if (!document.data.trips.length || document.data.trips.length > TRIPTAB_IMPORT_PREVIEW_TRIPS)
+      throw Error('Choose an export containing 1–200 holidays or bills.');
     const trips = document.data.trips.map((value: unknown) => {
       const trip = tripSchema.parse(value);
       trip.id = newId();
@@ -173,13 +174,15 @@ export function previewImport(text: string, filename: string): ImportPreview {
         });
         return copy;
       });
-      return trip;
+      // The preview is a list to choose from, not an entire ledger to
+      // restore. Apply financial invariants per trip; the server still
+      // enforces the destination account’s open-list limits at import.
+      return validateLedger({ trips: [trip] }, { preserveCalculationRules: true }).trips[0];
     });
     return {
-      trips: validateLedger({ trips }, { preserveCalculationRules: true })
-        .trips,
+      trips,
       notes: [
-        'Financial entries, item splits and saved rounding rules are copied. Photos, pending drafts, chats, history, account links and payment details are excluded.',
+        'Financial entries, item splits and saved rounding rules are copied. Photos, pending drafts, chats, history, account links, payment details, saved offer rules and language preferences are excluded.',
       ],
     };
   }
@@ -235,6 +238,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
   for (const column of [...shareColumns, ...participantColumns])
     member(column.name);
   let currency: Currency | undefined;
+  let tripKind: 'bill' | 'holiday' | undefined;
   const expenses: Expense[] = [],
     payments: Trip['payments'] = [];
   for (let index = 1; index < rows.length; index++) {
@@ -247,6 +251,15 @@ export function previewImport(text: string, filename: string): ImportPreview {
       continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
       throw Error(`Row ${index + 1}: dates must use YYYY-MM-DD.`);
+    const time = triptab ? get(row, 'transactiontimelocal') : '';
+    const timezone = triptab ? get(row, 'transactiontimezone') : '';
+    const timing = { ...(time ? { time } : {}), ...(timezone ? { timezone } : {}) };
+    const kind = triptab ? get(row, 'kind') : '';
+    if (kind) {
+      if (kind !== 'bill' && kind !== 'holiday') throw Error(`Row ${index + 1}: unknown trip kind.`);
+      if (tripKind && tripKind !== kind) throw Error('Choose a CSV for one holiday or bill.');
+      tripKind = kind;
+    }
     const code = supported(get(row, 'settlementcurrency', 'currency') || 'GBP');
     if (currency && currency !== code)
       throw Error(
@@ -257,6 +270,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
       payments.push({
         id: newId(),
         date,
+        ...timing,
         from: member(get(row, 'from')),
         to: member(get(row, 'to')),
         amount: Number(get(row, 'settlementamounthundredths')),
@@ -326,19 +340,20 @@ export function previewImport(text: string, filename: string): ImportPreview {
         ]),
       );
     }
-    expenses.push(
-      exactExpense(
+    expenses.push({
+      ...exactExpense(
         title || 'Imported expense',
         date,
         code,
         payer,
         amount,
         allocations,
-      ),
-    );
+      ), ...timing,
+    });
   }
   const trip: Trip = {
     id: newId(),
+    ...(tripKind ? { kind: tripKind } : {}),
     name: filename.replace(/\.[^.]+$/, '').slice(0, 90) || 'Imported holiday',
     currency: currency || 'GBP',
     members: names.map((name) => ({ id: members.get(name)!, name })),
@@ -351,7 +366,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
       .trips,
     notes: [
       triptab
-        ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail and receipt currencies.'
+        ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail, traveller names and receipt currencies.'
         : 'CSV restores a single payer and exact cost shares per expense. Refunds, mixed currencies and ambiguous payers need conversion before importing.',
     ],
   };

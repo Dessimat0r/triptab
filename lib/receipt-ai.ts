@@ -280,7 +280,11 @@ export function receiptContext(trip: Trip, draft: Draft, callerMemberId: string 
         ...(scanSource ? { scanSource } : {}), ...(fieldSources ? { fieldSources } : {}),
       })),
       tax: draft.tax, tip: draft.tip, discount: draft.discount,
-      adjustments: draft.adjustments ?? [],
+      // Transcription needs printed evidence, not per-person or per-line splits.
+      adjustments: includeAllocations ? draft.adjustments ?? [] : (draft.adjustments ?? []).map(
+        ({ id, kind, label, amount, printedAmount, percent, sourceLineIndex }) =>
+          ({ id, kind, label, amount, printedAmount, percent, sourceLineIndex }),
+      ),
       ...(draft.fieldSources ? { fieldSources: draft.fieldSources } : {}),
       ...(draft.receiptScan ? { receiptScan: {
         printedSubtotal: draft.receiptScan.printedSubtotal ?? null,

@@ -580,7 +580,7 @@ export async function notifyAccountPush(userId:string, authorize?:()=>Promise<bo
   if(!pushConfiguration().enabled) return;
   const preference=await db().prepare('SELECT delivery FROM notification_preferences WHERE user_id=?').bind(userId).first<{delivery:string}>();
   if(preference?.delivery==='none') return;
-  const subscriptions=await db().prepare('SELECT endpoint,user_id,generation,created_at FROM push_subscriptions WHERE user_id=? ORDER BY created_at LIMIT 4').bind(userId).all<Subscription>();
+  const subscriptions=await db().prepare('SELECT endpoint,user_id,generation,created_at FROM push_subscriptions WHERE user_id=? ORDER BY created_at LIMIT ?').bind(userId,subscriptionsPerUser).all<Subscription>();
   const currentAccount=async()=>!!await db().prepare(`SELECT 1 FROM profiles p WHERE p.id=? AND p.deleted_at=''
     AND NOT EXISTS(SELECT 1 FROM notification_preferences preference WHERE preference.user_id=p.id AND preference.delivery='none')`).bind(userId).first();
   await Promise.allSettled(subscriptions.results.map(subscription=>sendPush(subscription,sendTimeoutMs,authorize??currentAccount)));

@@ -4,6 +4,7 @@ import { t as uiText } from '@/lib/ui-language';
 import { useId, useState } from 'react';
 import ModalA11y from './modal-accessibility';
 import { previewImport, type ImportPreview } from '@/lib/import-ledger';
+import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES } from '@/lib/import-export-limits';
 import { tripSummary } from '@/lib/trip-insights';
 import { formatMoney } from '@/lib/money-format';
 import { financialFormatHeaders } from '@/lib/financial-format';
@@ -56,8 +57,8 @@ export default function ImportHoliday({
               setMemberId('');
               if (!file) return;
               try {
-                if (file.size > 2_000_000)
-                  throw Error('Import files must be no larger than 2 MB.');
+                if (file.size > TRIPTAB_EXPORT_FILE_BYTES)
+                  throw Error('Import files must be no larger than 8 MiB.');
                 setPreview(previewImport(await file.text(), file.name));
                 setSelected(0);
               } catch (cause) {
@@ -78,10 +79,12 @@ export default function ImportHoliday({
               setBusy(true);
               setError('');
               try {
+                const requestBody = JSON.stringify({ accountId, trip, memberId });
+                requireImportRequestFits(requestBody);
                 const response = await fetch('/api/import', {
                   method: 'POST',
                   headers: financialFormatHeaders({ 'Content-Type': 'application/json' }),
-                  body: JSON.stringify({ accountId, trip, memberId }),
+                  body: requestBody,
                 });
                 const body = (await response.json()) as {
                   error?: string;
