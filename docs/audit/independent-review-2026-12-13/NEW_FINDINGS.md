@@ -17,6 +17,8 @@ The specialists' original IDs are kept in brackets so their reports in `evidence
 
 No production probing was done or authorised.
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. OPUS-06 and OPUS-07 are reconciled to P1, and OPUS-08 to P2. The first-version rating is shown alongside each.
+
 ## Index
 
 | ID | Sev. | Root cause | Title | Specialist ID |
@@ -25,10 +27,10 @@ No production probing was done or authorised.
 | OPUS-02 | P2 | A · Currency scale | CSV import into a whole-unit currency creates fractional debts that can never be recorded | (lead) |
 | OPUS-04 | P3 | A · Currency scale | Whole-unit currencies are displayed and edited with two decimals | UX-NEW-3 |
 | OPUS-03 | P3 | B · Import/export symmetry | A CSV round trip adds an apostrophe to names and notes | (lead) |
-| OPUS-05 | P2 | C · Unbounded validation cost | One request can drive a Worker isolate to about 0.8 GB | SEC-NEW-1, SEC-NEW-2 |
-| OPUS-06 | P2 | D · Payment destinations without an owner | Any member can set or replace the payment details of travellers without an account, and a joiner inherits them | SEC-NEW-3 |
-| OPUS-07 | P3 | E · Invitation binding | A used invitation still reveals trip data after leaving; an unverified account can claim an address-restricted invitation | SEC-NEW-4, SEC-NEW-5 |
-| OPUS-08 | P3 | F · Binary write outcomes | A save whose response is lost is reported as failed ("Failed to fetch", "hasn't been saved"); offline sync re-uploads and orphans photos | OFF-NEW-2, OFF-NEW-4 |
+| OPUS-05 | P2 | C · Unbounded validation cost | One request can drive a local Worker process to about 0.8 GB | SEC-NEW-1, SEC-NEW-2 |
+| OPUS-06 | **P1** (was P2) | D · Payment destinations without an owner | Any member can set or replace the payment details of travellers without an account, and a joiner inherits them | SEC-NEW-3 |
+| OPUS-07 | **P1** (was P3) | E · Invitation binding | A used invitation still reveals trip data after leaving; an unverified account can claim an address-restricted invitation | SEC-NEW-4, SEC-NEW-5 |
+| OPUS-08 | P2 (was P3) | F · Binary write outcomes | A save whose response is lost is reported as failed ("Failed to fetch", "hasn't been saved"); offline sync re-uploads and orphans photos | OFF-NEW-2, OFF-NEW-4 |
 | OPUS-09 | P3 | G · Device data lifecycle | The offline queue is in best-effort storage (TH), and sign-out leaves drafts and queued entries on the device | OFF-NEW-3, OFF-NEW-5 |
 | OPUS-10 | P3 | H · Receipt reconciliation | A tip added on top of printed service blocks saving and suggests a discount | RCPT-NEW-1 |
 | OPUS-11 | P3 | H · Receipt reconciliation | AI-applied offer scopes are posted as "matched" with no point to confirm (TH) | RCPT-NEW-3 |
@@ -36,7 +38,7 @@ No production probing was done or authorised.
 | OPUS-13 | P2 | J · Responsive navigation | Section navigation scrolls away on landscape phones and desktop | UX-NEW-1 |
 | OPUS-14 | P3 | K · Status semantics | "Paid" on every row and a green "Still to settle" card suggest money is settled | UX-NEW-2 |
 
-**Totals: 14 new findings: 1 P1, 5 P2, 8 P3.** Two are theoretical (OPUS-09 durability, OPUS-11).
+**Totals: 14 new findings.** First version: 1 P1, 5 P2, 8 P3. Reconciled: 3 P1, 5 P2, 6 P3. Two are theoretical (OPUS-09 durability, OPUS-11).
 
 ## Severity scale
 
@@ -182,7 +184,7 @@ This is the runtime-applicable part of Astra's C05.
 
 * **Authenticated route.** One 1,999,999-byte `POST /api/ledger` from a synthetic account, with a `trips` array far beyond its 200-element maximum:
   * returned 400 after **1.77 s**;
-  * raised the user Worker's peak memory from **105 MB to 828 MB**.
+  * raised the local Worker process's peak memory from **105 MB to 828 MB**. That is a local high-water mark, not a Cloudflare measurement.
   
   In Node with a 128 MB heap, each of the four 2 MB shapes tested aborted with "heap exhausted".
 * **Unauthenticated route.** `POST /mcp` with a 60 MiB body returned 413 only after reading it all, adding 141 MB to peak memory.
@@ -206,7 +208,9 @@ Acceptance: each shape returns 400 in under 50 ms with under 20 MB of heap growt
 
 ## Root cause D: payment destinations of travellers without an account have no owner
 
-### OPUS-06 · P2 · Any member can set or replace the payment details of travellers without an account, and a joiner inherits them [SEC-NEW-3]
+### OPUS-06 · P1 (reconciled; first version P2) · Any member can set or replace the payment details of travellers without an account, and a joiner inherits them [SEC-NEW-3]
+
+**Reconciled to P1 (PR #102 review).** The harm is direct financial loss through an ordinary member's action. The inherited details are then shown as the joiner's own and locked, which makes the redirection look trustworthy.
 
 *Groups with Astra C01, the accidental form of the same risk.*
 
@@ -235,7 +239,9 @@ Acceptance: each shape returns 400 in under 50 ms with under 20 MB of heap growt
 
 ## Root cause E: invitation tokens are bound weakly
 
-### OPUS-07 · P3 · A used invitation still reveals trip data after leaving, and an unverified account can claim an address-restricted invitation [SEC-NEW-4, SEC-NEW-5]
+### OPUS-07 · P1 (reconciled; first version P3) · A used invitation still reveals trip data after leaving, and an unverified account can claim an address-restricted invitation [SEC-NEW-4, SEC-NEW-5]
+
+**Reconciled to P1 (PR #102 review).** A former member keeps live financial preview access through their own used invitation, using only a link they already have. That alone justifies P1, independently of the restricted-email part (item 2), which needs a leaked link.
 
 **Observed** (security specialist, E2E; `evidence/security/logs/authz-matrix.log`).
 1. After Rae left a trip, every route was denied **except** `GET /api/invite?token=<her used token>`. That still returned the trip name, her traveller's live financial preview and the history snapshot. The cause is an early return for `used_by === profile.id` before the expiry check (`app/api/invite/route.ts:62-66`). This contradicts `docs/operations.md:54`.
@@ -247,7 +253,9 @@ Acceptance: each shape returns 400 in under 50 ms with under 20 MB of heap growt
 
 ## Root cause F: write outcomes are reported as binary when the network makes them uncertain
 
-### OPUS-08 · P3 · A save whose response is lost is reported as failed, and offline sync re-uploads and orphans photos [OFF-NEW-2, OFF-NEW-4]
+### OPUS-08 · P2 (reconciled; first version P3) · A save whose response is lost is reported as failed, and offline sync re-uploads and orphans photos [OFF-NEW-2, OFF-NEW-4]
+
+**Reconciled to P2 (PR #102 review).** A lost acknowledgement can leave a corrected entry stranded in the offline queue indefinitely. No duplicate ledger posting was demonstrated.
 
 **Observed** (offline specialist, browser, with a simulated lost response after a real commit; `evidence/offline/lost-response.log` and `replay.log`).
 
@@ -357,7 +365,7 @@ Where different people bought those items, part of the saving moves to the wrong
 These are recorded here because they change release decisions. Detail is in [ASTRA_FINDING_VALIDATION.md](ASTRA_FINDING_VALIDATION.md).
 
 * **F4 is a P1, not a P2.**
-  * Appending one unrelated traveller is refused in 95–100% of trips once there are 5–10 ordinary expenses ([table](evidence/finance/f4-late-joiner.log)), and in the browser the only offered action repeats the refusal ([screenshot](evidence/finance/screens/f4-add-traveller-refused.png)).
+  * In simulated equal-split trips, appending one unrelated traveller is refused in 73.3–99.5% of trips after five expenses and 95.3–100% after ten, 400 trials per cell ([table](evidence/finance/f4-late-joiner.log)), and in the browser the only offered action repeats the refusal ([screenshot](evidence/finance/screens/f4-add-traveller-refused.png)).
   * Editing the named expense in a separate save does not help.
   * Removing an accidentally added traveller who has no shares is blocked by the same guard.
 * **D1 is broader than reported.** It is not limited to "give saving to discounted portions". Any custom multi-use offer with a set-price or fixed-amount benefit pools its savings across uses. For example, a plain "2 for £5" deal for two people splits £5.51/£4.49 instead of £5/£5 ([log](evidence/finance/promos-crosscheck.log)).

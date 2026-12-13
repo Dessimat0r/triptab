@@ -2,6 +2,8 @@
 
 Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This register merges Astra's 45 findings, with the severities revised in [ASTRA_FINDING_VALIDATION.md](ASTRA_FINDING_VALIDATION.md), and the 14 new findings in [NEW_FINDINGS.md](NEW_FINDINGS.md). It groups them by root cause and maps each to a work package in [FINAL_REMEDIATION_PLAN.md](FINAL_REMEDIATION_PLAN.md).
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. The first-version severities and the comparison with Astra are kept below. Four priorities were reconciled; see [Reconciled priorities](#reconciled-priorities). The plan and the acceptance matrix use the reconciled priorities.
+
 ## Counting rules
 
 * **59 findings:** 45 from Astra and 14 new (OPUS-01 to OPUS-14). Each finding appears once, under its main root cause. Secondary links are noted in the text.
@@ -24,14 +26,35 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This register merges Astra's 
 | Astra's register as filed | 1 | 16 | 23 | 5 | 45 |
 | Astra's findings, revised | 0 | 6 | 15 | 24 | 45 |
 | New findings | 0 | 1 | 5 | 8 | 14 |
-| **Consolidated** | **0** | **7** | **20** | **32** | **59** |
+| **Consolidated (first version)** | **0** | **7** | **20** | **32** | **59** |
+| **Reconciled (used by the plan and matrix)** | **0** | **9** | **21** | **29** | **59** |
 | Verification gate (unrated) | F-05 | | | | |
 
-**Release blockers (P1): O1, F4, F5, F6, D1, U1 and OPUS-01.** F5 and OPUS-01 share one fix, so there are six distinct fixes.
+**Release blockers (P1, reconciled): O1, F4, F5, F6, D1, U1, OPUS-01, OPUS-06 and OPUS-07.** F5 and OPUS-01 share one fix, so there are eight distinct fixes. The first version listed seven P1s; the reconciliation added OPUS-06 and OPUS-07.
 
-* O1, U1, F6 and D1 can be fixed or fully contained in Phase 1, without touching how accepted entries are calculated.
+* O1, U1, F6, OPUS-06 and OPUS-07 can be fixed in Phase 1, and D1 contained there, without touching how accepted entries are calculated. D1's full fix is package 3.2.
 * F5 and OPUS-01 need the currency-aware limits in package 2.4. Package 1.5 stops the silent truncation in the meantime.
-* F4 needs the allocation snapshot in package 2.2, or the narrower frozen tie basis described there.
+* F4 needs the allocation snapshot in package 2.2.
+
+## Reconciled priorities
+
+A maintainer reviewed the first version of this register on PR #102 and proposed four changes. Each was checked against the evidence, and this review agrees with all four.
+
+| ID | First version | Reconciled | Reason |
+|---|---|---|---|
+| OPUS-06 | P2 | **P1** | An ordinary member can redirect the payment details of a traveller who has no account or has left. A joiner then inherits them as their own, locked, and is never asked. This can move real money. |
+| OPUS-07 | P3 | **P1** | A former member keeps live financial preview access through their own used invitation (`evidence/security/logs/authz-matrix.log`, line 58). This stands independently of the restricted-email part of the finding. |
+| F3 | P3 | **P2** | There is no ordinary UI reproduction, but through the API a non-financial edit reopened a settled debt. Reversing the keys of equal-intent maps, which the UI does create, moved shares in 252 of 450 fixtures. It needs an integrity regression test. |
+| OPUS-08 | P3 | **P2** | A lost acknowledgement can leave a corrected entry stranded in the offline queue indefinitely. No duplicate ledger posting was demonstrated. |
+
+| | P0 | P1 | P2 | P3 | Total |
+|---|---:|---:|---:|---:|---:|
+| Astra's findings, reconciled | 0 | 6 | 16 | 23 | 45 |
+| New findings, reconciled | 0 | 3 | 5 | 6 | 14 |
+| **Reconciled total** | **0 confirmed** | **9** | **21** | **29** | **59** |
+| Verification gate (unresolved) | F-05 | | | | |
+
+The comparison with Astra is unchanged: 30 of Astra's 45 severities were revised, 29 down and 1 up (F4). F3 at P2 is still below Astra's P1.
 
 ## Root-cause summary
 
@@ -44,7 +67,7 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This register merges Astra's 
 | RC-05 | One confirmation stands for unseen or stale receipt information | R01, R04, R05, U2, OPUS-10, OPUS-11 | P2 | 1.4, 4.3 |
 | RC-06 | Unsaved and device-only data has no single lifecycle | O1, O2, O5, O7, R02, O3, O6, U10, OPUS-08, OPUS-09 | P1 | 1.1, 4.1, 4.2 |
 | RC-07 | Screen state is not bound to the trip and request it belongs to | U1, U5, U6, A6 | P1 | 1.2, 5.4 |
-| RC-08 | Payment details and invitations lack ownership, provenance and retention rules | OPUS-06, C03, C01, OPUS-07 (+ F-05 gate) | P2 | 1.8, 4.4, L1, L3 |
+| RC-08 | Payment details and invitations lack ownership, provenance and retention rules | OPUS-06, C03, C01, OPUS-07 (+ F-05 gate) | **P1** (first version P2) | 1.8, 4.4, L1, L3 |
 | RC-09 | Request validation cost is unbounded and failures are mislabelled | OPUS-05, C05, C04 | P2 | 1.9, L2 |
 | RC-10 | Layout assumes a portrait phone at default text size | U3, U4, A3, OPUS-13, U8, A4 | P2 | 5.2, 5.1 |
 | RC-11 | Formatting, language and status wording are not centralised | U7, OPUS-14 | P2 | 5.1, 5.5 |
@@ -57,7 +80,7 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This register merges Astra's 
 
 Columns:
 
-* **Sev** is the final severity.
+* **Sev** is this review's first-version severity. Where the reconciliation changed it, the cell shows both, for example "P2 → **P1**".
 * **Astra** is Astra's rating, or "new" for findings this review added.
 * **Class** is the classification from [ASTRA_FINDING_VALIDATION.md](ASTRA_FINDING_VALIDATION.md):
   * C: confirmed;
@@ -74,12 +97,12 @@ Balances are recomputed from inputs on every read. Accepted shares therefore dep
 * JSON key order (`Object.keys` iteration in `percentageShares`);
 * the current implementation of each rule.
 
-The roster guard correctly refuses changes that would move posted pennies. As a result, the defect surfaces as a blocked workflow (F4) rather than silent corruption.
+The roster guard correctly refuses changes that would move posted pennies. As a result, the defect usually surfaces as a blocked workflow (F4) rather than silent corruption. F3 is the exception: a reordered percentage map passes the guard, so a non-financial edit can move a posted share.
 
 | ID | Title | Sev | Astra | Class | Nature | Packages |
 |---|---|---|---|---|---|---|
-| F4 | A past odd split prevents adding an unrelated traveller (95–100% of trips after 5–10 ordinary expenses) | **P1** | P2 | C↑ | UF-O | 2.2 (history), 3.1 (new entries) |
-| F3 | Reordered equivalent percentage keys reopen a settled 1p debt (API only) | P3 | P1 | C↓ | API | 2.2, 3.1 |
+| F4 | A past odd split prevents adding an unrelated traveller (73.3–99.5% of simulated equal-split trips after 5 expenses, 95.3–100% after 10) | **P1** | P2 | C↑ | UF-O | 2.2 (history), 3.1 (new entries) |
+| F3 | Reordered equivalent percentage keys reopen a settled 1p debt (API only) | P3 → **P2** | P1 | C↓ | API | 2.2, 3.1 |
 
 ### RC-02 · Currency scale and precision exist only inside the allocation engine
 
@@ -148,7 +171,7 @@ Write outcomes are also binary: a save whose response is lost is reported as a f
 | O3 | The offline confirmation is outside the viewport | P3 | P2 | C↓ | UF-N | 1.1 |
 | O6 | Photo-linked expense edits are excluded from recovery | P3 | P2 | C↓ | UF-N | 4.1 |
 | U10 | One edit produces a second, misleading discard prompt | P3 | P2 | PC | UF-N | 4.1 |
-| OPUS-08 | A save whose response is lost is reported as failed; offline sync re-uploads and orphans photos | P3 | new | — | UF-N | 4.2 |
+| OPUS-08 | A save whose response is lost is reported as failed; offline sync re-uploads and orphans photos | P3 → **P2** | new | — | UF-N | 4.2 |
 | OPUS-09 | The offline queue is in best-effort storage (TH); sign-out leaves drafts and queued entries | P3 | new | — | TH, UF-N | 4.2 |
 
 ### RC-07 · Screen state is not bound to the trip and request it belongs to
@@ -164,10 +187,10 @@ Write outcomes are also binary: a save whose response is lost is reported as a f
 
 | ID | Title | Sev | Astra | Class | Nature | Packages |
 |---|---|---|---|---|---|---|
-| OPUS-06 | Any member can set or replace payment details of travellers without an account (including those who left), and a joiner inherits them | P2 | new | — | UF-N | 1.8 |
+| OPUS-06 | Any member can set or replace payment details of travellers without an account (including those who left), and a joiner inherits them | P2 → **P1** | new | — | UF-N | 1.8 |
 | C03 | Account deletion leaves email and bank details in shared history; the deletion event writes a fresh copy | P2 | P2 | C↑ | UF-O, POL | L3, 4.4 |
 | C01 | A pasted link for another provider produces a dead or wrong handle | P3 | P1 | C↓ | UF-N, TH | 1.8 |
-| OPUS-07 | A used invitation still shows trip data after the member leaves; an unverified account can claim an address-restricted invitation | P3 | new | — | UF-N | 1.8 |
+| OPUS-07 | A used invitation still shows trip data after the member leaves; an unverified account can claim an address-restricted invitation | P3 → **P1** | new | — | UF-N | 1.8 |
 | *F-05 (gate)* | *The built Worker trusts client-supplied identity headers unless the gateway strips them* | *unrated* | — | — | *deployment* | *L1, 6.3* |
 
 ### RC-09 · Request validation cost is unbounded and failures are mislabelled
@@ -233,9 +256,10 @@ OPUS-02 belongs here as well, but is listed under RC-02.
 * **Downgraded P0 to P1 (O1).** The loss is real and irreversible, but the path is narrow and visible. See [challenge 1](ASTRA_FINDING_VALIDATION.md#1-is-p0-proportionate-for-o1-one-tap-on-discard-deletes-a-pending-offline-expense).
 * **Upgraded to P1 (F4).** A guard that is right blocks a core action in most trips. The cause, recomputation, is the deepest structural issue found.
 * **New P1 (OPUS-01).** Astra saw the currency-cap root cause only at settlement (F5). It also blocks or silently truncates ordinary expenses.
-* **Twelve P1s downgraded.** Most are real but bounded, visible or narrow. F2, F3 and C01 fall to P3.
+* **Twelve P1s downgraded.** Most are real but bounded, visible or narrow. F2 and C01 fall to P3. F3 fell to P3 in the first version and is P2 after reconciliation.
 * **Understated by Astra:**
   * D1: any custom multi-use rule with set-price or fixed benefits, reached through the default "Custom rule…";
   * U1: a stale panel creates real invitations;
   * C03: the deletion event re-copies the data;
   * R01: an unapplied printed credit is stored as resolved.
+* **Reconciliation (PR #102).** OPUS-06 and OPUS-07 rose to P1, and F3 and OPUS-08 to P2. See [Reconciled priorities](#reconciled-priorities).

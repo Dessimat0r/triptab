@@ -8,18 +8,27 @@ This is the highest-priority part of the review. It answers three questions:
 2. Which of Astra's financial counterexamples reproduce through the real HTTP routes and stored data, and how serious are they?
 3. How can these defects be fixed without silently changing liabilities people have already accepted?
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. Three things are corrected: the summary's admissibility claim, the F3 and F4 judgements, and section 7's rollback design. The first version allowed snapshot reads to be switched off at any time; that was unsafe and has been withdrawn.
+
 ## Summary
 
-* **The core allocation engine is correct.** 6,047 generated fixtures across 14 classes and three seeds were judged by an exact rational oracle that shares no code with TripTab. Every share in the equal, family-weight, item-percentage, whole-receipt-percentage, fractional-unit, tax/tip/discount, item-discount, foreign-exchange (FX), bank-charge and whole-yen settlement classes was an admissible rounding: the floor or ceiling of the exact entitlement, in settlement units. Totals were conserved and largest-remainder order was respected. Every suggested transfer cleared the trip in no more than n−1 payments. Astra's "Financial accuracy 4/10" understates how sound the arithmetic is.
+* **The core allocation classes are sound, and every exception is a known finding.** 6,300 fixtures were generated across 14 classes and three seeds (1001, 2002 and 3003). TripTab refused 253 of them as inputs: 249 because of the amount cap (248 VND and 1 JPY), and 4 with a zero total. An exact rational oracle that shares no code with TripTab judged the remaining 6,047:
+  * **All 6,047 conserved their totals**, and every suggested transfer cleared the trip in no more than n−1 payments.
+  * **5,820 of 6,047 were admissible** under the printed-line policy: every share was the floor or ceiling of its exact entitlement, in settlement units. All 227 exceptions are in the named-adjustment classes and come from the F2 double-rounding mechanism: 36 in GBP, 27 with FX, and 164 VND settlements.
+  * The oracle also flagged 386 departures from largest-remainder order, all in those same three classes. They overlap the admissibility results. Where a share is still admissible, the order decides only who receives a remainder unit, which is a question of policy.
+  * Whole-bill "Split equally" matched equal intent in 393 of 450 cases (F1).
+
+  This establishes conservation, posting consistency and bounded rounding in the core classes, for the four rules the run exercised. It does not independently prove every liability or every tie winner. A maintainer re-run on PR #102 reproduced these counts and checked 33,166 member balance positions against payer credit minus returned shares.
 * **The financial defects sit at the edges of the engine, not in its arithmetic.** In order of real-world consequence:
   1. **A single, currency-agnostic amount cap** (F5 plus new finding **OPUS-01**). It blocks ordinary expenses, not only large transfers, in VND, IDR, COP, KRW, ARS and CLP. In the web editor it silently truncates: a ₫1,500,000 dinner is saved as ₫150,000.
-  2. **Roster-dependent remainder ties** (F4). After a handful of ordinary expenses, adding a mid-trip traveller is refused in nearly every trip.
+  2. **Roster-dependent remainder ties** (F4). In simulated equal-split trips, adding a mid-trip traveller is refused in 73.3–99.5% of trips after five expenses and 95.3–100% after ten (400 trials per cell).
   3. **Custom multi-use offers pool their savings** (D1). This is broader than reported: a plain "2 for £5" deal between two people splits £5.51/£4.49 instead of £5/£5.
   4. **"Whole bill" includes travellers who were not there** (F6). Someone who left before the purchase is charged a full share (£30 of a £90 dinner), and nothing marks them as absent.
   5. **"Split equally" on the whole bill stores 2-dp percentages** (F1). The first listed people always pay about 0.007–0.009% more.
   6. **CSV import into whole-unit currencies** (new finding **OPUS-02**) creates fractional yen or won shares that can never be recorded.
-  7. **Rounding-scale effects** (F2, F3): at most about 2 receipt minor units per person per entry.
-* **Historical integrity.** TripTab already versions calculation rules per expense (eight versions), but it stores no results. Every balance is recomputed on each read, so liabilities depend on code that will keep changing. The safest foundation for every fix above is to persist each expense's accepted allocation and add a read-only reconciliation report. Corrections to accepted entries should then happen only by explicit, authorised review. See [section 7](#7-historical-integrity-and-safe-correction).
+  7. **Rounding-scale effects** (F2): at most about 2 receipt minor units per person per entry.
+  8. **Key-order dependence** (F3). It is small in money, at most one unit per tied person, but it breaks history. Through the API, a non-financial edit reopened a settled debt, and reversing keys moved shares in 252 of 450 equal-intent fixtures. P2 after reconciliation.
+* **Historical integrity.** TripTab already versions calculation rules per expense (eight versions), but it stores no results. Every balance is recomputed on each read, so liabilities depend on code that will keep changing, and F3 shows that they can already change without a financial edit. The safest foundation for every fix above is to persist each expense's accepted allocation and add a read-only reconciliation report. Corrections to accepted entries should then happen only by explicit, authorised review. See [section 7](#7-historical-integrity-and-safe-correction).
 
 ## 1. Method and independence
 
@@ -78,7 +87,7 @@ Other results:
 |---|---|---|---|---|
 | **F1** Whole bill → Equally on £600 for 3 | Yes, E2E | Stored `{33.34, 33.33, 33.33}`, rule native-minor-units | Ana £200.04, Ben £199.98, Cara £199.98; payer owed £399.96 not £400 | Real ordinary path. Error ≈ 0.007–0.009% of the bill, always against the first-listed people, and visible in the editor's preview. **Confirmed but overstated: P2**, with a trust gate (see scale table below). |
 | **F2** VND fee | Yes, at scale | 202 EUR→VND fixtures with named adjustments | 164/202 inadmissible; worst 445 đồng ≈ £0.013 | Bounded by about 2 receipt minor units per person per entry. An opt-in exact review already exists. **Confirmed but overstated: P3.** |
-| **F3** Reordered equal percentages after settlement | Yes, E2E | Settle £10.01 50/50, then rename and post `{b:50, a:50}` | HTTP 200; rule kept; a 1p debt reappears. The activity shows only an "update", because the history diff sorts keys. | Mechanism real. No ordinary UI path found: the editor writes keys in trip-member order. Possible origins are MCP drafts updating an existing expense, imports, and old or third-party clients. At most 1 unit per tied person. **Confirmed but overstated: P3.** Fixed for free by the allocation snapshot (section 7). |
+| **F3** Reordered equal percentages after settlement | Yes, E2E | Settle £10.01 50/50, then rename and post `{b:50, a:50}` | HTTP 200; rule kept; a 1p debt reappears. The activity shows only an "update", because the history diff sorts keys. | Mechanism real. No ordinary UI path found: the editor writes keys in trip-member order. Possible origins are MCP drafts updating an existing expense, imports, and old or third-party clients. At most 1 unit per tied person. But the whole-bill "Split equally" maps that the UI creates are exactly the ones affected: reversing their keys moved shares in 252 of 450 fixtures. A non-financial edit that reopens a settled debt breaks history integrity. **Confirmed but overstated: P3 in the first version; P2 after reconciliation**, with an integrity regression test. Fixed by the allocation snapshot (section 7). |
 | **F4** Late joiner | Yes, E2E and in the browser | 10 ordinary 2-person meals, then append Cara | HTTP 400 "Changing travellers would redistribute 'Meal 1'…". In the browser, "Retry updates" repeats the refusal. | **Confirmed but understated: P1.** See the frequency table below. |
 | **F5** Suggested 1,200,000 VND transfer | Yes, E2E | Two 600,000 VND nights | The suggested payment is refused with HTTP 400 | **Confirmed but understated: P1.** The same cap refuses ordinary expenses (OPUS-01). |
 | **F6** Absent traveller added by Whole bill | Yes, model and code | `trip-app.tsx` Whole bill button: `equalPercentages(trip.members.map(...))`. Model check: [f6-absent-whole-bill.log](evidence/finance/f6-absent-whole-bill.log) | Every member is preselected, including people who have left and retired placeholders. Cara left on 2 August. A £90 dinner on 5 August goes from £45/£45/£0 to **£30/£30/£30**. The server accepts it, and the split control shows no "left" marker. | A full share moves contrary to the trip's own presence dates, with no signal. **Confirmed: P1.** The fix is small. |
@@ -106,7 +115,7 @@ Other results:
 | 4 | 57.0% | 90.0% | 99.3% | 100% | 100% |
 | 6 | 69.8% | 97.0% | 99.5% | 100% | 100% |
 
-Astra wrote that "one problematic receipt can obstruct a long trip". In practice nearly every trip in progress is obstructed.
+Astra wrote that "one problematic receipt can obstruct a long trip". In these simulated equal-split trips, most trips in progress are obstructed: 73.3–99.5% after five expenses and 95.3–100% after ten. Trips with other split types were not simulated.
 
 The guard itself is correct. Ties rotate over the whole roster (`remainderOffset(id, members.length)`), so appending anyone moves pennies on old receipts, and the guard rightly refuses that. The user, however, has no way forward:
 
@@ -206,42 +215,56 @@ The root cause of D1 is in `lib/offer-rules.ts` and `lib/adjustments.ts`:
 
 ### Evaluation of Astra's "versioned allocation contract"
 
-The direction is right, but Astra places it late (10b, after 06–08). It should come **first** in the financial phase: every correctness fix (F1, D1, F2 default, F4 ties, OPUS-02) is a new contract version, and each must provably leave every existing entry untouched. Four parts:
+The direction is right, but Astra places it late (10b, after 06–08). It should come **first** in the financial phase: every correctness fix (F1, D1, F2 default, F4 ties, OPUS-02) is a new rule, and each must provably leave every existing entry untouched. Four parts:
 
-1. **Allocation snapshot.** At save time, store `{ contract, settlementCurrency, total, shares by member ID, inputsDigest, appVersion }` for each posted expense. Put it in its own table keyed by trip, expense and revision, not inside the trip JSON, so that older code ignores it and a rollback cannot strip it.
-2. **Read path.** Balances use the stored shares. Recomputation becomes a verification step, not the source of truth. This alone removes the F3 and F4 mechanisms for history: a roster append or a key reorder cannot change a stored result, so the guard passes.
-3. **Contract registry and reference fixtures.** Each version has frozen fixtures generated by an independent oracle (this review's harness is a starting point). Every pull request must reproduce every older version exactly.
-4. **Read-only reconciliation report.** For each trip it would:
-   * recompute each entry under its pinned contract and compare with the snapshot (expected: zero differences);
-   * compute what the newest contract would give, for information only;
-   * flag the known classes:
+1. **Allocation revisions.** The server keeps each accepted allocation as an immutable revision, in its own table rather than inside the trip JSON, so that older code ignores it and cannot strip it. A revision holds:
+   * the trip, the entry, a revision number and the entry's active pointer;
+   * the payer, the currencies and the totals;
+   * the rule, and the per-person shares keyed by member ID;
+   * the replay context: input order, roster, weights and FX;
+   * a digest, and provenance, including whether it was recorded at save or reconstructed by a backfill.
+
+   Writes to revisions commit atomically with the trip's compare-and-set. A failed trip write, including one that updates zero rows, changes no revision.
+2. **Read path.** Once activated, balances use the stored revisions, and recomputation becomes a verification step. This removes the F3 and F4 mechanisms for history: a roster append or a key reorder cannot change a stored result. After activation, a missing, stale or conflicting revision leads to protected legacy handling or a read-only review, never to a silent recalculation.
+3. **Rule registry and reference fixtures.** Observed behaviour is frozen for all eight named rules and for the absent-rule legacy mode, separately from independently derived expected policy (package 2.1). This review's harness is a starting point. It exercised only four named rules, and its round trip compares balances by name.
+4. **Read-only baseline and reconciliation.**
+   * Before any backfill, a pinned baseline on an authorised copy records each entry's inputs, context and current result, labelled current-as-of. Unknowns are reported separately (2.3a).
+   * Before activation, a second pass verifies completeness and zero unexplained per-entry, per-person differences across every consumer (2.3b).
+   * The report also computes what the newest rule would give, for information only.
+   * It flags the known classes:
      * whole-bill percentages equal to the rounded equal split (F1 candidates);
      * custom multi-use offers with price or amount benefits (D1);
      * named adjustments on foreign receipts (F2);
      * imported sub-unit shares in whole-unit currencies (OPUS-02);
-     * percentage keys not in trip-member order (F3);
-   * write nothing, and give totals by trip and by person.
+     * percentage keys not in trip-member order (F3).
+   * It writes nothing, and gives totals by trip and by person.
 
 ### Correcting accepted entries
 
 Separate three things:
 
-* **Future fixes.** These apply to new and financially edited entries only, through a new contract version.
-* **Detection.** The reconciliation report, run by operators, shown to owners as "N entries were calculated with an older rule". It changes nothing.
+* **Future fixes.** These apply to new and financially edited entries only, through one new immutable rule shared by packages 3.1 and 3.2.
+* **Detection.** The reconciliation report, run by operators and shown to owners as "N entries were calculated with an older rule". It changes nothing.
 * **Authorised correction.** Each entry gets a "Review calculation" action, modelled on the existing FX review:
-  * show old and new amounts per person, and the effect on balances and on payments already recorded;
-  * require explicit confirmation by an authorised member;
-  * record a history event with both versions;
-  * never batch-apply silently.
+  * approval is bound to the actor, their authority, the entry revision, the target rule and the exact before and after per-person vectors, and a stale review is rejected;
+  * it shows old and new amounts per person, and the effect on balances and on payments already recorded, which are kept;
+  * it defaults to "Keep as is" and records a history event with both versions;
+  * the existing FX review follows the same rules;
+  * there are no implicit upgrades and no bulk corrections.
 * **Settled holidays.** These show the residual a correction would create (for example "Ben would owe Ana £0.04") and default to leaving the entry unchanged.
 
 ### Migration and rollback
 
-1. Ship the snapshot table and write snapshots on every save, behind a flag. Reads are unchanged.
-2. Backfill snapshots by computing today's displayed shares. This changes no liability, because it freezes what users already see. Record entries that cannot be computed (legacy calculation errors) as "needs review" with no snapshot.
-3. Verify: snapshot sums equal totals, per-trip balances equal current balances (zero tolerance), and counts match.
-4. Switch reads to snapshots by flag. **Rollback:** turn the flag off. Reads recompute exactly as today, and the table stays in place for re-enabling.
-5. Only then ship new contract versions (F1 equal intent, D1 per-use savings, F4 involved-member ties, exact FX by default). Each is stamped only on new or financially edited entries.
+1. **Compatible readers** ship first, so that every client, including the previous and the immediately preceding bundles, can read trips that carry revisions.
+2. **Dual writes.** New and financially edited entries get revisions. Reads still recompute.
+3. **Baseline (2.3a)** on an authorised copy, and a **rehearsed restore**.
+4. **Backfill** existing entries from what they resolve to today. It is resumable and checks each trip's revision. Backfilled revisions are labelled "current as of <date>": prior acceptance cannot always be recovered, so the backfill freezes the current result rather than proving it was the accepted one. Entries that cannot be computed are listed for review, never guessed.
+5. **Verify (2.3b).** Every entry has a revision, and there are zero unexplained per-entry, per-person differences across the browser, exports, invitations, settlements, offline sync and MCP.
+6. **Fence.** Every writer that would recompute, including older clients and non-UI writers, is refused with HTTP 426 before any mutation. A UI flag alone cannot contain writes.
+7. **Authoritative reads**, then the **F4 guard change**, then amounts above the old cap (package 2.4).
+8. Only then ship the new rule (F1 equal intent, D1 per-use savings, involved-member ties, exact FX by default), stamped only on new or financially edited entries.
+
+**Rollback.** Authoritative reads may be turned off only before any divergence, and only with a verified zero-difference report. Once data diverges, for example after Cara has joined a trip whose earlier ties are stored, older code would recompute those ties against the larger roster and could reopen settled debts. From then on, keep compatible readers, stop the affected writes if needed, and roll forward.
 
 ## 8. Why the existing tests did not catch these
 
@@ -263,11 +286,16 @@ The browser suite (two projects) mostly serves fixture API responses: there are 
 * one E2E route test per counterexample above;
 * a currency-matrix boundary test (amount, conversion and payment at the cap, per whole-unit currency);
 * a whole-unit import test;
-* per-line offer assertions for each benefit type.
+* per-line offer assertions for each benefit type;
+* round-trip checks that compare per entry and per member ID. This review's own round-trip script compares balances by name.
 
 ## 9. Limitations
 
 * Generated fixtures have one expense per trip, apart from the late-joiner simulation and the 200-entry round trip. Multi-entry interactions beyond those were not exhaustively generated.
+* The generated run exercised four of the eight named rules (native-minor-units, scoped-adjustments, receipt-offers and native-settlement-v2). There was no generated corpus for the absent-rule legacy mode.
+* The oracle establishes conservation and admissibility. It does not determine exact tie winners, which depend on policy, so it does not independently prove every liability.
+* The F4 frequencies come from simulated equal-split trips ([f4-late-joiner.mts](evidence/finance/f4-late-joiner.mts)), 400 trials per cell. Trips with other split types were not simulated.
+* The round-trip script compares balances by name. It matched the one renamed traveller explicitly, but a by-name comparison can hide a mismatch. Package 2.1 compares by member ID.
 * The oracle's policy assumptions are stated above. Where TripTab follows a different but legitimate policy (whole-penny line discounts, charges shared by net items), the oracle was aligned with it and the difference is reported, not counted as a defect.
 * Exchange-rate values in section 4 are approximate, for scale only. No external rate service was called.
 * Legacy rule versions (undefined, `selected-participants`, `receipt-total`, `rotating-remainder`) were exercised through imports and the existing test fixtures, not through a generated legacy corpus.

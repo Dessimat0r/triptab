@@ -2,6 +2,8 @@
 
 This folder holds the raw material behind the independent second-pass review of TripTab at commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`.
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. The withheld scripts now have a proposed custodian, SHA-256 hashes and safe regression criteria, and `tests/` summarises the CI run on the PR.
+
 ## Isolation
 
 * Every run used locally built Workers (`wrangler dev --local`) with isolated D1 and R2 state in a scratch directory, and synthetic accounts on `example.test`.
@@ -22,7 +24,7 @@ This folder holds the raw material behind the independent second-pass review of 
 | `receipt/` | Receipt workflow investigation: `REPORT.md`, `scripts/`, `logs/`, `shots/` |
 | `security/` | Security, privacy and dependency investigation: `REPORT.md`, `scripts/`, `logs/` (see "Withheld" below) |
 | `ux/` | UX, visual and accessibility investigation: `REPORT.md`, `scripts/`, `logs/`, `shots/` |
-| `tests/` | Re-runs of the repository's own suites: Node (`unit-summary.log`, 1,729 of 1,729 passed) and Chromium browser (`browser-chromium.log`, 317 passed and 3 skipped) |
+| `tests/` | Re-runs of the repository's own suites: Node (`unit-summary.log`, 1,729 of 1,729 passed) and Chromium browser (`browser-chromium.log`, 317 passed and 3 skipped). Also a summary of CI run 49157890190 on PR #102 (`ci-run-49157890190.log`: 1,729 Node, 320 Chromium and 320 desktop WebKit tests passed on the audited application code). |
 
 Each specialist `REPORT.md` was returned as text by a delegated reviewer and saved verbatim. Its first line says so. The lead reviewer re-checked the key claims in code, or by re-running them, and recorded the final classifications in [`../ASTRA_FINDING_VALIDATION.md`](../ASTRA_FINDING_VALIDATION.md) and [`../NEW_FINDINGS.md`](../NEW_FINDINGS.md). Where they differ from a specialist report (for example, O1 is P1 here and P2 in the offline report), those two documents hold the final view.
 
@@ -90,21 +92,31 @@ These steps were used on Linux with Node 24.24.0 and Chromium 1243 (Playwright 1
 
 ## Withheld from the public repository
 
-The repository is public, and OPUS-05 (memory amplification by one request) and the F-05 identity-header question are not fixed. The following scripts are therefore **not committed**:
+The repository is public, and OPUS-05 (memory amplification by one request) and the F-05 identity-header question are not fixed. The following scripts are therefore **not committed**. Each SHA-256 is an immutable reference: any copy can be checked against it.
 
-* `security/scripts/zod-payloads.mts`: builds worst-case request bodies;
-* `security/scripts/zod-bound-driver.mjs` and `security/scripts/zod-bound-child.mts`: measure validation memory in plain Node;
-* `security/scripts/zod-live-worker.mjs`: sends one such request to a local Worker;
-* `security/scripts/mcp-and-headers.mjs`: the `/mcp` body-size probe and the identity-header probe, run against a local Worker only.
+| Script | Purpose | SHA-256 |
+|---|---|---|
+| `security/scripts/zod-payloads.mts` | Builds worst-case request bodies | `c5e33cdd09c8fae719be749985d50ee3b70d737d42b2f504f93cfbb7383abc41` |
+| `security/scripts/zod-bound-driver.mjs` | Measures validation memory in plain Node (driver) | `1289afdd9850d841f0a029327c66f885322039f226e2c531d2374eacaf150295` |
+| `security/scripts/zod-bound-child.mts` | Measures validation memory in plain Node (child process) | `789446eae916da539cec346344caf04a7aaa3e36f4df7fadc62487a7191c1cdb` |
+| `security/scripts/zod-live-worker.mjs` | Sends one such request to a local Worker | `8a659a02c8b47ea5dc1c7b6d71bc710e04552405208855e181585fded16b199b` |
+| `security/scripts/mcp-and-headers.mjs` | The `/mcp` body-size probe and the identity-header probe, run against a local Worker only | `52216b82f6a689dc2ad68f607e6c21a3674f21c205ed319f692b30e955b49a15` |
 
-Their **logs are committed** (`security/logs/zod-*.log`, `security/logs/mcp-and-headers.log`), so the measurements can be checked. The scripts are kept in the reviewer's local archive and can be given to maintainers on request. The plan's package 1.9 and gate L1 describe the fixes and verification without them.
+* **Custodian (proposed): the repository owner, Dessimat0r.** This review delivered the scripts, outside the repository, to the person who commissioned it. The owner confirms custody, or names someone else, on the pull request (matrix row DIAG).
+* **Logs are committed** (`security/logs/zod-*.log`, `security/logs/mcp-and-headers.log`), so the measurements can be checked.
+* **Sharing.** Give the scripts only to people fixing or verifying OPUS-05 or F-05, over a private channel. Publish them, if at all, only after both are fixed.
+* **Safe regression criteria.** The public tests do not need the scripts:
+  * OPUS-05 (package 1.9): a plainly oversized input, such as more array entries than the schema allows, asserting early rejection, a bounded error body and bounded memory. No amplification payloads.
+  * F-05 (L1): dated platform evidence, and forged-header tests only in an authorised staging environment, never against production.
 
 ## Limits of this evidence
 
-* **Browsers:** Chromium only. WebKit was not available in this environment, and desktop WebKit would not establish iPhone Safari behaviour anyway.
+* **Browsers:** this review ran Chromium only, because WebKit was not available in this environment. CI run 49157890190 later ran the repository's suite in desktop WebKit (320 of 320). Desktop WebKit does not establish iPhone Safari behaviour.
 * **Devices:** no physical device, screen reader, OS text scaling or software keyboard was used.
 * **Production identity:** the gateway behaviour for `oai-authenticated-user-*` headers (F-05) cannot be observed from a local build.
-* **Memory limits:** the 128 MB isolate limit on Cloudflare was not exercised. The OPUS-05 measurements are local.
+* **Memory limits:** the 128 MB isolate limit on Cloudflare was not exercised. The OPUS-05 measurements are a local process high-water mark.
+* **Oracle scope:** the generated run exercised four of the eight named calculation rules, with no legacy (no-rule) corpus. The round-trip script compares balances by name.
+* **Restore:** no restore was rehearsed. The repository's backup tests passed, but they are not a rehearsal.
 * **Advisories:** the live advisory database was not reachable, so the React Server Components advisories were checked against the reviewer's knowledge only.
 * **Not reproduced:** R02, and U10's save-first variant.
 

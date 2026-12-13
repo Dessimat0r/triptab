@@ -4,6 +4,8 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 
 **This is a plan, not an implementation.** No application code was changed by this review. File paths and line numbers come from code reading at the audited commit and are starting points, not exhaustive lists.
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. The plan now uses the [reconciled priorities](CONSOLIDATED_FINDINGS.md#reconciled-priorities): nine P1s, including OPUS-06 and OPUS-07. Gate A no longer accepts fallbacks for F4 or the amount cap. Rollback to recomputation is limited to the period before data diverges (principle 3 and package 2.2). Packages 2.1–3.3 are rewritten, and the integration order is in section 2.3.
+
 ## Principles
 
 1. **Contain before correcting.** Phase 1 changes inputs, defaults, prompts and guards only. Nothing in it changes how an accepted entry is calculated.
@@ -11,12 +13,12 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
    * Future fixes ship as a new calculation-rule version. It is stamped only on new or financially edited entries.
    * Detection is read-only (package 2.3).
    * Correction of an accepted entry happens only through an explicit, recorded, per-entry review by an authorised member (package 3.3).
-3. **Expand before use.** Older code may not be able to read a change, such as a new rule version or amounts above today's limit. For those changes:
-   * ship the reader or the wider validation first;
-   * enable writing later, by flag;
-   * roll back by turning the flag off.
+3. **Expand before use, and roll forward once data diverges.** Older code may not be able to read a change, such as a new rule version, a stored allocation or amounts above today's limit. For those changes:
+   * ship compatible readers and the wider validation first;
+   * fence every client and non-UI writer (HTTP 426 before any mutation) before enabling the change. A UI flag alone cannot contain writes;
+   * enable writing later, by flag.
 
-   Rolling back the reader after data exists is unsafe, and the plan says so wherever it applies.
+   A flag may be turned off only while no stored data depends on it, and only after a report shows zero difference. Once data diverges, for example after a traveller is admitted because earlier ties are stored, turning a reader off would make older code recompute history. From then on, keep compatible readers, stop the affected writes if needed, and roll forward. Each package states its own limit.
 4. **Keep the safeguards that work:**
    * payment Review;
    * change-impact confirmation;
@@ -69,7 +71,7 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
    * D1 (P1) waits in 10a with no interim containment.
 
    Here, all three are in Phase 1.
-3. **F4 is underrated and needlessly coupled.** Astra rates it P2 and makes 07 depend on 06 (split semantics). F4 blocks adding a traveller in 95–100% of trips once there are 5–10 ordinary expenses. Its fix depends on persistence (2.2), not on split semantics.
+3. **F4 is underrated and needlessly coupled.** Astra rates it P2 and makes 07 depend on 06 (split semantics). In simulated equal-split trips, F4 blocks adding a traveller in 73.3–99.5% of trips after five expenses and 95.3–100% after ten (400 trials per cell). Its fix depends on persistence (2.2), not on split semantics.
 4. **F5 is treated as a payment problem.** Astra's 09 suggests instalments. That would leave OPUS-01 untouched: the same cap refuses or truncates ordinary expenses. The fix is one currency-aware limit enforced by every writer, plus a format bump (2.4). The cap is currently duplicated in:
    * `lib/model.ts:85`;
    * `lib/adjustments.ts:22`;
@@ -103,7 +105,7 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 11. **Gaps caused by the missing findings:**
     * import of whole-unit currencies (OPUS-02);
     * export round trip (OPUS-03);
-    * ownership of payment destinations (OPUS-06);
+    * ownership of payment destinations (OPUS-06) and former members' access through used invitations (OPUS-07), both P1 after reconciliation;
     * request bounding (OPUS-05);
     * C03's understated part: the deletion event writes a fresh copy of the data.
 12. **C05 should start from the bundle inventory.** "Pin supported releases" across six packages is less useful than recording that only zod is shipped and reachable, mitigating it, and documenting the exclusions.
@@ -114,11 +116,10 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 
 The brief suggests: 1 immediate protection, 2 financial foundations, 3 financial correctness, 4 reliability and receipts, 5 UX polish, 6 release hardening. This plan keeps the six phases with five changes:
 
-* **Phase 1 is broader.** It covers every P1 that can be contained without touching history (O1, U1, F6, D1, the cap's silent truncation), plus the cheap P2 guards:
+* **Phase 1 is broader.** It covers every P1 that can be contained or fixed without touching history: O1, U1, F6, D1 (refusal), OPUS-06 and OPUS-07 (payment destinations and invitations), and the cap's silent truncation. It also covers the cheap P2 and P3 guards:
   * R01;
-  * O2, O5 and O7 interim fixes;
-  * imports;
-  * payment destinations;
+  * O2, O3, O5 and O7 interim fixes;
+  * imports, including OPUS-03;
   * request bounding.
 * **Phase 2 fixes F4 and the currency cap.** These are P1s whose fixes are foundations: snapshots and the currency table.
 * **Phase 3 is smaller.** It contains only the rule-version changes and the authorised-correction flow.
@@ -129,24 +130,45 @@ Phases 4 and 5 can run in parallel with Phases 2 and 3: they touch different mod
 
 ### 2.2 Release gates
 
-| Gate | Meaning | Requires |
-|---|---|---|
-| **A · Invited beta** | Named groups, beta label, export available | All Phase 1 packages; 2.1; 2.4, or trip creation limited to currencies where the cap does not bind; 2.2, or F4 documented as a known limitation with a clearer refusal message; L1 (F-05) verified; L2 recorded; the device checklist core items on one iPhone and one Android phone |
-| **B · Public release** | Anyone can register | Every P1 fixed, not just contained; every P2 fixed or accepted in writing with owner, rationale and date; 6.3 passed. Details are in [RELEASE_ACCEPTANCE_MATRIX.md](RELEASE_ACCEPTANCE_MATRIX.md). |
+**Gate A · Invited beta.** Named groups, a beta label and export available. It requires:
+
+* all Phase 1 packages, including OPUS-06 and OPUS-07 (both P1);
+* 2.1 in CI, and 2.3a captured before any backfill;
+* 2.2 through its full sequence, ending with the F4 guard change;
+* 2.4 behind the same fence. Limiting trip creation to some currencies is not a substitute: it misses foreign receipts, imports, existing trips and aggregate debts;
+* 4.2, because device checklist items 5 and 11 depend on it;
+* a rehearsed restore, and migrations rehearsed on the candidate;
+* the runbook for everything Gate A activates;
+* CI green on the candidate, including the previous-bundle cases;
+* L1 (F-05) verified, and L2 recorded;
+* the device checklist's core items on one iPhone and one Android phone.
+
+**Gate B · Public release.** Anyone can register. It requires:
+
+* every P1 fixed, not just contained. D1 is P1, so 3.2 cannot be deferred;
+* every P2 fixed, or accepted in writing with an owner, rationale, compensating control and review date;
+* product approval for each decision in section 2.5;
+* 6.3 passed.
+
+Details are in [RELEASE_ACCEPTANCE_MATRIX.md](RELEASE_ACCEPTANCE_MATRIX.md).
 
 ### 2.3 Critical path
 
 ```
-Phase 1 (parallel): 1.2 → 1.3 → 1.5 → 1.6 → 1.1 → 1.4   (trip-app.tsx merge order)
-                    1.7, 1.8, 1.9                        (no trip-app.tsx overlap)
-                    2.1 oracle (test-only), L1–L5 start
-Phase 2:            1.5 → 2.4 currency limits            (fixes OPUS-01, F5)
-                    2.1 → 2.2 snapshots (write, backfill, verify, read) → F4 fixed
-                    2.1 → 2.3 reconciliation report (read-only)
-Phase 3:            2.2 + 2.3 → 3.1 + 3.2 (one rule version, one format bump) → 3.3
-Phases 4–5:         after Phase 1's trip-app.tsx changes; 4.4 after L3
-Phase 6:            6.1 continuously; 6.2; 6.3 last
+Day one, in parallel:  L1 (F-05) first; L2–L5; 2.1; set-up of 6.1 and 6.2
+Application queue:     1.2 → 1.3 → 1.5 → 1.6 → 1.1 → 1.4      (each touches trip-app.tsx)
+Server lane:           1.8 → 1.9 → 1.7
+Then, in parallel:     4.1 → 4.2   |   L3 → 4.4   |   2.1 → 2.3a
+Then:                  rehearse a restore, then 2.2:
+                       readers → dual writes → backfill → 2.3b → fence
+                       → authoritative reads → F4 guard change → 2.4 wider writes
+Evaluate Gate A
+Then:                  3.1 + 3.2 (one new rule) → 3.3
+                       4.3 → 5.1 → 5.2 → 5.3 → 5.4 → 5.5 → 6.1–6.3
+Evaluate Gate B
 ```
+
+Independent work runs in parallel. Every integration that touches `components/trip-app.tsx` is serialised (section 2.4).
 
 ### 2.4 Merge policy for `components/trip-app.tsx`
 
@@ -156,12 +178,27 @@ The file is 284 KB and 4,128 lines. Packages 1.1–1.6, 3.2, 4.1, 4.3 and 5.1–
 * Keep formatting and refactor-only changes out of these PRs.
 * Extract a component only when a package already rewrites that region, for example the `Amount` component in 1.5 or the item row in 5.3. No separate big-bang refactor: there is no evidence that would justify a rewrite.
 
+### 2.5 Product decisions that need approval
+
+These are product choices, not engineering defaults. Each needs an owner and a recorded decision, with rationale, compensating control and review date, before Gate B. Where a Gate A package depends on one, it is needed before Gate A.
+
+* **Offer grouping and precedence:** how a multi-use offer's savings are grouped, and whether named credits or whole-bill percentages apply first (1.6, 3.2).
+* **Attendance:** who counts as present on a date, and what happens when nobody is (1.3, 3.1).
+* **Ties:** who absorbs a remainder under the new rule (3.1).
+* **FX:** whether exact FX is the default for named adjustments, and how bank charges apply (3.1).
+* **Settlement limits:** per-currency limits, and how aggregate debts above one payment's limit are settled (2.4).
+* **Correction authority:** who may approve a "Review calculation" (3.3).
+* **Destination ownership:** who may set, replace or inherit payment details (1.8).
+* **Retention:** what shared history keeps after account deletion (L3, 4.4).
+* **Device disposal:** what sign-out and shared phones must remove (4.2).
+* **Release scope:** which currencies, languages and receipt features each gate offers.
+
 ## 3. Long-lead tracks (start immediately)
 
 | ID | Objective | Owner | Output | Needed by |
 |---|---|---|---|---|
-| L1 | **F-05.** Confirm that the production gateway strips or overwrites inbound `oai-authenticated-user-*` headers on every route, and that the Worker cannot be reached except through it. If either cannot be guaranteed, require a platform-verified signal in `lib/auth.ts` (`trustedChatGPTIdentity`, line 83) and `build/sites-worker.ts`. | Platform / operations | A written confirmation, or a code change, plus a staging test | Gate A |
-| L2 | **Dependency disposition (C05).** Record that next, sharp, source-map-js, baseline-browser-mapping and fast-uri are not shipped or not reachable, and that zod is mitigated in 1.9 and to be upgraded when a fixed release is available. Re-check the React Server Components advisories against a live advisory database; this review could not. | Engineering | A disposition record in the repository | Gate A |
+| L1 | **F-05.** Platform guidance describes the identity the gateway delivers. Neither the source nor a local Worker shows that hosted requests are sanitised on every route, or that the gateway is the only way in. Neither `lib/auth.ts` (`trustedChatGPTIdentity`, line 83) nor `build/sites-worker.ts:93–114` asserts the provider independently. Obtain dated platform evidence, and authorised staging results covering every ingress class, the API, account linking, receipt-owner checks and MCP. If proof is unavailable, require an independently verified platform identity, or disable provider-dependent access while keeping valid independent sessions, and plan account recovery. No production probing. While F-05 is unknown, both gates stay blocked; confirmed impersonation is P0. | Platform / operations | Dated platform evidence and staging results, or a code change | Gate A (first) |
+| L2 | **Dependency disposition (C05).** Record the evidence for each runtime exclusion: next, sharp, source-map-js, baseline-browser-mapping and fast-uri are not shipped or not reachable. Zod is shipped and reachable; it is mitigated by 1.9 and upgraded when a fixed release is available. Re-check current advisories, including the React Server Components ones, against a live advisory database and the candidate bundle; this review could not. | Engineering | A disposition record in the repository | Gate A |
 | L3 | **Retention policy (C03).** Decide what shared history keeps after account deletion: amounts and the display name, but no email, bank text or payment handles is the recommended minimum. | Product and legal | A policy note, and updated deletion copy | 4.4 |
 | L4 | **Device lab.** One current iPhone (Safari, installed to the Home Screen and run standalone) and one Android phone (Chrome, installed PWA). Run the [15-item checklist](evidence/offline/REPORT.md). | QA | A signed checklist with OS and browser versions | Gates A (core items) and B (all items) |
 | L5 | **Recognition quality.** Agree a budget and a consented receipt corpus (at least 50 receipts across merchants, languages and layouts). Measure line accuracy, the printed-total match rate and warning precision. Log no private receipt content. | Product and engineering | An evaluation report | Gate B, if receipt AI is advertised |
@@ -210,25 +247,26 @@ These are relative bands, not time estimates.
 * **Objective.** The sharing UI belongs to exactly one trip and unmounts with its section.
 * **Files:**
   * `components/trip-app.tsx:2867,2869`: give `TripSharing` and `TripDetails` distinct keys, for example `sharing:${trip.id}:${profile.id}`;
-  * `components/trip-sharing.tsx`: `createLink` (line 76) asserts that the target member belongs to the trip on screen, and polling stops on unmount.
+  * `components/trip-sharing.tsx`: polling stops on unmount, and `createLink` (line 76) checks at dispatch that the trip and account the panel was opened for are still the active ones. A membership check inside a stale panel can still pass, so it is not enough. Responses that arrive after the trip or account has changed are ignored.
 * **Depends on:** nothing.
-* **Acceptance:** after three visits to Travellers and back, there are zero `.sharing-panel` nodes and zero `GET /api/invite?mode=list` requests during 30 s idle, on another section and on another trip. A panel cannot create a link for a trip other than the one displayed.
-* **Regression tests:** one deterministic browser test with request counting, run in both browser projects.
+* **Acceptance:** after three visits to Travellers and back, there are zero `.sharing-panel` nodes and zero `GET /api/invite?mode=list` requests during 30 s idle, on another section and on another trip. A panel cannot create a link for a trip other than the one displayed. Switching trips while a list or create request is in flight never produces a link to another trip, and the test checks the created link's actual target.
+* **Regression tests:** one deterministic browser test with request counting, and one that switches trips during list and create, each run in both browser projects.
 * **Historical compatibility:** none. Existing invitations are unaffected, and owners can already revoke them.
 * **Migration and rollback:** none; revert.
 * **Parallelisable:** yes. Merge it first in the `trip-app.tsx` queue.
 
 #### 1.3 · Presence-aware "Whole bill" · F6 · S
 
-* **Objective.** "Whole bill" selects the travellers present on the purchase date, as item defaults already do. Absent people are marked and can still be included deliberately.
+* **Objective.** "Whole bill" selects the travellers present on the purchase date, as item defaults already do. Absent people are marked and can still be included deliberately. When nobody is present on the date, the editor says so and asks. Today `defaultParticipants()` (`lib/model.ts:490`) falls back to every active member, which would bring F6 back in that case.
 * **Files:**
   * `components/trip-app.tsx:3756`: use `defaultParticipants(trip.members, date)` (`lib/model.ts:490`);
   * `components/share-split.tsx`: show "left 2 Aug" and "joins 9 Aug" markers.
 * **Acceptance:**
   * Cara left on 2 August. A £90 dinner on 5 August splits £45 / £45 / £0 when "Whole bill" is pressed.
   * Ticking Cara deliberately gives £30 each and shows her marker.
+  * With nobody present on the date, no one is preselected and the editor asks who shared the bill.
   * An existing entry's stored percentages change only if the user changes the split.
-* **Regression tests:** the model case from `evidence/finance/f6-absent-whole-bill.mts` as a unit test, plus one browser assertion for the marker.
+* **Regression tests:** the model case from `evidence/finance/f6-absent-whole-bill.mts` as a unit test. Browser tests cover the marker, a multi-item bill, dates before a join and after a departure, a retired traveller, the nobody-present case and a deliberate override.
 * **Historical compatibility:** no stored entry changes. Package 2.3 reports whole-bill entries that include members absent on the date, for information only.
 * **Migration and rollback:** none; revert.
 * **Parallelisable:** yes.
@@ -281,7 +319,8 @@ These are relative bands, not time estimates.
   * `components/trip-app.tsx:3785` (the copy).
 * **Acceptance:**
   * The "Offer rule" select no longer defaults to "Custom rule…". It shows a neutral "Choose an offer…".
-  * The affected shapes are custom rules with `buy` and more than one use whose benefit is a set price or a fixed amount. They are **refused**, offering a preset, a percentage or a manual allocation instead, until 3.2 ships. A warning alone would leave the wrong allocation possible.
+  * The affected shapes are custom rules with `buy` and more than one use whose benefit is a set price or a fixed amount. New or changed offers of these shapes are **refused** at every write boundary (the web editor, the server's validation, MCP and import), offering a preset, a percentage or a manual allocation instead, until 3.2 ships. A warning alone would leave the wrong allocation possible.
+  * Unrelated edits to an entry that already holds such an offer, such as a new title or date, are still accepted, and the offer's stored result does not change.
   * When named credits coexist with whole-bill percentages, the sentence says that named credits apply first and names them.
 * **Regression tests:** per-line assertions for the three D1 cases in [FINANCIAL_CROSSCHECK.md §6](FINANCIAL_CROSSCHECK.md#6-promotion-semantics). Each asserts the refusal now and flips to the expected vectors after 3.2.
 * **Historical compatibility:** no stored entry changes. Package 2.3 lists existing affected entries.
@@ -301,8 +340,10 @@ These are relative bands, not time estimates.
   * No traveller is created without confirmation.
   * The preview shows per-row, per-person shares.
   * An amount with a fraction below the currency quantum, such as ¥1,234.56 in a JPY trip, is refused with its row number.
-  * Exporting and re-importing a 200-entry trip reproduces names, notes and shares exactly. The leading apostrophe is removed only where it precedes a formula character, as TripTab's export adds it.
-* **Regression tests:** the F7 sample, a JPY sub-unit import, and the round trip (port `evidence/finance/roundtrip.mts`).
+  * In a whole-unit currency, shares are split in whole units even when every input is whole: ¥1,000 shared by three is ¥334, ¥333 and ¥333.
+  * Exporting and re-importing a 200-entry trip reproduces names, notes, per-entry shares and settlements exactly, compared by member ID rather than by name.
+  * CSV escaping is reversible for every value. The export also escapes a value that already begins with an apostrophe, so the importer removes exactly what the export added.
+* **Regression tests:** the F7 sample, a JPY sub-unit import, the ¥1,000 ÷ 3 split, and the round trip. Port `evidence/finance/roundtrip.mts`, but compare per entry and per member ID: the review's script compares balances by name.
 * **Historical compatibility:** imported trips are unchanged. Package 2.3 reports sub-unit shares in whole-unit trips, and traveller names that contain a delimiter.
 * **Migration and rollback:** none; revert.
 * **Parallelisable:** yes. It does not touch `trip-app.tsx`.
@@ -328,8 +369,10 @@ These are relative bands, not time estimates.
   * Provenance is shown wherever payment links are shown.
   * Inherited details are flagged to the joiner.
   * A Revolut URL pasted into the Monzo field is refused.
-  * A used invitation returns no trip data once its member has left.
+  * A used invitation returns no trip data unless its holder is a current member, and expiry applies to used invitations.
   * An address-restricted invitation requires a verified matching email.
+  * These checks hold through commit. Current membership and access, expiry, the verified email and ownership of the payment destination are checked again in the write that accepts the invitation or changes the details, not only when the page loads.
+  * A departed member's details keep their protection. Inheritance is explicit: a joiner confirms or clears the details recorded for their traveller before they become theirs.
 * **Regression tests:** 3–4 additions to the authorisation matrix, cross-provider URL unit tests and invitation tests.
 * **Historical compatibility:** existing details stay. Their provenance shows "before <date>". Nothing is removed automatically.
 * **Migration:** additive, server-stamped fields. See principle 7.
@@ -345,10 +388,10 @@ These are relative bands, not time estimates.
   * `app/mcp/route.ts:535-536`: check `content-length` and stream with a byte limit before `request.text()`;
   * `package.json`: the zod disposition (L2).
 * **Acceptance:**
-  * On the local Worker, a 2 MB ledger POST with an oversized `trips` array is rejected quickly, with peak memory growth under 50 MB. Today it takes 1.77 s and 105 → 828 MB.
+  * On the local Worker, a 2 MB ledger POST with an oversized `trips` array is rejected quickly, with peak memory growth under 50 MB. Today it takes 1.77 s, and the local Worker process's peak memory rises from 105 MB to 828 MB. That is a local high-water mark, not a Cloudflare measurement.
   * `/mcp` refuses oversized bodies without buffering them.
   * D1, R2 and unknown errors return 500 or 503 with a retry message. HTTP 400 is used only for validation.
-* **Regression tests:** one API test with an oversized array that asserts the status and a bounded error body, and one test per error class in `failure()`. The payload generators used by this review are withheld from the public repository and are available to maintainers on request.
+* **Regression tests:** one API test with an oversized array that asserts the status and a bounded error body, and one test per error class in `failure()`. The test uses a plainly oversized input, such as more array entries than the schema allows, and asserts early rejection and bounded memory. It does not need, and should not publish, the amplification payloads. Those are withheld from the public repository and held by the custodian named in [evidence/README.md](evidence/README.md#withheld-from-the-public-repository), identified by SHA-256.
 * **Historical compatibility:** none.
 * **Migration and rollback:** none; revert.
 * **Parallelisable:** yes.
@@ -357,72 +400,86 @@ These are relative bands, not time estimates.
 
 #### 2.1 · Independent oracle and frozen reference fixtures · supports F1–F7, D1–D5, OPUS-01, OPUS-02 · M
 
-* **Objective.** Expected per-person results come from an independent implementation, for every calculation-rule version, before any allocation code changes.
+* **Objective.** Before any allocation code changes, keep two things apart for every calculation rule: what TripTab does today (frozen observed behaviour) and what it should do (independent expected policy).
 * **Files:**
   * new `tests/oracle/`: port the rational-arithmetic logic of `evidence/finance/oracle.py`, or run it in CI;
-  * new `tests/fixtures/contracts/<version>/`;
+  * new `tests/fixtures/observed/<rule>/` and `tests/fixtures/expected/<rule>/`;
   * a CI job.
 * **Acceptance:**
-  * For each rule version, the frozen per-person vectors reproduce exactly on current main.
-  * The oracle job runs at least 1,000 seeded fixtures per class (equal, percentages, units, named adjustments, FX, offers) and checks these properties:
+  * **Observed behaviour is frozen** for all eight named calculation rules and, separately, for the legacy mode used when an entry has no rule. This review's generated run exercised only four named rules.
+  * **Expected policy is derived independently**, never by calling TripTab's functions: totals, exact tie winners, line and offer allocations, per-entry member shares, payer credits, payments and balances.
+  * Vectors are compared per entry and per member ID. Comparing balances by name, as this review's round-trip script does, can hide a mismatch.
+  * The corpus includes cancelling errors, where two wrong shares net to the right balance, and multi-entry trips that are already settled.
+  * The oracle job runs at least 1,000 seeded fixtures per class (equal, percentages, units, named adjustments, FX, offers) and checks:
     * conservation;
+    * admissibility against the independent expectation;
     * key-permutation invariance;
     * roster-append invariance (for stored results, once 2.2 exists);
     * per-line offer vectors.
-  * Known defects are kept on an expected-failure list. Each entry flips to a blocking assertion when its fix lands.
+  * Where observed and expected differ, the difference is a known defect on an expected-failure list. Each entry flips to a blocking assertion when its fix lands.
 * **Regression tests:** this package is tests.
-* **Historical compatibility:** it freezes every existing version's behaviour, so CI fails any PR that changes an old version's output.
+* **Historical compatibility:** the frozen observed vectors make CI fail any PR that changes an existing rule's output.
 * **Migration and rollback:** none.
 * **Parallelisable:** yes, from day one.
 
 #### 2.2 · Allocation snapshots · F4 (history), F3 · L
 
-* **Objective.** Store each accepted expense's per-person shares at save time and read them back. No later code, roster or key-order change can then move them.
+* **Objective.** The server keeps each accepted allocation as an immutable revision and reads balances from it. Later code, roster or key-order changes can then no longer move an accepted share.
+* **Record.** Each revision is owned by the server and never edited. It holds:
+  * the trip, the entry, a revision number and the entry's active-revision pointer;
+  * the payer, the entry and settlement currencies, and the totals;
+  * the rule, and the per-person shares keyed by member ID;
+  * the replay context needed to recompute it: input order, roster, weights and FX;
+  * a digest, and provenance: who, when, which app version, and whether it was recorded at save or reconstructed by the backfill.
 * **Files:**
   * a new additive D1 migration, for example `drizzle/0021_allocation_snapshots.sql`;
   * `lib/store.ts`: write in the same D1 batch as the trip compare-and-set write;
-  * `lib/model.ts`: balances read snapshots when present;
+  * `lib/model.ts`: balances read revisions;
   * `lib/calculation-health.ts`;
-  * the roster guard (`checkRosterAllocation`).
+  * the roster guard (`checkRosterAllocation`);
+  * every consumer of shares: the browser, exports, invitations, settlements, offline sync and MCP.
+* **Writes.** A write that creates a revision or moves the active pointer commits atomically with the trip's compare-and-set. If the trip write fails, including an update that matches zero rows, no revision changes.
+* **Sequence.** Each step ships separately, in this order:
+  1. **Compatible readers.** Every client and server path can read trips that carry revisions, including the previous and the immediately preceding bundles.
+  2. **Dual writes.** New and financially edited entries get revisions. Balances still recompute.
+  3. **Backfill**, after 2.3a's baseline and a rehearsed restore. It is resumable and checks each trip's revision before writing. Backfilled revisions are labelled "current as of <date>", because prior acceptance cannot always be recovered.
+  4. **2.3b** verifies that every entry has a revision and that there are zero unexplained per-entry, per-person differences.
+  5. **Fence.** Every writer that would recompute, including older clients and non-UI writers, is refused with HTTP 426 before any mutation. A UI flag alone cannot contain writes.
+  6. **Authoritative reads.** Balances, exports, invitations, settlements, offline sync and MCP read revisions.
+  7. **F4 guard change.** Only now may the roster guard admit a traveller on the strength of stored revisions.
 * **Acceptance:**
-  1. Every posted or financially edited expense gets a snapshot: `{tripId, expenseId, revision, contract, settlementCurrency, total, sharesByMember, inputsDigest, appVersion}`.
-  2. **Backfill.** Each existing expense's snapshot is its currently displayed shares, so no liability changes by construction. Entries that cannot be computed are listed as "needs review" with no snapshot.
-  3. **Verification.** For every trip, balances from snapshots equal today's recomputed balances, with zero tolerance.
-  4. **With reads switched to snapshots:**
-     * adding Cara after ten ordinary two-person meals succeeds (F4);
-     * renaming an entry and reversing its percentage keys leaves a settled debt at zero (F3).
-  5. Non-financial edits keep the snapshot. Financial edits create a new one under the current rule, after the existing impact confirmation.
+  * Adding Cara after ten ordinary two-person meals succeeds, and no accepted share moves (F4).
+  * Renaming an entry and reversing its percentage keys leaves a settled debt at zero (F3).
+  * Non-financial edits keep the revision. Financial edits create a new revision under the current rule, after the existing impact confirmation.
+  * After activation, a missing, stale or conflicting revision triggers protected legacy handling or a read-only review. It never triggers a silent recalculation.
 * **Regression tests:**
-  * migration on a fresh and on the previous schema;
-  * backfill zero-diff on the oracle corpus;
-  * F4 and F3 journey tests (API, plus one browser test);
-  * a test that turning the read flag off restores today's results exactly.
-* **Historical compatibility:** none affected. Snapshots freeze what users already see.
-* **Migration:**
-  * the additive table;
-  * an idempotent, resumable backfill;
-  * flags `ALLOCATION_SNAPSHOT_WRITE` and `ALLOCATION_SNAPSHOT_READ`;
-  * reads fall back to recomputation for any entry that has no snapshot.
-* **Rollback:** turn `READ` off; the table stays. Keep `WRITE` on once enabled. If it is ever turned off, re-run the backfill before turning `READ` back on.
-* **Narrower fallback.** If snapshots cannot ship within the release window, F4 alone can be fixed by freezing each expense's tie basis: its ordered member list, or its length if the roster is append-only. Backfill it from today's roster, which is zero-diff by construction, and have tie rotation use it. This is still a contract change: it needs 2.1's zero-diff proof. It does not fix F3 and does not protect against future rule edits.
-* **Parallelisable:** the table, write path and backfill can proceed alongside Phase 1. The read switch changes the money path, so it goes through the merge queue alone.
+  * concurrent writers, older open tabs, undo, reuse of an entry ID, restore from backup and metadata-only edits;
+  * a failed trip compare-and-set, including one that updates zero rows, leaves revisions unchanged;
+  * migrations on a fresh and on the previous schema;
+  * the backfill's zero-difference report on the oracle corpus;
+  * F4 and F3 journey tests (API, plus one browser test).
+* **Historical compatibility:** backfilled revisions record what each entry resolves to today, labelled as such, so no liability changes when reads switch.
+* **Migration:** the additive table, the resumable backfill, and separate flags for dual writes and authoritative reads.
+* **Rollback:** authoritative reads may be turned off only before any divergence, and only with a verified zero-difference report. After divergence, for example once a late joiner has been admitted because ties are stored, older code would recompute historical ties against the larger roster and could reopen settled debts. From then on, keep compatible readers, stop the affected writes if needed, and roll forward.
+* **Parallelisable:** readers and dual writes can proceed alongside Phase 1. The backfill waits for 2.3a and a restore rehearsal. Authoritative reads and the guard change go through the merge queue alone.
 
 #### 2.3 · Read-only reconciliation report · detection for F1, F2, F3, F6, D1, R01 and OPUS-02 · M
 
-* **Objective.** Measure, without writing anything, how many accepted entries each known defect class touches, per trip and per person. Owners get a count, not a change.
+* **Objective.** Measure, without writing anything, what every accepted entry resolves to today and how many entries each known defect class touches, per trip and per person. Owners get a count, not a change.
+* **2.3a · Baseline, before any backfill.** On an authorised copy, capture a pinned, read-only baseline. For each entry, keep its input order, roster, weights, FX and rule context, and the per-person result it resolves to today, labelled "current as of <date>". Prior acceptance cannot always be recovered: report entries whose earlier result is unknown separately, and never infer intent from truncated values.
+* **2.3b · Verification, before authoritative reads.** Check that every entry has a revision, and that revisions match the baseline with zero unexplained per-entry, per-person differences. Check every consumer: the browser, exports, invitations, settlements, offline sync and MCP.
 * **Files:**
-  * new `scripts/reconcile.mts`, run by operators against a backup copy or with a read-only binding;
+  * new `scripts/reconcile.mts`, run by operators against an authorised copy or with a read-only binding;
   * checks shared with `lib/calculation-health.ts`;
   * optionally, an owner-visible notice: "N entries were calculated with an older rule".
 * **Acceptance:**
-  * For each class it reports entries, trips, people, the largest per-person difference and the total difference.
+  * For each class it reports entries, trips, people, the largest per-person difference and the total difference, with unknowns listed separately.
   * Read-only access guarantees it writes nothing.
   * It reproduces this review's fixture counts.
-  * Once 2.2 exists, recomputation under each pinned rule equals the snapshots.
-* **Regression tests:** a fixture database with known counts.
+* **Regression tests:** a fixture database with known counts, including entries whose earlier result is unknown and values that were truncated.
 * **Historical compatibility:** read-only.
 * **Migration and rollback:** none.
-* **Parallelisable:** after 2.1.
+* **Parallelisable:** 2.3a after 2.1; 2.3b inside 2.2's sequence.
 
 #### 2.4 · Currency model and limits · OPUS-01, F5 · M
 
@@ -437,6 +494,7 @@ These are relative bands, not time estimates.
   * `lib/receipt-proposals.ts`, `lib/unsaved-entry.ts` and `lib/import-ledger.ts`;
   * `lib/money-format.ts`;
   * `lib/financial-format.ts`: bump the format to 6.
+* **Depends on:** 1.5, and 2.2's fence. Amounts above the old cap are allowed only once compatible readers have shipped and every writer is fenced.
 * **Acceptance:**
   * These four cases succeed end to end:
     * the ₫1,500,000 dinner;
@@ -444,14 +502,16 @@ These are relative bands, not time estimates.
     * EUR receipts up to €200 in a VND trip;
     * the suggested ₫1,200,000 repayment.
   * Every writer enforces the same limit for the same currency. A parameterised boundary test (limit and limit + 1, per writer and per currency) proves it.
+  * Fencing is tested with the previous and the immediately preceding clients, stale tabs, an HTTP 426 returned before any mutation, draft recovery after a 426, and every non-UI writer (MCP, import and offline sync).
+  * Suggested transfers stay recordable. When an aggregate debt is larger than one payment's limit, or than the payer's remaining payment capacity, Settle up proposes payments that can each be recorded.
   * The limits keep every trip total within `Number.MAX_SAFE_INTEGER` in hundredths. With at most 1,000 expenses and 1,000 payments per trip (`lib/model.ts:416-417`), a per-entry limit up to about 4.5 × 10¹² hundredths is safe. Otherwise, move aggregation to BigInt.
 * **Regression tests:** the currency-matrix boundary test, and E2E tests for the four cases.
 * **Historical compatibility:** no stored amount changes. All existing amounts are within the old cap.
 * **Migration:** expand before use, in two releases:
-  1. The server and every writer accept the new limits, with the format bump.
-  2. The UI allows entering amounts above the old cap.
-* **Rollback:** rolling back step 2 is safe. Rolling back step 1 is unsafe once larger amounts exist, because the older server would reject those trips. Roll forward instead.
-* **Parallelisable:** after 1.5.
+  1. Compatible readers, and server validation for the new limits, ship with the format bump and the fence.
+  2. The UI and every writer allow amounts above the old cap.
+* **Rollback:** step 2 may be turned off only until the first amount above the old cap is stored. Rolling back step 1 is unsafe once larger amounts exist, because the older server would reject those trips. After either point, roll forward.
+* **Parallelisable:** after 1.5. Step 2 waits for 2.2's fence.
 
 ### Phase 3 · Financial correctness (new rule version; new or financially edited entries only)
 
@@ -479,8 +539,8 @@ These are relative bands, not time estimates.
 * **Regression tests:** the oracle vectors for the new version. The F1, F2 and F3 expected-failure entries flip to passing.
 * **Historical compatibility:** older entries keep their version and their snapshot. Re-saving an unchanged entry keeps its version.
 * **Migration:** a new rule identifier and a format bump. Ship the reader one release before enabling stamping by flag.
-* **Rollback:** turn the stamping flag off. Keep the reader.
-* **Parallelisable:** with 3.2. They share one rule version and one format bump, so coordinate.
+* **Rollback:** turn the stamping flag off. Entries already stamped keep the new rule, and the reader stays.
+* **Parallelisable:** with 3.2. Together they define a single, immutable new rule and one format bump; neither package defines a rule of its own.
 
 #### 3.2 · Offer and discount contract · D1, D4, D2, D3, D5 · L
 
@@ -506,7 +566,7 @@ These are relative bands, not time estimates.
   * Two identical savings produce a warning.
 * **Regression tests:** per-line vectors from 2.1. The 1.6 refusals are replaced by passing vectors.
 * **Historical compatibility:** older entries keep `scoped-adjustments` or `receipt-offers` and their snapshots. Package 2.3 lists affected entries for review through 3.3.
-* **Migration and rollback:** as 3.1, sharing its version.
+* **Migration and rollback:** as 3.1, sharing its single rule.
 * **Parallelisable:** with 3.1. It touches different functions.
 
 #### 3.3 · Authorised correction ("Review calculation") · flagged historical entries · M
@@ -514,10 +574,12 @@ These are relative bands, not time estimates.
 * **Objective.** An authorised member can review an entry calculated under an older rule and explicitly accept a recalculation.
 * **Model:** the existing "Review FX rounding" flow (`lib/expense-fx-review.ts`).
 * **Acceptance:**
-  * It shows old and new amounts per person, the effect on balances and on recorded payments, and, for settled holidays, the residual ("Ben would owe Ana £0.04").
+  * Approval is bound to the actor, their authority, the entry revision, the target rule, and the exact before and after per-person vectors. A review is rejected if the entry has changed since it was opened.
+  * It shows old and new amounts per person, the effect on balances and on recorded payments, and, for settled holidays, the residual ("Ben would owe Ana £0.04"). Recorded payments are kept.
   * It defaults to "Keep as is".
   * It records a history event containing both versions.
-  * Nothing is ever applied in bulk without each entry being listed and chosen.
+  * The existing "Review FX rounding" flow follows the same rules.
+  * There are no implicit upgrades and no bulk corrections: each entry is listed and chosen.
 * **Historical compatibility:** this is the only path that changes an accepted liability, and only with explicit consent.
 * **Migration:** a new history event type.
 * **Rollback:** revert. Recorded corrections remain valid entries under the new version.
@@ -695,15 +757,16 @@ These are relative bands, not time estimates.
   * gateway header verification (F-05);
   * deletion and retention;
   * the reconciliation report;
-  * the snapshot flags;
-  * rollback steps for each flag.
+  * the snapshot activation sequence (package 2.2);
+  * the rollback limit of each flag: off only before data diverges, otherwise roll forward;
+  * the restore rehearsal.
 
 #### 6.3 · Release-candidate gate · M
 
 * One candidate SHA.
 * Migrations rehearsed on a fresh schema and on the previous schema.
-* Backup and restore tested, with D1 and R2 consistent.
-* The reconciliation report shows zero unexplained differences.
+* A restore actually rehearsed on the candidate, with D1 and R2 consistent. The repository's backup tests alone do not count.
+* 2.3b shows zero unexplained per-entry, per-person differences.
 * Device checklist signed (L4).
 * F-05 signed off (L1).
 * Dependency disposition recorded (L2).
@@ -730,7 +793,7 @@ These are relative bands, not time estimates.
 | 1.9 | OPUS-05, C05 (zod), C04 |
 | 2.1 | Supports every F, D and OPUS-01/02 test |
 | 2.2 | F4 (history), F3 |
-| 2.3 | Detection for F1, F2, F3, F6, D1, R01, OPUS-02 |
+| 2.3 (2.3a, 2.3b) | Baseline before backfill; verification before activation; detection for F1, F2, F3, F6, D1, R01, OPUS-02 |
 | 2.4 | OPUS-01, F5 |
 | 3.1 | F1, F4 (new entries), F3, F2, F6 (server warning) |
 | 3.2 | D1, D2, D3, D4, D5 |
@@ -754,18 +817,19 @@ All 59 findings and the F-05 gate are covered.
 
 **For an invited beta (Gate A):**
 
-1. Phase 1 complete: 1.2, 1.3, 1.5, 1.6, 1.1 and 1.4 through the `trip-app.tsx` queue, with 1.7, 1.8 and 1.9 in parallel.
-2. L1 (F-05) verified and L2 recorded.
-3. 2.1 in CI.
-4. 2.4, or trip creation limited to currencies where the cap does not bind.
-5. 2.2, or F4 documented as a known limitation.
-6. The core items of the device checklist.
+1. **L1 (F-05) first.** Obtain dated platform evidence and authorised staging results. Record L2.
+2. **Phase 1.** The application queue 1.2 → 1.3 → 1.5 → 1.6 → 1.1 → 1.4, and the server lane 1.8 → 1.9 → 1.7.
+3. **2.1 in CI, then 2.3a** on an authorised copy.
+4. **4.2**, after 4.1 in the queue. 4.2 is a Gate A condition because device checklist items 5 and 11 depend on it; 4.1 is not.
+5. **A rehearsed restore, then 2.2** through its sequence: readers, dual writes, backfill, 2.3b, fence, authoritative reads, then the F4 guard change.
+6. **2.4** behind the same fence. Limiting trip creation to some currencies is not a substitute.
+7. **Release evidence:** migrations rehearsed on the candidate, the runbook for everything Gate A activates, CI green on the candidate including the previous-bundle cases, and the core items of the device checklist.
 
 **For public release (Gate B), additionally:**
 
-1. 2.2 and 2.4, with no fallbacks.
-2. 2.3 run with zero unexplained differences.
-3. 4.1 and 4.4 (after L3).
-4. 5.1 and 5.2, with A3 and U4 fixed. Then 5.5, or the beta label on es, fr and de.
-5. A recorded decision on each remaining P2: 3.1 (F1), 3.2 (D2 and D4), 5.3 (OPUS-12), 4.2 and 4.3. Recommended: fix 3.1 and 3.2 before broad rollout, and accept 5.3 for a short period with an owner.
-6. 6.1–6.3 passed on one SHA, including the full device checklist and WebKit CI.
+1. 3.1 and 3.2 as one new rule, then 3.3. 3.2 cannot be deferred while D1 is P1.
+2. 4.1, and 4.4 after L3.
+3. 5.1 and 5.2, with A3 and U4 fixed. Then 5.5, or the beta label on es, fr and de.
+4. Every remaining P2 and P3, including those in 4.3, 5.3 and 5.4: fixed, or accepted in writing with an owner, rationale, compensating control and review date.
+5. Product approval for each decision in section 2.5.
+6. 6.1–6.3 passed on one SHA, including the full device checklist and WebKit with mobile emulation in CI.

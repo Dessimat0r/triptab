@@ -2,6 +2,8 @@
 
 Independent second-pass review of TripTab at commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`, the same commit Astra audited (still `main` on 13 December 2026). Every finding in Astra's register (`FINDINGS.md`: 1 P0, 16 P1, 23 P2, 5 P3) was re-examined independently. Astra's proposed causes and fixes were treated as hypotheses.
 
+**Revised on 13 December 2026** after a maintainer review on PR #102. Four statements are corrected: O1's WCAG claim, F3's severity, F4's frequency and the C05 memory figure. Each section says what changed.
+
 ## How to read this document
 
 **Classifications** (as required by the brief):
@@ -57,6 +59,7 @@ One refinement came out of this review, to separate the offline findings consist
 |---|---|---|---|---|---|
 | Astra | 1 | 16 | 23 | 5 | 45 |
 | This review | 0 | 6 | 15 | 24 | 45 |
+| This review, reconciled (F3 → P2) | 0 | 6 | 16 | 23 | 45 |
 
 C05 is counted at its highest part (P2, zod). Its other packages are P3.
 
@@ -73,7 +76,7 @@ C05 is counted at its highest part (P2, zod). Its other packages are P3.
 **The revised release blockers among Astra's findings (P1):** O1, F4, F5, F6, D1, U1.
 * Astra rated F4 P2. It is upgraded.
 * O1 is downgraded from P0.
-* Twelve of Astra's sixteen P1s are downgraded: F1, F2, F3, F7, D2, D4, R01, O2, O5, O7, C01 and C05. F2, F3 and C01 drop to P3. The other four (F5, F6, D1, U1) stay at P1.
+* Twelve of Astra's sixteen P1s are downgraded: F1, F2, F3, F7, D2, D4, R01, O2, O5, O7, C01 and C05. F2 and C01 drop to P3. F3 dropped to P3 in the first version and is P2 after reconciliation. The other four (F5, F6, D1, U1) stay at P1.
 
 **Nature of the 45.**
 * **User-facing on an ordinary path: 13.** F1, F4, F5, F6, R01, O5, O7, U1, C03, U3, U4, U7, A3.
@@ -101,7 +104,7 @@ In Astra's order: P0, then P1, P2 and P3 as listed in the register.
 | O1 | Offline queue: one tap permanently discards a pending expense | P0 | Confirmed but overstated | **P1** | UF-N | SPEC (BR), CODE | [capture.log](evidence/offline/capture.log) |
 | F1 | Whole-bill “Split equally” overcharges one traveller | P1 | Confirmed but overstated | P2 | UF-O | E2E, FIX | [f1-scale.log](evidence/finance/f1-scale.log) |
 | F2 | A shared fee can disappear from one person’s converted balance | P1 | Confirmed but overstated | P3 | UF-N | FIX | [oracle-summary.log](evidence/finance/oracle-summary.log) |
-| F3 | Renaming a settled expense with reordered percentages reopens a debt | P1 | Confirmed but overstated | P3 | API | E2E, FIX, CODE | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
+| F3 | Renaming a settled expense with reordered percentages reopens a debt | P1 | Confirmed but overstated | P3 → **P2** (reconciled) | API | E2E, FIX, CODE | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
 | F5 | Suggested transfers can exceed the maximum recordable payment | P1 | Confirmed but understated | **P1** | UF-O | E2E, BR | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
 | F6 | Switching split scope selects people absent on the purchase date | P1 | Confirmed | **P1** | UF-O | MOD, CODE | [f6-absent-whole-bill.log](evidence/finance/f6-absent-whole-bill.log) |
 | F7 | Ambiguous CSV participant list creates a new debtor | P1 | Confirmed but overstated | P2 | UF-N | E2E | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
@@ -166,9 +169,8 @@ Why it is still a release blocker:
 * **The deletion is irreversible.** The main app offers Undo for posted expenses (`o1-compare-main-app-delete-undo.png`). The queue does not.
 * **A mis-tap is plausible.** "Edit pending | Review holiday | Discard" are three borderless text buttons in the same link colour with **0 px between them**, and they read as one run of text.
 * **No confirmation of what happened.** After a mis-tap the person gets only the shrunken list, and with several entries the wrong row can vanish unnoticed.
-* **It fails two WCAG AA criteria:**
-  * 3.3.4, Error Prevention (Legal, Financial, Data): deletion of user data must be reversible, checked or confirmed;
-  * 2.5.8, Target Size (Minimum).
+* **It fails WCAG 3.3.4**, Error Prevention (Legal, Financial, Data): deletion of user data must be reversible, checked or confirmed.
+* **Correction.** The first version also claimed a failure of 2.5.8, Target Size (Minimum). That was wrong. The three targets measure 85×44, 101×44 and 52×44 CSS px ([capture.log](evidence/offline/capture.log), line 33), above the 24×24 minimum, and zero spacing alone does not fail 2.5.8. The mis-tap risk remains a usability concern, and the irreversible deletion is the reason for P1.
 
 The delegated offline specialist rated it P2 because the path is narrow. The lead reviewer keeps it at P1 for the reasons above, accepting that the true exposure is far below P0. The fix is small (S): separate the buttons, style Discard as destructive, and add a short Undo window or a confirmation that names the title, amount and photo.
 
@@ -184,10 +186,11 @@ The delegated offline specialist rated it P2 because the path is narrow. The lea
 However:
 
 * The editor builds percentage maps from `trip.members` order (`equalPercentages(trip.members.map(...))`, `ShareSplit`), and every UI edit path writes keys in trip-member order. The fixture run confirms it: reversing keys changed shares in 0 of 335 whole-receipt percentage cases and 0 of 426 item-percentage cases. This was measured on fixtures generated in member order, as the UI produces.
+* **But equal-intent maps are sensitive.** The whole-bill "Split equally" maps that the UI also creates changed shares in 252 of 450 fixtures when their keys were reversed (`evidence/finance/oracle-summary.log`, `receipt_pct_equal_intent`). Any non-UI writer that reorders such a map moves shares.
 * **Plausible non-UI origins:** MCP drafts or tools that update an existing expense with a map built in another order; imports; old or third-party clients.
 * **Maximum effect:** one settlement unit per tied person per expense.
 
-**Classification: confirmed but overstated (API path). Severity P3.** It belongs with F4 under one root cause: results are not persisted and depend on inputs outside the expense's financial identity. The allocation snapshot proposed in [FINANCIAL_CROSSCHECK.md §7](FINANCIAL_CROSSCHECK.md#7-historical-integrity-and-safe-correction) removes it at no extra cost. So does iterating in a canonical order (trip-member order) under a new contract version, with the reconciliation report listing any stored maps that are not in member order before the switch.
+**Classification: confirmed but overstated (API path). Severity P3 in the first version; P2 after reconciliation.** A non-financial edit that reopens a settled debt breaks history integrity, so it needs an integrity regression test. It belongs with F4 under one root cause: results are not persisted and depend on inputs outside the expense's financial identity. The allocation snapshot proposed in [FINANCIAL_CROSSCHECK.md §7](FINANCIAL_CROSSCHECK.md#7-historical-integrity-and-safe-correction) removes it at no extra cost. So does iterating in a canonical order (trip-member order) under a new contract version, with the reconciliation report listing any stored maps that are not in member order before the switch.
 
 ### 3. C05: are the dependency advisories actually applicable to the Vinext/Cloudflare Worker at runtime?
 
@@ -202,7 +205,7 @@ However:
 
 The zod mechanism was reproduced. One 1,999,999-byte `POST /api/ledger` whose `trips` array exceeds the 200-element maximum:
 - took 1.77 s;
-- raised the local Worker's peak memory from 105 MB to 828 MB.
+- raised the local Worker process's peak memory from 105 MB to 828 MB. That is a local high-water mark, not a Cloudflare measurement.
 
 Two causes combine:
 - zod 3 records `too_big` but still parses every element;
@@ -212,7 +215,7 @@ On Cloudflare's 128 MB isolate limit, that request would very likely fail its is
 
 React and react-server-dom-webpack are 19.2.6. That is later than the fixed versions of the December 2025 React Server Components advisories known to the reviewer. This was not re-checked against a live advisory database: the GitHub advisory API was not available from this session.
 
-**Classification: partially confirmed.** The inventory is accurate. "High and critical advisories" overstates five of the six packages, and understates zod by not showing that it is applicable. The zod part is P2 (SEC-NEW-1). The rest is P3 hygiene.
+**Classification: partially confirmed.** The inventory is accurate. "High and critical advisories" overstates five of the six packages, and understates zod by not showing that it is applicable. The zod part is P2 (SEC-NEW-1). It shares its remediation with OPUS-05 (package 1.9). The rest is P3 hygiene. The five exclusions are evidence-based dispositions, to be recorded under L2. L2 must still re-check current advisories, including the React Server Components ones, against a live database and the candidate bundle.
 
 ## Per-finding notes
 
@@ -243,18 +246,18 @@ Full method and evidence: [FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md).
 - **Mitigation already present.** An opt-in exact path (`exact-fx-v1`, "Review FX rounding") exists.
 - **Fix.** Stamp `exact-fx-v1` on new eligible entries. Leave accepted entries alone unless reviewed.
 
-**F3 · Reordered equivalent percentages reopen a settled debt · Astra P1 → P3 · Confirmed but overstated · API · E2E, FIX, CODE**
+**F3 · Reordered equivalent percentages reopen a settled debt · Astra P1 → P2 (reconciled; first version P3) · Confirmed but overstated · API · E2E, FIX, CODE**
 
 See challenge 2 above.
 
 **F4 · A past odd split can prevent adding an unrelated traveller · Astra P2 → P1 · Confirmed but understated · UF-O · E2E, BR, FIX**
 
 - **Reproduced.** HTTP 400 "Changing travellers would redistribute 'Meal 1'…" on the API, and the same refusal in the browser. There, "Retry updates" only repeats it (`evidence/finance/screens/f4-add-traveller-refused.png`).
-- **Frequency.** Appending one unrelated traveller is refused in **95–100% of trips** once there are 5–10 ordinary expenses (`evidence/finance/f4-late-joiner.log`).
+- **Frequency.** In simulated equal-split trips, appending one unrelated traveller is refused in **73.3–99.5% of trips after five expenses and 95.3–100% after ten**, 400 trials per cell (`evidence/finance/f4-late-joiner.log`).
 - **No workaround.** Editing the named expense in a separate save does not help. Removing a mistakenly added traveller who has no shares is blocked the same way.
 - **The guard is right.** Tie rotation uses the whole roster length (`remainderOffset(id, members.length)`), so a roster change really does move pennies on old receipts. What is wrong is the dependency on roster length.
 - **The tests protect the block.** `tests/roster-allocation.test.ts` asserts the refusal as the expected outcome.
-- **Fix.** It needs the historical-integrity foundation: an allocation snapshot, or a frozen tie basis per entry. See [package 2.2](FINAL_REMEDIATION_PLAN.md#22--allocation-snapshots--f4-history-f3--l) of the remediation plan.
+- **Fix.** It needs the historical-integrity foundation: the allocation snapshot, which stores each entry's shares and so its tie winners. The first version also offered a narrower frozen tie basis; the plan no longer does. See [package 2.2](FINAL_REMEDIATION_PLAN.md#22--allocation-snapshots--f4-history-f3--l) of the remediation plan.
 
 **F5 · Suggested transfers can exceed the maximum recordable payment · Astra P1 → P1 · Confirmed but understated (scope) · UF-O · E2E**
 
