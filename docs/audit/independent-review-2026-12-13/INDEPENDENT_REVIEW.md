@@ -41,7 +41,7 @@ The release is blocked by **seven P1 findings (six distinct fixes)** and **one u
 | F4 | Adding a traveller mid-trip is refused in 95–100% of trips once there are 5–10 ordinary expenses | L (snapshots), or S–M (narrow fallback) |
 | **F-05 (gate)** | The built Worker trusts `oai-authenticated-user-*` identity headers. It is safe only if the production gateway strips them. Unverified, and **P0 if it does not**. | Verification |
 
-Four of the six fixes are small and change no accepted liability. The other two (F4 and the cap) need the foundation packages 2.2 and 2.4. The app is therefore **closer to release than Astra's register implies**. After Phase 1, packages 2.1 and 2.4, and the F-05 verification, an invited beta with documented limits is defensible (Gate A in the [plan](FINAL_REMEDIATION_PLAN.md#22-release-gates)).
+Four of the six fixes are small and change no accepted liability. The other two (F4 and the cap) need the foundation packages 2.2 and 2.4. The app is therefore **closer to release than Astra's register implies**. An invited beta with documented limits becomes defensible after Phase 1, package 2.1, the F-05 verification, a recorded dependency disposition and the core device checks. Two conditions apply: the cap must be fixed (2.4) or trip currencies restricted, and F4 must be fixed (2.2) or documented as a known limitation. This is Gate A in the [plan](FINAL_REMEDIATION_PLAN.md#22-release-gates).
 
 **There is no evidence that would justify a rewrite.** The defects are local to defaults, input limits, offer semantics, device-only data and presentation, plus one structural gap: results are recomputed rather than stored.
 
@@ -228,7 +228,12 @@ Full detail is in [FINAL_REMEDIATION_PLAN.md §6](FINAL_REMEDIATION_PLAN.md#6-mi
    * 2.2, allocation snapshots, which fixes F4 and F3;
    * 2.3, the read-only reconciliation report.
 
-   **Gate A (invited beta)** is possible here.
+   **Gate A (invited beta)** needs only part of this step:
+   * 2.1 in CI;
+   * 2.4, or trip creation limited to currencies where the cap does not bind;
+   * 2.2, or F4 documented as a known limitation.
+
+   It also needs L1 verified, L2 recorded and the core device checks on one iPhone and one Android phone. Package 2.3 is needed only for Gate B.
 3. **Correctness.** 3.1 and 3.2 as one new rule version: equal intent, roster-independent ties, exact FX by default, and per-use offer savings. Then 3.3, the authorised correction flow. None of these changes an accepted liability without consent.
 4. **In parallel with 2–3:**
    * 4.1, one recovery store;
