@@ -1,0 +1,15 @@
+# replay — 2026-12-13T13:34:16.817Z — base http://127.0.0.1:8790
+queued offline ["Ferry","Tram"]
+req POST /api/offline-expenses
+SIMULATED: server answered 200 to the replay, response dropped
+requestfailed POST /api/offline-expenses net::ERR_CONNECTION_RESET
+after lost ack: panel Offline expense capture | Keep holiday names and travellers on this device. New expenses and receipt photos wait here until you open TripTab while connected. | Disable on this deviceOpen capture form | 2 pending expenses for this account. | Sync pending expenses | Review pending entries | Failed to fetch | queue ["Ferry","Tram"] | server ["Ferry:3100"]
+req POST /api/offline-expenses
+res 409 POST /api/offline-expenses
+req POST /api/offline-expenses
+res 200 POST /api/offline-expenses
+after replay (edited committed entry + unedited other): panel Offline expense capture | Keep holiday names and travellers on this device. New expenses and receipt photos wait here until you open TripTab while connected. | Disable on this deviceOpen capture form | 1 pending expenses for this account. | Sync pending expenses | Review pending entries | Ferry · 2026-12-13 · 35.00 GBPEdit pendingReview holidayDiscard | This queued entry was already saved with different details. Review it before discarding the pending copy. | queue ["Ferry:3500"] | server ["Tram:420","Ferry:3100"]
+req POST /api/offline-expenses
+res 409 POST /api/offline-expenses
+second sync: queue ["Ferry:3500"] | server ["Tram:420","Ferry:3100"]
+done

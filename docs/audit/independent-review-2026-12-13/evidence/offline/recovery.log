@@ -1,0 +1,17 @@
+# recovery — 2026-12-13T13:27:25.801Z — base http://127.0.0.1:8790
+receipt upload 200 receipt-linked expense saved 200
+dialog beforeunload ""
+O7-1 after reload: banners ["Unsaved expense “Car hire” from 13:27. Resume Discard"] keys [["triptab:unsaved-entry:v1:local_<uuid>:<uuid>","Car hire"]]
+O7-1 new blank form title = ""
+O7-1 after Escape on untouched blank form: banners [] keys [] prompts 1
+O7-1 after another reload: banners [] keys []
+dialog beforeunload ""
+O7-2 banners ["Unsaved expense “Bus pass” from 13:27. Resume Discard"]
+O7-2 resumed title = Bus pass
+O7-2 after Resume+Escape: discard prompt shown = false editor open false banners [] keys []
+dialog beforeunload ""
+O6 Breakfast -> Brunch: beforeunload 1; banners ["Unsaved edits to “Breakfast” from 13:27. Resume Discard"] keys [["triptab:expense-edit:v1:local_<uuid>:<uuid>:<uuid>","Brunch"]]
+dialog beforeunload ""
+O6 Lunch -> Photo changes: beforeunload 1; banners ["Unsaved edits to “Breakfast” from 13:27. Resume Discard"] keys [["triptab:expense-edit:v1:local_<uuid>:<uuid>:<uuid>","Brunch"]]
+O6 server titles ["Lunch","Breakfast"]
+done

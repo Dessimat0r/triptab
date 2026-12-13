@@ -1,0 +1,14 @@
+# Repository unit suite (npm test = tsx --test tests/*.test.ts), Node 24.24.0, re-run by the lead reviewer on 2026-12-13. Summary lines only; the full log is in the local archive.
+
+ℹ session: 1 D1 round trips, 1 statements, 20ms simulated transport floor
+ℹ linked-provider: 1 D1 round trips, 1 statements, 20ms simulated transport floor
+ℹ legacy-provider: 1 D1 round trips, 1 statements, 20ms simulated transport floor
+ℹ tests 1729
+ℹ suites 0
+ℹ pass 1729
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 195684.952028
+exit 0

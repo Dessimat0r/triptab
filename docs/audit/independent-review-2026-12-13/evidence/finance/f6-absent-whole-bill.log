@@ -1,0 +1,3 @@
+default item participants on 5 Aug: [ 'ana', 'ben' ]
+item default (no whole-bill split) | percentages null | accepted; shares (pence) {"ana":4500,"ben":4500,"cara":0}
+after pressing Whole bill (all members) | percentages {"ana":33.34,"ben":33.33,"cara":33.33} | accepted; shares (pence) {"ana":3000,"ben":3000,"cara":3000}

@@ -1,0 +1,60 @@
+// Journey C1/C2: register -> first holiday -> add equal-split expense. Real local account via UI.
+import { launch, newContext, open, counter, writeLog, BASE, SHOTS, SCRATCH } from './lib.mjs';
+import fs from 'node:fs';
+const out = [];
+const log = (...a) => { const s = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); out.push(s); console.log(s); };
+const browser = await launch();
+const context = await newContext(browser, { width: 390, height: 844, dsf: 2 });
+const page = await context.newPage();
+const c = counter(log);
+const email = `ux-owner-${Date.now()}@example.test`;
+await open(page, '/');
+log('Landing text (first 600 chars):', (await page.locator('main').innerText()).slice(0, 600).replace(/\n+/g, ' | '));
+await page.screenshot({ path: `${SHOTS}/c1-01-landing-390.png` });
+// Which auth mode is displayed initially?
+const nameField = page.getByRole('textbox', { name: 'Display name' });
+log('Display name visible initially:', await nameField.isVisible().catch(() => false));
+await nameField.fill('Alexandra Montgomery-Fitzwilliam'); c.add('fill', 'Display name');
+await page.getByRole('textbox', { name: 'Email' }).fill(email); c.add('fill', 'Email');
+await page.getByRole('textbox', { name: 'Password' }).fill('synthetic passphrase 42'); c.add('fill', 'Password');
+await page.getByRole('button', { name: 'Create account' }).click(); c.add('tap', 'Create account');
+await page.waitForTimeout(2500);
+log('After register (main text):', (await page.locator('main').innerText()).slice(0, 500).replace(/\n+/g, ' | '));
+await page.getByRole('button', { name: /Create your first holiday/ }).click(); c.add('tap', 'Create your first holiday');
+await page.waitForTimeout(600);
+const dialog = page.getByRole('dialog');
+log('Create dialog text:', (await dialog.innerText()).replace(/\n+/g, ' | ').slice(0, 900));
+await page.screenshot({ path: `${SHOTS}/c1-02-create-holiday-dialog-390.png` });
+// List form fields of the dialog
+const fields = await dialog.locator('input, select, textarea').evaluateAll(els => els.map(e => ({ tag: e.tagName, type: e.type, name: e.name, label: e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder, value: e.value })));
+log('Dialog fields:', fields);
+await dialog.getByRole('textbox').first().fill('Kyoto & Osaka Autumn 2026'); c.add('fill', 'Holiday name');
+// travellers field
+const travellers = dialog.locator('textarea, input').filter({ hasNot: page.locator('[type=date]') }).nth(1);
+log('2nd field label:', await travellers.evaluate(e => e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder));
+await travellers.fill('Alexandra Montgomery-Fitzwilliam, Bartholomew Okonkwo-Lindqvist, Chiara Esposito'); c.add('fill', 'Travellers');
+await dialog.getByRole('button', { name: /Create/ }).last().click(); c.add('tap', 'Create holiday');
+await page.waitForTimeout(2500);
+log('C1 register->first holiday actions:', c.summary());
+await page.screenshot({ path: `${SHOTS}/c1-03-new-holiday-390.png` });
+log('Trip home text:', (await page.locator('main').innerText()).slice(0, 900).replace(/\n+/g, ' | '));
+const c2 = counter(log);
+await page.getByRole('button', { name: /Add expense/ }).first().click(); c2.add('tap', 'Add expense');
+await page.waitForTimeout(700);
+log('Editor text:', (await page.getByRole('dialog').innerText()).replace(/\n+/g, ' | ').slice(0, 1500));
+await page.getByPlaceholder('What was it?').fill('Dinner at Pontocho'); c2.add('fill', 'Title');
+await page.getByPlaceholder('0.00').first().fill('96.00'); c2.add('fill', 'Amount');
+await page.screenshot({ path: `${SHOTS}/c2-01-quick-expense-filled-390.png` });
+await page.getByRole('button', { name: 'Save expense' }).click(); c2.add('tap', 'Save expense');
+await page.waitForTimeout(1800);
+log('C2 equal-split expense actions:', c2.summary());
+log('After save:', (await page.locator('main').innerText()).slice(0, 1200).replace(/\n+/g, ' | '));
+await page.screenshot({ path: `${SHOTS}/c2-02-after-save-390.png` });
+// Dump the ledger the UI produced
+const ledger = await page.evaluate(async () => (await fetch('/api/ledger', { headers: { 'X-TripTab-Financial-Format': '5' } })).json());
+fs.writeFileSync(`${SCRATCH}/j1-ledger.json`, JSON.stringify(ledger, null, 2));
+const cookies = await context.cookies();
+fs.writeFileSync(`${SCRATCH}/owner.json`, JSON.stringify({ email, cookie: cookies.map(c => `${c.name}=${c.value}`).join('; ') }));
+log('Ledger keys:', Object.keys(ledger), 'trip:', JSON.stringify(ledger.data?.trips?.[0] || ledger.trips?.[0]).slice(0, 1500));
+writeLog('c1-c2-register-first-holiday.log', out.join('\n'));
+await browser.close();

@@ -1,0 +1,6 @@
+{"shape":"ledger-valid-large","cap":"128","wallMs":535,"exit":0,"signal":null,"heapCapMB":"128","bodyBytes":251741,"elements":1000,"jsonParseMs":2,"heapAfterJsonMB":0.6,"result":"valid","zodParseMs":51,"issues":0,"heapAfterZodMB":17.3,"peakRssMB":195}
+{"shape":"ledger-trips-zeros","cap":"128","wallMs":1500,"exit":null,"signal":"SIGABRT","crashed":"V8 heap exhausted"}
+{"shape":"ledger-members-empty-objects","cap":"128","wallMs":1450,"exit":null,"signal":"SIGABRT","crashed":"V8 heap exhausted"}
+{"shape":"ledger-expenses-empty-objects","cap":"128","wallMs":1733,"exit":null,"signal":"SIGABRT","crashed":"V8 heap exhausted"}
+{"shape":"import-members-empty-objects","cap":"128","wallMs":1793,"exit":null,"signal":"SIGABRT","crashed":"V8 heap exhausted"}
+{"shape":"offline-items-empty-objects","cap":"128","wallMs":771,"exit":0,"signal":null,"heapCapMB":"128","bodyBytes":127999,"elements":42615,"jsonParseMs":3,"heapAfterJsonMB":2.7,"result":"ZodError","zodParseMs":269,"issues":170461,"heapAfterZodMB":49.9,"messageChars":30723802,"messageGetterMs":168,"heapAfterMessageMB":83.1,"peakRssMB":312}

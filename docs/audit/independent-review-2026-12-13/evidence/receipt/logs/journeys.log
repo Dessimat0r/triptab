@@ -1,0 +1,26 @@
+# journeys — 2026-12-13T13:34:14.802Z — provider output is SIMULATED (no AI key)
+J1 geometry {"viewport":844,"scrollTop":0,"scrollHeight":1481,"nodes":525,"reviewTop":{"top":139,"bottom":301},"confirmList":null,"difference":null,"footer":{"top":770,"bottom":844},"saveLabel":"Save expense"}
+U2 photo buttons [{"cls":"receipt-photo-panel","visible":false,"w":0,"h":0,"imgComplete":false,"naturalWidth":0},{"cls":"receipt-photo-thumbnail","visible":true,"w":64,"h":84,"imgComplete":true,"naturalWidth":0}]
+U2 dialog opened true
+U2 dialog text Receipt photo / 100% / Fit width / Zoom to read small print. Drag or scroll within the photo to move around it.
+U2 dialog image {"complete":true,"naturalWidth":0,"alt":"Stored receipt evidence"}
+U2 photo GET statuses [404,404]
+J1 footer label Save expense
+J1 posted [["Bread",500],["Milk",200],["Eggs",300]] matched [334,333,333]
+J1 interactions {"actions":3,"taps":3,"fills":0,"filePicks":1,"steps":["tap:Expenses: Scan receipt","tap:Editor: Scan receipt (camera)","file:cropped-receipt.png","tap:Footer: Save"]}
+J2 geometry {"viewport":844,"scrollTop":0,"scrollHeight":1785,"nodes":495,"reviewTop":{"top":139,"bottom":301},"confirmList":null,"difference":{"top":1242,"bottom":1543},"footer":{"top":676,"bottom":844},"saveLabel":"Save expense"}
+J2 footer label before Save expense
+J2 checklist The itemised amounts do not match the printed receipt. Correct them or use Save anyway with a written reason explaining why you reviewed this difference.
+J2 difference box £5.00 difference to explain / The itemised total differs from the printed total. Saving is blocked until you reconcile the difference or record an exception. / Review extracted items / Add or correct a discount / Add a missing charge / Save anyway with a written reason
+J2 item 2 flagged? 0
+J2 after fix: footer Save expense difference box 0 checklist (none)
+J2 posted [["Coffee",300,"receipt"],["Pastry",350,"user"]] matched [216,217,217]
+J2 interactions {"actions":6,"taps":5,"fills":1,"filePicks":1,"steps":["tap:Expenses: Scan receipt","tap:Editor: Scan receipt (camera)","file:cropped-receipt.png","tap:Footer: Save (blocked)","tap:Open item 2","fill:Item 2 total 3.50","tap:Footer: Save"]}
+J3 geometry before {"viewport":844,"scrollTop":0,"scrollHeight":5765,"nodes":2625,"reviewTop":{"top":139,"bottom":301},"confirmList":null,"difference":null,"footer":{"top":770,"bottom":844},"saveLabel":"Save expense"}
+J3 collapsed share summaries ["Equal split"]
+J3 automation ms 7106
+J3 geometry after {"viewport":844,"scrollTop":17776,"scrollHeight":18646,"nodes":3131,"reviewTop":{"top":-17637,"bottom":-17475},"confirmList":null,"difference":null,"footer":{"top":770,"bottom":844},"saveLabel":"Save expense"}
+J3 collapsed share summaries after ["Equal split"]
+J3 footer label Save expense checklist (none)
+J3 posted lines 45 status matched shares alice,bob,cara [7770,7995,8220] expected [7770,7995,8220] total 23985
+J3 interactions {"actions":95,"taps":95,"fills":0,"filePicks":1,"naivePerLinePath":138}

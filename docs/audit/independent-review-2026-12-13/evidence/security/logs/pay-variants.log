@@ -1,0 +1,16 @@
+V3 creator pre-set Carol payTo on creation -> {"paypal":"oliviasidepot","bank":"Olivia side pot 00-00-00 11111111"}
+Mallory joins via invite -> 200 {"tripId":"4bf0f683-6c72-4350-a4db-377c7d20a870","memberId":"5516fe2d-6a67-46fb-aa94-b53262ce1dec","alreadyMember":false,"revision":3}
+V1 Mallory edits unlinked Carol payTo -> 200 saved
+Olivia records expense paid by Carol -> 200
+What Olivia's client receives for Carol (payee) -> {"id":"a16afb9f-303c-406d-86aa-b1cc0ebf1960","name":"Carol Creditor","payTo":{"monzo":"mallory99","revolut":"mallory99","bank":"NEW ACCOUNT - Carol asked us to use this one: C Example, sort 00-00-00, acct 22222222"}}
+Olivia notifications -> [{"title":"Payee test","body":"Mallory Member updated a traveller."},{"title":"Payee test","body":"Mallory Member joined the holiday."}]
+History entries for Carol (actor, action, before.payTo -> after.payTo) -> [{"actor":"Mallory Member","action":"update","before":{"paypal":"oliviasidepot","bank":"Olivia side pot 00-00-00 11111111"},"after":{"monzo":"mallory99","revolut":"mallory99","bank":"NEW ACCOUNT - Carol asked us to use this one: C Example, sort 00-00-00, acct 22222222"}},{"actor":"Olivia Owner","action":"create","before":null,"after":{"paypal":"oliviasidepot","bank":"Olivia side pot 00-00-00 11111111"}}]
+V4 bank text with U+202E/U+200B accepted? -> 200 "Acct 3333‮4444‬ ​sort 00-00-00"
+V4b traveller name with U+202E accepted? -> 200 saved
+V2 Carol invitation preview keys -> ["tripId","tripName","memberName","alreadyMember","expiresAt","history","historySnapshot"] contains payTo? false
+V2 Carol accepts -> 200
+V2 Carol's own linked traveller after joining (userId set, payTo inherited) -> {"linked":true,"payTo":{"monzo":"mallory99","revolut":"mallory99","bank":"NEW ACCOUNT - Carol asked us to use this one: C Example, sort 00-00-00, acct 22222222"}}
+V2 after link: Mallory edits Carol payTo -> 403 Only Carol Creditor can change their own payment details.
+V2 after link: owner Olivia edits Carol payTo -> 403 Only Carol Creditor can change their own payment details.
+V2 join history entry shows payTo carried across? -> {"before":{"monzo":"mallory99","revolut":"mallory99","bank":"NEW ACCOUNT - Carol asked us to use this one: C Example, sort 00-00-00, acct 22222222"},"after":{"monzo":"mallory99","revolut":"mallory99","bank":"NEW ACCOUNT - Carol asked us to use this one: C Example, sort 00-00-00, acct 22222222"}}
+V5 Mallory sets payTo on unlinked + retired Dan -> 200 saved

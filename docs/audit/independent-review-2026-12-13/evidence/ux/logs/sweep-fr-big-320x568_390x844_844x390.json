@@ -1,0 +1,838 @@
+[
+  {
+    "variant": "fr",
+    "viewport": "320x568",
+    "section": "expenses",
+    "scrollHeight": 8384,
+    "sectionTop": 617,
+    "headingTop": 627,
+    "headingText": "Vos dépenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "7 917,48 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Rechercher des dépenses",
+        "sw": 176,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "320x568",
+    "section": "balances",
+    "scrollHeight": 5847,
+    "sectionTop": 617,
+    "headingTop": 627,
+    "headingText": "Dépenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "7 917,48 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "320x568",
+    "section": "receipts",
+    "scrollHeight": 1515,
+    "sectionTop": 617,
+    "headingTop": 620,
+    "headingText": "Boîte de réception des reçus",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "7 917,48 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "320x568",
+    "section": "settings",
+    "scrollHeight": 11991,
+    "sectionTop": 869,
+    "headingTop": 879,
+    "headingText": "Vos voyageurs",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [
+      {
+        "outsideOwnTarget": "Voyageurs",
+        "label": [
+          189,
+          252
+        ],
+        "target": [
+          191,
+          250
+        ]
+      }
+    ],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "7 917,48 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "320x568",
+    "section": "history",
+    "scrollHeight": 4657,
+    "sectionTop": 617,
+    "headingTop": 675,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [
+      {
+        "outsideOwnTarget": "Historique",
+        "label": [
+          250,
+          311
+        ],
+        "target": [
+          252,
+          310
+        ]
+      }
+    ],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "7 917,48 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "390x844",
+    "section": "expenses",
+    "scrollHeight": 5746,
+    "sectionTop": 566,
+    "headingTop": 576,
+    "headingText": "Vos dépenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Rechercher des dépenses",
+        "sw": 176,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "390x844",
+    "section": "balances",
+    "scrollHeight": 4937,
+    "sectionTop": 566,
+    "headingTop": 576,
+    "headingText": "Dépenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "390x844",
+    "section": "receipts",
+    "scrollHeight": 1399,
+    "sectionTop": 566,
+    "headingTop": 569,
+    "headingText": "Boîte de réception des reçus",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "390x844",
+    "section": "settings",
+    "scrollHeight": 10006,
+    "sectionTop": 776,
+    "headingTop": 786,
+    "headingText": "Vos voyageurs",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "390x844",
+    "section": "history",
+    "scrollHeight": 4447,
+    "sectionTop": 566,
+    "headingTop": 600,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "24 597,58 £GB",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "844x390",
+    "section": "expenses",
+    "scrollHeight": 5049,
+    "sectionTop": 529,
+    "headingTop": 537,
+    "headingText": "Vos dépenses",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Rechercher des dépenses",
+        "sw": 176,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "844x390",
+    "section": "balances",
+    "scrollHeight": 3606,
+    "sectionTop": 529,
+    "headingTop": 538,
+    "headingText": "Dépenses",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "844x390",
+    "section": "receipts",
+    "scrollHeight": 2179,
+    "sectionTop": 529,
+    "headingTop": 530,
+    "headingText": "Boîte de réception des reçus",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "844x390",
+    "section": "settings",
+    "scrollHeight": 8081,
+    "sectionTop": 718,
+    "headingTop": 727,
+    "headingText": "Vos voyageurs",
+    "nav": {
+      "pos": "static",
+      "top": 647,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "fr",
+    "viewport": "844x390",
+    "section": "history",
+    "scrollHeight": 3939,
+    "sectionTop": 529,
+    "headingTop": 561,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  }
+]

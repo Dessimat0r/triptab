@@ -1,0 +1,2 @@
+A charge adjustment | before edit status matched | tip field after person edits: 200 | separateTip 200 | status matched | warnings  | blockers 
+B tip field | before edit status matched | tip field after person edits: 575 | separateTip 0 | status needs-review | warnings total-mismatch:200 | blockers scan

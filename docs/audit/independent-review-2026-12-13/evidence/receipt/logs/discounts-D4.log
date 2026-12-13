@@ -1,0 +1,10 @@
+# discounts-D4 — 2026-12-13T07:41:29.218Z — provider output is SIMULATED (no AI key)
+seeded D3 edit shares [600,1000,0,0] rule receipt-offers
+seeded D2 percent shares [600,1000,0,0] rule receipt-offers
+seeded D1 custom shares [1000,800,600,50] rule native-minor-units
+seeded D4 grouped shares [550,850,1000,0] rule receipt-offers
+D4 rows Discounts and charges / ACoupon / 2 items / −£3.00 / Line 1 £10.00 → £5.50 · Line 2 £10.00 → £8.50 / ALoyalty / 2 items / −£3.00 / Line 1 £10.00 → £5.50 · Line 2 £10.00 → £8.50 / Add discount / Add charge
+D4 preview after adding Line 3 to the coupon Preview only · New total £24.00· Alice +£1.00· Bob −£2.00· Cara −£2.00
+D4 form mentions the Loyalty allocation? false group select A
+D4 rows after Discounts and charges / ACoupon / 3 items / −£3.00 / Line 1 £10.00 → £8.00 · Line 2 £10.00 → £8.00 · Line 3 £10.00 → £8.00 / ALoyalty / 3 items / −£3.00 / Line 1 £10.00 → £8.00 · Line 2 £10.00 → £8.00 · Line 3 £10.00 → £8.00 / Add discount / Add charge
+D4 stored adjustments [{"id":"coupon","kind":"discount","label":"Coupon","amount":300,"group":"A","scope":{"type":"items","itemIds":["g1","g2","g3"]},"source":"user"},{"id":"loyalty","kind":"discount","label":"Loyalty","amount":300,"group":"A","stacking":true,"scope":{"type":"items","itemIds":["g1","g2","g3"]},"source":"user"}] shares [800,800,800,0]

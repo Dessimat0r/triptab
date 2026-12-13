@@ -1,0 +1,60 @@
+
+F1  whole-bill "Split equally" stored as 33.34/33.33/33.33 (expected £200.00 each of £600)
+  POST expense: HTTP 200
+  stored percentages: {"96a97294-0e27-4550-8e71-6f748e89cafc":33.34,"7cd434d6-751f-44ac-80ad-cefe0198f540":33.33,"8532cd56-e8be-459c-8353-03095a180d42":33.33} rule: native-minor-units
+  shares: GBP 200.04 / GBP 199.98 / GBP 199.98
+  balances (positive = owed): F1 1 GBP 399.96, Ben GBP -199.98, Cara GBP -199.98
+  suggested transfers: Ben→F1 1 GBP 199.98, Cara→F1 1 GBP 199.98
+
+F3  equivalent percentages with reordered keys after settlement (expected: nothing reopens)
+  POST expense: HTTP 200
+  before settlement:
+  balances (positive = owed): F3 2 GBP 5.00, Ben GBP -5.00
+  suggested transfers: Ben→F3 2 GBP 5.00
+  POST record suggested payment: HTTP 200
+  after recording it:
+  balances (positive = owed): F3 2 GBP 0.00, Ben GBP 0.00
+  suggested transfers: none
+  POST rename + reordered keys: HTTP 200
+  stored key order now: Ben,Ana rule kept: native-minor-units
+  balances (positive = owed): F3 2 GBP 0.01, Ben GBP -0.01
+  suggested transfers: Ben→F3 2 GBP 0.01
+  activity events recorded: 6
+   - {"action":"update"}
+   - {"action":"create"}
+   - {"action":"create"}
+   - {"action":"create"}
+   - {"action":"create"}
+   - {"action":"create"}
+
+F4  appending an unrelated traveller after ordinary odd-penny expenses (expected: allowed, nothing moves)
+  POST 10 two-person expenses with odd totals: HTTP 200
+  POST append Cara: HTTP 400 {"error":"Changing travellers would redistribute “Meal 1”. Review and update its split before changing travellers. Nothing was saved."}
+  → a traveller joining mid-trip cannot be added; the message asks the user to edit an old, correct expense.
+
+F5/OPUS-01  per-amount cap of 1,000,000 units in every currency
+  POST VND trip, one 1,500,000 VND dinner (≈ GBP 45): HTTP 400 {"error":"trips → 1 → expenses → 1 → items → 1 → amount: Number must be less than or equal to 100000000"}
+  POST VND trip, two 600,000 VND nights for Binh: HTTP 200
+  balances (positive = owed): F5 4 VND 1200000.00, Binh VND -1200000.00
+  suggested transfers: Binh→F5 4 VND 1200000.00
+  POST record the suggested transfer as one payment: HTTP 400 {"error":"trips → 1 → payments → 1 → amount: Number must be less than or equal to 100000000"}
+  POST GBP trip, one Rp 2,000,000 receipt (≈ GBP 96): HTTP 400 {"error":"trips → 2 → expenses → 1 → items → 1 → amount: Number must be less than or equal to 100000000"}
+
+F7  CSV participant field "Alice,Bob" (expected: ask, or two people; observed: a new person)
+  preview members: "Alice", "Bob", "Alice,Bob"
+  POST /api/import: HTTP 200
+  balances (positive = owed): F7 5 GBP 15.00, Bob GBP -5.00, Alice,Bob GBP -10.00
+  suggested transfers: Alice,Bob→F7 5 GBP 10.00, Bob→F7 5 GBP 5.00
+
+OPUS-02  CSV import into a JPY holiday accepts fractional yen (expected: refuse or round to whole yen)
+  POST /api/import: HTTP 200
+  stored rules: receipt-total, receipt-total ; item amounts (hundredths of yen): 100000, 100050
+  balances (positive = owed): OPUS02 6 JPY 333.16, Ben JPY 333.67, Cho JPY -666.83
+  suggested transfers: Cho→Ben JPY 333.67, Cho→OPUS02 6 JPY 333.16
+  POST record suggested JPY 333.67: HTTP 400 {"error":"JPY payments must be whole currency units"}
+  POST record suggested JPY 333.16: HTTP 400 {"error":"JPY payments must be whole currency units"}
+  POST record whole-yen JPY 334.00: HTTP 200
+  POST record whole-yen JPY 333.00: HTTP 200
+  after paying in whole yen:
+  balances (positive = owed): OPUS02 6 JPY 0.16, Ben JPY -0.33, Cho JPY 0.17
+  suggested transfers: Ben→Cho JPY 0.17, Ben→OPUS02 6 JPY 0.16

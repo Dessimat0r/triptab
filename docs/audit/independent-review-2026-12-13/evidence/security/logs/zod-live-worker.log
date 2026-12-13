@@ -1,0 +1,6 @@
+control GET 200 revision 0
+control POST 200 20 ms
+memory before {"11478":{"rssMB":62,"hwmMB":62},"11487":{"rssMB":105,"hwmMB":105}}
+{"shape":"ledger-trips-zeros","bytes":1999999,"elements":999983,"status":400,"ms":1773,"response":"{\"error\":\"trips: Array must contain at most 200 element(s)\"}"}
+memory after {"11478":{"rssMB":63,"hwmMB":63},"11487":{"rssMB":587,"hwmMB":828}}
+follow-up GET 200 13 ms

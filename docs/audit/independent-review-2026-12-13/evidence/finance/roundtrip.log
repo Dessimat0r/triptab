@@ -1,0 +1,9 @@
+posted composite holiday: HTTP 200, 200 expenses; rules [["items",74],["whole-bill %",36],["with adjustments",54],["foreign",36]]
+csv: export HTTP 200, import HTTP 200; members after import: ["Ana","Ben","Cara","'=Dee","Eli, Jr","Fay \"F\"","Gus","Hal","Ivy"]
+  names not preserved: ["=Dee"]; balances changed for: []
+  total absolute balance difference (matching apostrophe-prefixed names): 0 hundredths
+  rules after import: ["receipt-total"]; payments 2, notes ["'=SUM(A1)",null]
+json: export HTTP 200, import HTTP 200; members after import: ["Ana","Ben","Cara","=Dee","Eli, Jr","Fay \"F\"","Gus","Hal","Ivy"]
+  names not preserved: []; balances changed for: []
+  total absolute balance difference (matching apostrophe-prefixed names): 0 hundredths
+  rules after import: ["native-minor-units","scoped-adjustments","receipt-offers"]; payments 2, notes ["=SUM(A1)",null]

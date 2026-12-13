@@ -1,0 +1,274 @@
+# Financial cross-check
+
+Independent second-pass review of TripTab at commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`, which is still `main`. Review date: 13 December 2026.
+
+This is the highest-priority part of the review. It answers three questions:
+
+1. Is TripTab's money arithmetic correct, judged against exact rational expectations and not against its own logic?
+2. Which of Astra's financial counterexamples reproduce through the real HTTP routes and stored data, and how serious are they?
+3. How can these defects be fixed without silently changing liabilities people have already accepted?
+
+## Summary
+
+* **The core allocation engine is correct.** 6,047 generated fixtures across 14 classes and three seeds were judged by an exact rational oracle that shares no code with TripTab. Every share in the equal, family-weight, item-percentage, whole-receipt-percentage, fractional-unit, tax/tip/discount, item-discount, foreign-exchange (FX), bank-charge and whole-yen settlement classes was an admissible rounding: the floor or ceiling of the exact entitlement, in settlement units. Totals were conserved and largest-remainder order was respected. Every suggested transfer cleared the trip in no more than n−1 payments. Astra's "Financial accuracy 4/10" understates how sound the arithmetic is.
+* **The financial defects sit at the edges of the engine, not in its arithmetic.** In order of real-world consequence:
+  1. **A single, currency-agnostic amount cap** (F5 plus new finding **OPUS-01**). It blocks ordinary expenses, not only large transfers, in VND, IDR, COP, KRW, ARS and CLP. In the web editor it silently truncates: a ₫1,500,000 dinner is saved as ₫150,000.
+  2. **Roster-dependent remainder ties** (F4). After a handful of ordinary expenses, adding a mid-trip traveller is refused in nearly every trip.
+  3. **Custom multi-use offers pool their savings** (D1). This is broader than reported: a plain "2 for £5" deal between two people splits £5.51/£4.49 instead of £5/£5.
+  4. **"Whole bill" includes travellers who were not there** (F6). Someone who left before the purchase is charged a full share (£30 of a £90 dinner), and nothing marks them as absent.
+  5. **"Split equally" on the whole bill stores 2-dp percentages** (F1). The first listed people always pay about 0.007–0.009% more.
+  6. **CSV import into whole-unit currencies** (new finding **OPUS-02**) creates fractional yen or won shares that can never be recorded.
+  7. **Rounding-scale effects** (F2, F3): at most about 2 receipt minor units per person per entry.
+* **Historical integrity.** TripTab already versions calculation rules per expense (eight versions), but it stores no results. Every balance is recomputed on each read, so liabilities depend on code that will keep changing. The safest foundation for every fix above is to persist each expense's accepted allocation and add a read-only reconciliation report. Corrections to accepted entries should then happen only by explicit, authorised review. See [section 7](#7-historical-integrity-and-safe-correction).
+
+## 1. Method and independence
+
+| Layer | What was done | Evidence |
+|---|---|---|
+| Fixtures | `gen_fixtures.py` (Python, no TripTab code) generates trips in 14 classes. People sets follow trip-member order, as the UI produces. Seeds 1001, 2002 and 3003, 150 fixtures per class per seed. | [gen_fixtures.py](evidence/finance/gen_fixtures.py) |
+| TripTab results | `run_triptab.mts` posts each fixture through `validateLedger(..., { previous, source: 'web' })`, the server's stamping and validation path for `POST /api/ledger`. It then reads `expenseTotal`, `expenseShares`, `balances` and `settlements`. It also replays each fixture with percentage keys reversed (F3) and with one unrelated traveller appended (F4). | [run_triptab.mts](evidence/finance/run_triptab.mts) |
+| Oracle | `oracle.py` derives each person's exact entitlement with Python `fractions` from the stated inputs, under explicit policy assumptions (below). It then judges TripTab's integers. | [oracle.py](evidence/finance/oracle.py), [oracle-summary.log](evidence/finance/oracle-summary.log) |
+| End to end | Synthetic accounts on an isolated local Worker and D1 database. Cases are posted through `/api/ledger` and `/api/import`, read back, then balanced and settled from the stored data. Suggested transfers are recorded as real payments. | [e2e-counterexamples.mts](evidence/finance/e2e-counterexamples.mts), [log](evidence/finance/e2e-counterexamples.log) |
+| Browser | Chromium at 390 × 844 against the same local Worker, for F4 and OPUS-02. | [screens/](evidence/finance/screens/) |
+| Promotions | Hand-derived expectations, each with its rationale, for 11 promotion cases, compared with saved-entry shares. | [promos-crosscheck.mts](evidence/finance/promos-crosscheck.mts), [log](evidence/finance/promos-crosscheck.log) |
+| Round trips | A 200-expense mixed holiday exported as CSV and JSON, re-imported through `/api/import`, and compared person by person. | [roundtrip.mts](evidence/finance/roundtrip.mts), [log](evidence/finance/roundtrip.log) |
+
+**Oracle policy assumptions.** These are stated so a reader can disagree with them. Each is the plain reading of the control a person uses.
+
+* Item weights are unit allocations if given, else item percentages, else each person's "counts as" weight (default 1).
+* A fixed item-scoped discount reduces its lines in proportion to price. Whole-penny line parts are rounded by largest remainder, with ties going to line order. A receipt prints whole-penny line discounts, so this is legitimate. A sensitivity run with exact, unrounded spreading is reported too.
+* A receipt-wide percentage discount or charge is a printed amount: base × percent, rounded half up.
+* Tax, tip and receipt-wide amounts are shared in proportion to each person's item subtotal. A whole-receipt percentage split divides the final total instead.
+* A named (person-specific) adjustment belongs only to the named people: equal means amount ÷ k exactly; exact means the stated amounts.
+* FX: the settlement total is the bank charge, or the receipt total × the decimal rate rounded to the settlement unit. Each person's entitlement is that total × their share of the receipt.
+* **Admissible** means every share is the floor or ceiling of its exact entitlement in settlement units (whole yen, whole dong and so on for JPY, KRW, VND, ISK and CLP), and the shares sum to the total. Anything else moves money between people beyond unavoidable rounding.
+
+## 2. Generated-fixture results
+
+The full table is in [oracle-summary.log](evidence/finance/oracle-summary.log). Each row covers 450 fixtures, except where TripTab refused the input; refusals are listed separately.
+
+| Class | Rule stamped | Admissible | Largest deviation | Notes |
+|---|---|---|---|---|
+| Equal split (2–9 people, subsets) | native-minor-units | 450/450 | 0.89 unit | Correct. |
+| Family weights | native-minor-units | 450/450 | 0.83 | Correct. |
+| Item percentages | native-minor-units | 450/450 | 0.70 | Correct. Key reversal changed 0/426. |
+| Whole-receipt percentages | native-minor-units | 450/450 | 0.78 | Correct for the stored percentages. Key reversal changed 0/335. |
+| Fractional units | native-minor-units | 450/450 | 0.73 | Correct. |
+| Tax, tip, discount fields | native-minor-units | 450/450 | 0.89 | Correct. |
+| Item + receipt adjustments | scoped-adjustments | 448/448 | 0.86 | Correct under printed-line rounding. The exact-spread sensitivity is discussed below. |
+| Named adjustments, same currency | receipt-offers | **414/450** | **1.46** | Double rounding (F2 mechanism, in GBP). |
+| FX (manual rates) | native-minor-units | 448/448 | 0.88 | Converted totals within half a unit in 448/448. |
+| FX with bank charge | native-minor-units | 450/450 | 0.88 | Correct. |
+| FX + named adjustments | receipt-offers | **423/450** | **1.72** | F2 mechanism. |
+| JPY settlement | native-settlement-v2 | 449/449 | 0.88 | Every share is whole yen; every transfer is recordable. |
+| VND settlement, EUR receipts, named | native-settlement-v2 | **38/202** | **445 đồng** | F2 at scale (about 1.6 euro-cents). **248 more inputs were refused by the cap (OPUS-01).** |
+| Whole bill "Split equally" | native-minor-units | 450/450 vs stored %, **393/450 vs equal intent** | **20 units** | F1. Key reversal changed shares in **252/450** (F3 mechanism). |
+
+Other results:
+
+* **Settlement, every class.** Balances summed to zero, the suggested transfers cleared every trip exactly, and no more than n−1 transfers were suggested. All transfers were recordable except where the cap or fractional units intervene (sections 4 and 5).
+* **Late joiner** (one unrelated traveller appended). Even in these one-expense trips, refusals were frequent: 134/450 equal-split trips and 132/450 named-adjustment trips (see F4).
+* **Exact-spread sensitivity.** Spreading item discounts exactly instead of in whole pennies makes 6 of 448 adjustment fixtures inadmissible, with deviations up to 109 pence. Every case is a degenerate tiny line (for example two 1p items with a 1p discount and a £6.52 charge). Whole-penny line rounding decides whether a line reaches exactly £0. A zero line then drops out of the base for receipt-wide charges. This is a design property, not an ordinary-use defect: **a fully discounted (free) item exempts its eater from receipt-wide charges such as service.** It is a policy question for the product owner (section 6).
+
+## 3. Reproduction of Astra's counterexamples
+
+"E2E" means the case was posted through the real routes on the local Worker and read back, and the balances were computed from the stored record.
+
+| Astra case | Reproduced? | How | What happens | Independent judgement |
+|---|---|---|---|---|
+| **F1** Whole bill → Equally on £600 for 3 | Yes, E2E | Stored `{33.34, 33.33, 33.33}`, rule native-minor-units | Ana £200.04, Ben £199.98, Cara £199.98; payer owed £399.96 not £400 | Real ordinary path. Error ≈ 0.007–0.009% of the bill, always against the first-listed people, and visible in the editor's preview. **Confirmed but overstated: P2**, with a trust gate (see scale table below). |
+| **F2** VND fee | Yes, at scale | 202 EUR→VND fixtures with named adjustments | 164/202 inadmissible; worst 445 đồng ≈ £0.013 | Bounded by about 2 receipt minor units per person per entry. An opt-in exact review already exists. **Confirmed but overstated: P3.** |
+| **F3** Reordered equal percentages after settlement | Yes, E2E | Settle £10.01 50/50, then rename and post `{b:50, a:50}` | HTTP 200; rule kept; a 1p debt reappears. The activity shows only an "update", because the history diff sorts keys. | Mechanism real. No ordinary UI path found: the editor writes keys in trip-member order. Possible origins are MCP drafts updating an existing expense, imports, and old or third-party clients. At most 1 unit per tied person. **Confirmed but overstated: P3.** Fixed for free by the allocation snapshot (section 7). |
+| **F4** Late joiner | Yes, E2E and in the browser | 10 ordinary 2-person meals, then append Cara | HTTP 400 "Changing travellers would redistribute 'Meal 1'…". In the browser, "Retry updates" repeats the refusal. | **Confirmed but understated: P1.** See the frequency table below. |
+| **F5** Suggested 1,200,000 VND transfer | Yes, E2E | Two 600,000 VND nights | The suggested payment is refused with HTTP 400 | **Confirmed but understated: P1.** The same cap refuses ordinary expenses (OPUS-01). |
+| **F6** Absent traveller added by Whole bill | Yes, model and code | `trip-app.tsx` Whole bill button: `equalPercentages(trip.members.map(...))`. Model check: [f6-absent-whole-bill.log](evidence/finance/f6-absent-whole-bill.log) | Every member is preselected, including people who have left and retired placeholders. Cara left on 2 August. A £90 dinner on 5 August goes from £45/£45/£0 to **£30/£30/£30**. The server accepts it, and the split control shows no "left" marker. | A full share moves contrary to the trip's own presence dates, with no signal. **Confirmed: P1.** The fix is small. |
+| **F7** CSV `"Alice,Bob"` | Yes, E2E | `previewImport` then `/api/import` | A third person "Alice,Bob" owes £10; Bob owes £5 | Visible after import, but the preview hides the allocation. **Confirmed but overstated: P2.** |
+| **D1** Custom "cheapest of 2 at £1" | Yes | Saved-entry shares | £10 / £1.41 / £6 / £0.09 (expected £10 / £1 / £6 / £0.50) | **Confirmed; scope broader than reported: P1.** See section 6. |
+| **D2** Named £4 coupon, then Whole bill 50/50 | Yes | Saved-entry shares | £6 / £10. The screen says the percentages include discounts, and Astra's capture shows "£6.00 · £10.00" beside "Split equally". | The money follows a defensible precedence and the amounts are visible. The explanatory text is wrong. **Confirmed but overstated: P2.** |
+| **D4** Editing one grouped offer | Yes | `previewAdjustment` + validation | Sibling's manual £3/£0 allocation silently cleared; £5.50/£8.50/£10 becomes £8/£8/£8. The preview shows +£1/−£2/−£2 (vs. no coupon) when the real change is +£2.50/−£0.50/−£2. | Narrow path, but the preview misleads. **Confirmed but overstated: P2.** |
+
+**F1 scale** ([f1-scale.log](evidence/finance/f1-scale.log)):
+
+| People | Bill | First person overpays | Most underpaid |
+|---|---|---|---|
+| 3 | £600 | £0.04 | −£0.02 |
+| 3 | £6,000 | £0.40 | −£0.20 |
+| 7 | £6,000 | £0.26 | −£0.34 |
+| 9 | £6,000 | £0.53 | −£0.07 |
+| 3 | £960,000 | £64.00 | −£32.00 |
+
+**F4 frequency** ([f4-late-joiner.log](evidence/finance/f4-late-joiner.log)). This is the share of trips in which appending one unrelated traveller is refused. Each trip has ordinary expenses with random amounts, split equally among everyone; 400 trials per cell.
+
+| Travellers before | 1 expense | 3 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| 2 | 24.8% | 52.5% | 73.3% | 95.3% | 99.5% |
+| 3 | 43.3% | 82.3% | 95.5% | 99.8% | 100% |
+| 4 | 57.0% | 90.0% | 99.3% | 100% | 100% |
+| 6 | 69.8% | 97.0% | 99.5% | 100% | 100% |
+
+Astra wrote that "one problematic receipt can obstruct a long trip". In practice nearly every trip in progress is obstructed.
+
+The guard itself is correct. Ties rotate over the whole roster (`remainderOffset(id, members.length)`), so appending anyone moves pennies on old receipts, and the guard rightly refuses that. The user, however, has no way forward:
+
+* Editing the named expense in a separate save does not help. The next roster change re-checks it, because its ties still depend on roster size.
+* Only changing an amount, or deleting and re-entering expenses, unblocks it. That falsifies a correct record.
+* The product explicitly supports mid-trip joiners (`joinedOn`). Removing an accidentally added traveller who has no shares is blocked the same way.
+
+`tests/roster-allocation.test.ts` asserts the refusal as the expected outcome, so the suite protects the block.
+
+## 4. Amount cap (F5 + OPUS-01): one root cause
+
+`MAX_AMOUNT = 100,000,000` hundredths (1,000,000 major units) applies in every currency to item amounts, converted expense totals, bank charges, payments and offer values. The E2E results ([log](evidence/finance/e2e-counterexamples.log)):
+
+* VND holiday, a 1,500,000 đồng dinner (about £45): **refused, HTTP 400**.
+* VND holiday, the suggested 1,200,000 đồng repayment: **refused**.
+* GBP holiday, an Rp 2,000,000 receipt (about £96): **refused**.
+* In the generated set, **248 of 450 VND fixtures** (EUR receipts between €1 and €200) were refused.
+* **In the web editor the amount is truncated, not refused** ([log](evidence/finance/ui-opus01-vnd-cap.log), [screenshot](evidence/finance/screens/opus01-vnd-dinner-before-save.png)). Typing `1500000` for the ₫1,500,000 dinner leaves `150000` in the field. The seventh keystroke is rejected by `parseAmountText`, and the hint blames the formatting ("Use digits with one decimal point or comma…"). Save stays enabled and **stores ₫150,000**. This is the most likely real-world outcome of the cap: an under-recorded expense, not a visible refusal.
+
+Approximate value of 1,000,000 units, using rough 2026 rates (illustrative only):
+
+| Currency | Approx. value | Consequence |
+|---|---|---|
+| VND | ~£30 | Dinners and hotel nights refused; holiday unusable as a settlement currency |
+| IDR | ~£48 | Same |
+| COP | ~£190 | Group meals and hotels refused |
+| KRW | ~£540 | Hotels and tours refused |
+| ARS | ~£600 (volatile) | Hotels and tours refused |
+| CLP | ~£800 | Hotels and tours refused |
+| HUF, AMD, LKR | ~£2,000–2,500 | Villas and group bookings refused |
+
+All are offered in the currency picker.
+
+The fix is a single safe-integer analysis, not a per-feature patch. A cap of 10¹² hundredths keeps 1,000 such amounts below 2⁵³, and allocation already uses `BigInt`. The new cap must reach the expense and payment schemas, MCP tool schemas, offer-rule `money`, import parsers and UI inputs together.
+
+## 5. CSV import into whole-unit currencies (OPUS-02, new)
+
+* The generic "Paid by / Shared by" CSV splits each amount in **hundredths** regardless of currency: `floor(amount / n)` plus a remainder. It also stamps the legacy `receipt-total` rule, which skips the whole-unit checks that new entries get.
+* `hundredths()` accepts two decimals for every currency, so `1000.50` yen is imported as given.
+* The result, E2E: a holiday imported from **whole-yen** amounts (¥1,000 and ¥2,000, split three ways) shows **"Aki owes JP¥0.01"** and **"Cho pays Ben JP¥999.99"**, with disabled "Record paid" buttons ([screenshot](evidence/finance/screens/opus02-jpy-import-balances.png)).
+* Recording the suggested amounts is refused ("JPY payments must be whole currency units"). Paying whole yen leaves permanent sub-yen residuals ([log](evidence/finance/e2e-counterexamples.log)).
+* The app's own banner calls these "historical amounts", but they were created by today's import.
+* Astra's table states that a fractional JPY total is "rejected". That is true for web entries but not for CSV import.
+* Severity **P2**: the money involved is trivial, but an imported holiday can never show as settled.
+
+## 6. Promotion semantics
+
+Each case is classed as a maths defect, a misimplemented rule, an ambiguous rule, misleading UI or a legitimate alternative policy. Expected values were derived by hand ([log](evidence/finance/promos-crosscheck.log)).
+
+| Case | TripTab | Expected | Class |
+|---|---|---|---|
+| BOGOF preset, £10/£8/£6/£0.50, saving to free items | 10/8/0/0 | 10/8/0/0 | Correct |
+| Second-for-£1 preset | 10/8/1/1 | 10/8/1/1 | Correct |
+| Custom cheapest-of-2 at £1, reward to discounted portions (D1) | 10/1.41/6/0.09 | 10/1/6/0.50 | **Misimplemented rule**: savings pooled across uses |
+| Custom £1 off the cheaper of each 2 | 10/6.40/6/1.60 | 10/7/6/1 | **Misimplemented rule**: same cause, even when every use saves |
+| Custom "2 for £5": Ada 3.50+3.00, Ben 2.80+2.50 | 5.51/4.49 | 5/5 | **Misimplemented rule**: TripTab forms the deals itself, then ignores them |
+| "2 for £5" with owners interleaved by price | 5.34/4.66 | (unknowable) | **Ambiguous**: which items formed each deal is not on the receipt |
+| £3 item coupon, then 10% basket voucher | 3.60/1.80/8.10 | same | Correct (documented order) |
+| Same £2 voucher in the Discount field and as a coupon row (D5) | 3/3 | 4/4 if one voucher was meant | Duplicate-entry hazard; both could be intentional |
+| Named £4 coupon, then whole bill 50/50 (D2) | 6/10 | 6/10 or 8/8 | **Misleading UI**: precedence is defensible, the text promises the other |
+| BOGOF over 2 × £3 (shared line) + 1 × £3 | 3/3/0 | tie | Legitimate policy, but the tie winner is silent |
+| D4 sibling allocation | cleared | kept or asked | **Misimplemented rule + misleading preview** |
+
+The root cause of D1 is in `lib/offer-rules.ts` and `lib/adjustments.ts`:
+
+* Only `pairing: 'highest-lowest'` presets keep per-use savings (`pairSavings`).
+* Untagged multi-use rules add the savings together and redistribute the total by reward price.
+* So it applies to every custom rule with `buy` and more than one use, wherever savings are not proportional to price: set price ("2 for £5", "3 for £10") and fixed amount per use ("£1 off each pair"). Percentage and cheapest-free rules are unaffected, because their savings are proportional.
+* Unit tests check the aggregate saving amount only (`receipt-offer-rules.test.ts:70`), never the per-line result.
+
+**Recommended rules.** These are product decisions to record and test:
+
+1. A per-use offer keeps each use's saving inside that use. Within a use, the saving follows the user's choice: the discounted portions, or proportionally across the use.
+2. When TripTab must guess which items formed each use, it says so in the review and offers "spread the total saving proportionally" as the neutral default.
+3. A named or person-specific adjustment always wins over whole-bill percentages. The editor says so wherever both exist and shows the resulting amounts beside the percentages.
+4. Editing one offer never silently changes another's manual allocation. Ask, or keep it, extending it with zero parts.
+5. Preview deltas are always "compared with the saved receipt".
+6. Free items and service charge: decide whether receipt-wide charges such as service apply to the gross or the net of each person's items, and say so. Today a fully discounted item exempts its eater.
+7. Two identical savings from different controls on one receipt produce a warning, not a refusal.
+
+## 7. Historical integrity and safe correction
+
+### What exists today
+
+* Every expense carries `adjustmentAllocation`, a calculation-rule version. There are eight, plus the legacy absence.
+* An unchanged expense keeps its rule even when re-saved (`prepareCalculationRules` and `sameStoredValue`).
+* A roster guard refuses changes that would move posted shares.
+* A money-format fence refuses old bundles (HTTP 426).
+* The opt-in "Review FX rounding" flow already shows the right *shape* of an authorised correction: old against new, explicit choice, a recorded event.
+
+### What is missing
+
+* **Results are not stored.** Balances are recomputed from inputs on every read. Two kinds of change in rule code can therefore alter accepted liabilities:
+  * an edit to a historical rule's implementation;
+  * a change in an input the rule depends on but that is not part of its financial identity, such as roster size (F4) or JSON key order (F3).
+* There is no independent reference oracle in the tests (section 8). There is also no read-only way to measure how many saved entries a proposed fix would touch.
+
+### Evaluation of Astra's "versioned allocation contract"
+
+The direction is right, but Astra places it late (10b, after 06–08). It should come **first** in the financial phase: every correctness fix (F1, D1, F2 default, F4 ties, OPUS-02) is a new contract version, and each must provably leave every existing entry untouched. Four parts:
+
+1. **Allocation snapshot.** At save time, store `{ contract, settlementCurrency, total, shares by member ID, inputsDigest, appVersion }` for each posted expense. Put it in its own table keyed by trip, expense and revision, not inside the trip JSON, so that older code ignores it and a rollback cannot strip it.
+2. **Read path.** Balances use the stored shares. Recomputation becomes a verification step, not the source of truth. This alone removes the F3 and F4 mechanisms for history: a roster append or a key reorder cannot change a stored result, so the guard passes.
+3. **Contract registry and reference fixtures.** Each version has frozen fixtures generated by an independent oracle (this review's harness is a starting point). Every pull request must reproduce every older version exactly.
+4. **Read-only reconciliation report.** For each trip it would:
+   * recompute each entry under its pinned contract and compare with the snapshot (expected: zero differences);
+   * compute what the newest contract would give, for information only;
+   * flag the known classes:
+     * whole-bill percentages equal to the rounded equal split (F1 candidates);
+     * custom multi-use offers with price or amount benefits (D1);
+     * named adjustments on foreign receipts (F2);
+     * imported sub-unit shares in whole-unit currencies (OPUS-02);
+     * percentage keys not in trip-member order (F3);
+   * write nothing, and give totals by trip and by person.
+
+### Correcting accepted entries
+
+Separate three things:
+
+* **Future fixes.** These apply to new and financially edited entries only, through a new contract version.
+* **Detection.** The reconciliation report, run by operators, shown to owners as "N entries were calculated with an older rule". It changes nothing.
+* **Authorised correction.** Each entry gets a "Review calculation" action, modelled on the existing FX review:
+  * show old and new amounts per person, and the effect on balances and on payments already recorded;
+  * require explicit confirmation by an authorised member;
+  * record a history event with both versions;
+  * never batch-apply silently.
+* **Settled holidays.** These show the residual a correction would create (for example "Ben would owe Ana £0.04") and default to leaving the entry unchanged.
+
+### Migration and rollback
+
+1. Ship the snapshot table and write snapshots on every save, behind a flag. Reads are unchanged.
+2. Backfill snapshots by computing today's displayed shares. This changes no liability, because it freezes what users already see. Record entries that cannot be computed (legacy calculation errors) as "needs review" with no snapshot.
+3. Verify: snapshot sums equal totals, per-trip balances equal current balances (zero tolerance), and counts match.
+4. Switch reads to snapshots by flag. **Rollback:** turn the flag off. Reads recompute exactly as today, and the table stays in place for re-enabling.
+5. Only then ship new contract versions (F1 equal intent, D1 per-use savings, F4 involved-member ties, exact FX by default). Each is stamped only on new or financially edited entries.
+
+## 8. Why the existing tests did not catch these
+
+| Gap | Example |
+|---|---|
+| Conservation-only properties | `adjustments.test.ts` checks that shares sum to the total, which D1 satisfies while moving money. |
+| Aggregate-only offer assertions | `receipt-offer-rules.test.ts:70` checks the untagged saving amount, never per-line nets. |
+| Guards tested as outcomes, not user journeys | `roster-allocation.test.ts` asserts the refusal. No test asks whether a mid-trip traveller can ever be added. |
+| Single-currency boundaries | The `MAX_AMOUNT` boundary is tested in GBP only. No VND, IDR or KRW entry or payment test exists. |
+| No whole-unit import tests | `import-ledger.test.ts` has no JPY, KRW or VND case. |
+| No independent oracle | Expected values come from the same model functions or hand-picked constants. There is no rational reference and no key-permutation test (only member-order reversal for settlements). |
+| UI helpers not tested against intent | `equalPercentages` is not asserted to produce equal money. `share-split.test.ts` never references it. |
+
+The browser suite (two projects) mostly serves fixture API responses: there are 168 `route`/`fulfill` calls, and the config states "API responses are fixtures". Service workers are blocked, and "WebKit" is desktop WebKit, so browser passes do not establish financial results end to end, offline behaviour, or iPhone behaviour.
+
+**Recommendation.** Avoid inflating the test count. Add about 15 high-value tests:
+
+* the oracle harness as a property test on 1,000 seeded fixtures per class, with permuted keys and appended travellers;
+* one E2E route test per counterexample above;
+* a currency-matrix boundary test (amount, conversion and payment at the cap, per whole-unit currency);
+* a whole-unit import test;
+* per-line offer assertions for each benefit type.
+
+## 9. Limitations
+
+* Generated fixtures have one expense per trip, apart from the late-joiner simulation and the 200-entry round trip. Multi-entry interactions beyond those were not exhaustively generated.
+* The oracle's policy assumptions are stated above. Where TripTab follows a different but legitimate policy (whole-penny line discounts, charges shared by net items), the oracle was aligned with it and the difference is reported, not counted as a defect.
+* Exchange-rate values in section 4 are approximate, for scale only. No external rate service was called.
+* Legacy rule versions (undefined, `selected-participants`, `receipt-total`, `rotating-remainder`) were exercised through imports and the existing test fixtures, not through a generated legacy corpus.
+* No production data or system was accessed. All accounts were synthetic, on an isolated local Worker and D1 database.

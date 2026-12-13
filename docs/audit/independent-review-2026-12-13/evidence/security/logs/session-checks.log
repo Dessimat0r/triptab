@@ -1,0 +1,21 @@
+# session checks against http://127.0.0.1:8788 2026-12-13T13:29:08.965Z
+register 200 Set-Cookie: ["tt_session=<redacted>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000","tt_signed_out=; Path=<redacted>; HttpOnly; SameSite=Lax; Max-Age=0"]
+browser1 session after register                                    200 as expected
+login from browser2 (no cookie) 200
+browser1 still valid after a login in browser2                     200 as expected
+re-login in browser1 presenting its old cookie 200 new token differs: true
+old browser1 token after same-browser re-login                     401 as expected
+logout browser1 200 ["tt_session=<v>; Path=/; HttpOnly; SameSite=Lax; Max-Age=0","tt_signed_out=<v>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000","tt_push=<v>; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"]
+browser1 token replayed after logout                               401 as expected
+browser2 unaffected by browser1 logout                             200 as expected
+login from browser3 200
+set_password from browser2 200 new cookie issued: true
+browser2 old token after password change                           401 as expected
+browser3 token after password change elsewhere                     401 as expected
+token issued by set_password                                       200 as expected
+login with OLD password after change 401 (expect 401)
+login with NEW password 200 (expect 200)
+login with Origin http://evil.example 403 (expect 403)
+login with content-type text/plain 415 (expect 4xx)
+10 wrong-password logins for one address -> 401,401,401,401,401,401,401,401,429,429
+correct password immediately afterwards -> 429

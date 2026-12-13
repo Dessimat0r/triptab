@@ -1,0 +1,81 @@
+
+===== C3 itemised 5 lines x 2 people (3-traveller trip) =====
+  #1 tap: Add expense
+  #2 fill: title
+  #3 tap: Change (split method)
+  #4 tap: By item
+after By item: {"inputs":["INPUT[text] Expense name=Izakaya Torikizoku","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","SELECT[select-one] Currency=GBP","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","INPUT[text] Item 1 name=Izakaya Torikizoku","INPUT[text] Item 1 total=0.00","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Izakaya Torikizoku. Auto","Close editor","Have the receipt? Add notes first","Change","Split all equally","Izakaya Torikizoku £0.00 Close item 1","Remove item 1","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split equally Change","null*","null","null","Add item","Use one amount","Tip, tax or discount","Add discount","Add charge","More options import","null","null","The total must be more than zero","Save expense"]}
+  #5 fill: line 1 name
+C3 itemised 5 lines x 2 people (3-traveller trip) STOPPED: TimeoutError: locator.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('dialog').last().locator('input[aria-label*="price" i], input[aria-label*="amount" i][aria-label*="item" i], input[aria-label*="Amount for" i]').last()[22m
+
+C3 itemised 5 lines x 2 people (3-traveller trip) COUNT {"total":5,"by":{"tap":3,"fill":2}}
+
+===== C4 change one line to percentages + C4b add discount (on the saved itemised entry) =====
+C4 change one line to percentages + C4b add discount (on the saved itemised entry) STOPPED: TimeoutError: locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('.expense-open').first()[22m
+[2m    - locator resolved to <button type="button" class="expense-open">…</button>[22m
+[2m  - attempting click action[22m
+[2m    2 × waiting for element to be visible, enab
+C4 change one line to percentages + C4b add discount (on the saved itemised entry) COUNT {"total":0,"by":{}}
+
+===== C5 foreign-currency expense with manual rate + bank charge =====
+C5 foreign-currency expense with manual rate + bank charge STOPPED: TimeoutError: locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('button', { name: /Add expense/ }).first()[22m
+
+C5 foreign-currency expense with manual rate + bank charge COUNT {"total":0,"by":{}}
+
+===== C6 partial payment then overpayment =====
+suggestions: ["Bartholomew Okonkwo-Lindqvist pays Alexandra Montgomery-Fitzwilliam\n£32.00\nRecord paid","Chiara Esposito pays Alexandra Montgomery-Fitzwilliam\n£32.00\nRecord paid"]
+  #1 tap: Record paid
+prefilled amount: 32.00
+  #2 fill: partial amount
+  #3 tap: Review payment
+partial review: MONEY ALREADY TRANSFERRED | Review payment | Bartholomew Okonkwo-Lindqvist paid Alexandra Montgomery-Fitzwilliam | £10.00 | Date | 2026-12-13 at 13:34 | Timezone | Europe/London | Before this payment: Bartholomew Okonkwo-Lindqvist owes £32.00; Alexandra Montgomery-Fitzwilliam is owed £64.00. | Confirming records the transfer in TripTab. It does not send money. | Edit details | Confirm payment
+  #4 tap: Confirm payment
+after partial: ["Chiara Esposito pays Alexandra Montgomery-Fitzwilliam\n£32.00\nRecord paid","Bartholomew Okonkwo-Lindqvist pays Alexandra Montgomery-Fitzwilliam\n£22.00\nRecord paid"]
+  #5 tap: Record paid (2nd)
+  #6 fill: overpay amount
+  #7 tap: Review payment
+overpay review: MONEY ALREADY TRANSFERRED | Review payment | Bartholomew Okonkwo-Lindqvist paid Alexandra Montgomery-Fitzwilliam | £80.00 | Date | 2026-12-13 at 13:34 | Timezone | Europe/London | Before this payment: Bartholomew Okonkwo-Lindqvist owes £22.00; Alexandra Montgomery-Fitzwilliam is owed £54.00. | This amount is larger than the current balance between these travellers and will create an overpayment. Confirm it only if this money was actually transferred. | Confirming records the transfer in TripTab. It does not send money. | Edit details | Confirm payment
+  #8 tap: Confirm payment
+after overpay: ["Chiara Esposito pays Bartholomew Okonkwo-Lindqvist\n£32.00\nRecord paid","Alexandra Montgomery-Fitzwilliam pays Bartholomew Okonkwo-Lindqvist\n£26.00\nRecord paid"]
+C6 partial payment then overpayment COUNT {"total":8,"by":{"tap":6,"fill":2}}
+
+===== C7 correct a mistaken expense (96 -> 99) =====
+  #1 tap: open entry
+edit form: {"inputs":["INPUT[text] Expense name=Dinner at Pontocho","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","INPUT[text] Amount=96.00","SELECT[select-one] Currency=GBP","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Dinner at Pontocho. Auto","Receipt history","Close editor","Have the receipt? Add notes first","Change","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split equally Change","null*","null","null","null","Tip, tax or discount","More options import","null","null","Delete expense","Repeat","Save expense"]}
+  #2 fill: amount
+  #3 tap: Save
+dialogs after save: ["Edit expense | 1 | Purchase | Have the receipt? | Add notes first | Scan receipt | Choose image |  | Photos are resized and camera metadata is removed before uploading. |  | Amount | Currency | Choose the currency | GBP · British pound | EUR · Euro | CHF · Swiss franc | CZK · Czech koruna | DKK · Danish krone | HUF · Hungarian forint | ISK · Icelandic króna | NOK · Norwegian krone | PLN · Polish złoty | RON · Romanian leu | SEK · Swedish kron","Change this expense? |  | Recorded payments stay as they are. After this change, Chiara Esposito pays Bartholomew Okonkwo-Lindqvist £33.00, Alexandra Montgomery-Fitzwilliam pays Bartholomew Okonkwo-Lindqvist £24.00. Recorded payments are not changed. |  | Cancel | Save change"]
+C7 correct a mistaken expense (96 -> 99) COUNT {"total":3,"by":{"tap":2,"fill":1}}
+
+===== C8 delete and undo =====
+  #1 tap: row actions
+  #2 tap: Delete
+dialogs after delete: ["Delete expense? |  | Delete “Dinner at Pontocho” (£96.00)? Recorded payments stay as they are. After this deletion, Alexandra Montgomery-Fitzwilliam pays Bartholomew Okonkwo-Lindqvist £90.00. You can undo this, and History keeps its details. |  | Cancel | Delete expense"]
+rows before/after delete: 1 1 banner: Unsaved edits to “Dinner at Pontocho” from 13:34.
+Resume
+Discard
+C8 delete and undo STOPPED: TimeoutError: locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('button', { name: /Undo/ }).first()[22m
+
+C8 delete and undo COUNT {"total":2,"by":{"tap":2}}
+
+===== C9 invite a traveller (owner side + invitee side) =====
+  #1 tap: Create invite link
+  #2 tap: Copy (counted, clipboard not exercised)
+  #3 fill: invitee name
+  #4 fill: invitee email
+  #5 fill: invitee password
+  #6 tap: Create account
+invitee after register: Join Kyoto & Osaka Autumn 2026 | You’ve been invited as Bartholomew Okonkwo-Lindqvist. Your account will take over this traveller’s recorded history and share access to this holiday. | Bartholomew Okonkwo-Lindqvist’s saved financial history | 1 expense involving this traveller · 2 recorded payments · GBP | Cost share | £32.00 | Paid upfront | £0.00 | Payments sent | £90.00 | Payments received | £0.00 | Should receive | £58.00 | Paid upfront − cost share + payments sent − payments received = balance. These amounts use the saved item splits and currency conversions. | Joining links these existing records to your account. It does not record a payment or transfer any money. | I have reviewed thi
+  #7 tap: acknowledge
+join buttons: ["Confirm history & join holiday"]
+  #8 tap: Join
+invitee final: HOLIDAY LEDGER | Kyoto & Osaka Autumn 2026 | 3 travellers · Settle in GBP | Refreshed 13:35 | Add expense | Scan receipt | Total trip spend | £96.00 | 1 expense recorded | Still to settle | £58.00 | 2 suggested payments | Expenses | Balances | Receipts | Travellers | History | Your expenses | Recent
+C9 invite a traveller (owner side + invitee side) COUNT {"total":8,"by":{"tap":5,"fill":3}}
