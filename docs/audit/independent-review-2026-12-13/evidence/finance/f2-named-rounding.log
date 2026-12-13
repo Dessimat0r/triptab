@@ -1,0 +1,49 @@
+# F2 named-adjustment rounding — run 2026-12-13T22:59:55Z, Node v24.24.0, working tree at 97dc97e (application code identical to 0db766c)
+# Fixtures: gen_fixtures.py seeds 1001, 2002, 3003, 150 per kind; kinds named (GBP receipts, GBP trip), fx_named (foreign receipts, GBP trip), vnd_settle (EUR receipts, VND trip).
+# Commands (repo root; W is any scratch directory):
+#   python3 -I docs/audit/independent-review-2026-12-13/evidence/finance/gen_fixtures.py <seed> 150 > $W/fx_<seed>.jsonl
+#   node --import tsx docs/audit/independent-review-2026-12-13/evidence/finance/f2-named-rounding.mts $W/fx_<seed>.jsonl $W <seed> [index ...]
+#   (cd $W/saved && python3 -I $OLDPWD/docs/audit/independent-review-2026-12-13/evidence/finance/oracle.py ../fx_1001.jsonl:../saved_1001.jsonl ../fx_2002.jsonl:../saved_2002.jsonl ../fx_3003.jsonl:../saved_3003.jsonl)
+#   (cd $W/exact && python3 -I $OLDPWD/docs/audit/independent-review-2026-12-13/evidence/finance/oracle.py ../fx_1001.jsonl:../exact_1001.jsonl ../fx_2002.jsonl:../exact_2002.jsonl ../fx_3003.jsonl:../exact_3003.jsonl)
+# This script exercises neither key-order permutation nor a late joiner, so the perm_changed and add_refused columns below are not measured here; see oracle-summary.log.
+
+## TripTab runs
+fixture 1193 (named, receipt e001193-647c7374, GBP settled in GBP): items 56024 + 3 + 664; named adjustments charge 649 equal among 2; total 57340; saved rule receipt-offers shares [28671,28669]; exact-fx-v1 refused
+1001: named-adjustment fixtures 450; validated 368 (218 foreign, 150 same-currency); exact-fx-v1 direct result differs from the opt-in write: 0; converted total changed by exact-fx-v1: 0
+  150  same-currency direct calculation refused: Review this foreign receipt and its adjustment splits.
+  150  same-currency opt-in write refused: Review FX rounding on the saved expense before applying it.
+2002: named-adjustment fixtures 450; validated 359 (209 foreign, 150 same-currency); exact-fx-v1 direct result differs from the opt-in write: 0; converted total changed by exact-fx-v1: 0
+  150  same-currency direct calculation refused: Review this foreign receipt and its adjustment splits.
+  150  same-currency opt-in write refused: Review FX rounding on the saved expense before applying it.
+3003: named-adjustment fixtures 450; validated 375 (225 foreign, 150 same-currency); exact-fx-v1 direct result differs from the opt-in write: 0; converted total changed by exact-fx-v1: 0
+  150  same-currency direct calculation refused: Review this foreign receipt and its adjustment splits.
+  150  same-currency opt-in write refused: Review FX rounding on the saved expense before applying it.
+
+## Oracle judgement, saved rule (LINE_POLICY=printed)
+| kind | rule(s) | n | conserved | total_ok | admissible | multiple_of_quantum | lr_violation | max_dev_q | settle_clear | recordable | perm_changed | add_refused |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| named | receipt-offers | 450 | 450 | 450 | 414 | 450 | 77 | 1.457 | 450 | 450 | 0/0 | 0 |
+| fx_named | receipt-offers | 450 | 450 | 450 | 423 | 450 | 188 | 1.717 | 450 | 450 | 0/0 | 0 |
+| vnd_settle | native-settlement-v2 | 202 | 202 | 202 | 38 | 202 | 121 | 445.074 | 202 | 202 | 0/0 | 0 |
+
+Input refusals by TripTab (not judged):
+   248  vnd_settle: Converted amount is out of range (maximum 1,000,000 settlement currency units)
+
+## Oracle judgement, the same entries after the exact-fx-v1 opt-in write (LINE_POLICY=printed)
+| kind | rule(s) | n | conserved | total_ok | admissible | multiple_of_quantum | lr_violation | max_dev_q | settle_clear | recordable | perm_changed | add_refused |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fx_named | exact-fx-v1 | 450 | 450 | 450 | 450 | 450 | 0 | 0.766 | 450 | 450 | 0/0 | 0 |
+| vnd_settle | exact-fx-v1 | 202 | 202 | 202 | 202 | 202 | 0 | 0.816 | 202 | 202 | 0/0 | 0 |
+
+Input refusals by TripTab (not judged):
+   450  named: Review FX rounding on the saved expense before applying it.
+
+## Reading the tables
+# Saved rule: 1,102 entries scored (450 + 450 + 202); 227 inadmissible = 36 named (same-currency GBP) + 27 fx_named + 164 vnd_settle.
+#   Every one of the 1,102 conserves its total (conserved, total_ok, settle_clear): the error is in who owes what, not in the sum.
+# exact-fx-v1: all 652 foreign entries (450 fx_named + 202 vnd_settle) are admissible, so the 27 + 164 = 191 foreign exceptions are resolved,
+#   with no largest-remainder violation and no change to any converted total. All 450 same-currency entries are refused by
+#   both paths, so exact-fx-v1 cannot reach the 36 domestic exceptions.
+# Fixture 1193 of seed 1001: £566.91 of items and a £6.49 charge named equally to both people. The exact entitlement is
+#   (56691 + 649) / 2 = 28670 each. The saved rule rounds the item half (28345.5) and the charge half (324.5) separately and gives
+#   both extra units to the first person: 28346 + 325 = 28671 and 28345 + 324 = 28669.

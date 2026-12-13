@@ -8,6 +8,8 @@ All testing used isolated local Workers with synthetic accounts. No production s
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. Four statements are corrected: the oracle results (section 1), O1's WCAG claim, F3's severity and F4's frequency. Four priorities are reconciled, which adds OPUS-06 and OPUS-07 to the P1s. The gates, the order of work and two scores change to match. Where a value changed, the first version's value is given alongside it.
 
+**Amended on 13 December 2026 (F2).** F2 now covers same-currency and foreign receipts, follows the product owner's approved single-rounding policy, and is required at Gate B in both scopes. It stays P3. See [FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md#f2-in-both-scopes).
+
 ## Documents
 
 | Document | Contents |
@@ -30,7 +32,7 @@ There is **no confirmed P0**. F-05 is an unresolved gate (below). The allocation
 
 * **6,300 fixtures** were generated independently. TripTab refused 253 of them as inputs: 249 at the amount cap and 4 with a zero total. An exact rational oracle that shares no code with TripTab scored the other **6,047**:
   * all 6,047 conserved their totals, and settlements cleared the trip;
-  * **5,820 were admissible** under the oracle's printed-line policy. All 227 exceptions are in the three named-adjustment classes and come from F2's double rounding: 36 in GBP, 27 with FX, and 164 with EUR receipts settled in VND;
+  * **5,820 were admissible** under the oracle's printed-line policy. All 227 exceptions are in the three named-adjustment classes and come from F2, premature rounding of named adjustments: 36 on same-currency GBP receipts, 27 on foreign receipts settled in GBP, and 164 on EUR receipts settled in VND. The existing `exact-fx-v1` rule resolves the 191 foreign cases; the 36 same-currency cases are out of its reach;
   * 386 remainder-order flags overlap those results;
   * separately, 393 of 450 whole-bill "Split equally" fixtures matched equal intent (F1).
 * A maintainer re-ran the same seeds on PR #102 and checked 33,166 member balance positions against payer credit minus returned shares. That establishes posting consistency. Neither run independently proves every liability or every tie winner.
@@ -134,7 +136,7 @@ Each category is scored for public use, on Astra's own definitions. A score refl
 
 | Category | Astra | This review | Basis for the difference |
 |---|---:|---:|---|
-| Financial accuracy | 4 | **5** | The engine is largely sound: all 6,047 scored fixtures conserved and settled, and 5,820 were admissible. Every exception is F2's bounded double rounding. Held down by three P1 accuracy defects at the input edge (D1, F6, OPUS-01's truncation) and the cap (F5). F1 and F2 are bounded, rounding-class errors. F3 is API-only, but it breaks history (P2). |
+| Financial accuracy | 4 | **5** | The engine is largely sound: all 6,047 scored fixtures conserved and settled, and 5,820 were admissible. Every exception is F2's bounded premature rounding of named adjustments, on same-currency and foreign receipts alike. Held down by three P1 accuracy defects at the input edge (D1, F6, OPUS-01's truncation) and the cap (F5). F1 and F2 are bounded, rounding-class errors. F3 is API-only, but it breaks history (P2). |
 | Receipt processing | 5 | **6** | Corrections persist after saving. Recovery without restarting worked in every case tried. Printed-total mismatches hard-block (7 of 7 cases). R01's blind acknowledgement is real and its consequence is worse than stated (an unapplied credit), but it is a P2 with a Phase 1 fix. **Recognition quality was measured by neither review.** |
 | Workflow efficiency | 6 | 6 | The most frequent journeys are already minimal: an equal split takes 4 actions, a payment 4 with Review, delete and Undo 4. Itemised allocation is costly (49 actions for 5 lines across 8 people; 95 for a 45-line receipt; OPUS-12) and fixable without removing safeguards. |
 | Ease of use | 5 | 5 | Agreed. Confirmations are clear, but three defaults mislead: "Custom rule…" (D1), "Whole bill" including absent people (F6), and "Paid" on every row (OPUS-14). |
@@ -261,11 +263,12 @@ Full detail is in [FINAL_REMEDIATION_PLAN.md §6](FINAL_REMEDIATION_PLAN.md#6-mi
    * Then 2.2 in sequence: compatible readers, dual writes, backfill, 2.3b verification, fence, authoritative reads, and only then the F4 guard change.
    * Then 2.4's larger amounts, behind the same fence. This fixes OPUS-01 and F5.
 5. **Gate A (invited beta)** requires all of Phase 1, 2.1 in CI, 2.3a, 2.2 through the F4 guard change (2.3b included), 2.4, 4.2 and the rehearsed restore. It also requires migrations rehearsed on the candidate, the runbook for what Gate A activates, CI green on the candidate including the previous-bundle cases, L1 verified, L2 recorded, and the core device checks on one iPhone and one Android phone. There are no fallbacks for F4 or the cap.
-6. **Correctness.** 3.1 and 3.2 as one immutable new rule version: equal intent, roster-independent ties, exact FX by default, and per-use offer savings. 3.2 cannot be deferred while D1 is P1. Then 3.3, the authorised correction flow. None of these changes an accepted liability without consent.
+6. **Correctness.** 3.1 and 3.2 as one immutable new rule version: equal intent, ties keyed to stable member identity rather than roster or order, single rounding of named adjustments in both scopes (the approved policy in plan §2.5), and per-use offer savings. 3.2 cannot be deferred while D1 is P1. Then 3.3, the authorised correction flow. None of these changes an accepted liability without consent.
 7. **Then:** 4.3 → 5.1 → 5.2 → 5.3 → 5.4 → 5.5 → 6.1–6.3. Independent work runs in parallel, and every `trip-app.tsx` integration is serialised.
 8. **Gate B (public release).** 6.1–6.3 on one SHA, with:
    * every P1 fixed, not just contained;
    * every P2 fixed, or accepted in writing with an owner, rationale, compensating control and review date;
+   * F2 fixed in both scopes, same-currency and foreign, although it is P3;
    * product approval for each decision in [plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval);
    * the full physical-device checklist on an iPhone and an Android phone;
    * F-05 signed off.
@@ -282,7 +285,7 @@ These are disclosed so the conclusions above are read within their limits.
 * **Not reproduced:** R02 (the mechanism was confirmed in code), and U10's save-first variant.
 * **Theoretical items.** OPUS-09's storage eviction and OPUS-11's misapplied AI offer scopes have confirmed mechanisms but undemonstrated harm. C01's misdirection to a *real* payee was not shown.
 * **Fixture shape.** Generated financial fixtures are mostly one expense per trip, plus the late-joiner simulation and a 200-entry round trip. Multi-entry interactions beyond those were not generated exhaustively.
-* **Oracle scope.** The generated run exercised four of the eight named calculation rules, and no entries in the legacy mode used when an entry has no rule. Admissibility is judged against this review's printed-line policy. The oracle does not determine exact tie winners, so it does not independently prove every liability.
+* **Oracle scope.** The generated run exercised four of the eight named calculation rules, and no entries in the legacy mode used when an entry has no rule. A separate F2 run exercised `exact-fx-v1` on the 652 scored foreign named-adjustment fixtures. Admissibility is judged against this review's printed-line policy. The oracle does not determine exact tie winners, so it does not independently prove every liability.
 * **F4 frequency is simulated.** The figures come from simulated equal-split trips, 400 trials per cell, not from production data.
 * **The round trip compares by name.** `evidence/finance/roundtrip.mts` compares balances by traveller name, which can hide a mismatch. Packages 1.7 and 2.1 compare by member ID.
 * **No restore was rehearsed.** The repository's backup tests passed (26 of 26), but they are not a restore rehearsal.

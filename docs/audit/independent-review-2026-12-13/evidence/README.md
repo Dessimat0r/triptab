@@ -4,6 +4,8 @@ This folder holds the raw material behind the independent second-pass review of 
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. The withheld scripts now have a named custodian, SHA-256 hashes and safe regression criteria, and `tests/` summarises the CI run on the PR.
 
+**Amended on 13 December 2026 (F2).** `finance/f2-named-rounding.mts` and its log add the F2 run in both scopes: TripTab's saved rule and its existing `exact-fx-v1` rule over the 1,102 scored named-adjustment fixtures.
+
 ## Isolation
 
 * Every run used locally built Workers (`wrangler dev --local`) with isolated D1 and R2 state in a scratch directory, and synthetic accounts on `example.test`.
@@ -19,7 +21,7 @@ This folder holds the raw material behind the independent second-pass review of 
 | `00_INITIAL_OBSERVATIONS_PRE_ASTRA.md` | The lead reviewer's first impressions, written before reading Astra's audit |
 | `AGENT_BRIEF.md` | The common brief given to the four specialist investigations |
 | `scripts/` | A shared local API client (`api.mjs`) and the cap and JPY-import probes |
-| `finance/` | The independent oracle (`gen_fixtures.py`, `oracle.py`) and the TripTab driver (`run_triptab.mts`), with their summary log; end-to-end counterexamples; F4, F6, promotion and round-trip scripts; browser checks for OPUS-01, F4 and OPUS-02, with screenshots in `screens/` |
+| `finance/` | The independent oracle (`gen_fixtures.py`, `oracle.py`) and the TripTab driver (`run_triptab.mts`), with their summary log; the F2 run in both scopes (`f2-named-rounding.mts`, with its log); end-to-end counterexamples; F4, F6, promotion and round-trip scripts; browser checks for OPUS-01, F4 and OPUS-02, with screenshots in `screens/` |
 | `offline/` | Offline, recovery and concurrency investigation: `REPORT.md`, scripts with matching logs, and screenshots. The [physical-device checklist](offline/REPORT.md) is in its §6. |
 | `receipt/` | Receipt workflow investigation: `REPORT.md`, `scripts/`, `logs/`, `shots/` |
 | `security/` | Security, privacy and dependency investigation: `REPORT.md`, `scripts/`, `logs/` (see "Withheld" below) |
@@ -80,6 +82,17 @@ These steps were used on Linux with Node 24.24.0 and Chromium 1243 (Playwright 1
 
    `LINE_POLICY=printed` is the default: line discounts are spread in whole minor units, as on a printed receipt, which is the policy TripTab follows. `LINE_POLICY=exact` spreads them exactly in proportion to price instead. See [`../FINANCIAL_CROSSCHECK.md`](../FINANCIAL_CROSSCHECK.md) §1 and §9.
 
+   The F2 run uses the same fixtures. For the three named-adjustment classes it writes TripTab's saved-rule results and the results after the real `exact-fx-v1` opt-in write, and the oracle judges each ([log](finance/f2-named-rounding.log)). Each oracle run also writes `oracle_rows.jsonl` in the current directory.
+
+   ```sh
+   mkdir -p /tmp/f2
+   for s in 1001 2002 3003; do
+     node --import tsx $E/f2-named-rounding.mts /tmp/fx_$s.jsonl /tmp/f2 $s
+   done
+   python3 -I $E/oracle.py /tmp/fx_1001.jsonl:/tmp/f2/saved_1001.jsonl /tmp/fx_2002.jsonl:/tmp/f2/saved_2002.jsonl /tmp/fx_3003.jsonl:/tmp/f2/saved_3003.jsonl
+   python3 -I $E/oracle.py /tmp/fx_1001.jsonl:/tmp/f2/exact_1001.jsonl /tmp/fx_2002.jsonl:/tmp/f2/exact_2002.jsonl /tmp/fx_3003.jsonl:/tmp/f2/exact_3003.jsonl
+   ```
+
 6. **The repository's own suites:**
 
    ```sh
@@ -115,7 +128,7 @@ The repository is public, and OPUS-05 (memory amplification by one request) and 
 * **Devices:** no physical device, screen reader, OS text scaling or software keyboard was used.
 * **Production identity:** the gateway behaviour for `oai-authenticated-user-*` headers (F-05) cannot be observed from a local build.
 * **Memory limits:** the 128 MB isolate limit on Cloudflare was not exercised. The OPUS-05 measurements are a local process high-water mark.
-* **Oracle scope:** the generated run exercised four of the eight named calculation rules, with no legacy (no-rule) corpus. The round-trip script compares balances by name.
+* **Oracle scope:** the generated run exercised four of the eight named calculation rules, with no legacy (no-rule) corpus. The F2 run also exercised `exact-fx-v1` on the 652 scored foreign named-adjustment fixtures. The round-trip script compares balances by name.
 * **Restore:** no restore was rehearsed. The repository's backup tests passed, but they are not a rehearsal.
 * **Advisories:** the live advisory database was not reachable, so the React Server Components advisories were checked against the reviewer's knowledge only.
 * **Not reproduced:** R02, and U10's save-first variant.

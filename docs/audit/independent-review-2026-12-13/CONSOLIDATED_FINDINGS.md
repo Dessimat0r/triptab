@@ -4,6 +4,8 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This register merges Astra's 
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. The first-version severities and the comparison with Astra are kept below. Four priorities were reconciled; see [Reconciled priorities](#reconciled-priorities). The plan and the acceptance matrix use the reconciled priorities.
 
+**Amended on 13 December 2026 (F2).** A final re-review of PR #102 reproduced all 1,102 scored named-adjustment fixtures. It showed that 36 of the 227 inadmissible results are on same-currency (domestic) GBP receipts, which the existing `exact-fx-v1` calculation cannot reach. F2 now covers premature rounding of named adjustments in both scopes, same-currency and foreign, and is required at Gate B in both. It stays P3, and the 59 findings and the reconciled totals are unchanged. See [F2 scope amendment](#f2-scope-amendment).
+
 ## Counting rules
 
 * **59 findings:** 45 from Astra and 14 new (OPUS-01 to OPUS-14). Each finding appears once, under its main root cause. Secondary links are noted in the text.
@@ -55,6 +57,22 @@ A maintainer reviewed the first version of this register on PR #102 and proposed
 | Verification gate (unresolved) | F-05 | | | | |
 
 The comparison with Astra is unchanged: 30 of Astra's 45 severities were revised, 29 down and 1 up (F4). F3 at P2 is still below Astra's P1.
+
+## F2 scope amendment
+
+The first version described F2 as double rounding on foreign receipts, to be fixed by making `exact-fx-v1` the default. The committed oracle run already counted 36 same-currency exceptions under F2, and that fix cannot reach them. A final re-review reproduced all 1,102 scored named-adjustment fixtures, and this review re-ran them ([f2-named-rounding.log](evidence/finance/f2-named-rounding.log)):
+
+| Class | Scored | Inadmissible | Existing `exact-fx-v1` on the failing cases |
+|---|---:|---:|---|
+| Same-currency GBP | 450 | 36 | Ineligible: refused for a receipt in the settlement currency |
+| Foreign receipt settled in GBP | 450 | 27 | 27 resolved |
+| EUR receipt settled in VND | 202 | 164 | 164 resolved |
+| **Total** | **1,102** | **227** | **191 resolved; 36 out of reach** |
+
+* **One cause, two scopes.** Each person's share of a named adjustment is rounded on its own and added to their separately rounded item share. On a same-currency receipt that is the only rounding. On a foreign receipt the sum is rounded again when the converted total is apportioned. Seed 1001, fixture 1193 is a domestic regression case: two people share £566.91 of items and a £6.49 named charge equally. TripTab gives £286.71 and £286.69; each person's combined entitlement is £286.70.
+* **Severity stays P3.** All 1,102 results conserve their totals and settle. The error is in who owes what: at most about 2 receipt minor units per person per entry (worst cases 1.46 pence, 1.72 pence and 445 đồng).
+* **The fix changes.** The product owner approved a single-rounding policy for both scopes ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)). The new rule in package 3.1 implements it, 2.1 verifies it with independent vectors and permutation tests, and 2.3 detects affected history. Making `exact-fx-v1` the default would leave the 36 same-currency cases unfixed.
+* **History is unchanged.** Accepted entries keep their liabilities unless corrected through the authorised correction workflow (package 3.3).
 
 ## Root-cause summary
 
@@ -110,15 +128,16 @@ The roster guard correctly refuses changes that would move posted pennies. As a 
 
 * the 1,000,000-unit cap, held as `MAX_AMOUNT` and repeated as literals in `lib/amount-text.ts`, `public/offline-capture.js` and `app/mcp/route.ts`;
 * the import parser;
-* the formatters;
-* the FX rounding of named adjustments.
+* the formatters.
+
+F2 is a precision gap inside the engine itself. Named adjustments are rounded per person before they are added to item shares, on same-currency and foreign receipts alike, and a foreign receipt is rounded again when its converted total is apportioned.
 
 | ID | Title | Sev | Astra | Class | Nature | Packages |
 |---|---|---|---|---|---|---|
 | OPUS-01 | The cap refuses ordinary amounts in low-value currencies; the web editor silently truncates ₫1,500,000 to ₫150,000 | **P1** | new | — | UF-O | 1.5 (interim), 2.4 |
 | F5 | Suggested transfers can exceed the maximum recordable payment | **P1** | P1 | C↑ | UF-O | 1.5 (interim), 2.4 |
 | OPUS-02 | CSV import into a whole-unit currency creates fractional debts that can never be recorded | P2 | new | — | UF-N | 1.7 (guard), 2.3 (detection) |
-| F2 | Named adjustments on foreign receipts are double-rounded (bounded, about 2 receipt minor units per person) | P3 | P1 | C↓ | UF-N, POL | 3.1 (exact FX by default), 2.3 |
+| F2 | Named adjustments are rounded before they are combined with item shares, on same-currency and foreign receipts; foreign receipts are rounded again on conversion (bounded, about 2 receipt minor units per person) | P3 | P1 | C↓ | UF-N, POL | 3.1 (single rounding, both scopes), 2.1 (vectors), 2.3 (detection) |
 | OPUS-04 | Whole-unit currencies are displayed and edited with two decimals | P3 | new | — | UF-N | 5.1 |
 
 ### RC-03 · The stated split intention is approximated or widened when stored
@@ -263,3 +282,4 @@ OPUS-02 belongs here as well, but is listed under RC-02.
   * C03: the deletion event re-copies the data;
   * R01: an unapplied printed credit is stored as resolved.
 * **Reconciliation (PR #102).** OPUS-06 and OPUS-07 rose to P1, and F3 and OPUS-08 to P2. See [Reconciled priorities](#reconciled-priorities).
+* **F2 amendment (PR #102).** F2 covers same-currency receipts as well as foreign ones and is required at Gate B in both scopes. Its severity is unchanged. See [F2 scope amendment](#f2-scope-amendment).

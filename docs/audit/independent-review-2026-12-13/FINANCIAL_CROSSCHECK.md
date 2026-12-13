@@ -10,11 +10,13 @@ This is the highest-priority part of the review. It answers three questions:
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. Three things are corrected: the summary's admissibility claim, the F3 and F4 judgements, and section 7's rollback design. The first version allowed snapshot reads to be switched off at any time; that was unsafe and has been withdrawn.
 
+**Amended on 13 December 2026 (F2).** A final re-review showed that 36 of the 227 exceptions are on same-currency receipts, which the existing `exact-fx-v1` calculation cannot reach. F2 now covers both scopes. [F2 in both scopes](#f2-in-both-scopes) documents both mechanisms, section 7 detects both, and the fix follows the product owner's approved single-rounding policy ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)) instead of making exact FX the default.
+
 ## Summary
 
 * **The core allocation classes are sound, and every exception is a known finding.** 6,300 fixtures were generated across 14 classes and three seeds (1001, 2002 and 3003). TripTab refused 253 of them as inputs: 249 because of the amount cap (248 VND and 1 JPY), and 4 with a zero total. An exact rational oracle that shares no code with TripTab judged the remaining 6,047:
   * **All 6,047 conserved their totals**, and every suggested transfer cleared the trip in no more than n−1 payments.
-  * **5,820 of 6,047 were admissible** under the printed-line policy: every share was the floor or ceiling of its exact entitlement, in settlement units. All 227 exceptions are in the named-adjustment classes and come from the F2 double-rounding mechanism: 36 in GBP, 27 with FX, and 164 VND settlements.
+  * **5,820 of 6,047 were admissible** under the printed-line policy: every share was the floor or ceiling of its exact entitlement, in settlement units. All 227 exceptions are in the named-adjustment classes and come from F2, premature rounding of named adjustments: 36 on same-currency GBP receipts, 27 on foreign receipts settled in GBP, and 164 on EUR receipts settled in VND. TripTab's existing `exact-fx-v1` calculation resolves the 191 foreign cases; the 36 same-currency cases are outside its reach. All 227 conserve their totals, so conservation alone does not show that each person's liability is right.
   * The oracle also flagged 386 departures from largest-remainder order, all in those same three classes. They overlap the admissibility results. Where a share is still admissible, the order decides only who receives a remainder unit, which is a question of policy.
   * Whole-bill "Split equally" matched equal intent in 393 of 450 cases (F1).
 
@@ -26,7 +28,7 @@ This is the highest-priority part of the review. It answers three questions:
   4. **"Whole bill" includes travellers who were not there** (F6). Someone who left before the purchase is charged a full share (£30 of a £90 dinner), and nothing marks them as absent.
   5. **"Split equally" on the whole bill stores 2-dp percentages** (F1). The first listed people always pay about 0.007–0.009% more.
   6. **CSV import into whole-unit currencies** (new finding **OPUS-02**) creates fractional yen or won shares that can never be recorded.
-  7. **Rounding-scale effects** (F2): at most about 2 receipt minor units per person per entry.
+  7. **Premature rounding of named adjustments** (F2), on same-currency and foreign receipts alike: at most about 2 receipt minor units per person per entry, with every total conserved.
   8. **Key-order dependence** (F3). It is small in money, at most one unit per tied person, but it breaks history. Through the API, a non-financial edit reopened a settled debt, and reversing keys moved shares in 252 of 450 equal-intent fixtures. P2 after reconciliation.
 * **Historical integrity.** TripTab already versions calculation rules per expense (eight versions), but it stores no results. Every balance is recomputed on each read, so liabilities depend on code that will keep changing, and F3 shows that they can already change without a financial edit. The safest foundation for every fix above is to persist each expense's accepted allocation and add a read-only reconciliation report. Corrections to accepted entries should then happen only by explicit, authorised review. See [section 7](#7-historical-integrity-and-safe-correction).
 
@@ -37,6 +39,7 @@ This is the highest-priority part of the review. It answers three questions:
 | Fixtures | `gen_fixtures.py` (Python, no TripTab code) generates trips in 14 classes. People sets follow trip-member order, as the UI produces. Seeds 1001, 2002 and 3003, 150 fixtures per class per seed. | [gen_fixtures.py](evidence/finance/gen_fixtures.py) |
 | TripTab results | `run_triptab.mts` posts each fixture through `validateLedger(..., { previous, source: 'web' })`, the server's stamping and validation path for `POST /api/ledger`. It then reads `expenseTotal`, `expenseShares`, `balances` and `settlements`. It also replays each fixture with percentage keys reversed (F3) and with one unrelated traveller appended (F4). | [run_triptab.mts](evidence/finance/run_triptab.mts) |
 | Oracle | `oracle.py` derives each person's exact entitlement with Python `fractions` from the stated inputs, under explicit policy assumptions (below). It then judges TripTab's integers. | [oracle.py](evidence/finance/oracle.py), [oracle-summary.log](evidence/finance/oracle-summary.log) |
+| F2 run | `f2-named-rounding.mts` posts the three named-adjustment classes as `run_triptab.mts` does. It then applies TripTab's existing `exact-fx-v1` rule through the real opt-in write and by direct calculation. The oracle judges the saved and the opt-in results. | [f2-named-rounding.mts](evidence/finance/f2-named-rounding.mts), [log](evidence/finance/f2-named-rounding.log) |
 | End to end | Synthetic accounts on an isolated local Worker and D1 database. Cases are posted through `/api/ledger` and `/api/import`, read back, then balanced and settled from the stored data. Suggested transfers are recorded as real payments. | [e2e-counterexamples.mts](evidence/finance/e2e-counterexamples.mts), [log](evidence/finance/e2e-counterexamples.log) |
 | Browser | Chromium at 390 × 844 against the same local Worker, for F4 and OPUS-02. | [screens/](evidence/finance/screens/) |
 | Promotions | Hand-derived expectations, each with its rationale, for 11 promotion cases, compared with saved-entry shares. | [promos-crosscheck.mts](evidence/finance/promos-crosscheck.mts), [log](evidence/finance/promos-crosscheck.log) |
@@ -65,12 +68,12 @@ The full table is in [oracle-summary.log](evidence/finance/oracle-summary.log). 
 | Fractional units | native-minor-units | 450/450 | 0.73 | Correct. |
 | Tax, tip, discount fields | native-minor-units | 450/450 | 0.89 | Correct. |
 | Item + receipt adjustments | scoped-adjustments | 448/448 | 0.86 | Correct under printed-line rounding. The exact-spread sensitivity is discussed below. |
-| Named adjustments, same currency | receipt-offers | **414/450** | **1.46** | Double rounding (F2 mechanism, in GBP). |
+| Named adjustments, same currency | receipt-offers | **414/450** | **1.46** | F2, same-currency mechanism: item and named-adjustment shares rounded separately, then added. Out of reach of `exact-fx-v1`. |
 | FX (manual rates) | native-minor-units | 448/448 | 0.88 | Converted totals within half a unit in 448/448. |
 | FX with bank charge | native-minor-units | 450/450 | 0.88 | Correct. |
-| FX + named adjustments | receipt-offers | **423/450** | **1.72** | F2 mechanism. |
+| FX + named adjustments | receipt-offers | **423/450** | **1.72** | F2, foreign mechanism: the same early rounding, then a second one on conversion. `exact-fx-v1` makes all 450 admissible. |
 | JPY settlement | native-settlement-v2 | 449/449 | 0.88 | Every share is whole yen; every transfer is recordable. |
-| VND settlement, EUR receipts, named | native-settlement-v2 | **38/202** | **445 đồng** | F2 at scale (about 1.6 euro-cents). **248 more inputs were refused by the cap (OPUS-01).** |
+| VND settlement, EUR receipts, named | native-settlement-v2 | **38/202** | **445 đồng** | F2, foreign mechanism, at whole-đồng scale (about 1.6 euro-cents). `exact-fx-v1` makes all 202 admissible. **248 more inputs were refused by the cap (OPUS-01).** |
 | Whole bill "Split equally" | native-minor-units | 450/450 vs stored %, **393/450 vs equal intent** | **20 units** | F1. Key reversal changed shares in **252/450** (F3 mechanism). |
 
 Other results:
@@ -79,6 +82,33 @@ Other results:
 * **Late joiner** (one unrelated traveller appended). Even in these one-expense trips, refusals were frequent: 134/450 equal-split trips and 132/450 named-adjustment trips (see F4).
 * **Exact-spread sensitivity.** Spreading item discounts exactly instead of in whole pennies makes 6 of 448 adjustment fixtures inadmissible, with deviations up to 109 pence. Every case is a degenerate tiny line (for example two 1p items with a 1p discount and a £6.52 charge). Whole-penny line rounding decides whether a line reaches exactly £0. A zero line then drops out of the base for receipt-wide charges. This is a design property, not an ordinary-use defect: **a fully discounted (free) item exempts its eater from receipt-wide charges such as service.** It is a policy question for the product owner (section 6).
 
+### F2 in both scopes
+
+A final re-review on PR #102 reproduced the 1,102 scored named-adjustment fixtures. This review re-ran them under the saved rule and under TripTab's existing `exact-fx-v1` rule ([f2-named-rounding.mts](evidence/finance/f2-named-rounding.mts), [log](evidence/finance/f2-named-rounding.log)).
+
+| Class | Scored | Inadmissible under the saved rule | Existing `exact-fx-v1` |
+|---|---:|---:|---|
+| Same-currency GBP | 450 | 36 | Ineligible: the opt-in write and the calculation both refuse a receipt in the settlement currency |
+| Foreign receipt settled in GBP | 450 | 27 | All 450 admissible, so all 27 resolved |
+| EUR receipt settled in VND | 202 | 164 | All 202 admissible, so all 164 resolved |
+
+A reference table supplied with the re-review matched this run for all 227 cases: the same fixtures, the same saved shares and the same `exact-fx-v1` shares. It is not committed; the generator, the oracle and the F2 script reproduce it.
+
+**Two mechanisms, one cause.**
+
+* **Same currency.** `applyAdjustments` divides a named amount into whole units per person (`lib/adjustments.ts:178–179`). `shares()` adds those to each person's separately rounded item share (`lib/model.ts:924`), and `expenseShares()` returns the sum unchanged for a receipt in the settlement currency (`lib/model.ts:1069–1070`). Two roundings, each defensible alone, can push one person a whole unit past their combined entitlement.
+* **Foreign currency.** The same early-rounded receipt-currency shares then become the weights for apportioning the converted total (`allocateExact`, `lib/model.ts:1072`), which rounds a second time.
+
+`exact-fx-v1` combines the exact item and named-adjustment parts in integer arithmetic and rounds once, on the converted total (`exactFxShares`, `lib/model.ts:1010–1059`). It refuses a receipt in the settlement currency (`lib/model.ts:529`, `:683–685` and `:1014`), so it cannot fix the same-currency mechanism. Making it the default would resolve 191 of the 227 results.
+
+**A domestic regression case.** Seed 1001, fixture 1193 (receipt `e001193-647c7374`): two people share £566.91 of items and a £6.49 charge named equally to both. Each person's combined entitlement is (£566.91 + £6.49) ÷ 2 = £286.70. TripTab rounds the item half (£283.455) and the charge half (£3.245) separately and gives both extra pennies to the first person: £286.71 and £286.69. The combined entitlements are whole pennies, so no tie rule is involved: any implementation of the approved policy must give £286.70 each.
+
+**Conservation is not correct liability.** All 227 results sum exactly to their totals, balance to zero and settle, so a conservation check, such as those in the repository's tests, cannot detect them. Only a per-person comparison with an independent exact entitlement shows that one person pays a unit that belongs to another. Detection and regression criteria must make that comparison (section 7, and plan packages 2.1 and 2.3).
+
+**The approved policy.** On 13 December 2026 the product owner approved single rounding for both scopes ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)): combine exact individual entitlements before rounding; round once, at the final allocation; preserve the exact total; distribute unavoidable remainder units deterministically; and give equivalent inputs equivalent outcomes, whatever the serialization or participant order. It applies to new or explicitly financially edited entries under a new rule version. Accepted liabilities stay as they are unless corrected through the authorised correction workflow. The verification judged the policy under the printed-line policy: amounts printed on the receipt, such as whole-penny line discounts, are inputs, and only the division between people is rounded once.
+
+**Limits of this check.** It covers the three named-adjustment classes, one expense per trip. The re-review's reference table ranks ties by a legacy order, for diagnosis only; that ranking does not define the new rule's tie rule. `exact-fx-v1` shows that combining before rounding works for foreign receipts. Whether its tie order meets the policy's ordering requirement was not tested.
+
 ## 3. Reproduction of Astra's counterexamples
 
 "E2E" means the case was posted through the real routes on the local Worker and read back, and the balances were computed from the stored record.
@@ -86,7 +116,7 @@ Other results:
 | Astra case | Reproduced? | How | What happens | Independent judgement |
 |---|---|---|---|---|
 | **F1** Whole bill → Equally on £600 for 3 | Yes, E2E | Stored `{33.34, 33.33, 33.33}`, rule native-minor-units | Ana £200.04, Ben £199.98, Cara £199.98; payer owed £399.96 not £400 | Real ordinary path. Error ≈ 0.007–0.009% of the bill, always against the first-listed people, and visible in the editor's preview. **Confirmed but overstated: P2**, with a trust gate (see scale table below). |
-| **F2** VND fee | Yes, at scale | 202 EUR→VND fixtures with named adjustments | 164/202 inadmissible; worst 445 đồng ≈ £0.013 | Bounded by about 2 receipt minor units per person per entry. An opt-in exact review already exists. **Confirmed but overstated: P3.** |
+| **F2** VND fee | Yes, at scale | 202 EUR→VND fixtures with named adjustments | 164/202 inadmissible; worst 445 đồng ≈ £0.013 | Bounded by about 2 receipt minor units per person per entry. An opt-in exact review already exists for foreign receipts. The same early rounding also affects same-currency receipts (36 of 450 GBP fixtures), which that review cannot reach; see [F2 in both scopes](#f2-in-both-scopes). **Confirmed but overstated: P3**, required at Gate B in both scopes. |
 | **F3** Reordered equal percentages after settlement | Yes, E2E | Settle £10.01 50/50, then rename and post `{b:50, a:50}` | HTTP 200; rule kept; a 1p debt reappears. The activity shows only an "update", because the history diff sorts keys. | Mechanism real. No ordinary UI path found: the editor writes keys in trip-member order. Possible origins are MCP drafts updating an existing expense, imports, and old or third-party clients. At most 1 unit per tied person. But the whole-bill "Split equally" maps that the UI creates are exactly the ones affected: reversing their keys moved shares in 252 of 450 fixtures. A non-financial edit that reopens a settled debt breaks history integrity. **Confirmed but overstated: P3 in the first version; P2 after reconciliation**, with an integrity regression test. Fixed by the allocation snapshot (section 7). |
 | **F4** Late joiner | Yes, E2E and in the browser | 10 ordinary 2-person meals, then append Cara | HTTP 400 "Changing travellers would redistribute 'Meal 1'…". In the browser, "Retry updates" repeats the refusal. | **Confirmed but understated: P1.** See the frequency table below. |
 | **F5** Suggested 1,200,000 VND transfer | Yes, E2E | Two 600,000 VND nights | The suggested payment is refused with HTTP 400 | **Confirmed but understated: P1.** The same cap refuses ordinary expenses (OPUS-01). |
@@ -215,7 +245,7 @@ The root cause of D1 is in `lib/offer-rules.ts` and `lib/adjustments.ts`:
 
 ### Evaluation of Astra's "versioned allocation contract"
 
-The direction is right, but Astra places it late (10b, after 06–08). It should come **first** in the financial phase: every correctness fix (F1, D1, F2 default, F4 ties, OPUS-02) is a new rule, and each must provably leave every existing entry untouched. Four parts:
+The direction is right, but Astra places it late (10b, after 06–08). It should come **first** in the financial phase: every correctness fix (F1, D1, F2 in both scopes, F4 ties, OPUS-02) is a new rule, and each must provably leave every existing entry untouched. Four parts:
 
 1. **Allocation revisions.** The server keeps each accepted allocation as an immutable revision, in its own table rather than inside the trip JSON, so that older code ignores it and cannot strip it. A revision holds:
    * the trip, the entry, a revision number and the entry's active pointer;
@@ -234,7 +264,7 @@ The direction is right, but Astra places it late (10b, after 06–08). It should
    * It flags the known classes:
      * whole-bill percentages equal to the rounded equal split (F1 candidates);
      * custom multi-use offers with price or amount benefits (D1);
-     * named adjustments on foreign receipts (F2);
+     * named adjustments whose saved per-person shares are not admissible against the exact combined entitlement, on same-currency and on foreign receipts, reported separately (F2). Conservation is not the test: all 227 F2 results in this review's corpus conserve their totals;
      * imported sub-unit shares in whole-unit currencies (OPUS-02);
      * percentage keys not in trip-member order (F3).
    * It writes nothing, and gives totals by trip and by person.
@@ -262,7 +292,7 @@ Separate three things:
 5. **Verify (2.3b).** Every entry has a revision, and there are zero unexplained per-entry, per-person differences across the browser, exports, invitations, settlements, offline sync and MCP.
 6. **Fence.** Every writer that would recompute, including older clients and non-UI writers, is refused with HTTP 426 before any mutation. A UI flag alone cannot contain writes.
 7. **Authoritative reads**, then the **F4 guard change**, then amounts above the old cap (package 2.4).
-8. Only then ship the new rule (F1 equal intent, D1 per-use savings, involved-member ties, exact FX by default), stamped only on new or financially edited entries.
+8. Only then ship the new rule (F1 equal intent, D1 per-use savings, involved-member ties keyed to stable member identity, and single rounding of named adjustments in both scopes under the approved policy), stamped only on new or financially edited entries. Accepted entries change only through the authorised correction.
 
 **Rollback.** Authoritative reads may be turned off only before any divergence, and only with a verified zero-difference report. Once data diverges, for example after Cara has joined a trip whose earlier ties are stored, older code would recompute those ties against the larger roster and could reopen settled debts. From then on, keep compatible readers, stop the affected writes if needed, and roll forward.
 
@@ -270,7 +300,7 @@ Separate three things:
 
 | Gap | Example |
 |---|---|
-| Conservation-only properties | `adjustments.test.ts` checks that shares sum to the total, which D1 satisfies while moving money. |
+| Conservation-only properties | `adjustments.test.ts` checks that shares sum to the total, which D1 and F2 satisfy while moving money between people. |
 | Aggregate-only offer assertions | `receipt-offer-rules.test.ts:70` checks the untagged saving amount, never per-line nets. |
 | Guards tested as outcomes, not user journeys | `roster-allocation.test.ts` asserts the refusal. No test asks whether a mid-trip traveller can ever be added. |
 | Single-currency boundaries | The `MAX_AMOUNT` boundary is tested in GBP only. No VND, IDR or KRW entry or payment test exists. |
@@ -292,6 +322,7 @@ The browser suite (two projects) mostly serves fixture API responses: there are 
 ## 9. Limitations
 
 * Generated fixtures have one expense per trip, apart from the late-joiner simulation and the 200-entry round trip. Multi-entry interactions beyond those were not exhaustively generated.
+* The F2 run ([log](evidence/finance/f2-named-rounding.log)) also exercised `exact-fx-v1` on the 652 scored foreign named-adjustment fixtures, one expense per trip. It did not test whether any rule's tie order meets the approved policy's ordering requirement; package 2.1's permutation tests do that for the new rule.
 * The generated run exercised four of the eight named rules (native-minor-units, scoped-adjustments, receipt-offers and native-settlement-v2). There was no generated corpus for the absent-rule legacy mode.
 * The oracle establishes conservation and admissibility. It does not determine exact tie winners, which depend on policy, so it does not independently prove every liability.
 * The F4 frequencies come from simulated equal-split trips ([f4-late-joiner.mts](evidence/finance/f4-late-joiner.mts)), 400 trials per cell. Trips with other split types were not simulated.

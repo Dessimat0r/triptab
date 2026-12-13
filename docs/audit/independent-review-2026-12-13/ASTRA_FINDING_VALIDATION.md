@@ -4,6 +4,8 @@ Independent second-pass review of TripTab at commit `0db766c974211c3edc4d5c40cf2
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. Four statements are corrected: O1's WCAG claim, F3's severity, F4's frequency and the C05 memory figure. Each section says what changed.
 
+**Amended on 13 December 2026 (F2).** F2's mechanism and fix are corrected: the premature rounding also affects same-currency receipts, which `exact-fx-v1` cannot reach. Its classification and severity are unchanged.
+
 ## How to read this document
 
 **Classifications** (as required by the brief):
@@ -88,7 +90,7 @@ C05 is counted at its highest part (P2, zod). Its other packages are P3.
   * D2: precedence of named credits against whole-bill percentages;
   * D5: whether two vouchers are intended;
   * C03: retention after deletion;
-  * F2: rounding policy for foreign receipts.
+  * F2: rounding policy for named adjustments, on same-currency and foreign receipts (approved on 13 December 2026; plan §2.5).
 * **Theoretical parts:**
   * C01: misdirection to a *real* payee;
   * C05: the production effect on Cloudflare;
@@ -103,7 +105,7 @@ In Astra's order: P0, then P1, P2 and P3 as listed in the register.
 |---|---|---|---|---|---|---|---|
 | O1 | Offline queue: one tap permanently discards a pending expense | P0 | Confirmed but overstated | **P1** | UF-N | SPEC (BR), CODE | [capture.log](evidence/offline/capture.log) |
 | F1 | Whole-bill “Split equally” overcharges one traveller | P1 | Confirmed but overstated | P2 | UF-O | E2E, FIX | [f1-scale.log](evidence/finance/f1-scale.log) |
-| F2 | A shared fee can disappear from one person’s converted balance | P1 | Confirmed but overstated | P3 | UF-N | FIX | [oracle-summary.log](evidence/finance/oracle-summary.log) |
+| F2 | A shared fee can disappear from one person’s converted balance | P1 | Confirmed but overstated | P3 | UF-N | FIX | [oracle-summary.log](evidence/finance/oracle-summary.log), [f2-named-rounding.log](evidence/finance/f2-named-rounding.log) |
 | F3 | Renaming a settled expense with reordered percentages reopens a debt | P1 | Confirmed but overstated | P3 → **P2** (reconciled) | API | E2E, FIX, CODE | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
 | F5 | Suggested transfers can exceed the maximum recordable payment | P1 | Confirmed but understated | **P1** | UF-O | E2E, BR | [e2e-counterexamples.log](evidence/finance/e2e-counterexamples.log) |
 | F6 | Switching split scope selects people absent on the purchase date | P1 | Confirmed | **P1** | UF-O | MOD, CODE | [f6-absent-whole-bill.log](evidence/finance/f6-absent-whole-bill.log) |
@@ -238,13 +240,15 @@ Full method and evidence: [FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md).
 
 **F2 · A shared fee can disappear from one person's converted balance · Astra P1 → P3 · Confirmed but overstated · UF-N · FIX**
 
-- **Mechanism.** Named adjustments on foreign receipts are rounded in the receipt currency, then converted. This double rounding was reproduced at scale:
-  - GBP named adjustments: 414 of 450 admissible, worst 1.46 units;
-  - FX plus named: 423 of 450, worst 1.72;
+- **Mechanism (amended).** Each person's share of a named adjustment is rounded on its own and added to their separately rounded item share. On a same-currency receipt that is the only rounding; on a foreign receipt the sum is rounded again when the converted total is apportioned. Both were reproduced at scale:
+  - same-currency GBP named adjustments: 414 of 450 admissible, worst 1.46 units;
+  - foreign receipts settled in GBP: 423 of 450, worst 1.72;
   - EUR receipts in a VND trip: 38 of 202, worst 445 đồng (about £0.013).
-- **Bound.** About two receipt minor units per person per entry.
-- **Mitigation already present.** An opt-in exact path (`exact-fx-v1`, "Review FX rounding") exists.
-- **Fix.** Stamp `exact-fx-v1` on new eligible entries. Leave accepted entries alone unless reviewed.
+
+  The first version described only the foreign mechanism, although the GBP row was already counted under F2.
+- **Bound.** About two receipt minor units per person per entry. Every result conserves its total.
+- **Mitigation already present.** An opt-in exact path (`exact-fx-v1`, "Review FX rounding") exists for foreign receipts. It resolves all 191 foreign exceptions and refuses same-currency receipts ([f2-named-rounding.log](evidence/finance/f2-named-rounding.log)).
+- **Fix (amended).** Single rounding in both scopes, under the product owner's approved policy, in the new rule version (plan 3.1, required at Gate B). Stamping `exact-fx-v1` by default would leave the 36 same-currency exceptions. Accepted entries stay as they are unless corrected through the authorised workflow.
 
 **F3 · Reordered equivalent percentages reopen a settled debt · Astra P1 → P2 (reconciled; first version P3) · Confirmed but overstated · API · E2E, FIX, CODE**
 

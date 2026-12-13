@@ -6,6 +6,8 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. The plan now uses the [reconciled priorities](CONSOLIDATED_FINDINGS.md#reconciled-priorities): nine P1s, including OPUS-06 and OPUS-07. Gate A no longer accepts fallbacks for F4 or the amount cap. Rollback to recomputation is limited to the period before data diverges (principle 3 and package 2.2). Packages 2.1–3.3 are rewritten, and the integration order is in section 2.3.
 
+**Amended on 13 December 2026 (F2).** The product owner approved a rounding policy for named adjustments, recorded in [section 2.5](#25-product-decisions-that-need-approval). F2 now covers same-currency and foreign receipts and is required at Gate B in both scopes. Packages 2.1, 2.3 and 3.1 cover both scopes. 3.1 implements single rounding instead of making `exact-fx-v1` the default, which would leave 36 of the 227 exceptions unfixed.
+
 ## Principles
 
 1. **Contain before correcting.** Phase 1 changes inputs, defaults, prompts and guards only. Nothing in it changes how an accepted entry is calculated.
@@ -85,7 +87,7 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
    * a reader to keep for ever.
 
    Here, the allocation changes share one new rule version, assembled behind a flag (3.1 and 3.2).
-6. **08 (F2) is overestimated at L.** The exact path, `exact-fx-v1`, already exists as an opt-in. Making it the default for new eligible entries is part of 3.1.
+6. **08 (F2) is overestimated at L, and its fix is too narrow.** The opt-in exact path, `exact-fx-v1`, already combines before rounding, and it resolves all 191 foreign exceptions in this review's corpus. It refuses same-currency receipts, which hold the other 36. Single rounding in both scopes, under the approved policy (section 2.5), is part of 3.1.
 7. **The recovery key in 05 is fragile.**
    * An editor-instance key cannot survive the reload it exists for.
    * Baseline-revision keys multiply with every refresh.
@@ -147,6 +149,7 @@ Phases 4 and 5 can run in parallel with Phases 2 and 3: they touch different mod
 
 * every P1 fixed, not just contained. D1 is P1, so 3.2 cannot be deferred;
 * every P2 fixed, or accepted in writing with an owner, rationale, compensating control and review date;
+* F2 fixed in both scopes, same-currency and foreign, under the approved rounding policy (section 2.5). F2 is P3, but it is required, not open to written acceptance;
 * product approval for each decision in section 2.5;
 * 6.3 passed.
 
@@ -182,10 +185,26 @@ The file is 284 KB and 4,128 lines. Packages 1.1–1.6, 3.2, 4.1, 4.3 and 5.1–
 
 These are product choices, not engineering defaults. Each needs an owner and a recorded decision, with rationale, compensating control and review date, before Gate B. Where a Gate A package depends on one, it is needed before Gate A.
 
+**Approved: rounding of named adjustments (F2).** The product owner approved this policy on 13 December 2026. It applies to same-currency and foreign receipts alike:
+
+1. Combine exact individual entitlements before rounding.
+2. Round once, at the final allocation stage.
+3. Preserve the exact overall monetary total.
+4. Distribute unavoidable remainder units deterministically.
+5. Ensure equivalent inputs produce equivalent financial outcomes, irrespective of serialization or participant ordering.
+6. Apply the new policy to new or explicitly financially edited entries, under the appropriate versioned calculation contract.
+7. Preserve previously accepted historical liabilities unless they are explicitly corrected through the authorised correction workflow.
+
+The rationale is F2's evidence: 227 inadmissible results in 1,102 scored fixtures, 36 of them on same-currency receipts that `exact-fx-v1` cannot reach ([FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md#f2-in-both-scopes)). No review date is recorded yet.
+
+In this plan, 3.1 implements points 1–6 in the new rule version. 2.1 supplies independent reference vectors and permutation tests by stable member identity, 2.3 detects affected entries without changing them, and 3.3 is the only route for point 7. Amounts printed on a receipt, such as whole-penny line discounts, remain inputs, as in the oracle's printed-line policy; the policy governs how the total is divided between people. The approval supersedes the earlier question of whether exact FX should be the default for named adjustments: single rounding covers both scopes.
+
+**Still open:**
+
 * **Offer grouping and precedence:** how a multi-use offer's savings are grouped, and whether named credits or whole-bill percentages apply first (1.6, 3.2).
 * **Attendance:** who counts as present on a date, and what happens when nobody is (1.3, 3.1).
-* **Ties:** who absorbs a remainder under the new rule (3.1).
-* **FX:** whether exact FX is the default for named adjustments, and how bank charges apply (3.1).
+* **Ties:** which deterministic rule assigns unavoidable remainder units under the new rule (3.1). It must meet the approved policy: a share depends on stable member identity, never on serialization or participant order. Legacy tie rankings in diagnostic references do not define it.
+* **FX bank charges:** how bank charges apply (3.1). Whether exact FX is the default for named adjustments is superseded by the approved rounding policy.
 * **Settlement limits:** per-currency limits, and how aggregate debts above one payment's limit are settled (2.4).
 * **Correction authority:** who may approve a "Review calculation" (3.3).
 * **Destination ownership:** who may set, replace or inherit payment details (1.8).
@@ -413,9 +432,11 @@ These are relative bands, not time estimates.
   * The oracle job runs at least 1,000 seeded fixtures per class (equal, percentages, units, named adjustments, FX, offers) and checks:
     * conservation;
     * admissibility against the independent expectation;
-    * key-permutation invariance;
+    * permutation invariance by stable member identity: reordering keys, trip members, or the people on items and adjustments leaves every member's share unchanged, compared by member ID. The new rule must pass; an older rule's differences go on the expected-failure list;
     * roster-append invariance (for stored results, once 2.2 exists);
     * per-line offer vectors.
+  * **Named adjustments in both scopes (F2).** The corpus covers named adjustments on same-currency receipts and on foreign receipts settled in a two-decimal and in a whole-unit currency. It includes the 1,102 fixtures this review scored and the 227 it found inadmissible ([f2-named-rounding.log](evidence/finance/f2-named-rounding.log)). The independent reference combines exact individual entitlements and rounds once. Seed 1001's fixture 1193 is a fixed vector: £286.70 for each person.
+  * Until the tie rule in section 2.5 is approved, the reference asserts admissibility, the exact total and determinism, and pins a winner only where no tie arises. The legacy tie ranking in diagnostic references is not expected policy.
   * Where observed and expected differ, the difference is a known defect on an expected-failure list. Each entry flips to a blocking assertion when its fix lands.
 * **Regression tests:** this package is tests.
 * **Historical compatibility:** the frozen observed vectors make CI fail any PR that changes an existing rule's output.
@@ -476,6 +497,7 @@ These are relative bands, not time estimates.
   * For each class it reports entries, trips, people, the largest per-person difference and the total difference, with unknowns listed separately.
   * Read-only access guarantees it writes nothing.
   * It reproduces this review's fixture counts.
+  * **F2 in both scopes.** It flags every entry with named adjustments whose saved per-person shares are not the floor or ceiling of each person's exact combined entitlement, on same-currency and foreign receipts, and reports the two scopes separately. It judges per-person shares, not conservation: every F2 result in this review's corpus conserves its total. On that corpus it reports 36 same-currency and 191 foreign entries.
 * **Regression tests:** a fixture database with known counts, including entries whose earlier result is unknown and values that were truncated.
 * **Historical compatibility:** read-only.
 * **Migration and rollback:** none.
@@ -515,29 +537,29 @@ These are relative bands, not time estimates.
 
 ### Phase 3 · Financial correctness (new rule version; new or financially edited entries only)
 
-#### 3.1 · Allocation contract, next version · F1, F4 (new entries), F3, F2, F6 (server warning) · M–L
+#### 3.1 · Allocation contract, next version · F1, F4 (new entries), F3, F2 (both scopes), F6 (server warning) · M–L
 
 * **Objective.** One new calculation-rule version that:
   * stores equal intent as membership;
-  * breaks ties over the people on the expense, in trip-member order;
-  * applies exact FX to named adjustments by default;
+  * breaks ties only over the people on the expense, by the deterministic rule decided under section 2.5, keyed to stable member identity, so that no roster length, member order, participant order or key order changes a share;
+  * combines each person's exact entitlement from items and named adjustments and rounds once, at the final allocation, on same-currency and foreign receipts alike (the approved rounding policy, section 2.5);
   * flags, but does not refuse, shares for people absent on the date. People do sometimes pay for absent friends.
 * **Files:**
-  * `lib/model.ts`: `expenseShares`, `percentageShares`, `receiptTieOrder`, `remainderOffset` and the rule registry;
-  * `lib/adjustments.ts`;
+  * `lib/model.ts`: `expenseShares`, `shares` (its named-adjustment path), `exactFxShares`, `percentageShares`, `receiptTieOrder`, `remainderOffset` and the rule registry;
+  * `lib/adjustments.ts` (`applyAdjustments` divides named amounts per person);
   * `components/share-split.tsx`;
   * `lib/expense-fx-review.ts`;
   * `lib/financial-format.ts`.
 * **Depends on:** 2.1, 2.2, 2.3.
 * **Acceptance:**
   * £600 split three ways gives £200 each, stored as equal membership.
-  * The property tests show that ties never depend on roster length or key order.
-  * Named adjustments on new foreign receipts follow `exact-fx-v1` semantics.
+  * The property tests show that no share depends on roster length, member or participant order, or key order, compared by member ID.
+  * Named adjustments follow the approved rounding policy in both scopes. Under the new rule, all 1,102 named-adjustment fixtures in this review's corpus are admissible, including the 36 same-currency and 191 foreign cases that fail today. Seed 1001's fixture 1193 gives £286.70 to each person, and shares sum exactly to the receipt or converted total.
   * Absent-member shares show a warning.
   * Every older rule version reproduces its frozen fixtures exactly.
   * The new version is stamped only on new or financially edited entries.
-* **Regression tests:** the oracle vectors for the new version. The F1, F2 and F3 expected-failure entries flip to passing.
-* **Historical compatibility:** older entries keep their version and their snapshot. Re-saving an unchanged entry keeps its version.
+* **Regression tests:** the oracle vectors for the new version, including F2's independent single-rounding vectors in both scopes and the permutation tests (2.1). The F1, F2 (same-currency and foreign) and F3 expected-failure entries flip to passing.
+* **Historical compatibility:** older entries keep their version and their snapshot. Re-saving an unchanged entry keeps its version. Entries with F2 results keep them unless corrected through 3.3; the existing opt-in `exact-fx-v1` review is such a correction and follows 3.3's rules.
 * **Migration:** a new rule identifier and a format bump. Ship the reader one release before enabling stamping by flag.
 * **Rollback:** turn the stamping flag off. Entries already stamped keep the new rule, and the reader stays.
 * **Parallelisable:** with 3.2. Together they define a single, immutable new rule and one format bump; neither package defines a rule of its own.
@@ -791,11 +813,11 @@ These are relative bands, not time estimates.
 | 1.7 | F7, OPUS-02, OPUS-03 |
 | 1.8 | OPUS-06, C01, OPUS-07 |
 | 1.9 | OPUS-05, C05 (zod), C04 |
-| 2.1 | Supports every F, D and OPUS-01/02 test |
+| 2.1 | Supports every F, D and OPUS-01/02 test, including F2's vectors in both scopes |
 | 2.2 | F4 (history), F3 |
-| 2.3 (2.3a, 2.3b) | Baseline before backfill; verification before activation; detection for F1, F2, F3, F6, D1, R01, OPUS-02 |
+| 2.3 (2.3a, 2.3b) | Baseline before backfill; verification before activation; detection for F1, F2 (both scopes), F3, F6, D1, R01, OPUS-02 |
 | 2.4 | OPUS-01, F5 |
-| 3.1 | F1, F4 (new entries), F3, F2, F6 (server warning) |
+| 3.1 | F1, F4 (new entries), F3, F2 (both scopes), F6 (server warning) |
 | 3.2 | D1, D2, D3, D4, D5 |
 | 3.3 | Authorised correction of flagged entries |
 | 4.1 | O5, O6, O7, R02, U10 |
@@ -827,9 +849,9 @@ All 59 findings and the F-05 gate are covered.
 
 **For public release (Gate B), additionally:**
 
-1. 3.1 and 3.2 as one new rule, then 3.3. 3.2 cannot be deferred while D1 is P1.
+1. 3.1 and 3.2 as one new rule, then 3.3. 3.2 cannot be deferred while D1 is P1, and 3.1 must fix F2 in both scopes under the approved rounding policy.
 2. 4.1, and 4.4 after L3.
 3. 5.1 and 5.2, with A3 and U4 fixed. Then 5.5, or the beta label on es, fr and de.
-4. Every remaining P2 and P3, including those in 4.3, 5.3 and 5.4: fixed, or accepted in writing with an owner, rationale, compensating control and review date.
+4. Every remaining P2 and P3, including those in 4.3, 5.3 and 5.4: fixed, or accepted in writing with an owner, rationale, compensating control and review date. F2 is the exception: it must be fixed (item 1).
 5. Product approval for each decision in section 2.5.
 6. 6.1–6.3 passed on one SHA, including the full device checklist and WebKit with mobile emulation in CI.
