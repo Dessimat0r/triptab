@@ -109,7 +109,7 @@ Each PASS names its source: this review's local runs, the specialists' tests, or
 | C04 | Storage and unknown failures return 5xx with a retry message | Unit tests of `failure()` | R | R | FAIL |
 | AUTHZ | Outsiders and former members are denied on every trip resource | Existing matrix plus the former-member invitation case | R | R | FAIL for former members: a used invitation still returns the live preview ([authz-matrix.log](evidence/security/logs/authz-matrix.log), line 58; OPUS-07). Outsiders: PASS (32 of 32 checks). |
 | SESSION | Session revocation, expiry and cookie flags behave as documented | Existing tests | R | R | PASS (security specialist §5) |
-| DIAG | The withheld diagnostic scripts stay private with a named custodian and recorded SHA-256 hashes. Public regression tests use safe inputs: a plainly oversized array without amplification payloads, and F-05 tests only in authorised staging. | Custodian record in [evidence/README.md](evidence/README.md#withheld-from-the-public-repository) | R | R | OPEN (custodian proposed; the maintainer confirms) |
+| DIAG | The withheld diagnostic scripts stay private with a named custodian and recorded SHA-256 hashes. Public regression tests use safe inputs: a plainly oversized array without amplification payloads, and F-05 tests only in authorised staging. | Custodian record in [evidence/README.md](evidence/README.md#withheld-from-the-public-repository) | R | R | Custody: PASS. ConForza is the named custodian, the hashes are recorded and the scripts are not in the repository. Safe-input tests: OPEN (packages 1.9 and L1). |
 
 ## 5. UX and accessibility
 

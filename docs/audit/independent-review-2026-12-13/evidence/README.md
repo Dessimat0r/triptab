@@ -2,7 +2,7 @@
 
 This folder holds the raw material behind the independent second-pass review of TripTab at commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`.
 
-**Revised on 13 December 2026** after a maintainer review on PR #102. The withheld scripts now have a proposed custodian, SHA-256 hashes and safe regression criteria, and `tests/` summarises the CI run on the PR.
+**Revised on 13 December 2026** after a maintainer review on PR #102. The withheld scripts now have a named custodian, SHA-256 hashes and safe regression criteria, and `tests/` summarises the CI run on the PR.
 
 ## Isolation
 
@@ -102,9 +102,9 @@ The repository is public, and OPUS-05 (memory amplification by one request) and 
 | `security/scripts/zod-live-worker.mjs` | Sends one such request to a local Worker | `8a659a02c8b47ea5dc1c7b6d71bc710e04552405208855e181585fded16b199b` |
 | `security/scripts/mcp-and-headers.mjs` | The `/mcp` body-size probe and the identity-header probe, run against a local Worker only | `52216b82f6a689dc2ad68f607e6c21a3674f21c205ed319f692b30e955b49a15` |
 
-* **Custodian (proposed): the repository owner, Dessimat0r.** This review delivered the scripts, outside the repository, to the person who commissioned it. The owner confirms custody, or names someone else, on the pull request (matrix row DIAG).
+* **Custodian: ConForza** (GitHub account), who commissioned this review and holds the scripts in the full archive delivered with it, outside the repository. ConForza confirmed custody on 13 December 2026, together with the decision to keep the scripts out of the repository.
 * **Logs are committed** (`security/logs/zod-*.log`, `security/logs/mcp-and-headers.log`), so the measurements can be checked.
-* **Sharing.** Give the scripts only to people fixing or verifying OPUS-05 or F-05, over a private channel. Publish them, if at all, only after both are fixed.
+* **Sharing.** The custodian decides who receives the scripts: only people fixing or verifying OPUS-05 or F-05, over a private channel. Publish them, if at all, only after both are fixed.
 * **Safe regression criteria.** The public tests do not need the scripts:
   * OPUS-05 (package 1.9): a plainly oversized input, such as more array entries than the schema allows, asserting early rejection, a bounded error body and bounded memory. No amplification payloads.
   * F-05 (L1): dated platform evidence, and forged-header tests only in an authorised staging environment, never against production.
