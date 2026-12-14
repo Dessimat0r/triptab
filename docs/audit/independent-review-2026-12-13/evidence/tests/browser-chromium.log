@@ -1,0 +1,507 @@
+# Repository browser suite, Chromium project only, re-run by the lead reviewer on 2026-12-13
+# Command: TRIPTAB_LAYOUT_URL=http://127.0.0.1:8787 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium npx playwright test --config tests/browser/playwright.config.ts --project chromium --trace off --reporter=line
+# Against the locally built Worker of commit 0db766c (wrangler dev --local, isolated D1). WebKit is not installed in this container, so the webkit project was not run.
+# The 3 skipped tests are the previous-bundle compatibility cases in tests/browser/cached-client.spec.ts:85, which need TRIPTAB_PREVIOUS_URL (a preview of main 01be219).
+
+▲ [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.
+
+
+
+Running 320 tests using 2 workers
+
+[1/320] [chromium] › tests/browser/account-privacy.spec.ts:82:1 › R02: a delayed archive response for the previous account never appears after the switch
+[2/320] [chromium] › tests/browser/account-privacy.spec.ts:65:1 › R02: after a session switch the open Activity panel shows none of the previous account's archive, amounts or people
+[3/320] [chromium] › tests/browser/account-privacy.spec.ts:96:1 › R02: an archive whose membership is revoked while the panel is open disappears from it
+[4/320] [chromium] › tests/browser/account-privacy.spec.ts:108:1 › R02: on a bill both accounts share, the Undo notice and open connection suggestions belong to the account that saw them
+[5/320] [chromium] › tests/browser/active-trip.spec.ts:3:1 › reload restores an accessible selected bill but never reuses it for another account
+[6/320] [chromium] › tests/browser/audit-features.spec.ts:122:1 › expense search, date and currency filters change rows and spending totals at 320px
+[7/320] [chromium] › tests/browser/audit-features.spec.ts:158:1 › settlement links, reminders, budget and trip summary expose the saved figures
+[8/320] [chromium] › tests/browser/audit-features.spec.ts:177:1 › offline capture stores a pending expense, then appends it once on reconnect
+[9/320] [chromium] › tests/browser/audit-features.spec.ts:204:1 › a staged shared image offers attachment without posting an expense automatically
+[10/320] [chromium] › tests/browser/audit-features.spec.ts:242:3 › es interface keeps traveller and expense names intact
+[11/320] [chromium] › tests/browser/audit-features.spec.ts:242:3 › fr interface keeps traveller and expense names intact
+[12/320] [chromium] › tests/browser/audit-features.spec.ts:242:3 › de interface keeps traveller and expense names intact
+[13/320] [chromium] › tests/browser/audit-features.spec.ts:273:3 › es settings, summaries and offline capture preserve transaction values
+[14/320] [chromium] › tests/browser/audit-features.spec.ts:273:3 › fr settings, summaries and offline capture preserve transaction values
+[15/320] [chromium] › tests/browser/audit-features.spec.ts:273:3 › de settings, summaries and offline capture preserve transaction values
+[16/320] [chromium] › tests/browser/audit-review.spec.ts:38:1 › R09: an audit link to an archived receipt opens it read-only and does not unarchive it
+[17/320] [chromium] › tests/browser/audit-review.spec.ts:53:1 › R09: Restore and review is explicit, then opens the receipt for editing
+[18/320] [chromium] › tests/browser/audit-review.spec.ts:66:13 › R09: a revoked or deleted archived holiday says the receipt isn’t available and reveals nothing
+[19/320] [chromium] › tests/browser/audit-review.spec.ts:66:13 › R09: a guessed trip ID says the receipt isn’t available and reveals nothing
+[20/320] [chromium] › tests/browser/audit-review.spec.ts:66:13 › R09: a guessed receipt ID in an archived holiday says the receipt isn’t available and reveals nothing
+[21/320] [chromium] › tests/browser/audit-review.spec.ts:66:13 › R09: a deleted receipt in an open holiday says the receipt isn’t available and reveals nothing
+[22/320] [chromium] › tests/browser/bill-undo.spec.ts:59:1 › Undo right after deleting a bill puts the same bill back and opens it
+[23/320] [chromium] › tests/browser/bill-undo.spec.ts:71:1 › Archived holidays lists a deleted bill under Recently deleted, to restore or delete for good
+[24/320] [chromium] › tests/browser/bill.spec.ts:84:1 › [P0] holidays retain their existing navigation and panels
+[25/320] [chromium] › tests/browser/bill.spec.ts:91:3 › [P2] start a manual bill, name suggestions and first-save defaults at 320px
+[26/320] [chromium] › tests/browser/bill.spec.ts:91:3 › [P2] start a manual bill, name suggestions and first-save defaults at 390px
+[27/320] [chromium] › tests/browser/bill.spec.ts:110:1 › [P1] custom bill accepts a gallery image without scanning, preserving an image-only bill at 320px
+[28/320] [chromium] › tests/browser/bill.spec.ts:132:1 › [P1] an existing bill can add, replace and remove a photo without changing any money
+[29/320] [chromium] › tests/browser/bill.spec.ts:153:1 › [P2] closing an empty new bill discards it and returns to the previous holiday
+[30/320] [chromium] › tests/browser/bill.spec.ts:159:1 › [P2] first EUR scan adopts its currency atomically without FX
+[31/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /expenses at 320px
+[32/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /expenses at 390px
+[33/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /balances at 320px
+[34/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /balances at 390px
+[35/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /receipts at 320px
+[36/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /receipts at 390px
+[37/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /travellers at 320px
+[38/320] [chromium] › tests/browser/bill.spec.ts:170:3 › [P3] bill shares and reduced navigation on /travellers at 390px
+[39/320] [chromium] › tests/browser/bill.spec.ts:183:1 › [P3] mark paid, archive and archived bill label
+[40/320] [chromium] › tests/browser/bill.spec.ts:194:1 › [P3] summary shares only names and amounts
+[41/320] [chromium] › tests/browser/bill.spec.ts:201:1 › [P3] People sheet reuses names and safe removal without dates or weights
+[42/320] [chromium] › tests/browser/bill.spec.ts:209:1 › [P4] explicit name and settlement currency survive the first foreign-currency scan
+[43/320] [chromium] › tests/browser/bill.spec.ts:227:1 › [P4] a saved receipt draft prevents empty-bill discard
+[44/320] [chromium] › tests/browser/bill.spec.ts:240:1 › [P4] invalid conversion data hides settlement suggestions
+[45/320] [chromium] › tests/browser/cached-client.spec.ts:88:3 › previous bundle (main 01be219) against the new server › control: without the boundary the previous bundle settles the BOGOF receipt at gross prices (£6.75, not £3.75)
+[46/320] [chromium] › tests/browser/cached-client.spec.ts:101:3 › previous bundle (main 01be219) against the new server › the previous bundle shows no amounts or suggestions from the new server, and cannot record a payment
+[47/320] [chromium] › tests/browser/cached-client.spec.ts:120:3 › previous bundle (main 01be219) against the new server › a previous bundle opened before the release keeps only its pre-release amounts, labelled, and its payment is refused
+[48/320] [chromium] › tests/browser/connected-bills.spec.ts:45:1 › F-04: choosing Sam "on TripTab" adds his account to the new bill only; a typed name is never linked
+▲ [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.
+
+
+
+[49/320] [chromium] › tests/browser/cached-client.spec.ts:169:1 › the current bundle reads, totals and settles the BOGOF receipt from the new server, and records the correct payment
+[50/320] [chromium] › tests/browser/connected-bills.spec.ts:62:1 › F-05: Activity lists entries across trips and People keeps bills apart
+[51/320] [chromium] › tests/browser/connected-bills.spec.ts:94:1 › F-04: Sam can be added from People after the bill was created; only his account is linked
+[52/320] [chromium] › tests/browser/connected-bills.spec.ts:107:1 › F-04: a person already named Sam is linked only after saying it is the same person
+[53/320] [chromium] › tests/browser/connected-bills.spec.ts:121:1 › F-05: Activity and People include archived trips, read-only, and can leave them out
+[54/320] [chromium] › tests/browser/connected-bills.spec.ts:149:1 › F-05: Activity's From and To dates narrow the list, inclusive
+[55/320] [chromium] › tests/browser/connected-bills.spec.ts:170:1 › F-05: a bill has its own search and filters; no match offers Clear filters
+[56/320] [chromium] › tests/browser/discounts.spec.ts:62:1 › receipt chat compares two mains offers against the bill in one question on mobile
+[57/320] [chromium] › tests/browser/discounts.spec.ts:124:1 › discount choices keep readable item names and prices on a 320px phone
+[58/320] [chromium] › tests/browser/discounts.spec.ts:144:1 › a BOGOF offer adds badges only to the selected portions and previews an independent equal split
+[59/320] [chromium] › tests/browser/discounts.spec.ts:192:1 › scan R1: the BOGOF line becomes a discount on both Pringles, reconciles, and stores the correct shares
+[60/320] [chromium] › tests/browser/discounts.spec.ts:235:1 › a missed discount added by hand as 50% of the Pringles, then removed, blocks Save again
+[61/320] [chromium] › tests/browser/discounts.spec.ts:266:1 › R03: editing the first of two discounts previews, saves and stores the same total
+[62/320] [chromium] › tests/browser/discounts.spec.ts:296:1 › an untouched charge form does not block Save, and an invalid charge can be cancelled
+[63/320] [chromium] › tests/browser/discounts.spec.ts:324:1 › a pending edit of a saved discount guards Repeat and unload until cancelled
+[64/320] [chromium] › tests/browser/discounts.spec.ts:369:1 › R04: a change to discounts alone is unsaved work on Close, Escape and unload
+[65/320] [chromium] › tests/browser/discounts.spec.ts:412:1 › receipt shortcuts replace untouched fields but never overwrite a pending discount
+[66/320] [chromium] › tests/browser/discounts.spec.ts:433:1 › invalid printed savings cannot silently fall back to a scan or calculated offer
+[67/320] [chromium] › tests/browser/exact-fx.spec.ts:65:1 › editing FX on an existing bill is opt-in and changes only that bill
+[68/320] [chromium] › tests/browser/exact-fx.spec.ts:90:1 › an intervening payment stops a stale FX proposal without a silent retry
+[69/320] [chromium] › tests/browser/exact-fx.spec.ts:103:1 › a historical half-unit FX correction previews the change to a settled bill
+[70/320] [chromium] › tests/browser/expense-confirmation.spec.ts:81:1 › manual entry has two presses and an untouched Save explains and focuses missing fields
+[71/320] [chromium] › tests/browser/expense-confirmation.spec.ts:98:1 › Scan receipt starts reading and a clean scan defaults equally and needs only the footer Save
+[72/320] [chromium] › tests/browser/expense-confirmation.spec.ts:110:1 › inbox upload starts on image selection and an allocated clean scan takes three presses
+[73/320] [chromium] › tests/browser/expense-confirmation.spec.ts:121:1 › an allocated saved draft takes Review and Save
+[74/320] [chromium] › tests/browser/expense-confirmation.spec.ts:128:36 › one confirmation covers ambiguous currency, missing total and uncertain lines
+[75/320] [chromium] › tests/browser/expense-confirmation.spec.ts:128:36 › one confirmation covers ambiguous currency, missing total and uncertain lines after edits
+[76/320] [chromium] › tests/browser/expense-confirmation.spec.ts:155:1 › F-01 a 750 versus 450 receipt blocks ordinary Save and requires a written, auditable exception
+[77/320] [chromium] › tests/browser/expense-confirmation.spec.ts:177:1 › processing names only the ongoing read and cannot post incomplete incoming values
+[78/320] [chromium] › tests/browser/expense-confirmation.spec.ts:188:1 › all hard blockers are revealed together and never accepted by confirmation
+[79/320] [chromium] › tests/browser/expense-confirmation.spec.ts:202:1 › rapid repeated confirmation posts once and success waits for server acceptance
+[80/320] [chromium] › tests/browser/expense-confirmation.spec.ts:210:1 › server rejection retains the editor without a success notice
+[81/320] [chromium] › tests/browser/expense-confirmation.spec.ts:216:1 › cancelled and replaced uploads cannot open their old photos or start extra scans
+[82/320] [chromium] › tests/browser/expense-confirmation.spec.ts:232:1 › suspicious manual FX appears before Save and confirmation needs no modal
+[83/320] [chromium] › tests/browser/expense-confirmation.spec.ts:250:1 › after the photo upload the draft save locks cancel, close, Escape and replacement
+[84/320] [chromium] › tests/browser/expense-confirmation.spec.ts:268:1 › a failed draft save unlocks the retained photo and notes for retry
+[85/320] [chromium] › tests/browser/expense-confirmation.spec.ts:283:1 › item evidence jumps focus the field without adding a history entry, and photo access is shared
+[86/320] [chromium] › tests/browser/expense-confirmation.spec.ts:295:1 › a blocked Save announces once per press, while field edits leave the announcement untouched
+[87/320] [chromium] › tests/browser/expense-confirmation.spec.ts:316:1 › offline is explanatory text and a Save press leaves focus at Save
+[88/320] [chromium] › tests/browser/expense-confirmation.spec.ts:327:1 › F-07: a name typed before the photo survives reading, items fill in without a review tap, and the keyboard stays down
+[89/320] [chromium] › tests/browser/expense-confirmation.spec.ts:343:1 › F-07: with no typed name the merchant fills it in
+[90/320] [chromium] › tests/browser/expense-confirmation.spec.ts:351:1 › F-11: after a reload mid-reading the draft row says Reading receipt…, then fills in by itself
+[91/320] [chromium] › tests/browser/expense-confirmation.spec.ts:367:1 › F-11: a reading that never stored a proposal says so after the time limit
+[92/320] [chromium] › tests/browser/expense-confirmation.spec.ts:386:1 › F-07: in a bill, Scan receipt also starts with an optional name, which survives reading
+[93/320] [chromium] › tests/browser/expense-confirmation.spec.ts:403:1 › F-07: the receipt inbox asks for an optional name before the photo; a typed name is saved as the person's and survives reading
+[94/320] [chromium] › tests/browser/expense-confirmation.spec.ts:419:1 › F-07: the receipt inbox without a typed name lets the merchant name it
+[95/320] [chromium] › tests/browser/expense-confirmation.spec.ts:432:1 › a tip added after the receipt was printed saves without changing the photographed total
+[96/320] [chromium] › tests/browser/expense-flow.spec.ts:60:1 › a scanned foreign receipt fetches its rate, splits automatically and stays tidy
+[97/320] [chromium] › tests/browser/expense-flow.spec.ts:79:1 › a rate typed while the automatic lookup is pending is kept
+[98/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 320×740 touch › manual expense fits without clipping
+[99/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 320×740 touch › edited expense fits without clipping
+[100/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 320×740 touch › receipt fits without clipping
+[101/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 390×844 touch › manual expense fits without clipping
+[102/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 390×844 touch › edited expense fits without clipping
+[103/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 390×844 touch › receipt fits without clipping
+[104/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 480×844 › manual expense fits without clipping
+[105/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 480×844 › edited expense fits without clipping
+[106/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 480×844 › receipt fits without clipping
+[107/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 481×844 › manual expense fits without clipping
+[108/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 481×844 › edited expense fits without clipping
+[109/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 481×844 › receipt fits without clipping
+[110/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 768×1024 touch › manual expense fits without clipping
+[111/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 768×1024 touch › edited expense fits without clipping
+[112/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 768×1024 touch › receipt fits without clipping
+[113/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 844×390 touch › manual expense fits without clipping
+[114/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 844×390 touch › edited expense fits without clipping
+[115/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 844×390 touch › receipt fits without clipping
+[116/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1024×768 › manual expense fits without clipping
+[117/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1024×768 › edited expense fits without clipping
+[118/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1024×768 › receipt fits without clipping
+[119/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1440×900 › manual expense fits without clipping
+[120/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1440×900 › edited expense fits without clipping
+[121/320] [chromium] › tests/browser/expense-layout.spec.ts:135:7 › 1440×900 › receipt fits without clipping
+[122/320] [chromium] › tests/browser/expense-layout.spec.ts:204:3 › same-language receipt item › uses one canonical name field when the detected and reading languages match
+[123/320] [chromium] › tests/browser/expense-layout.spec.ts:226:3 › foreign receipt with a failed rate lookup › shows the recoverable conversion error and keeps item editors usable
+[124/320] [chromium] › tests/browser/expense-layout.spec.ts:245:5 › 390×844 conflict › edited expense conflict keeps one scroll area
+[125/320] [chromium] › tests/browser/expense-layout.spec.ts:245:5 › 320×740 conflict › edited expense conflict keeps one scroll area
+[126/320] [chromium] › tests/browser/expense-layout.spec.ts:266:3 › 320px amount field › shows the maximum supported amount without internal clipping
+[127/320] [chromium] › tests/browser/expense-layout.spec.ts:291:3 › landscape payment › uses readable controls without focus zoom-sized text
+[128/320] [chromium] › tests/browser/expense-layout.spec.ts:304:5 › icon picker breakpoint at 360px › keeps the existing symbol columns and fits without horizontal scroll
+[129/320] [chromium] › tests/browser/expense-layout.spec.ts:304:5 › icon picker breakpoint at 361px › keeps the existing symbol columns and fits without horizontal scroll
+[130/320] [chromium] › tests/browser/expense-layout.spec.ts:304:5 › icon picker breakpoint at 480px › keeps the existing symbol columns and fits without horizontal scroll
+[131/320] [chromium] › tests/browser/expense-layout.spec.ts:304:5 › icon picker breakpoint at 481px › keeps the existing symbol columns and fits without horizontal scroll
+[132/320] [chromium] › tests/browser/expense-layout.spec.ts:349:5 › phone keyboard › keeps the editor above the keyboard and covers the page behind it when iOS pans the viewport
+[133/320] [chromium] › tests/browser/expense-layout.spec.ts:349:5 › phone keyboard › keeps the editor above the keyboard and covers the page behind it
+[134/320] [chromium] › tests/browser/expense-layout.spec.ts:428:3 › phone keyboard › shows the viewport readout only when asked
+[135/320] [chromium] › tests/browser/expense-layout.spec.ts:441:3 › phone keyboard › keeps a centred dialog above the keyboard
+[136/320] [chromium] › tests/browser/expense-merge.spec.ts:51:1 › a name edit made on an old copy keeps the other person's new amount
+[137/320] [chromium] › tests/browser/expense-merge.spec.ts:69:1 › when both change the amount, a keyboard user must choose before merging
+[138/320] [chromium] › tests/browser/expense-progressive.spec.ts:61:1 › every route shows Purchase, Split and Check & save in that order, with payer and currency in Purchase
+[139/320] [chromium] › tests/browser/expense-progressive.spec.ts:84:1 › a seven-line receipt opens at the top with one compact row per line and each fact said once
+[140/320] [chromium] › tests/browser/expense-progressive.spec.ts:113:1 › a line to check is reached from Check & save and opens itself
+[141/320] [chromium] › tests/browser/expense-progressive.spec.ts:121:1 › a typed expense without receipt AI offers no receipt conversation or language
+[142/320] [chromium] › tests/browser/expense-progressive.spec.ts:133:1 › the inbox and the editor offer the same capture actions and wording
+[143/320] [chromium] › tests/browser/expense-progressive.spec.ts:150:3 › wide screens › the photo fills the left column and a form without one stays narrow
+[144/320] [chromium] › tests/browser/expense-progressive.spec.ts:168:3 › dark mode › receipt borders come from the theme, not a light fallback
+[145/320] [chromium] › tests/browser/format-boundary-clients.spec.ts:57:1 › a refused (426) offline sync keeps the queued expense, shows the guidance, declares format 5 and does not retry on focus or reconnect; a reload then syncs it
+[146/320] [chromium] › tests/browser/format-boundary-clients.spec.ts:80:1 › offline capture displays an exact half-yen conversion and queues the same calculation rule
+[147/320] [chromium] › tests/browser/format-boundary-clients.spec.ts:108:1 › the receipt audit report and the trip history load and download with the declared format (a plain link could not send it)
+[148/320] [chromium] › tests/browser/history-restore.spec.ts:36:1 › History: Restore receipt draft puts the same draft back and opens it for review
+[149/320] [chromium] › tests/browser/history-restore.spec.ts:46:1 › History: a draft that is already back is not duplicated
+[150/320] [chromium] › tests/browser/history-restore.spec.ts:54:1 › History: a draft whose photo was already deleted comes back without it, and says so
+[151/320] [chromium] › tests/browser/history-restore.spec.ts:71:1 › History: Review expense to restore brings a deleted expense back with the same amounts and photo
+[152/320] [chromium] › tests/browser/history-restore.spec.ts:86:1 › History: restoring an expense whose photo was already purged says so and saves it without the photo
+[153/320] [chromium] › tests/browser/history-restore.spec.ts:99:1 › History: an expense that is already back is not restored twice
+[154/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: login returns to the pending invitation at 390×844
+[155/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: register returns to the pending invitation at 390×844
+[156/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: login returns to the pending invitation at 320×568
+[157/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: register returns to the pending invitation at 320×568
+[158/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: login returns to the pending invitation at 844×390
+[159/320] [chromium] › tests/browser/invitation-handoff.spec.ts:13:5 › TT-04: register returns to the pending invitation at 844×390
+[160/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 320px
+[161/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 375px
+[162/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 390px
+[163/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 430px
+[164/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 768px
+[165/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 820px
+[166/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 901px
+[167/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 1024px
+[168/320] [chromium] › tests/browser/main-layout.spec.ts:66:3 › main layout at 1440px
+[169/320] [chromium] › tests/browser/main-layout.spec.ts:123:1 › pagination preserves tab counts, resets holiday scope and focuses the new row
+[170/320] [chromium] › tests/browser/main-layout.spec.ts:138:1 › drawer traps focus, closes on Escape and restores the opener
+[171/320] [chromium] › tests/browser/main-layout.spec.ts:146:3 › enlarged text stays within the page in light mode
+[172/320] [chromium] › tests/browser/main-layout.spec.ts:146:3 › enlarged text stays within the page in dark mode
+[173/320] [chromium] › tests/browser/main-layout.spec.ts:156:3 › readable words and text contrast across tabs in light at 320px
+[174/320] [chromium] › tests/browser/main-layout.spec.ts:156:3 › readable words and text contrast across tabs in light at 1440px
+[175/320] [chromium] › tests/browser/main-layout.spec.ts:156:3 › readable words and text contrast across tabs in dark at 320px
+[176/320] [chromium] › tests/browser/main-layout.spec.ts:156:3 › readable words and text contrast across tabs in dark at 1440px
+[177/320] [chromium] › tests/browser/main-layout.spec.ts:206:1 › both traveller lists and the inline balance are bounded with 50 travellers
+[178/320] [chromium] › tests/browser/main-layout.spec.ts:220:3 › payment footer stays visible and statements page at 320px
+[179/320] [chromium] › tests/browser/main-layout.spec.ts:220:3 › payment footer stays visible and statements page at 390px
+[180/320] [chromium] › tests/browser/main-layout.spec.ts:235:1 › receipt text and card padding use the available phone width
+[181/320] [chromium] › tests/browser/main-layout.spec.ts:246:1 › exact token substitutions preserve geometry in both themes and at 200% text
+[182/320] [chromium] › tests/browser/main-layout.spec.ts:267:1 › history groups local days and retains server pagination
+[183/320] [chromium] › tests/browser/main-layout.spec.ts:277:1 › editing a draft icon preserves saved ledger order while rendering recently added first
+[184/320] [chromium] › tests/browser/main-layout.spec.ts:288:1 › payment review and focused Note remain reachable above a simulated phone keyboard
+[185/320] [chromium] › tests/browser/main-layout.spec.ts:309:1 › drawer starts on the current holiday and returns to its opener however it closes
+[186/320] [chromium] › tests/browser/main-layout.spec.ts:323:1 › paged rows keep their row borders and lists contain only list items
+[187/320] [chromium] › tests/browser/main-layout.spec.ts:344:1 › saving a traveller name keeps focus in its row
+[188/320] [chromium] › tests/browser/main-layout.spec.ts:367:1 › closing a dialog with the phone keyboard open returns focus to its opener
+[189/320] [chromium] › tests/browser/modal-keyboard-focus.spec.ts:92:3 › settings modal keeps Tab and Shift+Tab visible at 1280×520 (16px text)
+[190/320] [chromium] › tests/browser/modal-keyboard-focus.spec.ts:92:3 › settings modal keeps Tab and Shift+Tab visible at 390×580 (24px text)
+[191/320] [chromium] › tests/browser/modal-keyboard-focus.spec.ts:92:3 › expense modal keeps Tab and Shift+Tab visible at 844×390 (16px text)
+[192/320] [chromium] › tests/browser/modal-keyboard-focus.spec.ts:92:3 › payment modal keeps Tab and Shift+Tab visible at 844×390 (20px text)
+[193/320] [chromium] › tests/browser/modal-keyboard-focus.spec.ts:126:1 › keyboard focus reveals a nested receipt reply in both scrolling areas
+[194/320] [chromium] › tests/browser/offline-cold-start.spec.ts:130:1 › an installed worker cold-opens capture offline and replays one expense without caching private requests
+[195/320] [chromium] › tests/browser/offline-revisions.spec.ts:21:1 › a late acknowledgement, upload checkpoint and stale editor cannot erase a newer edit
+[196/320] [chromium] › tests/browser/offline-revisions.spec.ts:44:1 › consuming a shared photo commits with the expense exactly once
+[197/320] [chromium] › tests/browser/payment-dirty-close.spec.ts:54:1 › untouched or exactly reverted payment details close without a discard prompt
+[198/320] [chromium] › tests/browser/payment-dirty-close.spec.ts:72:1 › X and Escape protect edits before Review, and only Discard abandons those edits
+[199/320] [chromium] › tests/browser/payment-dirty-close.spec.ts:100:1 › Review and a failed save retain edits; a confirmed successful save closes directly
+[200/320] [chromium] › tests/browser/people-incomplete.spec.ts:36:1 › R08: an invalid-only ledger names the bill and draws no debt-free conclusion
+[201/320] [chromium] › tests/browser/people-incomplete.spec.ts:44:1 › R08: a mixed open and archived ledger keeps valid totals but labels them incomplete
+[202/320] [chromium] › tests/browser/quick-expense.spec.ts:61:1 › a shared taxi needs a name, an amount and Save
+[203/320] [chromium] › tests/browser/quick-expense.spec.ts:92:1 › a decimal comma, a paste and a rejected format keep exact hundredths
+[204/320] [chromium] › tests/browser/quick-expense.spec.ts:107:1 › the people choice, custom split and itemising keep one canonical name
+[205/320] [chromium] › tests/browser/quick-expense.spec.ts:137:1 › closing or pressing Escape with unsaved work asks first
+[206/320] [chromium] › tests/browser/quick-expense.spec.ts:155:1 › a pending rate lookup never blocks a manual rate or the next expense
+[207/320] [chromium] › tests/browser/quick-expense.spec.ts:180:1 › Save stays available to explain blockers, and a blocker focuses its field
+[208/320] [chromium] › tests/browser/quick-expense.spec.ts:205:1 › a focused field is never left behind the pinned footer
+[209/320] [chromium] › tests/browser/quick-expense.spec.ts:219:1 › tip, tax and discount stay one tap away until used
+[210/320] [chromium] › tests/browser/quick-expense.spec.ts:228:1 › purchase details open and close again
+[211/320] [chromium] › tests/browser/quick-expense.spec.ts:238:1 › an existing single-line expense reopens in the quick form
+[212/320] [chromium] › tests/browser/quick-expense.spec.ts:263:1 › removing a photo keeps earlier unsaved edits guarded
+[213/320] [chromium] › tests/browser/quick-expense.spec.ts:276:1 › removing a photo on its own counts as an unsaved change
+[214/320] [chromium] › tests/browser/quick-expense.spec.ts:286:1 › changing printed receipt evidence counts as an unsaved change
+[215/320] [chromium] › tests/browser/quick-expense.spec.ts:306:1 › clearing the only adjustment keeps its field open and focused
+[216/320] [chromium] › tests/browser/quick-expense.spec.ts:334:3 › cancel item splitting on mobile › Use one amount returns to Amount and saves the same line
+[217/320] [chromium] › tests/browser/quick-expense.spec.ts:372:3 › cancel item splitting on mobile › percentage and quantity shares stay with the single amount through itemising and back
+[218/320] [chromium] › tests/browser/quick-expense.spec.ts:411:3 › cancel item splitting on mobile › returning to one amount asks first only when whole-bill shares would be lost
+[219/320] [chromium] › tests/browser/quick-expense.spec.ts:431:3 › cancel item splitting on mobile › a missing amount returns to a blocked quick form and nobody selected cannot collapse
+[220/320] [chromium] › tests/browser/quick-expense.spec.ts:453:3 › cancel item splitting on mobile › extra lines remove normally and only the remaining line can collapse
+[221/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on mobile › a photo line uses the single amount without renaming what was read
+[222/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on mobile › a scan line uses the single amount without renaming what was read
+[223/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on mobile › a draft line uses the single amount without renaming what was read
+[224/320] [chromium] › tests/browser/quick-expense.spec.ts:334:3 › cancel item splitting on desktop › Use one amount returns to Amount and saves the same line
+[225/320] [chromium] › tests/browser/quick-expense.spec.ts:372:3 › cancel item splitting on desktop › percentage and quantity shares stay with the single amount through itemising and back
+[226/320] [chromium] › tests/browser/quick-expense.spec.ts:411:3 › cancel item splitting on desktop › returning to one amount asks first only when whole-bill shares would be lost
+[227/320] [chromium] › tests/browser/quick-expense.spec.ts:431:3 › cancel item splitting on desktop › a missing amount returns to a blocked quick form and nobody selected cannot collapse
+[228/320] [chromium] › tests/browser/quick-expense.spec.ts:453:3 › cancel item splitting on desktop › extra lines remove normally and only the remaining line can collapse
+[229/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on desktop › a photo line uses the single amount without renaming what was read
+[230/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on desktop › a scan line uses the single amount without renaming what was read
+[231/320] [chromium] › tests/browser/quick-expense.spec.ts:475:50 › cancel item splitting on desktop › a draft line uses the single amount without renaming what was read
+[232/320] [chromium] › tests/browser/quick-expense.spec.ts:503:1 › the header tab order is icon, name, close, then body
+[233/320] [chromium] › tests/browser/quick-expense.spec.ts:525:1 › the header icon changes the badge, guards unsaved work and saves the choice
+[234/320] [chromium] › tests/browser/quick-expense.spec.ts:550:1 › a processed receipt defaults equally and keeps its name above both views
+[235/320] [chromium] › tests/browser/quick-expense.spec.ts:584:3 › split mode focus timing › delayed callbacks cannot turn the next split-button Enter into an expense save
+▲ [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.
+
+
+
+[236/320] [chromium] › tests/browser/receipt-money.spec.ts:112:1 › Safari dialog focus does not scroll the receipt under a click; a covered input is still revealed
+[237/320] [chromium] › tests/browser/receipt-money.spec.ts:144:1 › footer focus reveal waits for pointer release before moving a covered input
+[chromium] › tests/browser/receipt-money.spec.ts:144:1 › footer focus reveal waits for pointer release before moving a covered input
+TripTab receipt operation {
+
+  event: 'native-processing-started',
+
+  attemptId: 'd085ff52-2805-4234-9eb4-fd12f0e564c9',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: '73da9b3b-3b11-435f-88ee-a8f08d626583',
+
+  runner: 'request',
+
+  provider: 'api'
+
+}
+
+TripTab receipt operation {
+
+  event: 'native-proposal-stored',
+
+  attemptId: 'd085ff52-2805-4234-9eb4-fd12f0e564c9',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: '73da9b3b-3b11-435f-88ee-a8f08d626583',
+
+  runner: 'request',
+
+  status: 'matched',
+
+  lineCount: 3,
+
+  revision: 3
+
+}
+
+[chromium] › tests/browser/receipt-money.spec.ts:112:1 › Safari dialog focus does not scroll the receipt under a click; a covered input is still revealed
+TripTab receipt operation {
+
+  event: 'native-processing-started',
+
+  attemptId: 'd531d801-8a65-4b19-818f-8cd0989a3f18',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: '4d39d91c-3016-460b-a593-d02ad91b5091',
+
+  runner: 'request',
+
+  provider: 'api'
+
+}
+
+TripTab receipt operation {
+
+  event: 'native-proposal-stored',
+
+  attemptId: 'd531d801-8a65-4b19-818f-8cd0989a3f18',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: '4d39d91c-3016-460b-a593-d02ad91b5091',
+
+  runner: 'request',
+
+  status: 'matched',
+
+  lineCount: 3,
+
+  revision: 3
+
+}
+
+[238/320] [chromium] › tests/browser/receipt-money.spec.ts:169:1 › Real-route acceptance 1/6/10: optional name, real upload/process, interrupted page, BOGOF allocation, two-account balances and one operation
+[239/320] [chromium] › tests/browser/receipt-money.spec.ts:209:1 › Real-route acceptance 2/3: missed promotion corrected by a person, second allocation saved by Alice, Bob owes exactly £3
+[chromium] › tests/browser/receipt-money.spec.ts:169:1 › Real-route acceptance 1/6/10: optional name, real upload/process, interrupted page, BOGOF allocation, two-account balances and one operation
+TripTab receipt operation {
+
+  event: 'native-processing-started',
+
+  attemptId: '98efc568-9218-4953-ba33-34641090cb93',
+
+  tripId: 'op-trip',
+
+  draftId: '6a46cf55-8b50-4124-b779-498bda0e3368',
+
+  receiptId: '60dfb836-4f74-468b-a48a-0be8709b69e3',
+
+  runner: 'request',
+
+  provider: 'api'
+
+}
+
+[chromium] › tests/browser/receipt-money.spec.ts:209:1 › Real-route acceptance 2/3: missed promotion corrected by a person, second allocation saved by Alice, Bob owes exactly £3
+TripTab receipt operation {
+
+  event: 'native-processing-started',
+
+  attemptId: '5c10c947-62d5-4a75-afcd-1cc94ea3715a',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: 'aba765ab-6d2a-485b-b76d-24ead3e3d0d6',
+
+  runner: 'request',
+
+  provider: 'api'
+
+}
+
+TripTab receipt operation {
+
+  event: 'native-proposal-stored',
+
+  attemptId: '5c10c947-62d5-4a75-afcd-1cc94ea3715a',
+
+  tripId: 'op-trip',
+
+  draftId: 'op-draft',
+
+  receiptId: 'aba765ab-6d2a-485b-b76d-24ead3e3d0d6',
+
+  runner: 'request',
+
+  status: 'needs-review',
+
+  lineCount: 3,
+
+  revision: 3
+
+}
+
+[chromium] › tests/browser/receipt-money.spec.ts:169:1 › Real-route acceptance 1/6/10: optional name, real upload/process, interrupted page, BOGOF allocation, two-account balances and one operation
+TripTab receipt operation {
+
+  event: 'native-proposal-stored',
+
+  attemptId: '98efc568-9218-4953-ba33-34641090cb93',
+
+  tripId: 'op-trip',
+
+  draftId: '6a46cf55-8b50-4124-b779-498bda0e3368',
+
+  receiptId: '60dfb836-4f74-468b-a48a-0be8709b69e3',
+
+  runner: 'request',
+
+  status: 'matched',
+
+  lineCount: 3,
+
+  revision: 5
+
+}
+
+[240/320] [chromium] › tests/browser/receipt-money.spec.ts:234:1 › Real-route acceptance 5: actual deleted financial expense restored from History with its saved photo and amounts, visible to Bob
+[241/320] [chromium] › tests/browser/receipt-money.spec.ts:257:1 › Real-route payment: real BOGOF payment posts once, persists 375, clears settlements, increments one revision and records one exact history event
+[242/320] [chromium] › tests/browser/receipt-upload.spec.ts:7:5 › receipt upload at 320px › saves natural-language guidance before its single scan, with optional location and no horizontal overflow
+[243/320] [chromium] › tests/browser/receipt-upload.spec.ts:7:5 › receipt upload at 390px › saves natural-language guidance before its single scan, with optional location and no horizontal overflow
+[244/320] [chromium] › tests/browser/receipt-upload.spec.ts:7:5 › receipt upload at 1440px › saves natural-language guidance before its single scan, with optional location and no horizontal overflow
+[245/320] [chromium] › tests/browser/resilience.spec.ts:56:1 › F-09: entering the same restaurant bill again warns; Open existing saves nothing, Save anyway saves
+[246/320] [chromium] › tests/browser/resilience.spec.ts:75:1 › F-09 control: the same bill entered on another day is not a duplicate and saves directly
+[247/320] [chromium] › tests/browser/resilience.spec.ts:88:1 › F-18: an unsaved expense survives a reload and can be resumed once
+[248/320] [chromium] › tests/browser/resilience.spec.ts:106:1 › F-20: one invalid legacy expense is named with an Open button; settlement suggestions stay hidden
+[249/320] [chromium] › tests/browser/resilience.spec.ts:118:1 › D05: a saved expense says who added it (from history) and who paid; one older than history says nothing
+[250/320] [chromium] › tests/browser/resilience.spec.ts:129:1 › TT-07: editing a saved expense survives reload; Resume never posts, explicit Save keeps one record
+[251/320] [chromium] › tests/browser/resilience.spec.ts:148:1 › TT-07: a remote field conflict is explicit after reload; keeping latest drops recovery
+[252/320] [chromium] › tests/browser/resilience.spec.ts:167:1 › TT-07: an expired session keeps the saved manual edit for same-account sign-in
+[253/320] [chromium] › tests/browser/resilience.spec.ts:187:1 › TT-07: Resume rereads permission and refuses an expense removed after the banner appeared
+[254/320] [chromium] › tests/browser/resilience.spec.ts:202:1 › TT-07: opening and closing the saved original without Resume does not discard a pending edit
+[255/320] [chromium] › tests/browser/resilience.spec.ts:221:1 › TT-07: a previously authenticated tab cannot recreate drafts by opening an editor after sibling logout
+[256/320] [chromium] › tests/browser/row-actions.spec.ts:46:1 › keyboard: ⋯ → Delete removes my own unsettled expense at once, and Undo restores it exactly
+[257/320] [chromium] › tests/browser/row-actions.spec.ts:68:1 › swipe left reveals Delete; the gesture alone deletes nothing
+[258/320] [chromium] › tests/browser/row-actions.spec.ts:81:1 › a fast swipe completed within one frame uses its final position without deleting anything
+[259/320] [chromium] › tests/browser/row-actions.spec.ts:100:1 › short, vertical and unrelated-pointer gestures do not reveal or delete an expense
+[260/320] [chromium] › tests/browser/row-actions.spec.ts:118:1 › F-13: deleting from a settled bill or someone else's expense asks first and states the result
+[261/320] [chromium] › tests/browser/row-actions.spec.ts:131:1 › F-13: changing a settled expense explains the new transfer before saving; payments stay as recorded
+[262/320] [chromium] › tests/browser/row-actions.spec.ts:145:1 › F-14/F-15: Undo stays visible over an open form; payments are labelled Delete payment
+[263/320] [chromium] › tests/browser/row-actions.spec.ts:161:1 › F-06: Delete bill after the plain confirmation sends the name the server still requires
+[264/320] [chromium] › tests/browser/row-actions.spec.ts:183:1 › a row menu near the bottom of a phone screen opens clear of the fixed section tabs
+[265/320] [chromium] › tests/browser/row-menus.spec.ts:55:1 › payment row: ⋯ → Delete payment asks first, then Undo restores the same payment
+[266/320] [chromium] › tests/browser/row-menus.spec.ts:72:1 › payment row: swipe reveals Delete payment, which still asks before removing anything
+[267/320] [chromium] › tests/browser/row-menus.spec.ts:84:1 › draft row: ⋯ offers Review and Remove draft; swipe removes it at once with Undo
+[268/320] [chromium] › tests/browser/row-menus.spec.ts:101:1 › drawer: a bill row's ⋯ removes it from my list in two taps, with the same server action
+[269/320] [chromium] › tests/browser/row-menus.spec.ts:116:1 › drawer: Delete bill asks the same plain confirmation as Manage this bill
+[270/320] [chromium] › tests/browser/row-menus.spec.ts:132:1 › drawer: a holiday row's ⋯ opens Holiday settings without deleting anything
+[271/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 320×568 with 16px root text
+[272/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 390×844 with 16px root text
+[273/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 844×390 with 16px root text
+[274/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 1024×768 with 16px root text
+[275/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 1280×800 with 16px root text
+[276/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 390×844 with 32px root text
+[277/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 844×390 with 32px root text
+[278/320] [chromium] › tests/browser/sidebar-actions.spec.ts:37:3 › sidebar actions stay readable and reachable at 1024×768 with 32px root text
+[279/320] [chromium] › tests/browser/sidebar-actions.spec.ts:98:3 › forward and reverse Tab reveal focused controls in a short drawer at 16px
+[280/320] [chromium] › tests/browser/sidebar-actions.spec.ts:98:3 › forward and reverse Tab reveal focused controls in a short drawer at 32px
+[281/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 360×640 light › original setup card keeps account and help accessible
+[282/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 360×640 light › linked status keeps account and help accessible
+[283/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 360×640 dark › original setup card keeps account and help accessible
+[284/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 360×640 dark › linked status keeps account and help accessible
+[285/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 390×844 light › original setup card keeps account and help accessible
+[286/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 390×844 light › linked status keeps account and help accessible
+[287/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 390×844 dark › original setup card keeps account and help accessible
+[288/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 390×844 dark › linked status keeps account and help accessible
+[289/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 900×800 light › original setup card keeps account and help accessible
+[290/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 900×800 light › linked status keeps account and help accessible
+[291/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 900×800 dark › original setup card keeps account and help accessible
+[292/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 900×800 dark › linked status keeps account and help accessible
+[293/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1150×800 light › original setup card keeps account and help accessible
+[294/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1150×800 light › linked status keeps account and help accessible
+[295/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1150×800 dark › original setup card keeps account and help accessible
+[296/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1150×800 dark › linked status keeps account and help accessible
+[297/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1280×800 light › original setup card keeps account and help accessible
+[298/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1280×800 light › linked status keeps account and help accessible
+[299/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1280×800 dark › original setup card keeps account and help accessible
+[300/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:120:9 › 1280×800 dark › linked status keeps account and help accessible
+[301/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:139:1 › a connected ChatGPT plan shows the status without an identity link
+[302/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:146:1 › a ChatGPT sign-in shows the status even without the linked-profile flag
+[303/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:152:1 › shared API receipt AI does not imply a ChatGPT connection
+[304/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:159:1 › profile refresh and account unlink update the sidebar without navigation
+[305/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:176:1 › receipt AI settings refresh updates plan connection and disconnection without navigation
+[306/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:191:3 › receipts empty state offers connection help
+[307/320] [chromium] › tests/browser/sidebar-assistant.spec.ts:191:3 › receipts empty state offers usage help
+[308/320] [chromium] › tests/browser/sidebar-overflow.spec.ts:63:3 › drawer scrolls to every full-height navigation row at 375×667
+[309/320] [chromium] › tests/browser/sidebar-overflow.spec.ts:63:3 › drawer scrolls to every full-height navigation row at 390×844
+[310/320] [chromium] › tests/browser/sidebar-overflow.spec.ts:63:3 › drawer scrolls to every full-height navigation row at 1366×768
+[311/320] [chromium] › tests/browser/sidebar-overflow.spec.ts:92:1 › bills alone omit the empty holidays heading
+[312/320] [chromium] › tests/browser/trip-revisions.spec.ts:43:1 › editing an expense sends only its holiday, and another device's change to a bill is not a conflict
+[313/320] [chromium] › tests/browser/two-accounts.spec.ts:86:1 › acceptance 7 and 8: a bill reaches Sam's account, shows his share, and an edit by Gary updates it for Sam; Gary's other bill stays private
+[314/320] [chromium] › tests/browser/two-accounts.spec.ts:126:1 › acceptance 4: Gary deletes a shared expense from its ⋯ menu; Sam is told and no longer sees it; Undo brings it back for both
+[315/320] [chromium] › tests/browser/two-accounts.spec.ts:153:1 › acceptance 9: Gary changes the amount while Sam renames the same expense on an old copy; Sam's save keeps both
+[316/320] [chromium] › tests/browser/ux-recovery.spec.ts:11:39 › checkout without merchant/date: ten items split automatically at 320px
+[317/320] [chromium] › tests/browser/ux-recovery.spec.ts:11:39 › checkout without merchant/date: ten items split automatically at 390px
+[318/320] [chromium] › tests/browser/ux-recovery.spec.ts:11:39 › checkout without merchant/date: ten items split automatically at 1440px
+[319/320] [chromium] › tests/browser/ux-recovery.spec.ts:131:3 › bill deletion against production API, SQL, revision and audit code › real touch swipe and keyboard menu both delete the right bill, persist after refresh, and Undo restores
+[320/320] [chromium] › tests/browser/ux-recovery.spec.ts:180:3 › bill deletion against production API, SQL, revision and audit code › shared bill offers archive directly; a rejected delete keeps the bill and shows no success
+  3 skipped
+  317 passed (2.6m)
+exit 0

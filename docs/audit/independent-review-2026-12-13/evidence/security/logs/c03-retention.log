@@ -1,0 +1,13 @@
+Dan joins -> 200
+Before deletion, Olivia's ledger shows Dan as -> {"id":"d5dc397b-1b93-47bc-9ed4-56a99878587b","name":"Dan Departing","userId":"local_3ce5a87e-1091-493c-9d52-deee23e8acb5","email":"dan.private-mxljazyknqna@example.test"}
+Dan saves own payment details + a payment note -> 200
+Dan deletes account -> 200 deleted
+After deletion, current member record -> {"id":"d5dc397b-1b93-47bc-9ed4-56a99878587b","name":"Deleted traveller 2","retired":true}
+UI history API (/api/activity) still contains -> {"danEmail":true,"bank":true,"paypalHandle":true,"displayName":true,"phoneInNote":true}
+The deletion event itself (written at deletion time) -> {"actor":"Deleted traveller","beforeHasEmail":true,"beforeHasBank":true}
+activity JSON export (200) contains -> {"danEmail":false,"bank":true,"paypalHandle":true,"displayName":true,"phoneInNote":true}
+activity CSV export (200) contains -> {"danEmail":false,"bank":true,"paypalHandle":true,"displayName":true,"phoneInNote":true}
+trip JSON export (200) contains -> {"danEmail":false,"bank":false,"paypalHandle":false,"displayName":false,"phoneInNote":true}
+trip CSV export (200) contains -> {"danEmail":false,"bank":false,"paypalHandle":false,"displayName":false,"phoneInNote":true}
+account JSON export (200) contains -> {"danEmail":false,"bank":false,"paypalHandle":false,"displayName":false,"phoneInNote":true}
+Olivia inbox notifications contain -> {"danEmail":false,"bank":false,"paypalHandle":false,"displayName":true,"phoneInNote":false}

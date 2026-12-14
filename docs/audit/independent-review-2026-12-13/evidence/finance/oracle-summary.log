@@ -1,0 +1,48 @@
+# Oracle run 2026-12-13T13:28:07Z — seeds 1001, 2002, 3003; 150 fixtures per class per seed; LINE_POLICY=printed (main policy)
+| kind | rule(s) | n | conserved | total_ok | admissible | multiple_of_quantum | lr_violation | max_dev_q | settle_clear | recordable | perm_changed | add_refused |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| equal | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 0/0 | 134 |
+| weighted | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.833 | 450 | 450 | 0/0 | 57 |
+| item_pct | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.696 | 450 | 450 | 0/426 | 0 |
+| receipt_pct | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.775 | 450 | 450 | 0/335 | 0 |
+| units | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.730 | 450 | 450 | 0/0 | 0 |
+| mixed_scalars | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 0/0 | 81 |
+| adjust_items | scoped-adjustments | 448 | 448 | 448 | 448 | 448 | 0 | 0.857 | 448 | 448 | 0/0 | 78 |
+| named | receipt-offers | 450 | 450 | 450 | 414 | 450 | 77 | 1.457 | 450 | 450 | 0/0 | 132 |
+| fx | native-minor-units | 448 | 448 | 448 | 448 | 448 | 0 | 0.875 | 448 | 448 | 0/0 | 82 |
+| fx_bank | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.875 | 450 | 450 | 0/0 | 82 |
+| fx_named | receipt-offers | 450 | 450 | 450 | 423 | 450 | 188 | 1.717 | 450 | 450 | 0/0 | 113 |
+| jpy_settle | native-settlement-v2 | 449 | 449 | 449 | 449 | 449 | 0 | 0.875 | 449 | 449 | 0/0 | 95 |
+| vnd_settle | native-settlement-v2 | 202 | 202 | 202 | 38 | 202 | 121 | 445.074 | 202 | 202 | 0/0 | 83 |
+| receipt_pct_equal_intent | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 252/450 | 0 |
+
+Whole-bill 'Split equally' intent (n=450): admissible vs equal intent 393/450; max deviation from equal 20.22 quanta; first member overpays in 140 cases (by > 0.5 quantum)
+
+Input refusals by TripTab (not judged):
+     2  adjust_items: Receipt total must be greater than zero
+     2  fx: Converted receipt total must be greater than zero
+     1  jpy_settle: Converted amount is out of range (maximum 1,000,000 settlement currency units)
+   248  vnd_settle: Converted amount is out of range (maximum 1,000,000 settlement currency units)
+
+# Sensitivity: LINE_POLICY=exact (item discounts spread exactly, no per-line rounding)
+| kind | rule(s) | n | conserved | total_ok | admissible | multiple_of_quantum | lr_violation | max_dev_q | settle_clear | recordable | perm_changed | add_refused |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| equal | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 0/0 | 134 |
+| weighted | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.833 | 450 | 450 | 0/0 | 57 |
+| item_pct | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.696 | 450 | 450 | 0/426 | 0 |
+| receipt_pct | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.775 | 450 | 450 | 0/335 | 0 |
+| units | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.730 | 450 | 450 | 0/0 | 0 |
+| mixed_scalars | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 0/0 | 81 |
+| adjust_items | scoped-adjustments | 448 | 448 | 448 | 442 | 448 | 64 | 109.167 | 448 | 448 | 0/0 | 78 |
+| named | receipt-offers | 450 | 450 | 450 | 414 | 450 | 77 | 1.457 | 450 | 450 | 0/0 | 132 |
+| fx | native-minor-units | 448 | 448 | 448 | 448 | 448 | 0 | 0.875 | 448 | 448 | 0/0 | 82 |
+| fx_bank | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.875 | 450 | 450 | 0/0 | 82 |
+| fx_named | receipt-offers | 450 | 450 | 450 | 423 | 450 | 188 | 1.717 | 450 | 450 | 0/0 | 113 |
+| jpy_settle | native-settlement-v2 | 449 | 449 | 449 | 449 | 449 | 0 | 0.875 | 449 | 449 | 0/0 | 95 |
+| vnd_settle | native-settlement-v2 | 202 | 202 | 202 | 38 | 202 | 121 | 445.074 | 202 | 202 | 0/0 | 83 |
+| receipt_pct_equal_intent | native-minor-units | 450 | 450 | 450 | 450 | 450 | 0 | 0.889 | 450 | 450 | 252/450 | 0 |
+total judged 6047
+named inadmissible 36 of 450 max dev quanta 1.457142857142857
+fx_named inadmissible 27 of 450 max dev quanta 1.7171934865900382
+vnd_settle inadmissible 164 of 202 max dev quanta 445.0740740740741
+equal-intent deviations (quanta): median 0.6666666666666666 max 20.22222222222222

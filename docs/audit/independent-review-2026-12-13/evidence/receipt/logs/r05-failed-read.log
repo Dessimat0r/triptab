@@ -1,0 +1,19 @@
+# r05-failed-read — 2026-12-13T07:37:09.154Z — provider output is SIMULATED (no AI key)
+error texts ["OpenAI is temporarily unavailable. Your receipt is saved; try again later.",""]
+geometry {"viewport":844,"scrollTop":0,"scrollHeight":1325,"nodes":297,"reviewTop":{"top":139,"bottom":516},"confirmList":null,"difference":null,"footer":{"top":718,"bottom":844},"saveLabel":"Save expense"}
+visible editor buttons ["Retry reading receipt","Change","Split all equally","Add item","Tip, tax or discount","Add discount","Add charge","Add an expense name","1 more","Save expense"]
+after failure: drafts [{"id":"75dbde6d-7da4-4904-9b99-d4903742c769","status":"waiting","items":0,"receiptId":"f9d9cf4b-2c8c-4730-b229-774b7db1a19c"}]
+receipt rows [{"id":"01a70987-fecc-4741-bb47-edc447be863b","state":"active"},{"id":"f9d9cf4b-2c8c-4730-b229-774b7db1a19c","state":"active"}]
+Add item visible before true
+after Add item: Add item still visible? false active element BODY
+after Add item: item rows 0 quick amount field 1
+"By item" visible without opening anything? false
+rows after second Add item 2
+footer Save expense checklist Add an expense name
+still open; checklist Add an expense name errors []
+label before second save Save expense
+expenses [{"title":"Corner shop","items":[["Bread",500],["Milk",200]],"receiptId":"f9d9cf4b-2c8c-4730-b229-774b7db1a19c","scan":null}]
+shares [350,350]
+drafts left 0 receipt rows [{"id":"01a70987-fecc-4741-bb47-edc447be863b","state":"active"},{"id":"f9d9cf4b-2c8c-4730-b229-774b7db1a19c","state":"active"}]
+provider calls 1 process calls [503]
+interactions {"actions":14,"taps":9,"fills":5,"filePicks":1,"steps":["tap:Expenses: Scan receipt","tap:Editor: Scan receipt (camera)","file:blurry-amount.png","tap:Add item","fill:Amount 5.00","fill:Item name Bread","tap:Split equally: Change","tap:By item","tap:Add item (2nd)","fill:Item 2 name","fill:Item 2 total","tap:Footer: Save","tap:Checklist: Add an expense name","fill:Expense name","tap:Footer: second save"]}

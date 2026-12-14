@@ -1,0 +1,47 @@
+# capture — 2026-12-13T07:39:07.565Z — base http://127.0.0.1:8790
+account local_b2a0bdd1-2da7-4d80-8300-f35f202657ea trip a9019c00-c914-48e9-a607-079432aead42
+sw controller http://127.0.0.1:8790/sw.js
+caches [["triptab-public-v9-offline-revisions",9]]
+persisted storage? false
+offline cold start h1: You’re offline onLine= false
+status: 0 expenses waiting to sync for Alice.
+O3 domestic: viewport {"width":390,"height":844} status rect {"top":-144,"bottom":-92} submit rect {"top":675,"bottom":719} status visible in viewport = false
+O3 domestic: fields after save {"title":"","amount":"","photo":0}
+queue after save [{"id":"ed0d4849-4a68-4127-8a97-1de8590d523c","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Sled hire","amount":1250,"photo":2151,"revision":"bf88d8cc-a572-46db-a553-9fb8bc49d9dd"}]
+O3 fx preview before save: Converted total: 8.45 GBP
+O3 fx after save: {"title":"","amount":"","currency":"EUR","rate":"0.845","preview":"Converted total: 8.45 GBP","checked":true,"statusTop":-374}
+O3 after typing a new amount: checked = false preview = Converted total: 16.90 GBP
+O3 submit without re-check -> Check the manual rate and converted total before saving. The converted amount must be within the expense limit.
+O2 layout (Save vs Try again): {"save":{"top":675,"bottom":719,"bg":"rgb(67, 85, 219)","color":"rgb(255, 255, 255)","height":44,"width":284},"tryAgain":{"top":735,"bottom":783,"bg":"rgb(99, 91, 255)","color":"rgb(255, 255, 255)","height":48,"width":284},"gapPx":16}
+O2 after Try again (still offline): form values {"title":"","amount":""} new dialogs 0 queue [{"id":"c00a9116-6788-4ffa-8602-7b9b9281e5ac","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Lunch","amount":1000,"revision":"9dbd8bd4-a187-48d9-9cef-811e66031401"},{"id":"ed0d4849-4a68-4127-8a97-1de8590d523c","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Sled hire","amount":1250,"photo":2151,"revision":"bf88d8cc-a572-46db-a553-9fb8bc49d9dd"}]
+second offline restart: status 2 expenses waiting to sync for Alice. queue [{"id":"c00a9116-6788-4ffa-8602-7b9b9281e5ac","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Lunch","amount":1000,"revision":"9dbd8bd4-a187-48d9-9cef-811e66031401"},{"id":"ed0d4849-4a68-4127-8a97-1de8590d523c","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Sled hire","amount":1250,"photo":2151,"revision":"bf88d8cc-a572-46db-a553-9fb8bc49d9dd"}]
+archive holiday via API -> 200
+req POST /api/offline-expenses
+res 409 POST /api/offline-expenses
+req POST /api/receipt?tripId=a9019c00-c914-48e9-a607-079432aead42
+res 200 POST /api/receipt
+req POST /api/offline-expenses
+res 409 POST /api/offline-expenses
+after reconnect (archived): offline-capture panel Offline expense capture | Keep holiday names and travellers on this device. New expenses and receipt photos wait here until you open TripTab while connected. | Disable on this deviceOpen capture form | 2 pending expenses for this account. | Sync pending expenses | Review pending entries | This holiday is unavailable or archived. Restore it before syncing.
+queue [{"id":"c00a9116-6788-4ffa-8602-7b9b9281e5ac","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Lunch","amount":1000,"revision":"9dbd8bd4-a187-48d9-9cef-811e66031401"},{"id":"ed0d4849-4a68-4127-8a97-1de8590d523c","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Sled hire","amount":1250,"photo":2151,"receiptId":"a50655bd-8712-49e1-8d72-95d6ee5fe161","revision":"99ef44ff-1828-4ca6-aac4-f386b5a3b322"}]
+restore holiday via API -> 200
+req POST /api/offline-expenses
+SIMULATED 503 /api/offline-expenses
+res 503 POST /api/offline-expenses
+panel after failed sync: Offline expense capture | Keep holiday names and travellers on this device. New expenses and receipt photos wait here until you open TripTab while connected. | Disable on this deviceOpen capture form | 2 pending expenses for this account. | Sync pending expenses | Review pending entries | Simulated outage
+queue (photo bytes + receiptId after upload) [{"id":"c00a9116-6788-4ffa-8602-7b9b9281e5ac","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Lunch","amount":1000,"revision":"9dbd8bd4-a187-48d9-9cef-811e66031401"},{"id":"ed0d4849-4a68-4127-8a97-1de8590d523c","accountId":"local_b2a0bdd1-2da7-4d80-8300-f35f202657ea","tripId":"a9019c00-c914-48e9-a607-079432aead42","title":"Sled hire","amount":1250,"photo":2151,"receiptId":"a50655bd-8712-49e1-8d72-95d6ee5fe161","revision":"99ef44ff-1828-4ca6-aac4-f386b5a3b322"}]
+O1 pending rows + button geometry: [{"text":"Lunch · 2026-12-13 · 10.00 EUREdit pendingReview holidayDiscard","buttons":[{"text":"Edit pending","left":37,"right":122,"top":441,"height":44,"color":"rgb(67, 85, 219)","border":"none"},{"text":"Review holiday","left":122,"right":223,"top":441,"height":44,"color":"rgb(67, 85, 219)","border":"none"},{"text":"Discard","left":223,"right":275,"top":441,"height":44,"color":"rgb(67, 85, 219)","border":"none"}],"gaps":[0,0]},{"text":"Sled hire · 2026-12-13 · 12.50 GBPEdit pendingReview holidayDiscard","buttons":[{"text":"Edit pending","left":37,"right":122,"top":509,"height":44,"color":"rgb(67, 85, 219)","border":"none"},{"text":"Review holiday","left":122,"right":223,"top":509,"height":44,"color":"rgb(67, 85, 219)","border":"none"},{"text":"Discard","left":223,"right":275,"top":509,"height":44,"color":"rgb(67, 85, 219)","border":"none"}],"gaps":[0,0]}]
+O2 Escape on dirty pending editor: dialog still open = false confirm prompts = 0 confirmation dialog visible = false
+O2 reopened name = Sled hire
+O1 after one tap on Discard: native dialogs 0 app confirmation visible 0 undo control 0
+O1 queue before ["Lunch","Sled hire"] after ["Lunch"]
+req POST /api/offline-expenses
+SIMULATED 503 /api/offline-expenses
+res 503 POST /api/offline-expenses
+O1 after reload: queue ["Lunch"] server titles ["Breakfast"]
+history lists a discarded pending entry? false
+req POST /api/offline-expenses
+res 200 POST /api/offline-expenses
+real sync of remaining entry: queue [] server titles [["Lunch",1000,"EUR",0.845],["Breakfast",400,"GBP",null]]
+non-GET API requests seen ["POST /api/offline-expenses","POST /api/receipt","POST /api/offline-expenses","POST /api/offline-expenses","POST /api/offline-expenses","POST /api/offline-expenses"]
+done

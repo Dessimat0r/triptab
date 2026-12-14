@@ -1,0 +1,14 @@
+# discounts-all — 2026-12-13T07:40:46.547Z — provider output is SIMULATED (no AI key)
+seeded D3 edit shares [600,1000,0,0] rule receipt-offers
+seeded D2 percent shares [600,1000,0,0] rule receipt-offers
+seeded D1 custom shares [1000,800,600,50] rule native-minor-units
+seeded D4 grouped shares [550,850,1000,0] rule receipt-offers
+D3 checklist before save (no checklist)
+D3 discount row Discounts and charges / Named coupon / Whole receipt / −£4.00 / Alice −£4.00 / Add discount / Add charge
+D3 share summary text 2 / Split / Split options / Split equally between / A / Alice / B / Bob / C / Cara / D / Dan / Items split equally automatically. Open an item only to change its share. / Split all equally / Shares appear once every line has a price and people. / Ada meal / £1.00 / Close item 1 / Item name / Discuss Ada meal / People for item 1 / A / Alice / B / Bob / C / Cara / D / Dan / Split equally / Change / 
+D3 ledger POST statuses [400]
+D3 error elements after save [{"text":"A discount exceeds someone’s share. Choose a different split.","top":736,"bottom":809,"footerTop":724,"coveredByFooter":true,"offscreen":false}]
+D3 stored item 1 1000
+D2 split text 2 / Split / Split options / Split all equally / Alice £6.00 · Bob £10.00 / These shares apply to the whole receipt, including tax, tip, discounts and any bank charge. / Whole bill shared by / A / Alice / B / Bob / C / Cara / D / Dan / Split equally / Change / Ada meal / £10.00 / Edit item 1 / Ben meal / £10.00 / Edit item 2 / Add item / Tip, tax or discount / Discounts and charges / Named coupon / Whole receipt / −£4.00 / Alice −£4.00 / Add discount / Add charge
+D2 discount rows Discounts and charges / Named coupon / Whole receipt / −£4.00 / Alice −£4.00 / Add discount / Add charge
+D2 ledger shares [600,1000,0,0]

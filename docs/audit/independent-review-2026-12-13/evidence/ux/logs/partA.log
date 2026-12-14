@@ -1,0 +1,54 @@
+
+===== U3 =====
+U3 Travellers 320x568 {"H":11671,"vh":568,"headings":["Offline expense capture@110","Your travellers@858","Who shares what@1824","Invite a traveller@5524","Active invitations@6114","How to pay each traveller@6463","Holiday details@7907","Traveller display names@8846","Your receipt language preference@10159","Manage this holiday@10540","Download your data@10856","The group balance@0","Snap it. Check it. Split it.@0"],"firstViewport":["Offline expense capture","Enable on this device","Kyoto, Osaka & Lake Como ","The group balance","View settlements","Snap it. Check it. Split ","Upload receipt","How it works"]}
+U3 Travellers 390x844 {"H":9807,"vh":844,"headings":["Offline expense capture@110","Your travellers@733","Who shares what@1625","Invite a traveller@4370","Active invitations@4919","How to pay each traveller@5215","Holiday details@6225","Traveller display names@7122","Your receipt language preference@8415","Manage this holiday@8772","Download your data@9067","The group balance@0","Snap it. Check it. Split it.@0"],"firstViewport":["Offline expense capture","Enable on this device","Kyoto, Osaka & Lake Como ","Add expense","Scan receipt","Your travellers","The group balance","View settlements","Snap it. Check it. Split ","Upload receipt","How it works"]}
+
+===== U5 =====
+U5 (SIMULATED first-ledger 503) main text: HOLIDAY LEDGER | Every trip starts together. | Create a holiday, add your people, and keep the tabs fair. | Service unavailableRetry updates | A fair share of the good times. | From the first taxi to the last dinner, track what everyone paid and who shared each item. | Create your first holidaySplit a bill | Itemised receipts | Split by person | Simple settlements | TripTab | Good trips. Fair tabs.
+U5 shows create-first-holiday: true shows error: true
+U5 after 7 s (auto-retry?): HOLIDAY LEDGER | Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026 | 8 travellers · Settle in GBP · 10 Oct | Refreshed 13:29 | Add expense | Scan receipt | Service unavailableRetry updates | Total trip spend | £24,597.58 | 47 expenses recorded | Still to settle | £7,917.48 | 7 suggested payments | E
+
+===== U6 =====
+U6 after one browser Back with dirty editor open: {"path":"/balances","current":"","dialogOpen":true,"title":"Coach to Hakone"}
+U6 after Escape: {"dialogs":["Add an expense | 1 | Purchase | Have the receipt? | Add notes first | Scan receipt | Choose image |  | Photos are resized and camera metadata is removed before uploading. |  | Amou","Discard unsaved changes? |  | This expense hasn’t been saved. Closing now loses what you entered. |  | Keep editing | Discard changes"]}
+
+===== U8 =====
+U8 create bill via API: 200
+U8 bill nav at 390: ["Bill: x=10-82","History: x=84-157"] nav width 390 grid 72.3906px 72.4062px 72.3906px 72.3906px 72.3906px
+
+===== U9 =====
+U9 unnamed holiday: {"alerts":["trips → 1 → name: String must contain at least 1 character(s)Retry updates","trips → 1 → name: String must contain at least 1 character(s)"],"nameInvalid":null,"describedBy":null,"focus":"BODY"} ledger POSTs: 1
+
+===== U11 =====
+U11 invite create: 200 url ok
+U11 signed-out invite landing: {"name":true,"buttons":["Create an account or sign in","Create account","Forgot password?","Sign in","Open my existing ChatGPT account"]}
+U11 after pressing "Create an account or sign in": {"displayNameVisible":false,"heading":["Your holiday invitation","Sign in to TripTab"],"buttons":["Create an account or sign in","Sign in","Forgot password?","Create an account","Open my existing ChatGPT account"]}
+
+===== A2 =====
+A2 aria-controls in open expense editor: [{"name":"Open holidays","controls":"holiday-sidebar","exists":true},{"name":"","controls":"_r_5_-fields","exists":false},{"name":"","controls":"_r_6_-list","exists":true},{"name":"","controls":"_r_6_-list","exists":true},{"name":"","controls":"_r_6_-list","exists":true},{"name":"Receipt history","controls":"receipt-history-view","exists":false}]
+A1/A2 axe expense editor (existing expense): [{"id":"aria-valid-attr-value","impact":"critical","n":1,"sample":[{"t":"button[aria-label=\"Receipt history\"]","msg":"Invalid ARIA attribute value: aria-controls=\"receipt-history-view\""}]}]
+
+===== A1 =====
+A1/A2 axe Balances 390: no violations
+A1/A2 axe Travellers 390: no violations
+A1/A2 axe Profile dialog 390: [{"id":"color-contrast","impact":"serious","n":1,"sample":[{"t":".profile-email > span > small","msg":"Element has insufficient color contrast of 4.42 (foreground color: #68718a, background color: #f2f4fb, font size: 9.6pt (12.8px), font weigh"}]}]
+A1/A2 axe Expenses 390 DARK: no violations
+
+===== A4 =====
+A4 Tab stops at 1440: ["A:TripTab\n.","BUTTON:Kyoto, Osaka & Lake Como — A","BUTTON:Actions for Kyoto, Osaka & L","BUTTON:Hokkaido powder week\n6 trave","BUTTON:Actions for Hokkaido powder ","BUTTON:Weekend in Porto\n3 traveller","BUTTON:Actions for Weekend in Porto","BUTTON:Stress case: near-cap amount","BUTTON:Actions for Stress case: nea","BUTTON:Sushi dinner bill\nYou’re owe","BUTTON:Actions for Sushi dinner bil","BUTTON:New holiday","BUTTON:Split a bill","BUTTON:Activity and people"] skip link present: false
+
+===== A5 =====
+A5 blank holiday name in Travellers: {"inputTop":-176,"inViewport":false,"ariaInvalid":null,"describedBy":null,"errors":["Enter a holiday name between 1 and 100 characters.@400"],"focus":"BUTTON:Save holiday details"}
+
+===== A6 =====
+A6 (SIMULATED account-activity 503) retry buttons: 1 ["Retry account activity"]
+A6 focus samples (transitions) over 12 s without key presses: ["Retry account activi","BODY"]
+A6 after Shift+Tab: Sign out
+
+===== U7 =====
+U7 set fr 200
+U7 fr settlement list amounts: ["2 153,76 £GB","2 057,26 £GB","1 860,87 £GB"]
+U7 fr payment editor: ARGENT DÉJÀ TRANSFÉRÉ | Enregistrer un paiement | Payé par | Choisir un voyageur | Alexandra Montgomery-Fitzwilliam | Bartholomew Okonkwo-Lindqvist | Chiara Esposito-Vandenberghe | Dmitri Alexandrovich Volkonsky-Romanov | Eleanor Featherstonehaugh-Cholmondeley | François-Xavier de la Rochefoucauld | Guðrún Sigurðardóttir | Hiroshi Takahashi-Nakamura | Payé à | Choisir un voyageur | Alexandra Montgomery-Fitzwilliam | Bartholomew Okonkwo-Lindqvist | Chiara Esposito-Vandenberghe | Dmitri Alexandrovich Volkonsky-Romanov | Eleanor Featherstonehaugh-Cholmondeley | François-Xavier de la Rochefoucauld | Guðrún Sigurðardóttir | Hiroshi Takahashi-Nakamura | Montant (GBP) | Date | Heure (facultative) |
+U7 fr payment review: ARGENT DÉJÀ TRANSFÉRÉ | Vérifier le paiement | Guðrún Sigurðardóttir a payé Alexandra Montgomery-Fitzwilliam | £2,153.76 | Date | 2026-12-13 à 13:30 | Fuseau horaire | Europe/London | Avant ce paiement : Guðrún Sigurðardóttir doit £2,153.76; Alexandra Montgomery-Fitzwilliam doit recevoir £6,079.78. | La confirmation enregistre le transfert dans TripTab. Elle n’envoie pas d’argent. | Modifier les détails | Confirmer le paiement
+U7 fr expense editor English-looking lines: ["Choose the currency","Split equally between","Chicken ruby (x2) and lamb raan","Paneer tikka and okra fries","Bottomless chai and lassi","Discounts and charges","Ajouter charge","Tax, tip and discount are shared in proportion to each person’s items. Ajouter tax only if it isn’t already in the item prices.","Save expense"]
+U7 restore en 200

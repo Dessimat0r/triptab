@@ -1,0 +1,7 @@
+GET /api/ledger with client-supplied oai-* headers, no cookie -> 200 {"data":{"trips":[]},"revision":25,"revisions":{}}
+GET /api/auth with client-supplied oai-* headers -> 200 {"authenticated":true,"profile":{"id":"synthetic-oai-1797168680441","email":"oai1797168680441@example.test","displayName":"Header Person","createdAt":"2026-12-1
+POST /mcp tools/list with client-supplied oai-* headers -> 200 {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_trip_ledger","description":"A bill is a one-off split with no da
+POST /mcp tools/list with NO identity -> 200 {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_trip_ledger","description":"A bill is a one-off split with no da
+user-worker memory before large body: 113/113 MB (RSS/HWM)
+POST /mcp 60 MiB unauthenticated body -> 413 {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request is too large."}} after 315 ms
+user-worker memory after large body: 192/254 MB (RSS/HWM)

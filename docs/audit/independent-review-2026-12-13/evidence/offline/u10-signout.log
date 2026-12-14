@@ -1,0 +1,12 @@
+# u10-signout — 2026-12-13T13:33:21.401Z — base http://127.0.0.1:8790
+after tab1 save: server title First tab
+tab2 before saving: dialog text Edit expense 1 Purchase Have the receipt? Add notes first Scan receipt Choose image Photos are resized and camera metadata is removed before uploading. Amount Currency Choose the currency GBP · British pound EUR · Euro CHF · Swiss franc CZK · Czech koruna DKK · Danish krone HUF · Hungarian forint ISK · Icelandic króna NOK · Norwegian krone PLN · Polish złoty RON · Romanian leu SEK · Swedish krona TRY · Turkish lira ALL · Albanian lek BAM · Bosnia and Herzegovina convertible mark MKD · Macedonian denar MDL · Moldovan leu RSD · Serbian dinar UAH · Ukrainian hryvnia GEL · Georgian lari AMD · Armenian dram AZN · Azerbaijani manat BGN · Bulgarian lev (legacy receipts) USD · US dollar AUD · Australian dollar CAD · Canadian dollar NZD · New Zealand dollar JPY · Japanese yen CNY · Chinese yuan HKD · Hong Kong dollar SGD · Singapore dollar KRW · South Korean won TWD · New Taiwan dollar THB · Thai
+tab2 buttons ["Keep their version"]
+tab2 count of "their version" choices 1
+tab2 after first choice: remaining choices 0 name field First tab
+tab2 Escape after accepting their version: discard prompt = Discard unsaved changes? This expense hasn’t been saved. Closing now loses what you entered. Keep editing Discard changes
+server after U10 ["First tab"] tab2 native dialogs []
+tab1 dialog beforeunload ""
+before sign-out: keys [["triptab:unsaved-entry:v1:local_<uuid>:<uuid>","Private taxi"]]
+after explicit sign-out: url http://127.0.0.1:8790/ keys [["triptab:expense-edit-logout:v1:local_<uuid>","1a9c8f8b-e785-4bda-8136-15913c240519"],["triptab:unsaved-entry:v1:local_<uuid>:<uuid>","Private taxi"]]
+done

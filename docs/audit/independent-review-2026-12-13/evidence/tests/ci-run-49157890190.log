@@ -1,0 +1,32 @@
+CI run 49157890190 (GitHub Actions workflow "CI", event pull_request, PR #102)
+Read through the GitHub REST API on 13 December 2026. Extracted lines only; the full job logs are not copied.
+
+Head of PR #102:  a4827b886d649f6ba0f8b1203bd6a7f7c861df8a
+Checked out:      f50d4b6 "Merge a4827b886d649f6ba0f8b1203bd6a7f7c861df8a into 0db766c974211c3edc4d5c40cf28ffa14f2f95d2"
+                  (refs/pull/102/merge; main is still the audited commit 0db766c)
+Application code: the audited commit's. The PR adds this review's documents and two configuration
+                  exclusions for its folder (tsconfig.json, eslint.config.mjs).
+
+Job                  Job id         Conclusion  Counts from the job log
+regression           151219598966   success     tests 1729, pass 1729, fail 0, skipped 0
+quality              151219598901   success     tsc --noEmit and eslint
+browser (chromium)   151219599873   success     Running 320 tests using 2 workers; 320 passed (2.9m)
+browser (webkit)     151219598799   success     Running 320 tests using 2 workers; 320 passed (4.6m)
+verify               151221697684   success     requires regression, quality and browser
+
+Both browser jobs ran with TRIPTAB_PREVIOUS_URL=http://127.0.0.1:8898, serving a previous client
+built from 01be219, so the previous-bundle cases ran instead of being skipped.
+
+What this run is:
+  * Playwright 1.62.1 in its Linux container. The "webkit" project is desktop WebKit
+    (browserName: 'webkit', no device profile); there is no mobile emulation project.
+  * Not physical-device evidence. It establishes nothing about iPhone Safari or the installed app.
+  * The workflow does not enforce a required case count; a reduced suite would still pass.
+  * Astra reported 319 of 320 desktop WebKit tests, with one Shift+Tab focus failure at
+    390 x 580 and a 24 px root. That failure did not recur in this run on the same application
+    code. This review did not investigate why.
+
+This review's own local runs, for comparison (evidence/tests/):
+  * Chromium: 317 passed, 3 skipped, because TRIPTAB_PREVIOUS_URL was not set.
+  * Node: 1,729 of 1,729.
+  * WebKit: not run locally by this review.

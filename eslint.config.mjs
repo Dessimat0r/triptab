@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Audit evidence: one-off diagnostic scripts, kept exactly as they were
+    // run so that the committed logs and checksums still describe them.
+    "docs/audit/independent-review-2026-12-13/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

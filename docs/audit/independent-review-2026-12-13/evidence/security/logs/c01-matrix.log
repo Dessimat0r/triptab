@@ -1,0 +1,64 @@
+paypal   "alice123"                                     -> "alice123"     server=true  ok                                 https://paypal.me/alice123/42.10GBP
+paypal   "@alice123"                                    -> "alice123"     server=true  ok                                 https://paypal.me/alice123/42.10GBP
+paypal   "https://paypal.me/alice123"                   -> "alice123"     server=true  ok                                 https://paypal.me/alice123/42.10GBP
+paypal   "https://www.paypal.me/alice123/10"            -> "alice123"     server=true  ok                                 https://paypal.me/alice123/42.10GBP
+paypal   "paypal.me/alice123"                           -> "alice123"     server=true  ok                                 https://paypal.me/alice123/42.10GBP
+paypal   "https://monzo.me/alice123"                    -> null           server=null  rejected                           
+paypal   "https://monzo.me/alice123/42.10?d=x"          -> null           server=null  rejected                           
+paypal   "https://revolut.me/alice123"                  -> null           server=null  rejected                           
+paypal   "https://revolut.me/@alice123"                 -> null           server=null  rejected                           
+paypal   "https://wise.com/pay/me/alice123"             -> null           server=null  rejected                           
+paypal   "https://www.paypal.com/paypalme/alice123"     -> null           server=null  rejected                           
+paypal   "https://evil.example/alice123"                -> null           server=null  rejected                           
+paypal   "https://monzo.me.evil.example/alice123"       -> null           server=null  rejected                           
+paypal   "monzo.me"                                     -> null           server=null  rejected                           
+paypal   "https://pay.example/alice?x=1"                -> null           server=null  rejected                           
+paypal   "alice.smith"                                  -> null           server=null  rejected                           
+monzo    "alice123"                                     -> "alice123"     server=true  ok                                 https://monzo.me/alice123/42.10?d=Lisbon
+monzo    "@alice123"                                    -> "alice123"     server=true  ok                                 https://monzo.me/alice123/42.10?d=Lisbon
+monzo    "https://paypal.me/alice123"                   -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/paypal.me/42.10?d=Lisbon
+monzo    "https://www.paypal.me/alice123/10"            -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/paypal.me/42.10?d=Lisbon
+monzo    "paypal.me/alice123"                           -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/paypal.me/42.10?d=Lisbon
+monzo    "https://monzo.me/alice123"                    -> "alice123"     server=true  ok                                 https://monzo.me/alice123/42.10?d=Lisbon
+monzo    "https://monzo.me/alice123/42.10?d=x"          -> "alice123"     server=true  ok                                 https://monzo.me/alice123/42.10?d=Lisbon
+monzo    "https://revolut.me/alice123"                  -> "revolut.me"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/revolut.me/42.10?d=Lisbon
+monzo    "https://revolut.me/@alice123"                 -> "revolut.me"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/revolut.me/42.10?d=Lisbon
+monzo    "https://wise.com/pay/me/alice123"             -> "wise.com"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/wise.com/42.10?d=Lisbon
+monzo    "https://www.paypal.com/paypalme/alice123"     -> "paypal.com"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/paypal.com/42.10?d=Lisbon
+monzo    "https://evil.example/alice123"                -> "evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/evil.example/42.10?d=Lisbon
+monzo    "https://monzo.me.evil.example/alice123"       -> "monzo.me.evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/monzo.me.evil.example/42.10?d=Lisbon
+monzo    "monzo.me"                                     -> "monzo.me"     server=true  ok (dotted bare handle accepted)   https://monzo.me/monzo.me/42.10?d=Lisbon
+monzo    "https://pay.example/alice?x=1"                -> "pay.example"  server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://monzo.me/pay.example/42.10?d=Lisbon
+monzo    "alice.smith"                                  -> "alice.smith"  server=true  ok (dotted bare handle accepted)   https://monzo.me/alice.smith/42.10?d=Lisbon
+revolut  "alice123"                                     -> "alice123"     server=true  ok                                 https://revolut.me/alice123
+revolut  "@alice123"                                    -> "alice123"     server=true  ok                                 https://revolut.me/alice123
+revolut  "https://paypal.me/alice123"                   -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/paypal.me
+revolut  "https://www.paypal.me/alice123/10"            -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/paypal.me
+revolut  "paypal.me/alice123"                           -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/paypal.me
+revolut  "https://monzo.me/alice123"                    -> "monzo.me"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/monzo.me
+revolut  "https://monzo.me/alice123/42.10?d=x"          -> "monzo.me"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/monzo.me
+revolut  "https://revolut.me/alice123"                  -> "alice123"     server=true  ok                                 https://revolut.me/alice123
+revolut  "https://revolut.me/@alice123"                 -> "alice123"     server=true  ok                                 https://revolut.me/alice123
+revolut  "https://wise.com/pay/me/alice123"             -> "wise.com"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/wise.com
+revolut  "https://www.paypal.com/paypalme/alice123"     -> "paypal.com"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/paypal.com
+revolut  "https://evil.example/alice123"                -> "evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/evil.example
+revolut  "https://monzo.me.evil.example/alice123"       -> "monzo.me.evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/monzo.me.evil.example
+revolut  "monzo.me"                                     -> "monzo.me"     server=true  ok (dotted bare handle accepted)   https://revolut.me/monzo.me
+revolut  "https://pay.example/alice?x=1"                -> "pay.example"  server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://revolut.me/pay.example
+revolut  "alice.smith"                                  -> "alice.smith"  server=true  ok (dotted bare handle accepted)   https://revolut.me/alice.smith
+wise     "alice123"                                     -> "alice123"     server=true  ok                                 https://wise.com/pay/me/alice123
+wise     "@alice123"                                    -> "alice123"     server=true  ok                                 https://wise.com/pay/me/alice123
+wise     "https://paypal.me/alice123"                   -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/paypal.me
+wise     "https://www.paypal.me/alice123/10"            -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/paypal.me
+wise     "paypal.me/alice123"                           -> "paypal.me"    server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/paypal.me
+wise     "https://monzo.me/alice123"                    -> "monzo.me"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/monzo.me
+wise     "https://monzo.me/alice123/42.10?d=x"          -> "monzo.me"     server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/monzo.me
+wise     "https://revolut.me/alice123"                  -> "revolut.me"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/revolut.me
+wise     "https://revolut.me/@alice123"                 -> "revolut.me"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/revolut.me
+wise     "https://wise.com/pay/me/alice123"             -> "alice123"     server=true  ok                                 https://wise.com/pay/me/alice123
+wise     "https://www.paypal.com/paypalme/alice123"     -> "paypal.com"   server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/paypal.com
+wise     "https://evil.example/alice123"                -> "evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/evil.example
+wise     "https://monzo.me.evil.example/alice123"       -> "monzo.me.evil.example" server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/monzo.me.evil.example
+wise     "monzo.me"                                     -> "monzo.me"     server=true  ok (dotted bare handle accepted)   https://wise.com/pay/me/monzo.me
+wise     "https://pay.example/alice?x=1"                -> "pay.example"  server=true  FOREIGN URL -> HOSTNAME AS HANDLE  https://wise.com/pay/me/pay.example
+wise     "alice.smith"                                  -> "alice.smith"  server=true  ok (dotted bare handle accepted)   https://wise.com/pay/me/alice.smith

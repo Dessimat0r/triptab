@@ -1,0 +1,1783 @@
+[
+  {
+    "variant": "base",
+    "viewport": "320x568",
+    "section": "expenses",
+    "scrollHeight": 7720,
+    "sectionTop": 617,
+    "headingTop": 627,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "320x568",
+    "section": "balances",
+    "scrollHeight": 5635,
+    "sectionTop": 617,
+    "headingTop": 627,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "320x568",
+    "section": "receipts",
+    "scrollHeight": 1494,
+    "sectionTop": 617,
+    "headingTop": 619,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "320x568",
+    "section": "settings",
+    "scrollHeight": 11480,
+    "sectionTop": 848,
+    "headingTop": 858,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "320x568",
+    "section": "history",
+    "scrollHeight": 4657,
+    "sectionTop": 617,
+    "headingTop": 675,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 492,
+      "h": 76,
+      "w": 320
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 492,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 448,
+      "vh": 568,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "360x740",
+    "section": "expenses",
+    "scrollHeight": 6093,
+    "sectionTop": 531,
+    "headingTop": 541,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 664,
+      "h": 76,
+      "w": 360
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 664,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 620,
+      "vh": 740,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "360x740",
+    "section": "balances",
+    "scrollHeight": 4984,
+    "sectionTop": 531,
+    "headingTop": 542,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "fixed",
+      "top": 664,
+      "h": 76,
+      "w": 360
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 664,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 620,
+      "vh": 740,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "360x740",
+    "section": "receipts",
+    "scrollHeight": 1365,
+    "sectionTop": 531,
+    "headingTop": 533,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "fixed",
+      "top": 664,
+      "h": 76,
+      "w": 360
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 664,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 620,
+      "vh": 740,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "360x740",
+    "section": "settings",
+    "scrollHeight": 9938,
+    "sectionTop": 741,
+    "headingTop": 751,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "fixed",
+      "top": 664,
+      "h": 76,
+      "w": 360
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 664,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 620,
+      "vh": 740,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "360x740",
+    "section": "history",
+    "scrollHeight": 4457,
+    "sectionTop": 531,
+    "headingTop": 565,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 664,
+      "h": 76,
+      "w": 360
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 664,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 620,
+      "vh": 740,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "390x844",
+    "section": "expenses",
+    "scrollHeight": 5398,
+    "sectionTop": 513,
+    "headingTop": 523,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "390x844",
+    "section": "balances",
+    "scrollHeight": 4731,
+    "sectionTop": 513,
+    "headingTop": 524,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "390x844",
+    "section": "receipts",
+    "scrollHeight": 1321,
+    "sectionTop": 513,
+    "headingTop": 515,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "390x844",
+    "section": "settings",
+    "scrollHeight": 9669,
+    "sectionTop": 723,
+    "headingTop": 733,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "390x844",
+    "section": "history",
+    "scrollHeight": 4395,
+    "sectionTop": 513,
+    "headingTop": 547,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 768,
+      "h": 76,
+      "w": 390
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 768,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 724,
+      "vh": 844,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "430x932",
+    "section": "expenses",
+    "scrollHeight": 4525,
+    "sectionTop": 479,
+    "headingTop": 489,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "fixed",
+      "top": 856,
+      "h": 76,
+      "w": 430
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 856,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      },
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 812,
+      "vh": 932,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "430x932",
+    "section": "balances",
+    "scrollHeight": 4448,
+    "sectionTop": 479,
+    "headingTop": 489,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "fixed",
+      "top": 856,
+      "h": 76,
+      "w": 430
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 856,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 812,
+      "vh": 932,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "430x932",
+    "section": "receipts",
+    "scrollHeight": 1223,
+    "sectionTop": 479,
+    "headingTop": 481,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "fixed",
+      "top": 856,
+      "h": 76,
+      "w": 430
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 856,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 812,
+      "vh": 932,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "430x932",
+    "section": "settings",
+    "scrollHeight": 9449,
+    "sectionTop": 689,
+    "headingTop": 699,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "fixed",
+      "top": 856,
+      "h": 76,
+      "w": 430
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 856,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 812,
+      "vh": 932,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "430x932",
+    "section": "history",
+    "scrollHeight": 4249,
+    "sectionTop": 479,
+    "headingTop": 513,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "fixed",
+      "top": 856,
+      "h": 76,
+      "w": 430
+    },
+    "fixed": [
+      {
+        "cls": "topbar",
+        "top": 0,
+        "h": 65
+      },
+      {
+        "cls": "tabs",
+        "top": 856,
+        "h": 76
+      }
+    ],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "B",
+        "cls": "",
+        "text": "Kyoto, Osaka & Lake Como — Autumn Grand Tour 2026",
+        "sw": 318,
+        "cw": 130,
+        "sh": 18,
+        "ch": 18
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 812,
+      "vh": 932,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "844x390",
+    "section": "expenses",
+    "scrollHeight": 4802,
+    "sectionTop": 529,
+    "headingTop": 537,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "844x390",
+    "section": "balances",
+    "scrollHeight": 3305,
+    "sectionTop": 529,
+    "headingTop": 538,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "844x390",
+    "section": "receipts",
+    "scrollHeight": 2035,
+    "sectionTop": 529,
+    "headingTop": 530,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "844x390",
+    "section": "settings",
+    "scrollHeight": 7943,
+    "sectionTop": 718,
+    "headingTop": 727,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "static",
+      "top": 647,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "844x390",
+    "section": "history",
+    "scrollHeight": 3939,
+    "sectionTop": 529,
+    "headingTop": 561,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "static",
+      "top": 458,
+      "h": 45,
+      "w": 796
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": true,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 340,
+      "vh": 390,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "768x1024",
+    "section": "expenses",
+    "scrollHeight": 3742,
+    "sectionTop": 547,
+    "headingTop": 555,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "static",
+      "top": 476,
+      "h": 45,
+      "w": 720
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 974,
+      "vh": 1024,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "768x1024",
+    "section": "balances",
+    "scrollHeight": 3598,
+    "sectionTop": 547,
+    "headingTop": 556,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "static",
+      "top": 476,
+      "h": 45,
+      "w": 720
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 974,
+      "vh": 1024,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "768x1024",
+    "section": "receipts",
+    "scrollHeight": 1097,
+    "sectionTop": 547,
+    "headingTop": 548,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "static",
+      "top": 476,
+      "h": 45,
+      "w": 720
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 974,
+      "vh": 1024,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "768x1024",
+    "section": "settings",
+    "scrollHeight": 7674,
+    "sectionTop": 736,
+    "headingTop": 745,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "static",
+      "top": 665,
+      "h": 45,
+      "w": 720
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 974,
+      "vh": 1024,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "768x1024",
+    "section": "history",
+    "scrollHeight": 3822,
+    "sectionTop": 547,
+    "headingTop": 579,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "static",
+      "top": 476,
+      "h": 45,
+      "w": 720
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 974,
+      "vh": 1024,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1280x800",
+    "section": "expenses",
+    "scrollHeight": 3860,
+    "sectionTop": 573,
+    "headingTop": 582,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "static",
+      "top": 502,
+      "h": 45,
+      "w": 952
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 760,
+      "vh": 800,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1280x800",
+    "section": "balances",
+    "scrollHeight": 3029,
+    "sectionTop": 573,
+    "headingTop": 582,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "static",
+      "top": 502,
+      "h": 45,
+      "w": 952
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 760,
+      "vh": 800,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1280x800",
+    "section": "receipts",
+    "scrollHeight": 1950,
+    "sectionTop": 573,
+    "headingTop": 574,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "static",
+      "top": 502,
+      "h": 45,
+      "w": 952
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 760,
+      "vh": 800,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1280x800",
+    "section": "settings",
+    "scrollHeight": 7742,
+    "sectionTop": 741,
+    "headingTop": 750,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "static",
+      "top": 670,
+      "h": 45,
+      "w": 952
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 760,
+      "vh": 800,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1280x800",
+    "section": "history",
+    "scrollHeight": 3928,
+    "sectionTop": 573,
+    "headingTop": 606,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "static",
+      "top": 502,
+      "h": 45,
+      "w": 952
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 760,
+      "vh": 800,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1440x900",
+    "section": "expenses",
+    "scrollHeight": 3654,
+    "sectionTop": 577,
+    "headingTop": 585,
+    "headingText": "Your expenses",
+    "nav": {
+      "pos": "static",
+      "top": 506,
+      "h": 45,
+      "w": 1112
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [
+      {
+        "tag": "SPAN",
+        "cls": "sr-only",
+        "text": "Search expenses",
+        "sw": 116,
+        "cw": 1,
+        "sh": 21,
+        "ch": 1
+      }
+    ],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 860,
+      "vh": 900,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1440x900",
+    "section": "balances",
+    "scrollHeight": 2968,
+    "sectionTop": 577,
+    "headingTop": 586,
+    "headingText": "Spending",
+    "nav": {
+      "pos": "static",
+      "top": 506,
+      "h": 45,
+      "w": 1112
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 860,
+      "vh": 900,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1440x900",
+    "section": "receipts",
+    "scrollHeight": 1953,
+    "sectionTop": 577,
+    "headingTop": 578,
+    "headingText": "Receipt inbox",
+    "nav": {
+      "pos": "static",
+      "top": 506,
+      "h": 45,
+      "w": 1112
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 860,
+      "vh": 900,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1440x900",
+    "section": "settings",
+    "scrollHeight": 7650,
+    "sectionTop": 745,
+    "headingTop": 754,
+    "headingText": "Your travellers",
+    "nav": {
+      "pos": "static",
+      "top": 674,
+      "h": 45,
+      "w": 1112
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "name": "on",
+        "w": 18,
+        "h": 18,
+        "cls": ""
+      }
+    ],
+    "smallTargetCount": 1,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 860,
+      "vh": 900,
+      "visible": true
+    }
+  },
+  {
+    "variant": "base",
+    "viewport": "1440x900",
+    "section": "history",
+    "scrollHeight": 3776,
+    "sectionTop": 577,
+    "headingTop": 609,
+    "headingText": "Activity",
+    "nav": {
+      "pos": "static",
+      "top": 506,
+      "h": 45,
+      "w": 1112
+    },
+    "fixed": [],
+    "sectionStartsBelowFold": false,
+    "overflowPx": 0,
+    "overflowEls": [],
+    "navOverlap": [],
+    "amountWraps": [],
+    "smallTargets": [],
+    "smallTargetCount": 0,
+    "clipped": [],
+    "endReach": {
+      "last": "Shared holiday ledger, saved s",
+      "bottom": 860,
+      "vh": 900,
+      "visible": true
+    }
+  }
+]

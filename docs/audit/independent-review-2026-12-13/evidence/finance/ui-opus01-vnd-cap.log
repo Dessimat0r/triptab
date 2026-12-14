@@ -1,0 +1,9 @@
+seed VND trip 200
+amount inputs found: 1 | attributes: {"placeholder":"0.00","inputmode":"decimal","max":null,"maxLength":-1}
+amount field value after typing 1500000: 150000 | validationMessage: "Use digits with one decimal point or comma, such as 12.50 or 12,50."
+editor still open after Save: false
+ledger POSTs: ["200 {\"data\":{\"trips\":[{\"id\":\"cfa13069-862a-4f93-8c0b-e9b0fa2aec58\",\"ownerId\":\"local_496541a7-6841-4ba5-85de-f3cc717bc928\",\"name\":\"Hanoi & Ha Long\",\"currency\":\"VND\","]
+save button box: {"x":246.890625,"y":785.40625,"width":127.109375,"height":44} footer top after save: null viewport height: 844
+visible error/alert nodes in the editor: []
+editor mentions the limit: false
+stored expenses after attempt: [{"title":"Group dinner, Old Quarter","currency":"VND","storedHundredths":[15000000],"units":150000}]

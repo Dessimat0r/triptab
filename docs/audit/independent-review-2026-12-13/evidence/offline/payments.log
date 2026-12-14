@@ -1,0 +1,36 @@
+# payments — 2026-12-13T07:42:43.114Z — base http://127.0.0.1:8790
+A reload before review: beforeunload prompts = 0
+A reopened values {"amount":"1.00","note":"Original"} server ["100/Original"]
+req POST /api/ledger
+SIMULATED 500 POST /api/ledger
+res 500 POST /api/ledger
+B after failed confirm: editor visible true error Simulated save failure
+B reload after failure: beforeunload prompts = 0
+B reopened values {"amount":"1.00","note":"Original"} server ["100/Original"]
+C server-side logout of the same session -> 200
+C after background refresh: payment editor visible false auth form visible true
+C auth panel heading Create your TripTab account
+req POST /api/auth
+res 200 POST /api/auth
+C after same-account sign-in: payment editor visible false recovery banners []
+C reopened values {"amount":"1.00","note":"Original"} server ["100/Original"]
+D row actions menu ["Edit","Duplicate","Delete"]
+D confirmation shown for delete? true Delete expense?
+
+Delete “Breakfast” (£12.46)? Recorded payments stay as they are. After this deletion, Alice pays Bob £1.00. You can undo this, and History keeps its details.
+
+Cancel
+Delete expense
+req POST /api/ledger
+res 200 POST /api/ledger
+D banner after delete Deleted “Breakfast” (£12.46). Your balance changes by −£6.23.
+Undo
+req POST /api/ledger
+res 200 POST /api/ledger
+D after Undo: server expenses ["Breakfast"]
+E dblclick on Review payment: payments before 1 after 1 editor still open true
+req POST /api/ledger
+res 200 POST /api/ledger
+F dblclick on Confirm payment: payments before 1 after 2
+G Enter, Enter in amount field: payments before 2 after 2 editor open true
+done

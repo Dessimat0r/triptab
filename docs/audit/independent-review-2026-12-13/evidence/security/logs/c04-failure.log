@@ -1,0 +1,7 @@
+db() with no D1 binding (real code path)                     -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+bucket() with no R2 binding (real code path)                 -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+D1_ERROR: database is locked: SQLITE_BUSY (simulated)        -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+Network connection lost. (simulated)                         -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+D1_ERROR: Exceeded maximum DB size (simulated)               -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+R2 put failed: 503 (simulated)                               -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}
+TypeError programming bug (simulated)                        -> HTTP 400 {"error":"Unable to complete this request. Check your entries and try again."}

@@ -1,0 +1,16 @@
+# double-tap — 2026-12-13T07:44:02.276Z — base http://127.0.0.1:8790
+payment: two taps 60 ms apart on Review: payments 0 -> 0; editor open true; review button y=773 confirm button y=731
+payment: two taps 150 ms apart on Review: payments 0 -> 0; editor open true; review button y=773 confirm button y=731
+payment: two taps 300 ms apart on Review: payments 0 -> 0; editor open true; review button y=773 confirm button y=731
+req POST /api/ledger
+res 200 POST /api/ledger
+expense: two taps 60 ms apart on Save expense: expenses 1 -> 2; duplicate prompt false; editor open false
+req POST /api/ledger
+res 200 POST /api/ledger
+expense: two taps 150 ms apart on Save expense: expenses 2 -> 3; duplicate prompt false; editor open false
+req POST /api/ledger
+res 200 POST /api/ledger
+expense: two taps 300 ms apart on Save expense: expenses 3 -> 4; duplicate prompt false; editor open false
+req POST /api/ledger
+res 200 POST /api/ledger
+expense: Enter, Enter: expenses 4 -> 5; titles Ferry,Taxi 300,Taxi 150,Taxi 60,Breakfast

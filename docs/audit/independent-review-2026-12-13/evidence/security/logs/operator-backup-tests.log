@@ -1,0 +1,34 @@
+✔ final packaging excludes migrations only for an independently verified backup Worker (105.727817ms)
+✔ backup packaging removes stale migration output while normal packaging retains unchanged migrations (24.559668ms)
+✔ operator client verifies encrypted restore, corruption, incomplete exports and existing-file safety (9219.345232ms)
+✔ complete round trip preserves int64, fractional REAL, UTF-8/NUL text, BLOB, rowids, generated columns, sequence, migration ledger, indexes/views/triggers (20.559827ms)
+✔ schema export excludes all row data and retains migration/table definitions and post-row triggers (0.676652ms)
+✔ internally discovered unusual identifiers are quoted, never interpolated as executable SQL (0.76366ms)
+✔ introspection records exact schema/counts and typed migration records without precision loss (1.251775ms)
+✔ ANALYZE optimizer caches are explicitly recorded as rebuildable exclusions, never mistaken for user data (2.3829ms)
+✔ documented D1 _cf_KV and its autoindex are excluded before any forbidden read while user and migration tables remain (3.062367ms)
+✔ virtual tables fail before emitting a misleading SQL archive (2.493512ms)
+✔ unsupported rowid shadowing aborts rather than silently losing hidden rowid identities (0.636607ms)
+✔ real infinity, D1 read failure, and missing maintenance freeze never produce a complete archive (1.263774ms)
+✔ page and byte guard failures leave no COMPLETE footer, and stream errors are propagated (4.36919ms)
+✔ schema response with unsupported/multiple statement SQL is rejected (0.855562ms)
+✔ ordinary app, MCP, HTTP, method, cookie and browser requests all remain maintenance (30.418134ms)
+✔ missing, incorrect, oversized and malformed authorization does not access storage (13.075426ms)
+✔ invalid/future/expired or longer than one-hour lease fails closed (1.299356ms)
+✔ metadata uses stable fingerprint and states that Time Travel bookmark is absent (2.918696ms)
+✔ SQL responses stream only fixed server-generated export modes (4.917472ms)
+✔ R2 listing is paginated and preserves exact object metadata (2.03355ms)
+✔ R2 object streams preserve all binary bytes and enforce size bound (8.994606ms)
+✔ an R2 body shorter than its declared size fails the download (1.657026ms)
+✔ storage exceptions do not leak private error messages or credentials (1.466886ms)
+✔ operator error categories stay fixed and exclude storage exception details (2.60805ms)
+✔ expired leases terminate active downloads instead of allowing continued export (0.95326ms)
+✔ per-isolate request throttling bounds burst requests (8.004776ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9432.914091

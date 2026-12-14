@@ -1,0 +1,50 @@
+
+===== C3 itemised 5 lines x 2 people (3-traveller trip) =====
+  #1 tap: Add expense
+  #2 fill: title
+  #3 tap: Change (split method)
+  #4 tap: By item
+after By item: {"inputs":["INPUT[text] Expense name=Izakaya Torikizoku","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","SELECT[select-one] Currency=GBP","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","INPUT[text] Item 1 name=Izakaya Torikizoku","INPUT[text] Item 1 total=0.00","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Izakaya Torikizoku. Auto","Close editor","Have the receipt? Add notes first","Change","Split all equally","Izakaya Torikizoku £0.00 Close item 1","Remove item 1","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split equally Change","null*","null","null","Add item","Use one amount","Tip, tax or discount","Add discount","Add charge","More options import","null","null","The total must be more than zero","Save expense"]}
+  #5 fill: line 1 name
+  #6 fill: line 1 price
+  #7 tap: line 1 deselect third person
+  #8 tap: Add item
+  #9 fill: line 2 name
+  #10 fill: line 2 price
+  #11 tap: line 2 deselect third person
+  #12 tap: Add item
+  #13 fill: line 3 name
+  #14 fill: line 3 price
+  #15 tap: line 3 deselect third person
+  #16 tap: Add item
+  #17 fill: line 4 name
+  #18 fill: line 4 price
+  #19 tap: line 4 deselect third person
+  #20 tap: Add item
+  #21 fill: line 5 name
+  #22 fill: line 5 price
+  #23 tap: line 5 deselect third person
+before save: {"inputs":["INPUT[text] Expense name=Izakaya Torikizoku","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","SELECT[select-one] Currency=GBP","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","INPUT[text] Item 1 name=Dish 1","INPUT[text] Item 1 total=12.00","INPUT[text] Item 2 name=Dish 2","INPUT[text] Item 2 total=13.00","INPUT[text] Item 3 name=Dish 3","INPUT[text] Item 3 total=14.00","INPUT[text] Item 4 name=Dish 4","INPUT[text] Item 4 total=15.00","INPUT[text] Item 5 name=Dish 5","INPUT[text] Item 5 total=16.00","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Izakaya Torikizoku. Auto","Close editor","Have the receipt? Add notes first","Change","Split options","null*","null","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split all equally","Dish 1 £12.00 Close item 1","Remove item 1","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito","Split equally Change","null*","null","null","Dish 2 £13.00 Close item 2","Remove item 2","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito","Split equally Change","null*","null","null","Dish 3 £14.00 Close item 3","Remove item 3","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito","Split equally Change","null*","null","null","Dish 4 £15.00 Close item 4","Remove item 4","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito","Split equally Change","null*","null","null","Dish 5 £16.00 Close item 5","Remove item 5","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito","Split equally Change","null*","null","null","Add item","Tip, tax or discount","Add discount","Add charge","More options import","null","null","Save expense"]}
+  #24 tap: Save expense
+after save dialogs: []
+C3 itemised 5 lines x 2 people (3-traveller trip) COUNT {"total":24,"by":{"tap":13,"fill":11}}
+
+===== C4 change one line to percentages + C4b add discount (on the saved itemised entry) =====
+  #1 tap: open entry
+split-method summaries in itemised editor: 0
+C4 change one line to percentages + C4b add discount (on the saved itemised entry) STOPPED: TimeoutError: locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('dialog').last().locator('fieldset.share-split details.split-method summary').nth(1)[22m
+
+C4 change one line to percentages + C4b add discount (on the saved itemised entry) COUNT {"total":1,"by":{"tap":1}}
+
+===== C5 foreign-currency expense with manual rate + bank charge =====
+  #1 tap: Add expense
+  #2 fill: title
+  #3 fill: amount
+  #4 select: currency JPY
+FX section: {"inputs":["INPUT[text] Expense name=Ramen at Ichiran","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","INPUT[text] Amount=4800","SELECT[select-one] Currency=JPY","INPUT[number] 1 JPY in GBP=","INPUT[checkbox] Use the actual bank charge=on","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Ramen at Ichiran. Automa","Close editor","Have the receipt? Add notes first","Add an exchange rate or the amount your ","Try the reference rate again","Change","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split equally Change","null*","null","null","null","Tip, tax or discount","More options import","null","null","Save expense"]}
+FX after fills: {"inputs":["INPUT[text] Expense name=Ramen at Ichiran","TEXTAREA[textarea] Gary had a decaf, I had a cappuccino. We each had 2","INPUT[text] City or venue · otherwise read from receipt=","INPUT[file] Scan receipt=","INPUT[file] Choose image=","INPUT[text] Amount=4800","SELECT[select-one] Currency=JPY","INPUT[number] 1 JPY in GBP=","INPUT[checkbox] Use the actual bank charge=on","SELECT[select-one] Paid by=dcb97935-3fa6-40ac-b41d-485ab68164f5","TEXTAREA[textarea] Itemised JSON="],"buttons":["Choose icon for Ramen at Ichiran. Automa","Close editor","Have the receipt? Add notes first","Add an exchange rate or the amount your ","Try the reference rate again","Change","A Alexandra Montgomery-Fitzwilliam*","B Bartholomew Okonkwo-Lindqvist*","C Chiara Esposito*","Split equally Change","null*","null","null","null","Tip, tax or discount","More options import","null","null","Save expense"]}
+  #5 tap: Save expense
+FX after save: ["Add an expense | 1 | Purchase | Have the receipt? | Add notes first | Scan receipt | Choose image |  | Photos are resized and camera metadata is removed before uploading. |  | Amount | Currency | Choose the currency | GBP · Br"] 
+C5 foreign-currency expense with manual rate + bank charge COUNT {"total":5,"by":{"tap":2,"fill":2,"select":1}}

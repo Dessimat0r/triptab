@@ -1,0 +1,46 @@
+MATCH    BOGOF preset, mixed prices, reward to free items [preset]
+   actual   10.00 / 8.00 / 0.00 / 0.00
+   expected 10.00 / 8.00 / 0.00 / 0.00
+   why: Two uses; pairs (10, 0.50) and (8, 6). The free item in each pair is the cheaper one, so 0.50 and 6 are free.
+MATCH    Second for £1 preset, reward to discounted items [preset]
+   actual   10.00 / 8.00 / 1.00 / 1.00
+   expected 10.00 / 8.00 / 1.00 / 1.00
+   why: Pairs (10, 2) and (8, 6). Each cheaper item costs £1.
+DIFFERS  Custom: cheapest of 2 at £1, reward to discounted portions (Astra D1) [misimplemented rule]
+   actual   10.00 / 1.41 / 6.00 / 0.09
+   expected 10.00 / 1.00 / 6.00 / 0.50
+   why: Descending sets (10, 8) and (6, 0.50). 8 drops to £1 and saves 7. 0.50 is already below £1 and saves nothing, so it must not receive part of the 7.
+DIFFERS  Custom: £1 off the cheaper of each 2, reward to discounted portions [misimplemented rule]
+   actual   10.00 / 6.40 / 6.00 / 1.60
+   expected 10.00 / 7.00 / 6.00 / 1.00
+   why: Every use saves exactly £1 on its cheaper portion: 8→7 and 2→1. Pooling £2 by price gives 8 more and 2 less.
+DIFFERS  Custom: 2 for £5 meal deal, saving shared within each deal [ambiguous]
+   actual   5.51 / 4.49
+   expected 5.00 / 5.00
+   why: Two deals of 2 for £5: Ada bought 3.50 + 3.00 and Ben bought 2.80 + 2.50. Each pays £5 for their own deal. Descending grouping happens to match the owners here.
+INFO     Custom: 2 for £5, owners interleaved by price [ambiguous]
+   actual   5.34 / 4.66
+   why: No single right answer: which items formed each deal is unknown. Total saving is 1.80. A proportional spread or an explicit question both beat a silent grouping.
+MATCH    Item coupon £3 on lines 0-1, then 10% basket voucher [policy (documented order)]
+   actual   3.60 / 1.80 / 8.10
+   expected 3.60 / 1.80 / 8.10
+   why: Coupon reduces 6 and 3 in proportion to 4 and 2. The 10% voucher applies to the remaining 15, shared by net items.
+DIFFERS  Same £2 coupon typed as a discount field AND as a coupon row [duplicate]
+   actual   3.00 / 3.00
+   expected 4.00 / 4.00
+   why: TripTab accepts both and saves £6 instead of £8 with no duplicate warning (expected: warn or refuse a second identical saving).
+INFO     Named £4 coupon for Ada, then whole bill 50/50 [precedence conflict (misleading UI)]
+   actual   6.00 / 10.00
+   why: Either result is defensible: named first gives 6/10, the editor text promises 8/8. The defect is that the screen promises one and the ledger saves the other.
+INFO     BOGOF over 2 x £3 (one line, two people) + 1 x £3 (Cam) [preset with portions]
+   actual   3.00 / 3.00 / 0.00
+   why: Three £3 portions qualify; one use frees one £3 portion. Which person gets it is a tie and should be stated, not silent.
+DIFFERS  D4 grouped offer edit [misimplemented rule + misleading preview]
+   before edit           5.50 / 8.50 / 10.00
+   after edit (saved)    8.00 / 8.00 / 8.00
+   loyalty allocation    {"i0":300,"i1":0} -> null (silently cleared)
+   preview says changes  [{"id":"Ada","change":100},{"id":"Ben","change":-200},{"id":"Cam","change":-200}] (relative to the receipt WITHOUT the coupon, not to the saved receipt)
+   actual change         [250,-50,-200]
+   expected              keep loyalty £3/£0 (Ada 6.00 / Ben 9.00 / Cam 9.00) or ask before discarding it
+
+4 hand-checked case(s) differ from the stated rule.

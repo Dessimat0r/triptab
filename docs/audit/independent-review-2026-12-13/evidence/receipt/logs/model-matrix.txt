@@ -1,0 +1,26 @@
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProxy environment variables detected. We'll use your proxy for fetch requests.[0m
+
+
+clean                              status=matched      total=600/600 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[] tax=0 tip=0 disc=0 
+missing-item                       status=needs-review total=600/800 blockers=[scan] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[total-mismatch] adj=[] tax=0 tip=0 disc=0 
+missing-item-no-total              status=incomplete   total=600/null blockers=[] confirm=1 oneTapPosts=true  warn=[missing-printed-total] adj=[] tax=0 tip=0 disc=0 
+wrong-price                        status=needs-review total=1100/600 blockers=[scan] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[total-mismatch] adj=[] tax=0 tip=0 disc=0 
+wrong-price-low-conf               status=incomplete   total=1100/null blockers=[] confirm=3 oneTapPosts=true  warn=[low-confidence,low-confidence,missing-printed-total] adj=[] tax=0 tip=0 disc=0 
+wrong-quantity                     status=matched      total=900/900 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[] tax=0 tip=0 disc=0 
+duplicate-line                     status=needs-review total=750/450 blockers=[scan] confirm=2 oneTapPosts=false err=(blocked before submit) warn=[possible-duplicate,possible-duplicate,total-mismatch] adj=[] tax=0 tip=0 disc=0 
+duplicate-line-no-total            status=incomplete   total=750/null blockers=[] confirm=3 oneTapPosts=true  warn=[possible-duplicate,possible-duplicate,missing-printed-total] adj=[] tax=0 tip=0 disc=0 
+subtotal-only-mismatch             status=needs-review total=600/600 blockers=[scan] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[subtotal-mismatch] adj=[] tax=0 tip=0 disc=0 
+refund-unmapped-with-total         status=needs-review total=2000/1500 blockers=[scan] confirm=1 oneTapPosts=false err=(blocked before submit) warn=[unmapped-adjustment,total-mismatch] adj=[] tax=0 tip=0 disc=0 
+refund-unmapped-no-total           status=incomplete   total=2000/null blockers=[] confirm=2 oneTapPosts=true  warn=[unmapped-adjustment,missing-printed-total] adj=[] tax=0 tip=0 disc=0 
+refund-after-total                 status=needs-review total=2000/2000 blockers=[] confirm=1 oneTapPosts=true  warn=[unmapped-adjustment] adj=[] tax=0 tip=0 disc=0 
+bogof-recognised-offer             status=matched      total=450/450 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[discount:rule@items[2] printed 300] tax=0 tip=0 disc=0 
+bogof-misidentified-scope          status=matched      total=450/450 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[discount:300@items[3]] tax=0 tip=0 disc=0 
+coupon-as-receipt-wide             status=matched      total=350/350 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[discount:100@receipt] tax=0 tip=0 disc=0 
+coupon-in-discount-field-and-line  status=matched      total=800/800 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[] tax=0 tip=0 disc=200 
+restaurant-service-tip             status=matched      total=3375/3375 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[charge:375@receipt] tax=0 tip=0 disc=0 
+restaurant-service-as-tip-field    status=matched      total=3375/3375 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[] tax=0 tip=375 disc=0 
+restaurant-vat-double              status=needs-review total=3500/3000 blockers=[scan] confirm=1 oneTapPosts=false err=(blocked before submit) warn=[included-tax-ambiguous,total-mismatch] adj=[] tax=500 tip=0 disc=0 
+long-45                            status=matched      total=21285/21285 blockers=[] confirm=0 oneTapPosts=true  warn=[] adj=[] tax=0 tip=0 disc=0 
+long-45-one-missed                 status=needs-review total=20693/21285 blockers=[scan] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[total-mismatch] adj=[] tax=0 tip=0 disc=0 
+unreadable-price                   status=incomplete   total=null/900 blockers=[prices] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[unreadable-amount,total-mismatch] adj=[] tax=0 tip=0 disc=0 
+currency-ambiguous                 status=incomplete   total=500/500 blockers=[currency] confirm=0 oneTapPosts=false err=(blocked before submit) warn=[ambiguous-currency] adj=[] tax=0 tip=0 disc=0 

@@ -1,0 +1,1096 @@
+[
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "en",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "fr",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 320,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 360,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": [
+      {
+        "text": "£960,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£640,000.00",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/expenses",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "stress",
+    "lang": "de",
+    "w": 390,
+    "font": "",
+    "section": "/balances",
+    "statTexts": [
+      "£960,000.00",
+      "£320,000.00",
+      "£640,000.00"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 390,
+    "font": "200%",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£7,917.48",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 390,
+    "font": "200%",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£7,917.48",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 430,
+    "font": "200%",
+    "section": "/expenses",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£7,917.48",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "big",
+    "lang": "en",
+    "w": 430,
+    "font": "200%",
+    "section": "/balances",
+    "statTexts": [
+      "£24,597.58",
+      "£3,074.70",
+      "£7,917.48"
+    ],
+    "wraps": [
+      {
+        "text": "£24,597.58",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat"
+      },
+      {
+        "text": "£7,917.48",
+        "lines": 2,
+        "tag": "STRONG",
+        "cls": "",
+        "parentCls": "stat accent"
+      }
+    ]
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 390,
+    "font": "200%",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 390,
+    "font": "200%",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 430,
+    "font": "200%",
+    "section": "/expenses",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  },
+  {
+    "trip": "hokkaido",
+    "lang": "en",
+    "w": 430,
+    "font": "200%",
+    "section": "/balances",
+    "statTexts": [
+      "JP¥1,670,447",
+      "JP¥278,407.83",
+      "JP¥926,117"
+    ],
+    "wraps": []
+  }
+]

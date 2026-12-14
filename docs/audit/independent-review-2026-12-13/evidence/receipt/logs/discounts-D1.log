@@ -1,0 +1,13 @@
+# discounts-D1 — 2026-12-13T07:41:20.297Z — provider output is SIMULATED (no AI key)
+seeded D3 edit shares [600,1000,0,0] rule receipt-offers
+seeded D2 percent shares [600,1000,0,0] rule receipt-offers
+seeded D1 custom shares [1000,800,600,50] rule native-minor-units
+seeded D4 grouped shares [550,850,1000,0] rule receipt-offers
+D1 offer rule select default custom options ["Custom rule…","Buy one, get one free","Buy one, get one for a set price","Bundle for a set price","Percentage off","Fixed amount off"]
+D1 preview (default split: follow item shares) Preview only · New total £17.50· Alice −£2.86· Bob −£2.29· Cara −£1.71· Dan −£0.14
+D1 preview (saving to discounted portions) Preview only · New total £17.50· Bob −£6.59· Dan −£0.41
+D1 form shows per-item results before Add? false
+D1 applied row ADiscount / 4 items / −£7.00 / Meal 10 £10.00 → £10.00 · Meal 8 £8.00 → £1.41 · Meal 6 £6.00 → £6.00 · Meal 0.50 £0.50 → £0.09
+D1 interactions to configure+apply {"actions":13,"taps":10,"fills":3,"filePicks":0,"steps":["tap:Add discount","tap:Offer rule","fill:Portions per offer 2","fill:Cheapest 1","tap:Saving type: Set price","fill:Offer price 1","tap:check item","tap:check item","tap:check item","tap:check item","tap:Change split","tap:Give saving to discounted portions","tap:Add"]}
+D1 preset secondPrice preview Preview only · New total £19.50 · 2 pairs· Cara −£5.00
+D1 preset applied row ABuy one, get one for a set price / 4 eligible items · 2 pairs / −£5.00 / Meal 6 £6.00 → £1.00

@@ -1,0 +1,48 @@
+# lost-response — 2026-12-13T13:27:51.638Z — base http://127.0.0.1:8790
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR1a after lost response: editor open true error: Failed to fetch server titles ["Taxi A","Breakfast"]
+req POST /api/ledger
+res 409 POST /api/ledger
+req POST /api/ledger
+res 200 POST /api/ledger
+LR1a after immediate re-Save: editor open false error:  sheet  server titles ["Taxi A","Breakfast"]
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR1b after lost response + 7 s: editor open true error: Failed to fetch list shows Taxi B 1
+LR1b after re-Save: editor open true sheet  server titles ["Taxi B","Taxi A","Breakfast"]
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR1c error shown: Failed to fetch
+LR1c discard prompt: Discard unsaved changes? This expense hasn’t been saved. Closing now loses what you entered. Keep editing Discard changes
+LR1c re-entry: duplicate prompt = Possible duplicate An expense “Taxi C” for £13.00 on 13 Dec 2026, paid by Alice, is already saved. Save this one too only if it is a separate purchase. Open existing Save anyway
+LR1c server titles ["Taxi C","Taxi B","Taxi A","Breakfast"]
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR2a after lost response: editor true error Failed to fetch server payments [400]
+req POST /api/ledger
+res 409 POST /api/ledger
+req POST /api/ledger
+res 200 POST /api/ledger
+LR2a immediate re-Confirm: editor false error  server payments [400]
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR2b re-Confirm after refresh: editor true error This payment is already recorded. Your details are still here; close this form and review its current version from Balances. server payments [400,500]
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR2c re-recording the same transfer: review warning = This transfer goes against the current balances. Confirm it only if this money was actually transferred. Another recorded payment has the same sender, recipient, amount and date: at 13:29 (UTC). Confirm only if this was a separate transfer.
+req POST /api/ledger
+SIMULATED: server answered 200 (committed=true), response dropped before reaching the page
+requestfailed POST /api/ledger net::ERR_CONNECTION_RESET
+LR3 retry of a committed payment edit: prompt = Compare changed payment The saved payment changed to Alice paid Bob £6.00 on 2026-12-13. Your version records Alice paid Bob £6.00 on 2026-12-13. Replace the saved payment with your version? Cancel Replace saved payment
+req POST /api/ledger
+res 200 POST /api/ledger
+LR3 final: editor false server payments ["400/","500/","600/Corrected note"]
+native dialogs []
+done

@@ -1,0 +1,39 @@
+# C05 runtime-applicability inventory, commit 0db766c, 2026-12-13T13:35:32Z
+## next/* imports in app code (app, components, lib)
+      1 from "next"
+      1 from "next/headers"
+      2 from "next/navigation"
+## 'use server' / 'use cache' directives in app code (files)
+0
+## files in dist/server + dist/client containing each string
+ImageResponse: 0
+satori: 0
+resvg: 0
+@vercel/og: 0
+sharp: 0
+ajv: 0
+fast-uri: 0
+source-map-js: 0
+baseline-browser-mapping: 0
+react-hook-form: 0
+node_modules/next/dist: 0
+## zod v3 in server bundle (files with too_big message / jsonStringifyReplacer)
+dist/server/ssr/_next/static/trip-app-BpvfkwsA.js
+dist/server/_next/static/trip-lifecycle-CKcUOZV0.js
+## installed versions
+next 16.3.4
+zod 3.25.76
+sharp 0.35.4
+source-map-js 1.2.1
+baseline-browser-mapping 2.10.30
+fast-uri 3.1.7
+ajv 8.20.0
+vinext 1.0.0-beta.5
+react 19.2.6
+react-dom 19.2.6
+## vinext image endpoint probes (local Worker :8788)
+/_next/image?url=https%3A%2F%2Fexample.com%2Fa.png&w=64&q=75 -> 400 
+/_next/image?url=%2F%2Fexample.com%2Fa.png&w=64&q=75 -> 400 
+/_next/image?url=%2Ficon-192.png&w=64&q=75 -> 302 http://127.0.0.1:8788/icon-192.png
+## server-action dispatch probe
+Server action not found. -> HTTP 404

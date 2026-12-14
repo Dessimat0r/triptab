@@ -1,0 +1,14 @@
+# r04-nowarn — 2026-12-13T07:35:19.954Z — provider output is SIMULATED (no AI key)
+stored draft warnings after processing (server-generated) [{"code":"unmapped-adjustment","lineIndex":3,"observedText":"BOGOF CRISPS -3.00"},{"code":"total-mismatch","difference":300}]
+geometry {"viewport":844,"scrollTop":0,"scrollHeight":2125,"nodes":546,"reviewTop":{"top":139,"bottom":301},"confirmList":{"top":1657,"bottom":1883},"difference":{"top":1344,"bottom":1645},"footer":{"top":676,"bottom":844},"saveLabel":"Save expense"}
+after first save attempt: checklist The itemised amounts do not match the printed receipt. Correct them or use Save anyway with a written reason explaining why you reviewed this difference.
+preview Preview only · New total £4.50· Alice −£1.50· Bob −£1.50
+Confirm-when-saving list after the discount was added Confirm when saving / Check these details against the receipt. Confirm & save expense accepts the itemised amount and these points. / A discount, refund or charge needs checking. Review its scope and add the appropriate adjustment; keep original item prices. / Printed: BOGOF CRISPS -3.00 / Receipt line 4 / Apply as discount
+"Apply as discount" buttons still offered for the applied line 1
+difference box present 0
+footer label Confirm & save expense
+second apply: Add disabled? true problem text A receipt line can only be applied once
+posted adjustments [{"label":"BOGOF CRISPS -3.00","amount":300,"sourceLineIndex":3,"scope":"items","items":2}]
+posted warnings [{"code":"unmapped-adjustment","lineIndex":3,"observedText":"BOGOF CRISPS -3.00","resolved":true}] status matched sourceLines [{"lineIndex":3,"observedText":"BOGOF CRISPS -3.00","confidence":"high","kind":"adjustment","amount":-300,"mappedTo":"unmapped"}]
+shares alice,bob [225,225]
+interactions {"actions":8,"taps":8,"fills":0,"filePicks":1,"steps":["tap:Expenses: Scan receipt","tap:Editor: Scan receipt (camera)","file:bogof.png","tap:Footer: Save (blocked)","tap:Apply as discount","tap:check Crisps A","tap:check Crisps B","tap:Add","tap:Footer: Confirm & save"]}

@@ -1,0 +1,9 @@
+# discounts-D5 — 2026-12-13T07:41:35.628Z — provider output is SIMULATED (no AI key)
+seeded D3 edit shares [600,1000,0,0] rule receipt-offers
+seeded D2 percent shares [600,1000,0,0] rule receipt-offers
+seeded D1 custom shares [1000,800,600,50] rule native-minor-units
+seeded D4 grouped shares [550,850,1000,0] rule receipt-offers
+D5 controls visible after reveal ["Add discount","Add charge","Added tax","Tip / service","Discount"]
+D5 preview Preview only · New total £6.00· Alice −£0.50· Bob −£0.50· Cara −£0.50· Dan −£0.50
+D5 footer total Total £6.00 any warning? [""]
+D5 stored {"discount":200,"adjustments":[["discount",200,"receipt"]]} shares [150,150,150,150]

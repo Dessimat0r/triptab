@@ -1,0 +1,68 @@
+F4 seed trip 200
+F4 visible messages: ["Changing travellers would redistribute “Taxi”. Review and update its split before changing travellers. Nothing was saved.Retry updates","Changing travellers would redistribute “Taxi”. Review and update its split before changing travellers. Nothing was saved."]
+F4 stored travellers after attempt: Ana, Ben, Cara
+OPUS-02 import (whole-yen amounts only) 200
+OPUS-02 balances text:
+HOLIDAY LEDGER
+tokyo
+
+3 travellers · Settle in JPY
+
+Refreshed 07:41
+Add expense
+Scan receipt
+Total trip spend
+JP¥3,000
+2 expenses recorded
+Still to settle
+JP¥1,000
+2 suggested payments
+Expenses
+Balances
+Receipts
+Travellers
+History
+Spending
+Trip summary
+Spent so far
+JP¥3,000
+Per day
+JP¥1,500
+The group balance
+A
+Aki
+Owes
+JP¥0.01
+B
+Ben
+Gets back
+JP¥1,000
+C
+Cho
+Owes
+JP¥999.99
+Settle up
+Record payment
+
+Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.
+
+Some historical amounts include a fraction of a whole currency unit. The exact balances are shown, but fractional transfers cannot be recorded. Review the original expenses before settling those amounts.
+
+Cho pays Ben
+JP¥999.99
+Record paid
+Aki pays Ben
+JP¥0.01
+Record paid
+
+Record a payment after the money has been transferred. TripTab does not move money.
+
+Traveller statements
+Aki
+View statement
+Ben
+View statement
+Cho
+View statement
+TripTab
+Shared holiday ledger, saved securely.
