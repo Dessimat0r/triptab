@@ -8,6 +8,8 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 
 **Amended on 13 December 2026 (F2).** The product owner approved a rounding policy for named adjustments, recorded in [section 2.5](#25-product-decisions-that-need-approval). F2 now covers same-currency and foreign receipts and is required at Gate B in both scopes. Packages 2.1, 2.3 and 3.1 cover both scopes. 3.1 implements single rounding instead of making `exact-fx-v1` the default, which would leave 36 of the 227 exceptions unfixed.
 
+**Amended on 13 December 2026 (ties).** The product owner approved deterministic, expense-specific remainder tie-breaking based on immutable member identities, recorded in [section 2.5](#25-product-decisions-that-need-approval). Package 3.1 defines the ranking in the financial contract and adds independent permutation, reproducibility, distribution and historical compatibility tests.
+
 ## Principles
 
 1. **Contain before correcting.** Phase 1 changes inputs, defaults, prompts and guards only. Nothing in it changes how an accepted entry is calculated.
@@ -199,11 +201,23 @@ The rationale is F2's evidence: 227 inadmissible results in 1,102 scored fixture
 
 In this plan, 3.1 implements points 1–6 in the new rule version. 2.1 supplies independent reference vectors and permutation tests by stable member identity, 2.3 detects affected entries without changing them, and 3.3 is the only route for point 7. Amounts printed on a receipt, such as whole-penny line discounts, remain inputs, as in the oracle's printed-line policy; the policy governs how the total is divided between people. The approval supersedes the earlier question of whether exact FX should be the default for named adjustments: single rounding covers both scopes.
 
+**Approved: remainder tie-breaking.** The product owner approved this decision on 13 December 2026:
+
+1. Remainder ties are broken deterministically and per expense, using stable, immutable member identities.
+2. The recommended implementation is a versioned deterministic ranking derived from the immutable expense ID and member ID. It replaces trip-member order, and it does not permanently favour the lowest member ID.
+3. The financial contract defines the ranking precisely and makes it reproducible across clients, servers, imports, exports and restores.
+4. The expense identity stays stable across retries and financially equivalent edits.
+5. Adding an unrelated participant does not change existing allocations.
+6. Package 3.1 includes independent permutation, reproducibility, distribution and historical compatibility tests.
+
+The rationale: today's tie orders follow roster length and list order, so a roster change or a reordered map can move a posted unit (F4, F3), and a fixed lowest-ID rule would give the same person every tied unit. No review date is recorded yet.
+
+In this plan, units still go first to the largest exact remainders, as `allocateExact` does today (`lib/model.ts:777–787`), and the ranking decides only between equal remainders. It belongs to the new rule version. Older rules keep their own tie orders, and accepted entries change only through 3.3.
+
 **Still open:**
 
 * **Offer grouping and precedence:** how a multi-use offer's savings are grouped, and whether named credits or whole-bill percentages apply first (1.6, 3.2).
 * **Attendance:** who counts as present on a date, and what happens when nobody is (1.3, 3.1).
-* **Ties:** which deterministic rule assigns unavoidable remainder units under the new rule (3.1). It must meet the approved policy: a share depends on stable member identity, never on serialization or participant order. Legacy tie rankings in diagnostic references do not define it.
 * **FX bank charges:** how bank charges apply (3.1). Whether exact FX is the default for named adjustments is superseded by the approved rounding policy.
 * **Settlement limits:** per-currency limits, and how aggregate debts above one payment's limit are settled (2.4).
 * **Correction authority:** who may approve a "Review calculation" (3.3).
@@ -436,7 +450,7 @@ These are relative bands, not time estimates.
     * roster-append invariance (for stored results, once 2.2 exists);
     * per-line offer vectors.
   * **Named adjustments in both scopes (F2).** The corpus covers named adjustments on same-currency receipts and on foreign receipts settled in a two-decimal and in a whole-unit currency. It includes the 1,102 fixtures this review scored and the 227 it found inadmissible ([f2-named-rounding.log](evidence/finance/f2-named-rounding.log)). The independent reference combines exact individual entitlements and rounds once. Seed 1001's fixture 1193 is a fixed vector: £286.70 for each person.
-  * Until the tie rule in section 2.5 is approved, the reference asserts admissibility, the exact total and determinism, and pins a winner only where no tie arises. The legacy tie ranking in diagnostic references is not expected policy.
+  * The tie ranking approved in section 2.5 is implemented in the reference from the financial contract's text alone, sharing no code with TripTab, and the reference then pins every tie winner. Until package 3.1's contract defines the ranking, the reference asserts admissibility, the exact total and determinism, and pins a winner only where no tie arises. The legacy tie ranking in diagnostic references is not expected policy.
   * Where observed and expected differ, the difference is a known defect on an expected-failure list. Each entry flips to a blocking assertion when its fix lands.
 * **Regression tests:** this package is tests.
 * **Historical compatibility:** the frozen observed vectors make CI fail any PR that changes an existing rule's output.
@@ -541,12 +555,14 @@ These are relative bands, not time estimates.
 
 * **Objective.** One new calculation-rule version that:
   * stores equal intent as membership;
-  * breaks ties only over the people on the expense, by the deterministic rule decided under section 2.5, keyed to stable member identity, so that no roster length, member order, participant order or key order changes a share;
+  * breaks remainder ties by the approved ranking (section 2.5): a versioned, deterministic order derived from the immutable expense ID and each member ID, defined precisely in the financial contract. Only the people on the expense take part, so no roster length, member order, participant order or key order changes a share;
   * combines each person's exact entitlement from items and named adjustments and rounds once, at the final allocation, on same-currency and foreign receipts alike (the approved rounding policy, section 2.5);
   * flags, but does not refuse, shares for people absent on the date. People do sometimes pay for absent friends.
 * **Files:**
   * `lib/model.ts`: `expenseShares`, `shares` (its named-adjustment path), `exactFxShares`, `percentageShares`, `receiptTieOrder`, `remainderOffset` and the rule registry;
   * `lib/adjustments.ts` (`applyAdjustments` divides named amounts per person);
+  * `lib/import-ledger.ts`, `lib/operator-backup.ts` and the export paths, so that expense and member IDs survive export, import and restore;
+  * `lib/unsaved-entry.ts`, `lib/offline-store.ts` and `public/offline-capture.js`, so that a retried save keeps its expense ID;
   * `components/share-split.tsx`;
   * `lib/expense-fx-review.ts`;
   * `lib/financial-format.ts`.
@@ -554,13 +570,21 @@ These are relative bands, not time estimates.
 * **Acceptance:**
   * £600 split three ways gives £200 each, stored as equal membership.
   * The property tests show that no share depends on roster length, member or participant order, or key order, compared by member ID.
+  * **The tie ranking is defined precisely** in the financial contract: its version, its inputs, their byte encoding, the function, the comparison and the fallback for equal keys. The inputs are the expense ID and the member ID, never the trip ID or a list position. A JSON import keeps expense and member IDs but assigns a new trip ID (`lib/import-ledger.ts:143`).
+  * **Reproducibility.** The same expense gives identical per-member shares in the browser, on the server, through MCP and offline sync, after a JSON export and re-import, and after a backup restore. A TripTab CSV import creates new expense IDs (`lib/import-ledger.ts:98`) but carries each traveller's exact share (its import note, `lib/import-ledger.ts:369`), so its shares must match as well.
+  * **Stable identity.** A retried save, after a lost acknowledgement or an offline replay, and a financially equivalent edit keep the expense ID, and so keep the shares.
+  * **Unrelated participants.** Adding a participant who is not on an expense changes none of its allocations.
   * Named adjustments follow the approved rounding policy in both scopes. Under the new rule, all 1,102 named-adjustment fixtures in this review's corpus are admissible, including the 36 same-currency and 191 foreign cases that fail today. Seed 1001's fixture 1193 gives £286.70 to each person, and shares sum exactly to the receipt or converted total.
   * Absent-member shares show a warning.
   * Every older rule version reproduces its frozen fixtures exactly.
   * The new version is stamped only on new or financially edited entries.
-* **Regression tests:** the oracle vectors for the new version, including F2's independent single-rounding vectors in both scopes and the permutation tests (2.1). The F1, F2 (same-currency and foreign) and F3 expected-failure entries flip to passing.
-* **Historical compatibility:** older entries keep their version and their snapshot. Re-saving an unchanged entry keeps its version. Entries with F2 results keep them unless corrected through 3.3; the existing opt-in `exact-fx-v1` review is such a correction and follows 3.3's rules.
-* **Migration:** a new rule identifier and a format bump. Ship the reader one release before enabling stamping by flag.
+* **Regression tests:** the oracle vectors for the new version, including F2's independent single-rounding vectors in both scopes and the permutation tests (2.1). The F1, F2 (same-currency and foreign) and F3 expected-failure entries flip to passing. The tie ranking gets four groups of independent tests, written from the contract's text without TripTab's code:
+  * **Permutation:** reordering trip members, the people on items and adjustments, and map keys changes no member's share, compared by member ID.
+  * **Reproducibility:** fixed vectors give identical per-member shares on the client, the server, MCP and offline sync, and after export and re-import and after restore. Retries and financially equivalent edits keep the expense ID and the shares, and appending an unrelated participant changes nothing.
+  * **Distribution:** over a fixed corpus of expense IDs, each member wins tied units at close to the expected rate, within a stated tolerance. Neither the lowest member ID nor the first-listed member is favoured. The corpus is fixed, so the test is deterministic.
+  * **Historical compatibility:** every older rule reproduces its frozen vectors, including its own tie order. The ranking is stamped only on new or financially edited entries, re-saving an unchanged entry keeps its rule, and accepted entries change only through 3.3.
+* **Historical compatibility:** older entries keep their version, their own tie order and their snapshot. Re-saving an unchanged entry keeps its version. Entries with F2 results keep them unless corrected through 3.3; the existing opt-in `exact-fx-v1` review is such a correction and follows 3.3's rules.
+* **Migration:** a new rule identifier and a format bump. The ranking's version is part of the rule identifier, so changing the ranking needs a new rule version. Ship the reader one release before enabling stamping by flag.
 * **Rollback:** turn the stamping flag off. Entries already stamped keep the new rule, and the reader stays.
 * **Parallelisable:** with 3.2. Together they define a single, immutable new rule and one format bump; neither package defines a rule of its own.
 
