@@ -1,0 +1,57 @@
+{
+  "description": "The independent oracle's expected vectors per fixture and entry (tests/oracle/policy.ts): settlement total, every untied member's pinned allocation, and any exact tie group. sha256 is of the uncompressed JSON Lines.",
+  "files": {
+    "equal.jsonl.gz": {
+      "records": 1000,
+      "sha256": "07b6f45517b2da399ff7aacb8816563862850322d2aa18c121209c42cab993ee"
+    },
+    "weighted.jsonl.gz": {
+      "records": 1000,
+      "sha256": "6473755c55825387331b6a843a871dd9cff573ae564925ca45a0dc7dee49f610"
+    },
+    "item_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "31bd5f5e60086490ef1f8051d19e5481df1ff96d1f046b1bbcab3b8fc4d10e44"
+    },
+    "receipt_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "7432c6e3876a22f37ff3091bdb41326e3879e63fff604f31a93bee775af7964b"
+    },
+    "units.jsonl.gz": {
+      "records": 1000,
+      "sha256": "790989524b4693980530adcbc2f9f50099b450c81862d9dda6222445af4030fd"
+    },
+    "scalars.jsonl.gz": {
+      "records": 1000,
+      "sha256": "924beba6dbc0223469bd076d68cfdd763275d8794a081833f432921bc578c914"
+    },
+    "fx.jsonl.gz": {
+      "records": 1000,
+      "sha256": "27b9bcdde8e57f249558e4ccf2d73de88b71139e2bb6825e9f5411b4e43eb7a0"
+    },
+    "discounts.jsonl.gz": {
+      "records": 1000,
+      "sha256": "6b5661ff75666871809844e79f6a02b3cf2c90558b02d1191d13fa75dfce64b9"
+    },
+    "named.jsonl.gz": {
+      "records": 1000,
+      "sha256": "92ea77cdc9741b68f4ed1b260a738a9d47957464020ab68a5106c34ccdb78705"
+    },
+    "offers.jsonl.gz": {
+      "records": 1000,
+      "sha256": "e1a66ecc2d8560372303d9986f6c74530257fe9c5178e5a811641a6405ea51aa"
+    },
+    "trips.jsonl.gz": {
+      "records": 1000,
+      "sha256": "797768c0628077ab1497807829d588397aa68b096de5e357b60d288020ebc8eb"
+    },
+    "cancel.jsonl.gz": {
+      "records": 1000,
+      "sha256": "bfa20c9ee282e4db1e571fbc9a0b493974613de820d247ebe9847991af2d5590"
+    },
+    "review-f2.jsonl.gz": {
+      "records": 1350,
+      "sha256": "be3f5f6dae1c3a7cb586a8e9cb49298478451b9caae6010c49e6e641edcdfa9e"
+    }
+  }
+}
