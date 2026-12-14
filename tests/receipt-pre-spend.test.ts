@@ -9,7 +9,7 @@ import { claimOperation, operationFence, startProviderCall } from '../lib/receip
 import { storage } from './helpers/sqlite-d1';
 
 for(const cutoff of ['unlink','grant-expiry','logout','account-deleted','key-removed','source-edited'] as const)test(`Independent pre-spend race: ${cutoff} while quota is prepared must prevent the first provider call`,async()=>{
- const f=await createReceiptOperationWorker();
+ const f=await createReceiptOperationWorker({ mockProviderIdentity: true });
  try{
   const account=await f.createAccount({id:'pre-spend-legacy',email:'pre-spend@example.test',name:'Legacy',password:true,link:{providerId:'pre-spend-legacy'},session:true});
   const identity=cutoff==='logout'?{sessionToken:account.sessionToken}:{provider:{id:'pre-spend-legacy',email:'pre-spend@example.test'}};

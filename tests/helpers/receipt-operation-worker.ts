@@ -27,7 +27,7 @@ type Hooks = { pauseNextCommit: boolean; atCommit: boolean; proceed: boolean; fa
   providerChecks?: number; pauseProviderAdmission?: number; atProviderAdmission?: boolean; releaseProviderAdmission?: boolean;
   provider: { calls: number; holdNext: number; held: number; release: boolean; output: unknown; fail?: number }; detached: number };
 
-export async function createReceiptOperationWorker(options: { kind?: 'bill'; bindings?: Record<string, string> } = {}) {
+export async function createReceiptOperationWorker(options: { mockProviderIdentity?: boolean; kind?: 'bill'; bindings?: Record<string, string> } = {}) {
   const project = fileURLToPath(new URL('../../', import.meta.url));
   const shim = fileURLToPath(new URL('./workers-shim.ts', import.meta.url));
   const hasBackground = await access(new URL('../../lib/receipt-background.ts', import.meta.url)).then(() => true, () => false);
@@ -46,6 +46,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       import * as imports from './app/api/import/route.ts';
       import * as offline from './app/api/offline-expenses/route.ts';
       import * as aiStatus from './app/api/receipt/ai-status/route.ts';
+      import * as aiSettings from './app/api/receipt/ai-settings/route.ts';
       import * as tripLanguage from './app/api/trip-language/route.ts';
       import * as notifications from './app/api/notifications/route.ts';
       import * as receiptAudit from './app/api/receipt/audit/route.ts';
@@ -58,7 +59,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       import { hooks } from ${JSON.stringify(shim)};
       import { readLedger as storedLedger, writeLedger } from './lib/store.ts';
       ${hasBackground ? "import * as background from './lib/receipt-background.ts';" : 'const background = undefined;'}
-      const routes = { '/api/ledger': ledger, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
+      const routes = { '/api/ledger': ledger, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/receipt/ai-settings': aiSettings, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
       export default {
         async fetch(request, env, ctx) {
           const url = new URL(request.url);
@@ -95,6 +96,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
     },
     tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
     plugins: [{ name: 'workers-shim', setup(builder) {
+      if (options.mockProviderIdentity) builder.onResolve({ filter: /\/provider-identity$/ }, () => ({ path: project + 'tests/helpers/synthetic-provider.ts' }));
       builder.onResolve({ filter: /^cloudflare:workers$/ }, args => args.importer === shim ? { path: 'cloudflare:workers', external: true } : { path: shim });
     } }],
   });

@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import { transpileWithSharedImports } from './helpers/transpile';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

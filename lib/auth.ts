@@ -1,6 +1,5 @@
 import { encodeBase64url as base64url, decodeBase64url, sha256Hex, encodeHex as hex } from './data-utils';
-// Authentication is independent of ChatGPT. Provider headers are supplied by the
-// Sites gateway; browser sessions are opaque tokens and are stored only hashed.
+import { providerIdentityPolicy } from './provider-identity';
 import { accountAuditStatement } from './audit';
 import { DB_NOW_ISO, providerAuthenticatesAsSql } from './receipt-operations';
 import { emailLink, passwordResetEmail, verificationEmail, type Mailer } from './email';
@@ -81,16 +80,7 @@ export async function verifyPassword(password: unknown, digest: PasswordDigest) 
 }
 
 export function trustedChatGPTIdentity(request: Request): AuthIdentity | null {
-  const id = request.headers.get('oai-authenticated-user-id');
-  if (!id || id.length > 512 || /[\u0000-\u001f\u007f]/.test(id)) return null;
-  let email: string | undefined;
-  try { email = normalizeEmail(request.headers.get('oai-authenticated-user-email')); } catch { /* Some provider requests omit email. */ }
-  let displayName: string | undefined;
-  const encodedName = request.headers.get('oai-authenticated-user-full-name');
-  if (encodedName) {
-    try { displayName = decodeURIComponent(encodedName).trim().slice(0, 50) || undefined; } catch { /* Ignore malformed optional name. */ }
-  }
-  return { id, email, displayName, kind: 'chatgpt', chatgptId: id, emailVerified: !!email };
+  return providerIdentityPolicy.verify(request);
 }
 
 function sessionToken(request: Request) {
@@ -589,7 +579,7 @@ async function verifyEmail(request: Request, body: Record<string, unknown>, data
 const RESET_NOTICE = 'If a TripTab password account uses that email, we have sent it a reset link. The link expires in 1 hour.';
 async function requestPasswordReset(request: Request, body: Record<string, unknown>, database: D1Database, mailer?: Mailer | null) {
   const email = normalizeEmail(body.email);
-  if (!mailer) throw new AuthError('Password reset emails are not set up on this TripTab server yet. If you linked ChatGPT, sign in with it and change your password in your profile.', 503);
+  if (!mailer) throw new AuthError('Password reset emails are not set up on this TripTab server yet.', 503);
   await consumeAuthRateLimit(request, email, database, 'reset_password');
   const credential = await database.prepare('SELECT user_id FROM auth_credentials WHERE email = ?').bind(email).first<{ user_id: string }>();
   if (credential) {
@@ -639,13 +629,13 @@ async function resetPassword(request: Request, body: Record<string, unknown>, da
   const results = await database.batch([...statements, ...session.statements]);
   if (!results[1].meta.changes) throw invalidEmailLink('reset');
   return { state: await readAuthState(requestWithSession(request, session.token), database), cookie: session.cookie,
-    additionalCookies: [signedOutCookie(request, false)], notice: 'Your password has been reset. Previous sign-ins have been disconnected. You can reconnect ChatGPT in your profile.' };
+    additionalCookies: [signedOutCookie(request, false)], notice: 'Your password has been reset. Previous sign-ins have been disconnected.' };
 }
 
 async function linkChatGPT(request: Request, database: D1Database) {
   const local = await sessionIdentity(request, database);
   const provider = trustedChatGPTIdentity(request);
-  if (!local || !provider) throw new AuthError('Sign in with your password and ChatGPT before linking the accounts.', 401);
+  if (!local || !provider) throw new AuthError('Linking requires both a TripTab password and ChatGPT. ChatGPT sign-in is unavailable.', 401);
   const existing = await database.prepare('SELECT user_id FROM auth_links WHERE oai_user_id = ?').bind(provider.id).first<{ user_id: string }>();
   if (existing && existing.user_id !== local.id) throw new AuthError('This ChatGPT account is already linked to another TripTab account.', 409);
   const profile = await profileRow(local, database);
@@ -694,6 +684,7 @@ export async function performAuthAction(request: Request, body: Record<string, u
     case 'link_chatgpt': return linkChatGPT(request, database);
     case 'unlink_chatgpt': return unlinkChatGPT(request, database);
     case 'chatgpt_login': {
+      if (!trustedChatGPTIdentity(request)) throw new AuthError('ChatGPT sign-in is unavailable. Use your TripTab password.', 401);
       const headers = new Headers(request.headers);
       headers.set('cookie', (headers.get('cookie') || '').split(';').filter(value => !value.trim().startsWith(`${SIGNED_OUT_COOKIE}=`)).join(';'));
       const resumed = new Request(request.url, { headers });

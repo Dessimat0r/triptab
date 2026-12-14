@@ -50,7 +50,10 @@ export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = 
         return handler ? handler(request) : new Response('Not found', { status: 404 });
       } };`
     },
-    tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser',
+    tsconfig: project + 'tsconfig.json', plugins: [{ name: 'synthetic-provider', setup(builder) {
+      builder.onResolve({ filter: /\/provider-identity$/ }, () => ({ path: project + 'tests/helpers/synthetic-provider.ts' }));
+    } }],
+    bundle: true, write: false, format: 'esm', platform: 'browser',
     target: 'es2022', external: ['cloudflare:workers'],
   });
   const fetchMock = createFetchMock();

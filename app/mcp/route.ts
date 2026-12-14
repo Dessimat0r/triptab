@@ -558,14 +558,16 @@ export async function POST(request: Request) {
     // browser cookie and an authenticated provider header are both present.
     let user: string;
     let providerId: string;
+    let hasIdentityEmail: boolean;
     let authorization: RequestWriteAuthorization;
     try {
       const identity = await resolveIdentity(request, { allowSession: false }, db());
+      hasIdentityEmail = !!identity.email;
       user = identity.id;
       providerId = identity.chatgptId ?? identity.id;
       authorization = identityWriteAuthorization(identity);
     }
-    catch { throw new RpcError(-32001, 'Connect ChatGPT to use TripTab’s AI tools. Manual features work with your TripTab account.', 401); }
+    catch { throw new RpcError(-32001, 'TripTab’s external tools are temporarily unavailable. Manual features work with your TripTab account.', 401); }
     await consumeToolBudget(providerId);
     const call = callSchema.safeParse(req.params);
     if (!call.success) throw new RpcError(-32602, 'Invalid tool call parameters.');
@@ -666,7 +668,7 @@ export async function POST(request: Request) {
         } else {
           if (values.revision !== ledger.revision) throw new Error(`Your ledger changed. Read get_trip_ledger again before creating this ${values.kind === 'bill' ? 'bill' : 'holiday'}.`);
           let profile: { email: string; displayName: string };
-          if (request.headers.get('oai-authenticated-user-email')) {
+          if (hasIdentityEmail) {
             try { profile = await ensureProfile(request, { allowSession: false }); }
             catch { throw new Error(values.kind === 'bill' ? 'Open TripTab and sign in to create your verified profile before creating a bill.' : 'Open TripTab and sign in to create your verified profile before creating a holiday.'); }
           } else {

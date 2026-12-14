@@ -2,6 +2,20 @@
 
 This is an operator procedure, not a record of a production backup or restore. No scheduled backup, automated monitoring, restore drill, email delivery service or production gateway verification is introduced by this change. Complete and record those actions separately with access to the actual Sites resources.
 
+## F-05 release hold
+
+**Both gates are blocked.** Follow the [evidence and staging checklist](f05-authentication.md).
+Require product-owner sign-off on access loss and recovery, independent security review,
+approved deployment scope and a verified restore point. No schema or secret change.
+Confirm the reviewed GitHub and Sites trees match, retire older previews and routes,
+and drain old HTTP and scheduled instances before accepting traffic. Verify that
+password login, session continuity, reset delivery and existing pinned ownership
+work, then check denied provider access on the same candidate. Monitor aggregate
+auth failures and support reports without logging identity or credential values.
+On failure isolate affected routes and roll forward or use an independently reviewed
+session-only build. Never roll back to header authentication. Confirmed impersonation
+is P0. No production testing is authorised by this procedure.
+
 ## Release and migration records
 
 GitHub is the source mirror. ChatGPT Sites owns the production source repository, environment and deployment. A passing GitHub workflow or a merge into `main` does not publish the Site.
@@ -118,7 +132,7 @@ A paid receipt reading started from the app is one durable operation in `receipt
 
 **How it runs.** An attempt cut off by the platform records no outcome, and its 120-second lease runs out. The next per-minute invocation (`lib/receipt-background.ts`) takes the operation over once and runs the same work as the request (`lib/receipt-operation-work.ts`), with a 5-minute limit and a 6-minute lease. The app's normal 5-second refresh, and its refresh on focus or wake, picks up the stored proposal. A person reopening the receipt meanwhile is told it is being read (202) and spends nothing.
 
-**Authorization and credentials.** The claim stores an execution grant: the server-side session ID of the request's TripTab session (`auth_sessions.session_id`), or its trusted ChatGPT identity when no TripTab session is used. Never a cookie, token or token hash. The grant expires 30 minutes after the claim and is rechecked before spending and inside the commit transaction, together with operation ownership (R12), against the database's own clock (R16). A ChatGPT grant is valid only while the identity would still sign in as that account under normal authentication (R15): unlinking ChatGPT, remapping the identity to another account, or the legacy rule (a password and no link means disconnected) all end it. It cannot observe the platform's own ChatGPT sign-in. The runner reads credentials from server storage only: the shared API key (decrypted with `RECEIPT_AI_TOKEN_KEY`) or the person's own stored ChatGPT plan connection. No new secret or configuration is needed. No HTTP route or MCP tool can start, claim or commit a background attempt.
+**Authorization and credentials.** Only a live TripTab session can grant work. The claim stores its server-side session ID. The grant expires after 30 minutes and is checked against database time before spending and at commit with operation ownership. Previously queued ChatGPT identity grants fail both checks under F-05. The runner reads credentials from server storage only: the shared API key (decrypted with `RECEIPT_AI_TOKEN_KEY`) or the person's own stored ChatGPT plan connection. No new secret or configuration is needed. No HTTP route or MCP tool can start, claim or commit a background attempt.
 
 | Event | Before the background attempt starts | While it is reading |
 | --- | --- | --- |
@@ -207,6 +221,8 @@ Signout revokes the exact browser token even if its profile cannot be resolved. 
 Push delivery is best effort. Every intended traveller receives their stored inbox entry; at most 40 device sends are attempted per event with bounded concurrency and a 24-second dispatch budget. Selection rotates travellers and devices rather than repeatedly starving older subscriptions. The legacy `push_subscriptions.created_at` field now tracks registration or dispatch recency, while immutable account audit events retain the actual preference-change history. Re-enabling an unchanged subscription refreshes recency without manufacturing a new preference-change event.
 
 ## Receipt AI owner configuration and transfer
+
+**F-05 hold.** First setup is disabled. Suspend the transfer procedure below pending independent verification and explicit approval. Existing links and matching emails alone cannot establish an owner's identity.
 
 Set `RECEIPT_AI_OWNER_EMAIL` explicitly in the build/preview environment to the intended verified bootstrap owner's email. For local builds, export it before `npm run build`, as shown in the [README](../README.md#local-development), and keep it available for preview startup. For hosted releases, configure it in the Sites build environment before building the version and retain it in the preview/runtime configuration; a local shell export does not configure Sites. Missing, empty or malformed values fail startup; CI uses an explicit synthetic address. There is no personal-address fallback. The selected email does not merge accounts and cannot claim an existing canonical owner pin. If a runtime variable is absent or malformed, existing participant access and pinned-owner management continue; initial setup remains unavailable.
 

@@ -95,6 +95,9 @@ async function fixture(providerURL?: string) {
         }
       } };`
     },
+    plugins: [{ name: 'synthetic-provider', setup(builder) {
+      builder.onResolve({ filter: /\/provider-identity$/ }, () => ({ path: project + 'tests/helpers/synthetic-provider.ts' }));
+    } }],
     bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
   });
   const fetchMock = createFetchMock();

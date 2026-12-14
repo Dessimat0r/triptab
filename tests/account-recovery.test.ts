@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { storage } from './helpers/sqlite-d1';

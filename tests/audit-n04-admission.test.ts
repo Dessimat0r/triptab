@@ -35,7 +35,7 @@ async function refusedAt(f: Fixture, disrupt: () => Promise<void>, start: () => 
 }
 
 test('N04: provider identity remapped during quota preparation prevents the first provider call', async () => {
-  const f = await createReceiptOperationWorker();
+  const f = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     await f.createAccount({ id: 'linked-user', email: 'linked@example.test', name: 'Linked', password: true, link: { providerId: 'linked-provider' }, session: true });
     await f.createAccount({ id: 'mapped-elsewhere', email: 'elsewhere@example.test', name: 'Elsewhere' });

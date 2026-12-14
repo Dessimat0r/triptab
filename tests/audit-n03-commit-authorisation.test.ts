@@ -95,7 +95,7 @@ for (const mode of MODES) for (const [name, withdraw] of Object.entries(withdraw
 });
 
 for (const mode of MODES) for (const change of ['unlink', 'remap'] as const) test(`N03 gap: ${mode} provider-authenticated commit refused after ${change}`, async () => {
-  const f = await createReceiptOperationWorker();
+  const f = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const account = await f.createAccount({ id: 'linked-user', email: 'linked@example.test', name: 'Linked', password: true, link: { providerId: 'linked-provider' }, session: true });
     const provider: Identity = { provider: { id: 'linked-provider', email: 'linked@example.test' } };
@@ -137,7 +137,7 @@ for (const mode of MODES) test(`N03 gap: ${mode} commit by a member who has left
 });
 
 for (const mode of MODES) test(`N03 control: ${mode} commit with valid session and valid provider credentials succeeds exactly once`, async () => {
-  const f = await createReceiptOperationWorker();
+  const f = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     await f.createAccount({ id: 'linked-user', email: 'linked@example.test', name: 'Linked', password: true, link: { providerId: 'linked-provider' }, session: true });
     for (const [who, tripId] of [[{ sessionToken: f.sessionToken }, 'valid-session-trip'], [{ provider: { id: 'linked-provider', email: 'linked@example.test' } }, 'valid-provider-trip']] as const) {

@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ModuleKind, ScriptTarget } from 'typescript';
 
-const boundary = { response: new Response('TripTab'), requests: [] as string[], bindings: [] as unknown[] };
+const boundary = { forwarded: [] as Request[], response: new Response('TripTab'), requests: [] as string[], bindings: [] as unknown[] };
 Object.defineProperty(globalThis, Symbol.for('triptab.worker-test'), { value: boundary, configurable: true });
 const handlerUrl = 'data:text/javascript;base64,' + Buffer.from(`
 const state = globalThis[Symbol.for('triptab.worker-test')];
-export default { async fetch(request) { state.requests.push(request.url); return state.response; } };
+export default { async fetch(request) { state.forwarded.push(request); state.requests.push(request.url); return state.response; } };
 `).toString('base64');
 const contextUrl = 'data:text/javascript;base64,' + Buffer.from(`
 export function runWithConnectorBinding(binding, run) {
@@ -72,4 +72,25 @@ test('local HTTP preview keeps development websocket support without emitting HS
   const csp = response.headers.get('Content-Security-Policy')!;
   assert.match(csp, /script-src[^;]*'unsafe-eval'/);
   assert.match(csp, /connect-src 'self' ws: wss:/);
+});
+
+test('F-05: Worker removes the identity namespace before dispatch and preserves session, body and cancellation', async () => {
+  const controller = new AbortController();
+  for (const path of ['/', '/api/auth', '/api/ledger', '/api/receipt', '/mcp']) {
+    boundary.response = new Response(null);
+    const headers = new Headers({ cookie: 'tt_session=opaque' });
+    headers.append('OAI-Authenticated-User-Fixture', 'one');
+    headers.append('oai-authenticated-user-fixture', 'two');
+    headers.set('oai-authenticated-user-extra', 'three');
+    await worker.default.fetch(new Request('https://triptab.test' + path, {
+      method: 'POST', headers, body: 'sample', signal: controller.signal,
+    }), {}, {});
+    const forwarded = boundary.forwarded.at(-1)!;
+    assert.equal(forwarded.headers.get('cookie'), 'tt_session=opaque');
+    assert.equal([...forwarded.headers.keys()].some(key => key.startsWith('oai-authenticated-user-')), false);
+    assert.equal(await forwarded.text(), 'sample');
+    assert.equal(forwarded.signal.aborted, false);
+  }
+  controller.abort();
+  assert.equal(boundary.forwarded.at(-1)!.signal.aborted, true);
 });

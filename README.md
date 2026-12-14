@@ -8,7 +8,7 @@ The recovered audit implementation adds expense filters and spending breakdowns,
 
 ## Features
 
-- Email/password accounts, editable profiles, holiday dates and traveller names. Owners can list, revoke or replace pending invitation links; joining previews the shared history before confirmation. ChatGPT/Codex is an optional connection for AI assistance.
+- Email/password accounts, editable profiles, holiday dates and traveller names. Owners can list, revoke or replace pending invitation links; joining previews the shared history before confirmation.
 - Expenses, partial and editable payments with review before confirmation, balances, traveller statements and suggested settlements, with exact rounding of each participant's share.
 - Append-only holiday activity records who changed settings, travellers, receipts, items, payments, conversations, invitations and image metadata, with complete before/after details and recording times. Private account history covers profile, sign-in, connection, notification and private language preference changes. Deleted expenses and payments can be reviewed and confirmed as new entries. Shared-trip members can edit shared entries; there are no approval roles.
 - Open a receipt's **Receipt history** view for its saved edits, linked AI drafts, conversations and current/previous image activity. Older pages stay available, and switching back to details preserves unsaved item changes.
@@ -27,7 +27,7 @@ The recovered audit implementation adds expense filters and spending breakdowns,
 
 ## Stack
 
-React 19 and TypeScript, using [Vinext](https://github.com/cloudflare/vinext) with Next.js App Router conventions. The backend runs as a Cloudflare Worker, with Cloudflare D1 (SQLite) for accounts and trip data, Drizzle migrations, and R2 for receipt images. The `/mcp` endpoint connects the app to ChatGPT/Codex through ChatGPT Sites.
+React 19 and TypeScript, using [Vinext](https://github.com/cloudflare/vinext) with Next.js App Router conventions. The backend runs as a Cloudflare Worker, with Cloudflare D1 (SQLite) for accounts and trip data, Drizzle migrations, and R2 for receipt images. Private MCP calls are disabled under the [F-05 release hold](docs/f05-authentication.md).
 
 ## Local development
 
@@ -39,7 +39,7 @@ export RECEIPT_AI_OWNER_EMAIL='owner@example.test'
 npm run build
 ```
 
-Keep this value exported when running `npm run dev` or `npm start`. Selecting an email does not verify an account: initial shared-key setup requires that owner's canonical TripTab account to be linked to its trusted provider identity.
+Keep this value exported when running `npm run dev` or `npm start`. First-time shared-key setup is suspended while F-05 is open.
 
 On Windows PowerShell, set it with `$env:RECEIPT_AI_OWNER_EMAIL = "owner@example.test"` before building. A throwaway local checkout can use a synthetic well-formed address; shared-key setup still requires the configured owner's verified provider account.
 
@@ -63,7 +63,7 @@ npm run dev
 
 Open `http://localhost:5173` and create an email/password account. Do not replay migrations already applied locally. D1 and R2 preview data persist in the ignored `.wrangler/` directory; these commands do not modify production data.
 
-A clean clone defaults to the portable execution profile on Windows, macOS and Linux. The scripts also support a Sites-managed Linux profile; checkout-local profile settings are ignored by Git. For the development server, a loopback-only optional ChatGPT identity simulation is available at `/signin-with-chatgpt?return_to=/`. It is excluded from production builds; hosted ChatGPT authentication is supplied by Sites.
+A clean clone defaults to the portable execution profile on Windows, macOS and Linux. The scripts also support a Sites-managed Linux profile; checkout-local profile settings are ignored by Git. Simulated and hosted ChatGPT headers cannot sign in to TripTab.
 
 Useful commands:
 
@@ -89,11 +89,11 @@ For browser layout checks, run `npx --no-install playwright install --with-deps 
 
 ## Accounts and optional services
 
-Core features work without ChatGPT or an AI API key. Existing ChatGPT users can add a password in **Profile & app settings** while preserving their trips. Connecting ChatGPT requires an explicit account-linking action; matching email addresses do not merge accounts. Email verification and password recovery require `RESEND_API_KEY` and `EMAIL_FROM`; see [audit continuation and deployment requirements](docs/audit/CLAUDE-CONTINUATION.md). Recovery disconnects previous sign-ins.
+Use an existing TripTab password. ChatGPT sign-in and linking are suspended. Creating another account cannot restore existing trips. Provider-only recovery requires product approval. Email verification and password recovery require `RESEND_API_KEY` and `EMAIL_FROM`. Recovery disconnects previous sign-ins.
 
-Automatic receipt reading uses OpenAI's native image input through the Responses API. In **Profile & app settings → Receipt AI**, the verified account selected by `RECEIPT_AI_OWNER_EMAIL` saves one shared OpenAI API key that funds receipt reading for all signed-in app users. Only that canonical owner account can replace or remove the key or change the provider; a password account merely claiming the same email cannot manage it. After the first verified setup, the owner can also manage the key through its existing password login. The server verifies and encrypts the key; browser storage, ledger exports, API responses and audit snapshots never contain it. API usage is billed to the supplied OpenAI API project, separately from a ChatGPT subscription.
+Automatic receipt reading can use an already configured shared OpenAI API key. Only the pinned owner's TripTab account can manage it. The server verifies and encrypts the key; browser storage, ledger exports, API responses and audit snapshots never contain it. API usage is billed to the supplied OpenAI API project, separately from a ChatGPT subscription.
 
-Set `RECEIPT_AI_OWNER_EMAIL` explicitly before building or starting a preview; an absent or invalid value fails startup. For a hosted release, configure the intended owner's email in the Sites build environment before building the version, and retain it in the preview/runtime configuration. A local shell export does not configure Sites. The value selects the verified bootstrap owner and has no personal-address fallback. Once pinned, the canonical owner remains able to manage the key even if this variable changes; participant processing uses the existing key independently. To transfer the pin, use `npm run receipt-owner` with the explicit resource and owner guards in [the operator procedure](docs/operations.md#receipt-ai-owner-configuration-and-transfer).
+Set `RECEIPT_AI_OWNER_EMAIL` explicitly before building or starting a preview; an absent or invalid value fails startup. For a hosted release, configure the intended owner's email in the Sites build environment before building the version, and retain it in the preview/runtime configuration. A local shell export does not configure Sites. The value selects the verified bootstrap owner and has no personal-address fallback. Once pinned, the canonical owner remains able to manage the key even if this variable changes; participant processing uses the existing key independently. Transfers are on hold under F-05.
 
 Create a project-scoped key in the intended OpenAI project, such as **TripTab**. A `sk-proj-…` key identifies its project automatically; no project name or additional project header is required.
 
@@ -107,7 +107,7 @@ Review retains independently observed printed subtotal/total, source-line text a
 
 Quantity extraction uses the same single model request as itemisation. Review, editing and reply polling do not trigger additional receipt reads. The request retains receipt memory and conversation context, omits participant allocation maps that transcription cannot change, and asks for a concise summary without losing extraction warnings. Model and image quality remain unchanged; API cost depends on actual usage.
 
-Receipt and item questions retain the external MCP workflow, including aliases, memory and requested cost-share changes. **Ask ChatGPT / Codex** saves the question and prepares a prompt; processing requires a client conversation that actually exposes the authenticated TripTab tools. Linking an account identifies the user, but does not verify plugin installation or tools in that conversation. Opening/copying a prompt is not a model request. Saved ledger data, returned replies and proposals refresh automatically every five seconds while TripTab is visible and online, including item discussions. Conditional GETs coalesce overlapping refreshes and retain unsaved edits. Hidden/offline pages and active saves/uploads pause checks; focus, reconnect and authorized push wake-ups refresh immediately. Saved-data checks continue during receipt processing without starting another model request. **Retry updates** appears only after a refresh failure. Refreshing never starts a model request. Corrections upsert stable item IDs; omission keeps other lines and only explicit removal deletes one. The web app's automatic image reader is limited to transcription. See [receipt quantities, conversations and memory](docs/receipt-context.md) and the [receipt release runbook](docs/receipt-release-runbook.md). Actual hosted ChatGPT and Codex acceptance must be verified separately.
+External ChatGPT and Codex receipt tools are suspended. Saved ledger data, returned replies and proposals refresh automatically every five seconds while TripTab is visible and online, including item discussions. Conditional GETs coalesce overlapping refreshes and retain unsaved edits. Hidden/offline pages and active saves/uploads pause checks; focus, reconnect and authorized push wake-ups refresh immediately. Saved-data checks continue during receipt processing without starting another model request. **Retry updates** appears only after a refresh failure. Refreshing never starts a model request. Corrections upsert stable item IDs; omission keeps other lines and only explicit removal deletes one. The web app's automatic image reader is limited to transcription. See [receipt quantities, conversations and memory](docs/receipt-context.md) and the [receipt release runbook](docs/receipt-release-runbook.md). Actual hosted ChatGPT and Codex acceptance must be verified separately.
 
 Configure `RECEIPT_AI_TOKEN_KEY` as a Sites secret containing 32 cryptographically random bytes encoded with base64url. Keep it stable: rotating it requires keys to be entered again. `OPENAI_RECEIPT_MODEL` optionally selects a native-image/structured-output Responses model; the default is `gpt-6.1-sol`, which supports image input, streaming and structured output. Apply the new `0010_receipt_ai_access` migration once before serving this release. Earlier migration SQL must not be replayed or edited.
 

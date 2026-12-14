@@ -190,7 +190,7 @@ export default function ReceiptCapture({
   } else if (itemized) {
     assistanceStatus = "Receipt details received. Check printed totals, warnings and item shares before saving.";
   } else if (receiptUrl && !aiConnected && aiManagementReason === "verification_required") {
-    assistanceStatus = "Verify your account with ChatGPT in Your account before managing shared receipt AI. You can enter items manually at any time.";
+    assistanceStatus = "First-time receipt AI setup is temporarily unavailable. You can enter items manually at any time.";
   } else if (receiptUrl && aiEligible && aiProvider === "api") {
     assistanceStatus = aiConnected
       ? (assistantError
@@ -198,7 +198,7 @@ export default function ReceiptCapture({
         : "Receipt AI is provided by TripTab. TripTab can read this image and suggest receipt items.")
       : (aiManageable
         ? "Set up shared receipt AI in Your account to read uploaded receipts automatically for all signed-in users. You can enter items manually at any time."
-        : "TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time.");
+        : "TripTab's shared receipt AI is not connected yet. You can enter items manually at any time.");
   } else if (receiptUrl && automaticAvailable) {
     assistanceStatus = aiConnected
       ? (assistantError
@@ -207,16 +207,16 @@ export default function ReceiptCapture({
       : "Connect your ChatGPT plan to let TripTab read uploaded receipts automatically. You can enter items manually at any time.";
   } else if (receiptUrl) {
     assistanceStatus = aiEligible && aiProvider === "siwc" && !aiSiwcAvailable
-      ? "ChatGPT plan processing is switched off. You can use a ChatGPT conversation with TripTab tools enabled or enter items yourself."
+      ? "ChatGPT plan processing is switched off. You can enter items yourself."
       : (aiEligible
         ? (aiReason === "not_connected"
-          ? "TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time."
+          ? "TripTab's shared receipt AI is not connected yet. You can enter items manually at any time."
           : (connected
           ? "Automatic receipt reading is not available for this site yet. Use the request below with a ChatGPT conversation with TripTab tools enabled, or enter items yourself."
-          : "Automatic receipt reading is not available for this site yet. Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to use this request. You can enter items manually at any time."))
-        : "Sign in to use TripTab's shared receipt AI. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time.");
+          : "Automatic receipt reading is not available for this site yet. External TripTab tools are temporarily unavailable. You can enter items manually at any time."))
+        : "Sign in to use TripTab's shared receipt AI. You can enter items manually at any time.");
   } else if (!connected) {
-    assistanceStatus = "Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to ask about these receipt details. You can enter items manually at any time.";
+    assistanceStatus = "External TripTab tools are temporarily unavailable. You can enter items manually at any time.";
   } else if (handoffOpened) {
     assistanceStatus = handoffStatus;
   } else if (stored && prompt) {
@@ -314,7 +314,6 @@ export default function ReceiptCapture({
           {processing ? readingText : (assistantError ? "Retry reading receipt" : (aiProvider === "api" ? "Read receipt with AI" : "Read receipt with ChatGPT"))}
         </button>}
         {!ready && !itemized && receiptUrl && aiManageable && aiProvider === "api" && !aiConnected && onConnectPlan && <button type="button" className="primary" disabled={locked} onClick={onConnectPlan}>{uiText("Set up receipt AI")}</button>}
-        {!ready && !itemized && receiptUrl && !aiManageable && !aiConnected && aiManagementReason === "verification_required" && onConnectPlan && <button type="button" className="primary" disabled={locked} onClick={onConnectPlan}>{uiText("Verify receipt AI setup")}</button>}
         {!ready && !itemized && receiptUrl && automaticAvailable && aiProvider === "siwc" && !aiConnected && onConnectPlan && <button type="button" className="primary" disabled={locked} onClick={onConnectPlan}>{uiText("Connect ChatGPT plan")}</button>}
       </div>}
     </div>
@@ -333,7 +332,7 @@ export default function ReceiptCapture({
       {contextFields}
       {(receiptUrl || prompt) && (
         <div className="receipt-capture-processing">
-          <details className="receipt-capture-tools" open={!aiConnected && !ready && !itemized}><summary>{uiText("Connected ChatGPT tools")}</summary><div className="receipt-capture-tool-actions">
+          {(connected || onConnectChatGPT) && <details className="receipt-capture-tools" open={!aiConnected && !ready && !itemized}><summary>{uiText("Connected ChatGPT tools")}</summary><div className="receipt-capture-tool-actions">
           {!ready && !itemized && connected && stored && prompt && chatgptUrl && (
             locked ? <button type="button" className={aiConfigured ? "quiet" : "primary"} disabled>
               <ExternalLink size={17} aria-hidden="true" />{uiText(" Open ChatGPT")}</button> : <a className={aiConfigured ? "quiet" : "primary"} href={chatgptUrl} target="_blank" rel="noopener noreferrer" onClick={onOpenChatGPT}>
@@ -344,7 +343,7 @@ export default function ReceiptCapture({
             {copied ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
             {prompt ? uiText("Copy receipt request") : uiText("Prepare receipt request")}
           </button>
-          </div></details>
+          </div></details>}
           {refreshError && !offline && <button type="button" className="quiet" disabled={locked} onClick={onRefresh}>
             <RefreshCw size={17} aria-hidden="true" />{uiText("Retry updates")}</button>}
         </div>

@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
@@ -63,7 +64,7 @@ for (const route of ['import', 'offline', 'delete', 'restore-deleted', 'purge-de
 });
 
 for (const change of ['unlink', 'remap'] as const) test(`N03: a prepared MCP memory write is fenced against provider ${change}`, async () => {
-  const f = await createReceiptOperationWorker();
+  const f = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const account = await f.createAccount({ id: 'linked-user', email: 'linked@example.test', name: 'Linked', password: true, link: { providerId: 'linked-provider' }, session: true });
     const identity = { provider: { id: 'linked-provider', email: 'linked@example.test' } };

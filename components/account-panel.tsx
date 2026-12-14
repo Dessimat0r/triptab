@@ -59,7 +59,7 @@ export default function AccountPanel({
   trips?: Pick<Trip, "id" | "name">[];
 }) {
   const id = useId();
-  const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
+
   const [activityRefresh, setActivityRefresh] = useState(0);
   const refreshActivity = () => setActivityRefresh(value => value + 1);
   const [nameDraft, setName] = useState<string | null>(null),
@@ -241,11 +241,11 @@ export default function AccountPanel({
             <section className="account-section account-ai">
               <h3>
                 <Sparkles size={17} aria-hidden="true" />{uiText(" Optional AI features")}</h3>
-              <p className="footnote">{uiText("ChatGPT or Codex can help read receipts, resolve inconsistencies, and enter expenses in natural language. You can use all manual expense, receipt, and sharing features without connecting them.")}</p>
+              <p className="footnote">{uiText("ChatGPT sign-in, linking and external TripTab tools are temporarily unavailable.")}</p>
               {profile.chatgptConnected ? (
                 <>
                   <p className="account-connection-status">{uiText("ChatGPT identity is linked.")}</p>
-                  <p className="footnote">{uiText("External TripTab tool availability is unknown. Enable TripTab in the conversation you use for assistance. ChatGPT and Codex connections must each be checked in that client.")}</p>
+
                   <button
                     className="quiet"
                     disabled={accountBusy || !profile.hasPassword}
@@ -281,19 +281,14 @@ export default function AccountPanel({
                     <small className="muted">{uiText("Add a TripTab password above before unlinking ChatGPT so you can still sign in.")}</small>
                   )}
                 </>
-              ) : (
-                <a
-                  className="quiet account-link"
-                  href={chatgptLinkHref}
-                >{uiText("Link ChatGPT · optional")}</a>
-              )}
+              ) : null}
               {accountError && (
                 <p className="error" role="alert">
                   {uiText(accountError)}
                 </p>
               )}
             </section>
-            <ReceiptAISettings key={profile.id} accountId={profile.id} verificationHref={chatgptLinkHref} onChanged={refreshActivity} />
+            <ReceiptAISettings key={profile.id} accountId={profile.id} onChanged={refreshActivity} />
           </>
         ) : (
           <p className="footnote">{uiText("Create a TripTab account with your email to save your profile and holidays. ChatGPT and Codex are optional.")}</p>

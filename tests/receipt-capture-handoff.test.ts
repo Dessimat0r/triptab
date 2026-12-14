@@ -195,10 +195,10 @@ test('the disabled ChatGPT plan option cannot start model processing or OAuth', 
   assert.doesNotMatch(visibleText(html), /Read receipt with ChatGPT|Connect ChatGPT plan/);
 });
 
-test('an owner needing verification can start shared setup when receipt processing is unavailable', () => {
+test('an owner needing verification cannot start shared setup when receipt processing is unavailable', () => {
   const html = render({ aiProvider: 'api', aiConfigured: true, aiEligible: true, aiManageable: false, aiConnected: false, aiManagementReason: 'verification_required', onProcess() {}, onConnectPlan() {} });
-  assert.match(visibleText(html), /Verify receipt AI setup/);
-  assert.match(visibleText(html), /Verify your account with ChatGPT/);
+  assert.doesNotMatch(visibleText(html), /Verify receipt AI setup/);
+  assert.match(visibleText(html), /First-time receipt AI setup is temporarily unavailable/);
   assert.doesNotMatch(visibleText(html), /Read receipt with AI|Set up receipt AI/);
 });
 

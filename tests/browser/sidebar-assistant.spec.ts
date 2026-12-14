@@ -104,8 +104,8 @@ async function opensHelp(page: Page, connected: boolean) {
   await page.locator('.side-bottom').getByRole('button', { name: connected ? 'Help' : 'How to connect', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect ChatGPT or Codex', exact: true });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Copy receipt-reading prompt', exact: true })).toBeVisible();
-  await expect(dialog).toContainText('Enable TripTab tools');
+  await expect(dialog.getByRole('button', { name: 'Copy receipt-reading prompt', exact: true })).toHaveCount(0);
+  await expect(dialog).toContainText('external TripTab tools are temporarily unavailable');
   await expect(dialog).toContainText('Manual entry always works.');
 }
 

@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, readdir } from 'node:fs/promises';

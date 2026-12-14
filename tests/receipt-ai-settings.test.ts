@@ -23,7 +23,7 @@ const state: ReceiptAIStatus = {
   configured: true, connected: false, eligible: true, manageable: true, apiConnected: false,
   provider: 'api', siwcAvailable: false, reason: 'not_connected', model: 'gpt-test',
 };
-const verificationHref = '/signin-with-chatgpt?return_to=%2F%3Fconnect%3Dchatgpt';
+
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
 
 function controller(fetcher: (url: string, options?: RequestInit) => Promise<Response>) {
@@ -42,7 +42,7 @@ function controller(fetcher: (url: string, options?: RequestInit) => Promise<Res
     useRef(initial: unknown) { const slot = refIndex++; return refs[slot] ||= { current: initial }; },
     useEffect(callback: () => void | (() => void)) { if (firstRender) effects.push(callback); },
   };
-  const loaded = { exports: {} as { default: React.ComponentType<{ accountId: string; verificationHref: string }> } };
+  const loaded = { exports: {} as { default: React.ComponentType<{ accountId: string }> } };
   new Function('require', 'module', 'exports', 'fetch', 'window', compiled)((name: string) => {
     if (name === 'react') return hooks;
     if (name === './use-live-refresh') return { useLiveRefresh(callback: () => void | Promise<unknown>) { refresh = callback; } };
@@ -57,7 +57,7 @@ function controller(fetcher: (url: string, options?: RequestInit) => Promise<Res
     refresh() { return refresh?.(); },
     render() {
       index = 0; refIndex = 0;
-      const tree = (loaded.exports.default as (props: { accountId: string; verificationHref: string }) => React.ReactNode)({ accountId: 'owner', verificationHref });
+      const tree = (loaded.exports.default as (props: { accountId: string }) => React.ReactNode)({ accountId: 'owner' });
       for (const effect of effects.splice(0)) cleanup = effect() || undefined;
       firstRender = false;
       return { html: renderToStaticMarkup(tree), elements: elements(tree) };
@@ -71,12 +71,12 @@ function keyInput(rendered: ReturnType<ReturnType<typeof controller>['render']>)
   return input;
 }
 
-test('an unverified claimed owner gets the existing ChatGPT verification link and cannot enter a key', async () => {
+test('an unverified claimed owner cannot start verification and cannot enter a key', async () => {
   const ui = controller(async () => Response.json({ ...state, manageable: false, managementReason: 'verification_required' }));
   ui.render(); await settle();
   const rendered = ui.render();
-  assert.match(rendered.html, /Continue with ChatGPT to verify/);
-  assert.match(rendered.html, /href="\/signin-with-chatgpt\?return_to=%2F%3Fconnect%3Dchatgpt"/);
+  assert.match(rendered.html, /setup is temporarily unavailable/);
+  assert.doesNotMatch(rendered.html, /href="\/signin-with-chatgpt\?return_to=%2F%3Fconnect%3Dchatgpt"/);
   assert(!rendered.elements.some(element => element.type === 'input' || element.type === 'select'));
 });
 
@@ -196,8 +196,8 @@ test('owner verification for management does not suggest shared processing is un
   ui.render(); await settle();
   const html = ui.render().html;
   assert.match(html, /Provided by TripTab\. Shared receipt processing is ready/);
-  assert.match(html, /To manage the shared AI settings/);
-  assert.match(html, /Continue with ChatGPT to verify/);
+  assert.match(html, /setup is temporarily unavailable/);
+  assert.doesNotMatch(html, /Continue with ChatGPT to verify/);
   assert.doesNotMatch(html, /Receipt processing is not connected|receipt-ai-api-key/);
 });
 
@@ -249,7 +249,7 @@ test('key saving distinguishes provider failure, key permissions, owner verifica
     { code: 'key_check_request_rejected', status: 400, message: /OpenAI could not accept the key-check request/ },
     { code: 'key_check_rate_limited', status: 429, message: /OpenAI is limiting key-check requests/ },
     { code: 'rate_limited', status: 429, message: /Too many key setup attempts/ },
-    { code: 'verification_required', status: 403, message: /verify your owner account/ },
+    { code: 'verification_required', status: 403, message: /setup is temporarily unavailable/ },
     { code: 'account_restricted', status: 403, message: /Only the verified site owner/ },
     { code: 'account_changed', status: 401, message: /Your account or ChatGPT link changed/ },
     { code: 'settings_changed', status: 409, message: /settings changed while you were updating them/ },

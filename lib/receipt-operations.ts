@@ -1,3 +1,4 @@
+import { providerIdentityPolicy } from './provider-identity';
 import { canonicalJson, sha256Hex } from './data-utils';
 
 /**
@@ -151,6 +152,7 @@ export const DB_NOW_ISO = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
  * expressions (columns), so this can sit inside a guarded commit statement.
  */
 export function providerAuthenticatesAsSql(provider: string, account: string) {
+  if (!providerIdentityPolicy.acceptsLegacyGrants()) return '0';
   return `(EXISTS (SELECT 1 FROM profiles grant_profile WHERE grant_profile.id = ${account} AND grant_profile.deleted_at = '')
     AND (EXISTS (SELECT 1 FROM auth_links grant_link WHERE grant_link.oai_user_id = ${provider} AND grant_link.user_id = ${account})
       OR (${provider} = ${account}

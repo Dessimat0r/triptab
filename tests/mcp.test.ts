@@ -140,7 +140,7 @@ const mockAuth = {
     if (options.allowSession) throw new Error('MCP must not authorize browser sessions');
     const providerId = request.headers.get('oai-authenticated-user-id');
     if (!providerId) throw new Error('UNAUTHORIZED');
-    return { id: state.providerLinks.get(providerId) ?? providerId, chatgptId: providerId };
+    return { id: state.providerLinks.get(providerId) ?? providerId, chatgptId: providerId, email: request.headers.get('oai-authenticated-user-email') };
   },
 };
 Object.defineProperty(globalThis, Symbol.for('triptab.mcp-test-store'), { value: mockStore, configurable: true });

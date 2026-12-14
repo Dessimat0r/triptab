@@ -91,6 +91,16 @@ const worker = {
     return task;
   },
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    // F-05: discard the entire identity family before framework dispatch,
+    // including future fields. Route authentication independently ignores it.
+    let sanitized: Headers | undefined;
+    request.headers.forEach((_, name) => {
+      if (name.toLowerCase().startsWith("oai-authenticated-user-")) {
+        sanitized ??= new Headers(request.headers);
+        sanitized.delete(name);
+      }
+    });
+    if (sanitized) request = new Request(request, { headers: sanitized, signal: request.signal });
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.

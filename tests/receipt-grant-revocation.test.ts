@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
@@ -53,7 +54,7 @@ async function expectStored(fixture: Fixture, reading: Reading, tripId: string, 
 const unlink = (fixture: Fixture, sessionToken: string) => fixture.requestAs({ sessionToken }, '/api/auth', { method: 'POST', body: JSON.stringify({ action: 'unlink_chatgpt' }) });
 
 test('R15: unlinking ChatGPT on a legacy account (profile ID = provider ID, password, self-link) revokes its background grant before any spend', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const { sessionToken } = await fixture.createAccount({ id: 'legacy-a', email: 'legacy-a@example.test', name: 'Legacy A', password: true, link: { providerId: 'legacy-a' }, session: true });
     const viaChatGPT = { provider: { id: 'legacy-a', email: 'legacy-a@example.test' } };
@@ -68,7 +69,7 @@ test('R15: unlinking ChatGPT on a legacy account (profile ID = provider ID, pass
 });
 
 test('R15: unlinking while the browser\'s own reading is still at the provider means its result is not saved', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const { sessionToken } = await fixture.createAccount({ id: 'legacy-e', email: 'legacy-e@example.test', name: 'Legacy E', password: true, link: { providerId: 'legacy-e' }, session: true });
     const viaChatGPT = { provider: { id: 'legacy-e', email: 'legacy-e@example.test' } };
@@ -87,7 +88,7 @@ test('R15: unlinking while the browser\'s own reading is still at the provider m
 });
 
 test('R15 control: separate profile and provider IDs, unlinked: refused the same way', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const { sessionToken } = await fixture.createAccount({ id: 'acct-b', email: 'b@example.test', name: 'B', password: true, link: { providerId: 'prov-b' }, session: true });
     const viaChatGPT = { provider: { id: 'prov-b', email: 'b@example.test' } };
@@ -99,7 +100,7 @@ test('R15 control: separate profile and provider IDs, unlinked: refused the same
 });
 
 test('R15 positive controls: a legitimate unlinked legacy account and a self-linked legacy account still finish in the background', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     // Unlinked legacy fallback: profile ID = provider ID, no password, no link.
     await fixture.createAccount({ id: 'legacy-c', email: 'legacy-c@example.test', name: 'Legacy C' });
@@ -116,7 +117,7 @@ test('R15 positive controls: a legitimate unlinked legacy account and a self-lin
 });
 
 test('R15: a live TripTab session takes precedence over provider headers when the grant is made', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
   try {
     const { sessionToken } = await fixture.createAccount({ id: 'acct-g', email: 'g@example.test', name: 'G', password: true, link: { providerId: 'prov-g' }, session: true });
     const both = { sessionToken, provider: { id: 'prov-g', email: 'g@example.test' } };
@@ -131,7 +132,7 @@ test('R15: a live TripTab session takes precedence over provider headers when th
 
 test('R15: remapping the provider identity to another account, or deleting the account, revokes the grant', async () => {
   for (const change of ['remap', 'delete'] as const) {
-    const fixture = await createReceiptOperationWorker();
+    const fixture = await createReceiptOperationWorker({ mockProviderIdentity: true });
     try {
       await fixture.createAccount({ id: 'legacy-d', email: 'legacy-d@example.test', name: 'Legacy D' });
       const reading = await fixture.seedReading({ provider: { id: 'legacy-d', email: 'legacy-d@example.test' } }, 'legacy-d-trip');

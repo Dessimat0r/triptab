@@ -23,7 +23,7 @@ export type ReceiptAIStatus = {
 const reasonText: Record<NonNullable<ReceiptAIStatus["reason"]>, string> = {
   not_configured: "Receipt AI setup is not available on this site yet.",
   not_connected: "Shared receipt processing is not connected yet.",
-  verification_required: "Continue with ChatGPT to verify your account before adding a key.",
+  verification_required: "First-time receipt AI setup is temporarily unavailable.",
   account_restricted: "Only the site owner can manage shared receipt AI settings. Manual entry and linked ChatGPT tools remain available.",
   siwc_disabled: "ChatGPT plan processing is switched off. Use the OpenAI API option.",
   permission_required: "Connect your ChatGPT plan and grant permission to use it for receipt reading.",
@@ -40,7 +40,7 @@ const requestErrorText: Record<string, string> = {
   key_check_request_rejected: "OpenAI could not accept the key-check request. Check the key's project settings and try again.",
   key_check_rate_limited: "OpenAI is limiting key-check requests. Wait a moment and try again.",
   rate_limited: "Too many key setup attempts. Wait a minute before trying again.",
-  verification_required: "Continue with ChatGPT to verify your owner account before changing receipt AI settings.",
+  verification_required: "First-time receipt AI setup is temporarily unavailable.",
   account_restricted: "Only the verified site owner can manage the shared receipt AI settings.",
   account_changed: "Your account or ChatGPT link changed. Sign in again before changing receipt AI settings.",
   settings_changed: "Receipt AI settings changed while you were updating them. Reopen Your account and try again.",
@@ -109,11 +109,9 @@ function statusFromResponse(body: unknown): ReceiptAIStatus {
 
 export default function ReceiptAISettings({
   accountId,
-  verificationHref,
   onChanged,
 }: {
   accountId: string;
-  verificationHref: string;
   onChanged?: () => void;
 }) {
   const id = useId();
@@ -259,10 +257,8 @@ export default function ReceiptAISettings({
       <p className="footnote" role="status">{settings.connected
         ? (settings.provider === "api" ? "Provided by TripTab. Shared receipt processing is ready." : "Your ChatGPT plan receipt processing is connected.")
         : (settings.reason ? reasonText[settings.reason] : "Receipt processing is not connected.")}</p>
-      {settings.managementReason === "verification_required" && <>
-        <p className="footnote">{uiText("To manage the shared AI settings, continue with ChatGPT to verify your account.")}</p>
-        <a className="quiet account-link" href={verificationHref}>{uiText("Continue with ChatGPT to verify")}</a>
-      </>}
+      {settings.managementReason === "verification_required" && settings.reason !== "verification_required" &&
+        <p className="footnote">{uiText("First-time receipt AI setup is temporarily unavailable.")}</p>}
       {!settings.manageable && settings.managementReason !== "verification_required" && <p className="footnote">{uiText("The site owner manages the shared API key. You can use receipt AI without entering a key.")}</p>}
       {settings.manageable && <>
         <p className="footnote">{uiText("Your OpenAI API key funds receipt processing for all signed-in users. API usage is billed to the OpenAI account that owns the key, separately from a ChatGPT subscription.")}</p>

@@ -1,3 +1,4 @@
+import './helpers/mock-provider';
 import { declaredRequest } from './helpers/financial-request';
 import { transpileWithSharedImports } from './helpers/transpile';
 import assert from 'node:assert/strict';
