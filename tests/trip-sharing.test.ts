@@ -30,8 +30,11 @@ type Invitation = { id: string; memberId: string; memberName: string; email: str
 
 function controller(initialInvitations: Invitation[] = []) {
   const values: unknown[] = [], dependencies: (unknown[] | undefined)[] = [];
-  const callbacks: unknown[] = [], effects: (() => void | (() => void))[] = [];
+  const callbacks: unknown[] = [], effects: (() => void)[] = [], cleanups: ((() => void) | undefined)[] = [];
   const calls: { url: string; options?: RequestInit }[] = [];
+  const createdFor = new Map<string, string>();
+  let scope: { tripId: string; accountId: string } | null = null;
+  let deferredCreate: { promise: Promise<void>; finish: () => void } | null = null;
   const confirmations: { message: string }[] = [];
   let index = 0, linkNumber = 0;
   let acceptConfirmation = false, invitations = structuredClone(initialInvitations);
@@ -42,11 +45,17 @@ function controller(initialInvitations: Invitation[] = []) {
     const previous = dependencies[slot];
     return !previous || !next || previous.length !== next.length || next.some((value, at) => !Object.is(value, previous[at]));
   };
+  // Like React, run the previous cleanup before an effect whose dependencies changed.
+  const scheduleEffect = (slot: number, callback: () => void | (() => void)) => effects.push(() => {
+    cleanups[slot]?.();
+    const cleanup = callback();
+    cleanups[slot] = typeof cleanup === 'function' ? cleanup : undefined;
+  });
   const hooks = {
     useRef(initial: unknown) { const slot = index++; if (!(slot in values)) values[slot] = { current: initial }; return values[slot]; },
     useLayoutEffect(callback: () => void | (() => void), next: unknown[]) {
       const slot = index++;
-      if (changed(slot, next)) { effects.push(callback); dependencies[slot] = next; }
+      if (changed(slot, next)) { scheduleEffect(slot, callback); dependencies[slot] = next; }
     },
     useState(initial: unknown) {
       const slot = index++;
@@ -60,10 +69,10 @@ function controller(initialInvitations: Invitation[] = []) {
     },
     useEffect(callback: () => void | (() => void), next: unknown[]) {
       const slot = index++;
-      if (changed(slot, next)) { effects.push(callback); dependencies[slot] = next; }
+      if (changed(slot, next)) { scheduleEffect(slot, callback); dependencies[slot] = next; }
     },
   };
-  const loaded = { exports: {} as { TripSharing(props: { trip: Trip; profile: Profile }): React.ReactNode } };
+  const loaded = { exports: {} as { TripSharing(props: { trip: Trip; profile: Profile; currentScope(): { tripId: string; accountId: string } }): React.ReactNode } };
   new Function('require', 'module', 'exports', 'fetch', compiled)((name: string) => {
     if (name === 'react') return hooks;
     if (name === 'lucide-react') return Object.fromEntries(['Link', 'Copy', 'Users', 'Check'].map(icon => [icon, () => React.createElement('svg')]));
@@ -73,12 +82,15 @@ function controller(initialInvitations: Invitation[] = []) {
   }, loaded, loaded.exports, async (url: string, options?: RequestInit) => {
     calls.push({ url, options });
     if (options?.method === 'POST') {
-      const request = JSON.parse(options.body as string) as { mode: string; memberId: string; invitationId: string; email?: string };
+      const request = JSON.parse(options.body as string) as { mode: string; tripId: string; memberId: string; invitationId: string; email?: string };
       if (request.mode === 'revoke') {
         invitations = invitations.filter(invitation => invitation.id !== request.invitationId);
         return Response.json({});
       }
+      const created = deferredCreate; deferredCreate = null;
+      if (created) await created.promise;
       linkNumber++;
+      createdFor.set(`https://triptab.test/?invite=one-use-${linkNumber}`, request.tripId);
       invitations = [{ id: `invitation-${linkNumber}`, memberId: request.memberId, memberName: trip.members.find(member => member.id === request.memberId)!.name, email: request.email || null, expiresAt: '2026-10-12T12:00:00.000Z' }];
       return Response.json({ url: `https://triptab.test/?invite=one-use-${linkNumber}`, invitationId: `invitation-${linkNumber}` });
     }
@@ -87,8 +99,13 @@ function controller(initialInvitations: Invitation[] = []) {
     return Response.json({ invitations, hasMore: false });
   });
   return {
-    calls, confirmations,
+    calls, confirmations, createdFor,
     async refresh() { await liveRefresh?.(); },
+    /** The next create request waits until the returned function is called. */
+    deferCreate() { let finish!: () => void; const promise = new Promise<void>(resolve => { finish = resolve; }); deferredCreate = { promise, finish }; return finish; },
+    /** What the active-trip lookup reports, regardless of this panel's own props. */
+    activeScope(next: { tripId: string; accountId: string } | null) { scope = next; },
+    unmount() { for (const cleanup of cleanups.splice(0)) cleanup?.(); },
     setRemoteInvitations(next: Invitation[]) { invitations = structuredClone(next); },
     failRead(status = 503) { failReadStatus = status; },
     deferRead() { let finish!: (response: Response) => void; const promise = new Promise<Response>(resolve => { finish = resolve; }); deferredRead = { promise, finish }; return finish; },
@@ -97,7 +114,7 @@ function controller(initialInvitations: Invitation[] = []) {
     changeProfile(next: Profile) { profile = next; },
     render() {
       index = 0;
-      const tree = loaded.exports.TripSharing({ trip, profile });
+      const tree = loaded.exports.TripSharing({ trip, profile, currentScope: () => scope ?? { tripId: trip.id, accountId: profile.id } });
       for (const effect of effects.splice(0)) effect();
       return { html: renderToStaticMarkup(tree), elements: elements(tree) };
     },
@@ -230,6 +247,66 @@ test('concurrent live list checks coalesce and stale replies cannot cross a holi
   finish(Response.json({ invitations: [{ id: 'late', memberId: 'bob', memberName: 'Late private name', email: 'private@example.test', expiresAt: '2026-10-12' }], hasMore: false }));
   await held; await settle();
   assert.doesNotMatch(ui.render().html, /Late private name|private@example.test/);
+});
+
+test('the invitation request names the trip on screen and its one-use link belongs to that trip', async () => {
+  const ui = controller(), link = await createInvitation(ui);
+  const post = ui.calls.find(call => call.options?.method === 'POST')!;
+  assert.equal(JSON.parse(post.options!.body as string).tripId, 'holiday');
+  assert.equal(ui.createdFor.get(link as string), 'holiday');
+});
+
+test('a panel whose trip or account is no longer the active one refuses to dispatch an invitation', async context => {
+  for (const [reason, active] of [
+    ['another trip is active', { tripId: 'other-holiday', accountId: 'owner' }],
+    ['another account is active', { tripId: 'holiday', accountId: 'other-account' }],
+    ['no trip is active', { tripId: '', accountId: 'owner' }],
+  ] as const) await context.test(reason, async () => {
+    const ui = controller(); ui.render(); await settle();
+    ui.activeScope(active);
+    const form = ui.render().elements.find(element => element.type === 'form')!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await settle();
+    assert.equal(ui.calls.filter(call => call.options?.method === 'POST').length, 0, 'a stale panel must not create an invitation');
+    assert.equal(invitationValue(ui.render()), undefined);
+    assert.match(ui.render().html, /out of date/);
+  });
+});
+
+test('a create response that arrives after the holiday changed shows no link and is not listed under the new holiday', async () => {
+  const ui = controller(); ui.render(); await settle();
+  const finish = ui.deferCreate();
+  const form = ui.render().elements.find(element => element.type === 'form')!;
+  (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await settle();
+  assert.equal(ui.calls.filter(call => call.options?.method === 'POST').length, 1);
+  ui.changeTrip({ ...initialTrip, id: 'different-holiday' }); ui.render(); await settle();
+  const callsBefore = ui.calls.length;
+  finish(); await settle(); await settle();
+  assert.equal(invitationValue(ui.render()), undefined);
+  assert.doesNotMatch(ui.render().html, /one-use-1/);
+  assert.equal(ui.calls.slice(callsBefore).filter(call => call.url.includes('tripId=holiday')).length, 0, 'no list read for the previous holiday');
+  assert.equal(ui.render().elements.filter(element => element.props.className === 'invite-management-entry').length, 0, 'the previous holiday’s invitation row is not shown');
+});
+
+test('a create response that arrives after the account changed shows no link', async () => {
+  const ui = controller(); ui.render(); await settle();
+  const finish = ui.deferCreate();
+  const form = ui.render().elements.find(element => element.type === 'form')!;
+  (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await settle();
+  ui.changeProfile({ ...owner, id: 'other-account' }); ui.activeScope(null); ui.render(); await settle();
+  finish(); await settle(); await settle();
+  assert.equal(invitationValue(ui.render()), undefined);
+});
+
+test('after unmount a late create response and live refreshes start no invitation request', async () => {
+  const ui = controller(); ui.render(); await settle();
+  const finish = ui.deferCreate();
+  const form = ui.render().elements.find(element => element.type === 'form')!;
+  (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await settle();
+  ui.unmount();
+  const callsBefore = ui.calls.length;
+  finish(); await settle(); await settle();
+  await ui.refresh(); await ui.refresh();
+  assert.deepEqual(ui.calls.slice(callsBefore), [], 'an unmounted panel must not read or write invitations');
 });
 
 function joinController(accountId?: string) {
