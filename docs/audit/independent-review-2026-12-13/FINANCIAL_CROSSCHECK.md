@@ -12,12 +12,14 @@ This is the highest-priority part of the review. It answers three questions:
 
 **Amended on 13 December 2026 (F2).** A final re-review showed that 36 of the 227 exceptions are on same-currency receipts, which the existing `exact-fx-v1` calculation cannot reach. F2 now covers both scopes. [F2 in both scopes](#f2-in-both-scopes) documents both mechanisms, section 7 detects both, and the fix follows the product owner's approved single-rounding policy ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)) instead of making exact FX the default.
 
+**Amended on 14 December 2026.** The summary records the remainder order the product owner confirmed for the new rule ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)).
+
 ## Summary
 
 * **The core allocation classes are sound, and every exception is a known finding.** 6,300 fixtures were generated across 14 classes and three seeds (1001, 2002 and 3003). TripTab refused 253 of them as inputs: 249 because of the amount cap (248 VND and 1 JPY), and 4 with a zero total. An exact rational oracle that shares no code with TripTab judged the remaining 6,047:
   * **All 6,047 conserved their totals**, and every suggested transfer cleared the trip in no more than n−1 payments.
   * **5,820 of 6,047 were admissible** under the printed-line policy: every share was the floor or ceiling of its exact entitlement, in settlement units. All 227 exceptions are in the named-adjustment classes and come from F2, premature rounding of named adjustments: 36 on same-currency GBP receipts, 27 on foreign receipts settled in GBP, and 164 on EUR receipts settled in VND. TripTab's existing `exact-fx-v1` calculation resolves the 191 foreign cases; the 36 same-currency cases are outside its reach. All 227 conserve their totals, so conservation alone does not show that each person's liability is right.
-  * The oracle also flagged 386 departures from largest-remainder order, all in those same three classes. They overlap the admissibility results. Where a share is still admissible, the order decides only who receives a remainder unit, which is a question of policy.
+  * The oracle also flagged 386 departures from largest-remainder order, all in those same three classes. They overlap the admissibility results. Where a share is still admissible, the order decides only who receives a remainder unit. For the new rule, the product owner confirmed on 14 December 2026 that remaining units go in descending order of exact fractional remainder, with the approved ranking deciding only between identical remainders ([plan §2.5](FINAL_REMEDIATION_PLAN.md#25-product-decisions-that-need-approval)).
   * Whole-bill "Split equally" matched equal intent in 393 of 450 cases (F1).
 
   This establishes conservation, posting consistency and bounded rounding in the core classes, for the four rules the run exercised. It does not independently prove every liability or every tie winner. A maintainer re-run on PR #102 reproduced these counts and checked 33,166 member balance positions against payer credit minus returned shares.

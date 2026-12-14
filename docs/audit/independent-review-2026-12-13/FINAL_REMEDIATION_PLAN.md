@@ -10,6 +10,8 @@ Commit `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This plan covers the 59 findi
 
 **Amended on 13 December 2026 (ties).** The product owner approved deterministic, expense-specific remainder tie-breaking based on immutable member identities, recorded in [section 2.5](#25-product-decisions-that-need-approval). Package 3.1 defines the ranking in the financial contract and adds independent permutation, reproducibility, distribution and historical compatibility tests.
 
+**Amended on 14 December 2026 (allocation order).** The product owner confirmed how remainder units are allocated: in descending order of fractional remainder, compared exactly, with the approved ranking deciding only between identical remainders. Both approved decisions now have a review date of 13 December 2027 and must be reviewed before Gate B approval if that comes first ([section 2.5](#25-product-decisions-that-need-approval)). Package 3.1 adds independent tests for unequal remainders and exact ties.
+
 ## Principles
 
 1. **Contain before correcting.** Phase 1 changes inputs, defaults, prompts and guards only. Nothing in it changes how an accepted entry is calculated.
@@ -197,7 +199,7 @@ These are product choices, not engineering defaults. Each needs an owner and a r
 6. Apply the new policy to new or explicitly financially edited entries, under the appropriate versioned calculation contract.
 7. Preserve previously accepted historical liabilities unless they are explicitly corrected through the authorised correction workflow.
 
-The rationale is F2's evidence: 227 inadmissible results in 1,102 scored fixtures, 36 of them on same-currency receipts that `exact-fx-v1` cannot reach ([FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md#f2-in-both-scopes)). No review date is recorded yet.
+The rationale is F2's evidence: 227 inadmissible results in 1,102 scored fixtures, 36 of them on same-currency receipts that `exact-fx-v1` cannot reach ([FINANCIAL_CROSSCHECK.md](FINANCIAL_CROSSCHECK.md#f2-in-both-scopes)). Review date: 13 December 2027, set on 14 December 2026. If Gate B approval comes first, the decision must be reviewed before it.
 
 In this plan, 3.1 implements points 1–6 in the new rule version. 2.1 supplies independent reference vectors and permutation tests by stable member identity, 2.3 detects affected entries without changing them, and 3.3 is the only route for point 7. Amounts printed on a receipt, such as whole-penny line discounts, remain inputs, as in the oracle's printed-line policy; the policy governs how the total is divided between people. The approval supersedes the earlier question of whether exact FX should be the default for named adjustments: single rounding covers both scopes.
 
@@ -210,9 +212,16 @@ In this plan, 3.1 implements points 1–6 in the new rule version. 2.1 supplies 
 5. Adding an unrelated participant does not change existing allocations.
 6. Package 3.1 includes independent permutation, reproducibility, distribution and historical compatibility tests.
 
-The rationale: today's tie orders follow roster length and list order, so a roster change or a reordered map can move a posted unit (F4, F3), and a fixed lowest-ID rule would give the same person every tied unit. No review date is recorded yet.
+The rationale: today's tie orders follow roster length and list order, so a roster change or a reordered map can move a posted unit (F4, F3), and a fixed lowest-ID rule would give the same person every tied unit. Review date: 13 December 2027, set on 14 December 2026. If Gate B approval comes first, the decision must be reviewed before it.
 
-In this plan, units still go first to the largest exact remainders, as `allocateExact` does today (`lib/model.ts:777–787`), and the ranking decides only between equal remainders. It belongs to the new rule version. Older rules keep their own tie orders, and accepted entries change only through 3.3.
+**Confirmed on 14 December 2026: allocation order.** The ranking resolves exact ties only. It does not decide where every leftover unit goes. Under the new rule version:
+
+1. Calculate each participant's exact entitlement without premature rounding.
+2. Allocate the whole monetary units.
+3. Distribute the remaining units in descending order of fractional remainder.
+4. Where fractional remainders are identical, apply the approved ranking derived from the immutable expense ID and member ID.
+
+Fractional remainders are compared in exact arithmetic, never as floating-point approximations, which could create artificial ties. `allocateExact` already compares exact BigInt remainders over a common denominator (`lib/model.ts:777–787`); the new rule must not use the floating-point fallback that `allocate` keeps for non-integer weights (`lib/model.ts:768–773`). The order belongs to the new rule version. Older rules keep their own tie orders, and accepted entries change only through 3.3.
 
 **Still open:**
 
@@ -450,7 +459,7 @@ These are relative bands, not time estimates.
     * roster-append invariance (for stored results, once 2.2 exists);
     * per-line offer vectors.
   * **Named adjustments in both scopes (F2).** The corpus covers named adjustments on same-currency receipts and on foreign receipts settled in a two-decimal and in a whole-unit currency. It includes the 1,102 fixtures this review scored and the 227 it found inadmissible ([f2-named-rounding.log](evidence/finance/f2-named-rounding.log)). The independent reference combines exact individual entitlements and rounds once. Seed 1001's fixture 1193 is a fixed vector: £286.70 for each person.
-  * The tie ranking approved in section 2.5 is implemented in the reference from the financial contract's text alone, sharing no code with TripTab, and the reference then pins every tie winner. Until package 3.1's contract defines the ranking, the reference asserts admissibility, the exact total and determinism, and pins a winner only where no tie arises. The legacy tie ranking in diagnostic references is not expected policy.
+  * The reference allocates in the order confirmed in section 2.5: whole units first, then the remaining units in descending order of fractional remainder, compared in exact rational arithmetic as this review's oracle does. Its tie ranking, approved in section 2.5, is implemented from the financial contract's text alone, sharing no code with TripTab, and the reference then pins every unit, tied or not. Until package 3.1's contract defines the ranking, the reference pins every untied unit and, where remainders tie, asserts admissibility, the exact total and determinism. The legacy tie ranking in diagnostic references is not expected policy.
   * Where observed and expected differ, the difference is a known defect on an expected-failure list. Each entry flips to a blocking assertion when its fix lands.
 * **Regression tests:** this package is tests.
 * **Historical compatibility:** the frozen observed vectors make CI fail any PR that changes an existing rule's output.
@@ -555,7 +564,7 @@ These are relative bands, not time estimates.
 
 * **Objective.** One new calculation-rule version that:
   * stores equal intent as membership;
-  * breaks remainder ties by the approved ranking (section 2.5): a versioned, deterministic order derived from the immutable expense ID and each member ID, defined precisely in the financial contract. Only the people on the expense take part, so no roster length, member order, participant order or key order changes a share;
+  * distributes the remaining units in descending order of fractional remainder, compared exactly, and orders only identical remainders by the approved ranking (section 2.5): a versioned, deterministic order derived from the immutable expense ID and each member ID, defined precisely in the financial contract. Only the people on the expense take part, so no roster length, member order, participant order or key order changes a share;
   * combines each person's exact entitlement from items and named adjustments and rounds once, at the final allocation, on same-currency and foreign receipts alike (the approved rounding policy, section 2.5);
   * flags, but does not refuse, shares for people absent on the date. People do sometimes pay for absent friends.
 * **Files:**
@@ -570,6 +579,7 @@ These are relative bands, not time estimates.
 * **Acceptance:**
   * £600 split three ways gives £200 each, stored as equal membership.
   * The property tests show that no share depends on roster length, member or participant order, or key order, compared by member ID.
+  * **Allocation order.** Whole units are allocated first, then the remaining units in descending order of fractional remainder. Remainders are compared exactly, as integers over a common denominator or as rationals, never in floating point. The ranking decides only between identical remainders.
   * **The tie ranking is defined precisely** in the financial contract: its version, its inputs, their byte encoding, the function, the comparison and the fallback for equal keys. The inputs are the expense ID and the member ID, never the trip ID or a list position. A JSON import keeps expense and member IDs but assigns a new trip ID (`lib/import-ledger.ts:143`).
   * **Reproducibility.** The same expense gives identical per-member shares in the browser, on the server, through MCP and offline sync, after a JSON export and re-import, and after a backup restore. A TripTab CSV import creates new expense IDs (`lib/import-ledger.ts:98`) but carries each traveller's exact share (its import note, `lib/import-ledger.ts:369`), so its shares must match as well.
   * **Stable identity.** A retried save, after a lost acknowledgement or an offline replay, and a financially equivalent edit keep the expense ID, and so keep the shares.
@@ -578,7 +588,9 @@ These are relative bands, not time estimates.
   * Absent-member shares show a warning.
   * Every older rule version reproduces its frozen fixtures exactly.
   * The new version is stamped only on new or financially edited entries.
-* **Regression tests:** the oracle vectors for the new version, including F2's independent single-rounding vectors in both scopes and the permutation tests (2.1). The F1, F2 (same-currency and foreign) and F3 expected-failure entries flip to passing. The tie ranking gets four groups of independent tests, written from the contract's text without TripTab's code:
+* **Regression tests:** the oracle vectors for the new version, including F2's independent single-rounding vectors in both scopes and the permutation tests (2.1). The F1, F2 (same-currency and foreign) and F3 expected-failure entries flip to passing. The allocation order and the tie ranking get six groups of independent tests, written from the contract's text without TripTab's code:
+  * **Unequal remainders:** where fractional remainders differ, the remaining units go in descending order of remainder and the ranking plays no part. The vectors include remainders too close together for floating-point arithmetic to tell apart; they must not be treated as ties.
+  * **Exact ties:** where fractional remainders are identical, the ranking alone decides, and the winners match the reference's for fixed expense and member IDs. The vectors include exact ties that floating-point arithmetic would split.
   * **Permutation:** reordering trip members, the people on items and adjustments, and map keys changes no member's share, compared by member ID.
   * **Reproducibility:** fixed vectors give identical per-member shares on the client, the server, MCP and offline sync, and after export and re-import and after restore. Retries and financially equivalent edits keep the expense ID and the shares, and appending an unrelated participant changes nothing.
   * **Distribution:** over a fixed corpus of expense IDs, each member wins tied units at close to the expected rate, within a stated tolerance. Neither the lowest member ID nor the first-listed member is favoured. The corpus is fixed, so the test is deterministic.
@@ -877,5 +889,5 @@ All 59 findings and the F-05 gate are covered.
 2. 4.1, and 4.4 after L3.
 3. 5.1 and 5.2, with A3 and U4 fixed. Then 5.5, or the beta label on es, fr and de.
 4. Every remaining P2 and P3, including those in 4.3, 5.3 and 5.4: fixed, or accepted in writing with an owner, rationale, compensating control and review date. F2 is the exception: it must be fixed (item 1).
-5. Product approval for each decision in section 2.5.
+5. Product approval for each decision in section 2.5. The approved rounding and tie-breaking decisions must be reviewed before Gate B approval if that approval comes before their review date, 13 December 2027.
 6. 6.1–6.3 passed on one SHA, including the full device checklist and WebKit with mobile emulation in CI.
