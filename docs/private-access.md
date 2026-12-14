@@ -67,8 +67,11 @@ staging. A new empty database is not a provisioned pair.
    The credential is inserted once against the existing ID. Setup revokes old
    sessions for that account and clears outstanding email tokens. It leaves
    the email unverified until mailbox verification. No trip or receipt moves.
-4. Confirm both people can sign back in, see the shared trip, open authorised
-   photos, save changes, and retain any pinned owner access. Confirm denial
+4. Have each person run a fresh password sign-in separately (do not count the
+   setup response or an existing cookie). Record pass/fail for the same
+   canonical profile, expected trip memberships, authorised photos, saves
+   and pinned owner access. Require two passes before cutover; this checklist
+   is not evidence of either live account's readiness. Confirm denial
    for the unrelated account, expired sessions, reused codes, unauthenticated
    registration and private MCP tools. Recheck invitation handoff. Verify
    mailbox recovery where configured. Retain redacted results per F-05.

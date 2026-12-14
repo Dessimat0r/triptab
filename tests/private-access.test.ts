@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preparePrivateSetup, privatePair, matchPrivateSetup } from '../lib/private-setup';
 import { hashPassword, performAuthAction } from '../lib/auth';
+import { claimOperation, interruptedOperations, OPERATION_LEASE_MS } from '../lib/receipt-operations';
 import { storage } from './helpers/sqlite-d1';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 
@@ -64,10 +65,16 @@ test('private setup preserves both existing accounts and trips, and rejects regi
     assert.equal((await auth({ ...setup, password: 'different password' })).status, 403);
     const login = await auth({ action: 'login', email, password });
     assert.equal(login.status, 200);
-    const other = await auth({ ...setup, code: second.code, email: 'other@example.test' });
+    const otherPassword = 'separate test password';
+    const otherEmail = 'other@example.test';
+    const other = await auth({ ...setup, code: second.code, email: otherEmail, password: otherPassword });
     assert.equal(other.status, 200);
     assert.equal((await other.json() as { profile: { id: string } }).profile.id, 'other');
-    for (const response of [login, other]) {
+    const otherLogin = await auth({ action: 'login', email: otherEmail, password: otherPassword });
+    assert.equal(otherLogin.status, 200);
+    assert.equal((await otherLogin.clone().json() as { profile: { id: string } }).profile.id, ids[1]);
+    assert.equal((await login.clone().json() as { profile: { id: string } }).profile.id, ids[0]);
+    for (const response of [login, otherLogin]) {
       const browser = { headers: { cookie: response.headers.get('set-cookie')!.split(';')[0] } };
       const ledger = await f.requestAs({}, '/api/ledger', browser);
       assert.equal(ledger.status, 200);
@@ -101,4 +108,21 @@ test('a profile change or credential collision cannot reassign an existing accou
   await assert.rejects(setup(), /Setup is unavailable/);
   assert.equal(database.sqlite.prepare('SELECT * FROM auth_sessions').get(), undefined);
   assert.equal(database.sqlite.prepare('SELECT * FROM account_activity_events').get(), undefined);
+});
+
+test('foreign jobs do not consume the private pair\'s receipt resume batch', async () => {
+  const database = await storage();
+  try {
+    const now = Date.now();
+    for (const [index, user] of ['excluded', 'excluded', 'excluded', ids[0], ids[1]].entries()) {
+      const claim = await claimOperation(database.asD1(),
+        { tripId: 'synthetic-trip', draftId: 'draft-' + index, draftHash: 'revision' }, user,
+        { now: now - OPERATION_LEASE_MS - 100 + index, grant: { kind: 'session', ref: 'synthetic-session' } });
+      assert.equal(claim.owned, true);
+    }
+    const unscoped = await interruptedOperations(database.asD1(), now, 3);
+    assert.deepEqual(unscoped.map(job => job.userId), ['excluded', 'excluded', 'excluded']);
+    const scoped = await interruptedOperations(database.asD1(), now, 3, [ids[0], ids[1]]);
+    assert.deepEqual(scoped.map(job => job.userId), ids);
+  } finally { database.sqlite.close(); }
 });
