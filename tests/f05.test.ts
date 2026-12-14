@@ -1,3 +1,4 @@
+import { parsePrivateAccounts } from '../lib/private-accounts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { claimOperation, interruptedOperations, OPERATION_LEASE_MS } from '../lib/receipt-operations';
@@ -7,10 +8,16 @@ import { createReceiptOperationWorker } from './helpers/receipt-operation-worker
 const ids = ['op-owner', 'other'];
 const post = (action: string) => ({ method: 'POST', body: JSON.stringify({ action }) });
 
+test('private access requires exactly two distinct subjects and two distinct profile IDs', () => {
+  for (const raw of [undefined, '', 'null', 'bad', '[]', '{}', '[["a","a"]]', '[["a","a"],["b","b"],["c","c"]]',
+    '[["a","a"],["a","b"]]', '[["a","a"],["b","a"]]', '[["*","a"],["b","b"]]', '[["a","a"],["b"," "]]'])
+    assert.equal(parsePrivateAccounts(raw), null);
+});
+
 // Miniflare with independent D1/R2. Synthetic subjects model the result of
 // Dispatch. These tests cannot demonstrate hosted provenance.
 test('two pinned ChatGPT identities preserve linked and legacy accounts without provisioning', async () => {
-  const bindings = { TRIPTAB_PRIVATE_ACCOUNTS: JSON.stringify([[ids[0], ids[0]], ['site-b', ids[1]]]) };
+  const bindings = { RECEIPT_AI_OWNER_EMAIL: 'op-owner@example.test', TRIPTAB_PRIVATE_ACCOUNTS: JSON.stringify([[ids[0], ids[0]], ['site-b', ids[1]]]) };
   const f = await createReceiptOperationWorker({ bindings });
   try {
     const a = { provider: { id: f.owner.id } };
@@ -27,6 +34,15 @@ test('two pinned ChatGPT identities preserve linked and legacy accounts without 
     const snapshot = () => Promise.all(['profiles','auth_links','auth_sessions','auth_credentials','trips','memberships','receipt_ai_settings']
       .map(async table => (await f.database.prepare('SELECT * FROM ' + table).all()).results));
     const before = await snapshot();
+    for (const [who, allowed] of [[a, true], [{ ...b, sessionToken: f.sessionToken }, false]] as const) {
+      const status = await f.requestAs(who, '/api/receipt/ai-status');
+      assert.equal(status.status, 200);
+      assert.equal((await status.json() as {manageable:boolean}).manageable, allowed);
+      const tool = await f.requestAs(who, '/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc:'2.0', id:1,
+        method:'tools/call', params:{name:'get_trip_ledger', arguments:{}} }) });
+      assert.equal(tool.status, 200);
+      assert.ok((await tool.json() as {result?:unknown}).result);
+    }
     for (const [index, who] of [a,b].entries()) {
       const auth = await f.requestAs(who, '/api/auth');
       const state = await auth.json() as { profile: { id: string; email: string }; emailVerified: boolean };
@@ -56,6 +72,11 @@ test('two pinned ChatGPT identities preserve linked and legacy accounts without 
     assert.deepEqual(await snapshot(), before);
     await f.database.prepare("DELETE FROM auth_links WHERE oai_user_id='site-b'").run();
     assert.equal((await f.requestAs(b, '/api/profile')).status, 401);
+    await f.database.prepare('DELETE FROM receipt_ai_settings').run();
+    const setup = await f.requestAs({ provider: f.owner }, '/api/receipt/ai-settings', {
+      method: 'POST', body: JSON.stringify({ provider: 'api' }),
+    });
+    assert.equal(setup.status, 403);
   } finally { await f.dispose(); }
 });
 
@@ -84,6 +105,7 @@ test('the scheduled runner stores an allowed reading behind a full excluded batc
     await f.control('/__test/provider', { holdNext: 1, release: false });
     const interrupted = f.process(await f.processBody());
     await f.waitFor(async () => (await f.control('/__test/provider')).held === 1, 'mocked provider');
+    assert.equal((await f.database.prepare('SELECT grant_kind FROM receipt_operations').first())?.grant_kind, 'chatgpt');
     await f.database.prepare('UPDATE receipt_operations SET lease_until=1').run();
     for (let i = 0; i < 3; i++) {
       await f.database.prepare(`INSERT INTO receipt_operations

@@ -1,6 +1,6 @@
 import { encodeBase64url as base64url, decodeBase64url, sha256Hex, encodeHex as hex } from './data-utils';
-// Authentication is independent of ChatGPT. Provider headers are supplied by the
-// Sites gateway; browser sessions are opaque tokens and are stored only hashed.
+// Private routes require a pinned ChatGPT identity. Header parsing itself
+// cannot establish Dispatch provenance. See docs/f05-chatgpt.md.
 import { accountAuditStatement } from './audit';
 import { DB_NOW_ISO, providerAuthenticatesAsSql } from './receipt-operations';
 import { emailLink, passwordResetEmail, verificationEmail, type Mailer } from './email';
@@ -164,10 +164,10 @@ export async function sessionIdentity(request: Request, database: D1Database): P
  * the trusted ChatGPT identity when no TripTab session is in use. Background
  * work and its commit stop as soon as that session is signed out, expires or
  * is revoked, the ChatGPT link changes, or the account is deleted. Precedence
- * matches resolveIdentity: a live session wins over provider headers.
+ * matches resolveIdentity: private routes use only the pinned subject.
  */
-export async function executionGrant(request: Request, database: D1Database, userId: string): Promise<{ kind: 'session' | 'chatgpt'; ref: string } | null> {
-  const token = sessionToken(request);
+export async function executionGrant(request: Request, database: D1Database, userId: string, options: IdentityOptions = {}): Promise<{ kind: 'session' | 'chatgpt'; ref: string } | null> {
+  const token = options.existingProvider ? null : sessionToken(request);
   if (token) {
     const row = await database.prepare(`SELECT s.session_id FROM auth_sessions s JOIN profiles p ON p.id=s.user_id AND p.deleted_at=''
       WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>${DB_NOW_ISO} AND s.session_id<>''`)
@@ -176,14 +176,14 @@ export async function executionGrant(request: Request, database: D1Database, use
   }
   const signedOut = (request.headers.get('cookie') || '').split(';').some(value => value.trim() === `${SIGNED_OUT_COOKIE}=1`);
   const provider = signedOut ? null : trustedChatGPTIdentity(request);
-  if (!provider) return null;
+  if (!provider || (options.existingProvider && !options.existingProvider(provider.id, userId))) return null;
   // R15: the same canonical rule that validates the grant later, so a grant is
   // never created for an identity that would not authenticate as this account.
   const linked = await database.prepare(`SELECT ${providerAuthenticatesAsSql('identity.provider_id', 'identity.account_id')} AS ok
     FROM (SELECT ? AS provider_id, ? AS account_id) identity`).bind(provider.id, userId).first<{ ok: number }>();
   return linked?.ok ? { kind: 'chatgpt', ref: provider.id } : null;
 }
-type IdentityOptions = {
+export type IdentityOptions = {
   allowSession?: boolean;
   requireIdentityEmail?: boolean;
   existingProvider?: (subject: string, id: string) => boolean;

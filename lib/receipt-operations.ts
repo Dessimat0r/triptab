@@ -271,18 +271,19 @@ export type ResumableOperation = { key: string; userId: string; request: Operati
 export async function interruptedOperations(
   database: Database, now = Date.now(), limit = 5, accountIds?: readonly [string, string],
 ): Promise<ResumableOperation[]> {
+  const eligible = accountIds ? 'AND user_id IN (?, ?)' : '';
   // Expired grants and exhausted (or pre-R07, request-less) interruptions end
   // as failed, so they show as "didn't finish" and a person may retry.
   await database.prepare(`UPDATE receipt_operations SET status = 'failed', updated_at = ?,
       error_code = CASE WHEN request_json IS NULL OR auto_resumes >= ? THEN 'interrupted' ELSE 'authorization-expired' END
     WHERE operation_key IN (SELECT operation_key FROM receipt_operations WHERE status = 'running' AND lease_until < ?
-      AND (request_json IS NULL OR auto_resumes >= ? OR grant_expires_at IS NULL OR grant_expires_at <= ?) LIMIT 50)`)
-    .bind(now, MAX_AUTO_RESUMES, now, MAX_AUTO_RESUMES, now).run();
+      AND (request_json IS NULL OR auto_resumes >= ? OR grant_expires_at IS NULL OR grant_expires_at <= ?) ${eligible} LIMIT 50)`)
+    .bind(now, MAX_AUTO_RESUMES, now, MAX_AUTO_RESUMES, now, ...(accountIds ?? [])).run();
   // Scope the candidate queue before LIMIT so excluded accounts cannot consume
   // the slots reserved for the two accounts that can still use this Site.
   const statement = database.prepare(`SELECT operation_key, user_id, request_json, provider FROM receipt_operations
     WHERE status = 'running' AND lease_until < ? AND request_json IS NOT NULL AND auto_resumes < ? AND grant_expires_at > ?
-      ${accountIds ? 'AND user_id IN (?, ?)' : ''}
+      ${eligible}
     ORDER BY lease_until, operation_key LIMIT ?`).bind(now, MAX_AUTO_RESUMES, now, ...(accountIds ?? []), limit);
   const rows = statement.all ? (await statement.all<{ operation_key: string; user_id: string; request_json: string; provider: OperationProvider | null }>()).results : [];
   return rows.flatMap(row => {

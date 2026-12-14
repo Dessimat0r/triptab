@@ -4,7 +4,7 @@ This is an operator procedure, not a record of a production backup or restore. N
 
 ## Release and migration records
 
-GitHub is the source mirror. ChatGPT Sites owns the production source repository, environment and deployment. A passing GitHub workflow or a merge into `main` does not publish the Site.
+**[F-05 release hold](f05-chatgpt.md)** — do not merge or publish this candidate. GitHub CI checks the mirror. Sites owns production source, environment and deployment. Treat a merge into `main` as a potential production release because the documented hourly publisher can pick it up. Verify its live configuration and all manual paths before approval.
 
 Receipt releases additionally use the [receipt release and recognition evaluation runbook](receipt-release-runbook.md) and [71-point receipt review checklist](receipt-review-checklist.md). The public site's shared API reader and an external ChatGPT/Codex MCP client have separate acceptance gates. A deployed `/mcp` endpoint or successful local fixture does not prove that a fresh hosted conversation exposes its tools. Deterministic CI must not make paid model requests.
 
@@ -197,7 +197,7 @@ First run the following procedure on isolated resources. Record the recovery poi
 - Confirm with Sites that the production gateway strips user-supplied `oai-authenticated-*` headers and that the Worker cannot be reached through a route bypassing that gateway. Local tests cannot establish this production trust boundary.
 - Configure and exercise encrypted D1/R2 backups and a restore drill; choose retention and incident ownership.
 - Configure production monitoring, broader structured request/error correlation and scheduled financial/receipt reconciliation. Receipt API/MCP stage logs already record bounded safe operation IDs/categories without receipt text, images or credentials; they are diagnostics, not a configured uptime monitor or a real visual-model benchmark. CI regression tests do not monitor live data.
-- Implement email verification and recovery delivery before describing an email as verified or offering email-based account recovery. Current email/password accounts do not require ChatGPT, and matching email addresses do not establish identity or merge accounts.
+- The private candidate requires two pre-existing ChatGPT mappings. No email recovery, password setup or account linking is available.
 - Decide the migration tracking and promotion policy with Sites. Historical generated SQL files and build artifacts alone are not a production migration ledger.
 
 ## Signout and notification delivery
@@ -207,6 +207,8 @@ Signout revokes the exact browser token even if its profile cannot be resolved. 
 Push delivery is best effort. Every intended traveller receives their stored inbox entry; at most 40 device sends are attempted per event with bounded concurrency and a 24-second dispatch budget. Selection rotates travellers and devices rather than repeatedly starving older subscriptions. The legacy `push_subscriptions.created_at` field now tracks registration or dispatch recency, while immutable account audit events retain the actual preference-change history. Re-enabling an unchanged subscription refreshes recency without manufacturing a new preference-change event.
 
 ## Receipt AI owner configuration and transfer
+
+The F-05 candidate requires an existing owner pin and disables first setup and email-based bootstrap. Do not transfer the pin for this change.
 
 Set `RECEIPT_AI_OWNER_EMAIL` explicitly in the build/preview environment to the intended verified bootstrap owner's email. For local builds, export it before `npm run build`, as shown in the [README](../README.md#local-development), and keep it available for preview startup. For hosted releases, configure it in the Sites build environment before building the version and retain it in the preview/runtime configuration; a local shell export does not configure Sites. Missing, empty or malformed values fail startup; CI uses an explicit synthetic address. There is no personal-address fallback. The selected email does not merge accounts and cannot claim an existing canonical owner pin. If a runtime variable is absent or malformed, existing participant access and pinned-owner management continue; initial setup remains unavailable.
 
