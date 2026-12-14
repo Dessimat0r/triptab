@@ -26,7 +26,7 @@ type Result = {
 };
 
 async function fixture(providerURL?: string) {
-  // Bundle the production library without replacing its auth, crypto, or SQL.
+  // Substitute only the synthetic identity verifier. Keep the real crypto and SQL.
   // D1 operations always run in workerd. Ordinary scenarios fake only the
   // provider transport; the local-peer regression uses real native fetch.
   const project = fileURLToPath(new URL('../', import.meta.url));

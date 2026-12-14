@@ -7,6 +7,13 @@ deployment, data migration or hosted test. Hosted impersonation is unconfirmed.
 incident lead and platform owner immediately, preserve restricted evidence,
 contain affected ingress and investigate credentials issued during exposure.
 
+The current app is private to two people. No invited beta or public release
+is planned by this change. Before any private rollout, confirm separately
+that **both** can authenticate independently to the correct existing account
+and retain their trips, including any pinned owner. Keep account identifiers
+and results private. If either would be locked out, hold deployment pending
+approved recovery. A private audience does not prove exclusive ingress.
+
 Scope follows [L1](audit/independent-review-2026-12-13/FINAL_REMEDIATION_PLAN.md#3-long-lead-tracks-start-immediately),
 [the matrix, F-05 and DIAG](audit/independent-review-2026-12-13/RELEASE_ACCEPTANCE_MATRIX.md#4-security-and-privacy)
 and [the security report](audit/independent-review-2026-12-13/evidence/security/REPORT.md#L276).
@@ -30,8 +37,9 @@ reachability — unknown.** Neither reference promises universal sanitisation,
 defines collision handling or attests exclusive ingress. The repository's
 `.openai/hosting.json` declares bindings and MCP. The Vite development
 middleware and generated local configuration cannot establish hosted routing.
-No authorised isolated staging target, route inventory or signed results were
-available. No assumption about a preview sharing production data is safe.
+Staging is managed separately in Sites. No authorised isolated staging target,
+route inventory or signed results were available.
+No assumption about a preview sharing production data is safe.
 
 ## Containment and reproducible local evidence
 
@@ -55,12 +63,13 @@ npm run install:ci
 npx --no-install tsx --test tests/security-headers.test.ts tests/f05.test.ts
 ```
 
-Local result on 2026-12-14 — six passed. The wrapper test checks filtering,
+Local result on 2026-12-14 — seven passed. The wrapper test checks filtering,
 body, cookie and abort propagation. The isolated Miniflare tests use migrated
 D1, R2, synthetic accounts, blocked external fetch and real route auth.
 They assert absent cookies on denied login, unchanged account and trip rows,
 empty foreign ledger, denied private image and owner changes, denied MCP,
-successful owner access and zero calls on a legacy grant. The fixture has
+successful owner access, zero calls when a legacy grant is found before spend,
+and a refused commit when found after a mocked call. The fixture has
 no configurable remote target. Older positive provider tests explicitly
 substitute a synthetic verifier in Node or test-only bundles to keep dormant
 behaviour covered. They supply no evidence about hosting.

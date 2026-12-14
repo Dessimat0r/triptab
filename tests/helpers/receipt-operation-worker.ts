@@ -186,8 +186,8 @@ export async function createReceiptOperationWorker(options: { mockProviderIdenti
       body: JSON.stringify({ userId: owner.id, tripId, operation }) })).json() as Promise<{ saved: boolean; error?: string }>;
     const tick = async (now = Date.now()) => (await worker.dispatchFetch(`${origin}/__test/tick?now=${now}`)).json() as Promise<{ resumed: number; skipped: number; stored: number; failed: number; disabled: boolean }>;
     /**
-     * Any identity: a TripTab session cookie, the trusted ChatGPT headers Sites
-     * adds (synthetic here, as in the other native-flow tests), both, or none.
+     * Any identity: a TripTab session cookie, synthetic provider fields
+     * (ignored unless mockProviderIdentity is set), both, or none.
      */
     type Identity = { sessionToken?: string; provider?: { id: string; email?: string } };
     const requestAs = (identity: Identity, path: string, init: RequestInit & { body?: string | Uint8Array } = {}) => {
