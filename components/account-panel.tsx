@@ -291,7 +291,7 @@ export default function AccountPanel({
             <ReceiptAISettings key={profile.id} accountId={profile.id} onChanged={refreshActivity} />
           </>
         ) : (
-          <p className="footnote">{uiText("Create a TripTab account with your email to save your profile and holidays. ChatGPT and Codex are optional.")}</p>
+          <p className="footnote">{uiText("Sign in to your existing TripTab account to see your holidays.")}</p>
         )}
         {profile && <AccountSecurity key={profile.id} profile={profile} onSaved={onSaved} />}
         {profile && <DataExport key={profile.id} trips={trips} />}

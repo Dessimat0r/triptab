@@ -4,10 +4,11 @@ import { createReceiptOperationWorker } from './helpers/receipt-operation-worker
 
 // In-process route contracts only. No network target, gateway simulation,
 // provider verifier substitution or real accounts. Hosted checks stay private.
+const bindings = { TRIPTAB_PRIVATE_ACCOUNT_IDS: JSON.stringify(['op-owner', 'other']), RECEIPT_AI_OWNER_EMAIL: 'op-owner@example.test' };
 const post = (value: unknown) => ({ method: 'POST', body: JSON.stringify(value) });
 
 test('F-05: only a live session scopes account and receipt access, never MCP', async () => {
-  const f = await createReceiptOperationWorker({ bindings: { RECEIPT_AI_OWNER_EMAIL: 'op-owner@example.test' } });
+  const f = await createReceiptOperationWorker({ bindings });
   try {
     const provider = { id: 'fixture-link', email: f.owner.email };
     await f.database.prepare('INSERT INTO auth_links(oai_user_id,user_id,created_at) VALUES(?,?,?)')
@@ -65,7 +66,7 @@ test('F-05: only a live session scopes account and receipt access, never MCP', a
 });
 
 for (const phase of ['spend', 'commit'] as const) test(`F-05: a legacy provider grant cannot authorise ${phase} even with a matching link`, async () => {
-  const f = await createReceiptOperationWorker();
+  const f = await createReceiptOperationWorker({ bindings });
   try {
     await f.database.prepare('INSERT INTO auth_links(oai_user_id,user_id,created_at) VALUES(?,?,?)')
       .bind('old', f.owner.id, new Date().toISOString()).run();

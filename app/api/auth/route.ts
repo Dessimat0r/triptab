@@ -1,3 +1,4 @@
+import { privateAccountAllowed } from '@/lib/site-access';
 import { env } from 'cloudflare:workers';
 import { AuthError, authFailure, performAuthAction, readAuthState, resolveIdentity, signedOutAuthResult } from '@/lib/auth';
 import { configuredMailer } from '@/lib/email';
@@ -8,7 +9,11 @@ export const dynamic = 'force-dynamic';
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  try { return Response.json(await readAuthState(request, db()), { headers: PRIVATE_HEADERS }); }
+  try {
+    const state = await readAuthState(request, db());
+    if (state.profile && !privateAccountAllowed(state.profile.id)) throw new Error('UNAUTHORIZED');
+    return Response.json(state, { headers: PRIVATE_HEADERS });
+  }
   catch (error) { return authFailure(error); }
 }
 export async function POST(request: Request) {
@@ -27,7 +32,7 @@ export async function POST(request: Request) {
     logoutRequest = details.action === 'logout';
     let previousActor: string | undefined;
     // Each of these can replace the browser's signed-in account.
-    const signsIn = ['login', 'register', 'reset_password'].includes(String(details.action));
+    const signsIn = ['login', 'first_password', 'reset_password'].includes(String(details.action));
     if (logoutRequest || signsIn) {
       try { previousActor = (await resolveIdentity(request, {}, db())).id; }
       catch (error) {
@@ -38,8 +43,13 @@ export async function POST(request: Request) {
       try { await revokeBrowserPush(request, previousActor); }
       catch { console.warn('TripTab could not revoke this browser’s notifications during logout.'); }
     }
-    const result = await performAuthAction(request, details, db(), { mailer: configuredMailer(env as unknown as Record<string, string | undefined>, request) });
+    const settings = env as unknown as Record<string, string | undefined>;
+    const result = await performAuthAction(request, details, db(), {
+      allowAccount: privateAccountAllowed, privateSetup: settings.TRIPTAB_PRIVATE_SETUP, mailer: configuredMailer(settings, request),
+    });
     const nextActor = result.state.authenticated ? result.state.profile?.id : undefined;
+    // Reset requests and verification also return current browser state.
+    if (nextActor && !privateAccountAllowed(nextActor)) throw new Error('UNAUTHORIZED');
     const switched = signsIn && previousActor && nextActor && previousActor !== nextActor;
     // Revoke only the old actor's hash-bound browser after the new credentials
     // succeed. Failed attempts and same-account logins preserve notifications.

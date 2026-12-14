@@ -77,6 +77,7 @@ async function logoutRoute(database: SQLiteD1, revokePush = async () => {}) {
   }).outputText;
   const loaded = { exports: {} as { POST(request: Request): Promise<Response> } };
   new Function('require', 'module', 'exports', compiled)((name: string) => {
+    if (name === '@/lib/site-access') return { privateAccountAllowed: () => true };
     if (name === '@/lib/email') return emailModule;
     if (name === 'cloudflare:workers') return {env:{}};
     if (name === '@/lib/auth') return authModule;
@@ -492,7 +493,11 @@ test('HTTP auth endpoint enforces same origin, JSON, body bounds and private res
   assert.equal((await route.POST(post('https://triptab.test', '{}', 'text/plain'))).status, 415);
   assert.equal((await route.POST(post('https://triptab.test', '{}', 'application/json-untrusted'))).status, 415);
   assert.equal((await route.POST(post('https://triptab.test', 'x'.repeat(4097)))).status, 413);
-  const response = await route.POST(post('https://triptab.test', JSON.stringify({ action: 'register', email: 'native@example.com', password, displayName: 'Native' })));
+  const registration = await route.POST(post('https://triptab.test', JSON.stringify({ action: 'register', email: 'native@example.com', password, displayName: 'Native' })));
+  assert.equal(registration.status, 403);
+  assert.equal(registration.headers.has('set-cookie'), false);
+  await register(database, 'native@example.com');
+  const response = await route.POST(post('https://triptab.test', JSON.stringify({ action: 'login', email: 'native@example.com', password })));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.equal(response.headers.getSetCookie().length, 2);

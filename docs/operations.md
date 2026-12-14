@@ -6,7 +6,9 @@ This is an operator procedure, not a record of a production backup or restore. N
 
 **Both gates are blocked.** Follow the [evidence and staging checklist](f05-authentication.md).
 Require product-owner sign-off on access loss and recovery, independent security review,
-approved deployment scope and a verified restore point. No schema or secret change.
+approved deployment scope and a verified restore point. No schema change.
+Configure the mandatory server-side pair and, only if approved, the temporary
+first-password grants in the [private access guide](private-access.md).
 Confirm the reviewed GitHub and Sites trees match, retire older previews and routes,
 and drain old HTTP and scheduled instances before accepting traffic. Verify that
 password login, session continuity, reset delivery and existing pinned ownership

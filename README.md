@@ -2,7 +2,10 @@
 
 A mobile-friendly holiday expense splitter with itemised receipts, shared trips and multiple currencies.
 
-**Live app:** [triptab-holidays.dessimat0r.chatgpt.site](https://triptab-holidays.dessimat0r.chatgpt.site)
+**Private app for two existing accounts.** Registration is closed. Read the
+[private access guide](docs/private-access.md) before running a candidate.
+The draft requires server-side account configuration. ChatGPT-only users
+need a separately approved transition before rollout.
 
 The recovered audit implementation adds expense filters and spending breakdowns, payment links/reminders, holiday lifecycle controls, account recovery and deletion, budgets and summaries, weighted travellers, repeat purchases, offline capture, photo sharing, imports and Spanish, French and German interface previews. [Behaviour and deployment requirements](docs/audit/CLAUDE-CONTINUATION.md).
 
@@ -89,7 +92,7 @@ For browser layout checks, run `npx --no-install playwright install --with-deps 
 
 ## Accounts and optional services
 
-Use an existing TripTab password. ChatGPT sign-in and linking are suspended. Creating another account cannot restore existing trips. Provider-only recovery requires product approval. Email verification and password recovery require `RESEND_API_KEY` and `EMAIL_FROM`. Recovery disconnects previous sign-ins.
+Sign in with your existing TripTab password. Sites can still require ChatGPT at the front door. TripTab itself ignores provider headers and suspends new links. The optional first-password flow for existing profiles requires separate product approval. Email verification and password recovery require `RESEND_API_KEY` and `EMAIL_FROM`. Recovery disconnects previous sign-ins.
 
 Automatic receipt reading can use an already configured shared OpenAI API key. Only the pinned owner's TripTab account can manage it. The server verifies and encrypts the key; browser storage, ledger exports, API responses and audit snapshots never contain it. API usage is billed to the supplied OpenAI API project, separately from a ChatGPT subscription.
 

@@ -51,6 +51,7 @@ export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = 
       } };`
     },
     tsconfig: project + 'tsconfig.json', plugins: [{ name: 'synthetic-provider', setup(builder) {
+      builder.onResolve({ filter: /\/site-access$/ }, () => ({ path: project + 'tests/helpers/fixture-accounts.ts' }));
       builder.onResolve({ filter: /\/provider-identity$/ }, () => ({ path: project + 'tests/helpers/synthetic-provider.ts' }));
     } }],
     bundle: true, write: false, format: 'esm', platform: 'browser',

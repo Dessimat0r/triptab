@@ -16,7 +16,7 @@ class FxError extends Error {
 
 export async function GET(request: Request) {
   try {
-    // The hosting edge supplies this trusted identity. Authenticate even identity conversions.
+    // Authenticate even identity conversions.
     await owner(request);
     const params = new URL(request.url).searchParams;
     const values = Object.fromEntries(['from', 'to', 'date', 'time', 'timezone'].map(key => {

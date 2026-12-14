@@ -6,10 +6,12 @@ type SharedTranspileOptions = TranspileOptions & {
 };
 
 const sharedImports: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(['provider-identity', 'default-split', 'bills', 'data-utils', 'receipt-ai-config', 'audit', 'receipt-languages', 'email', 'trip-lifecycle', 'ui-language', 'financial-format', 'receipt-operations'].flatMap(name => {
+  ...Object.fromEntries(['private-setup', 'provider-identity', 'default-split', 'bills', 'data-utils', 'receipt-ai-config', 'audit', 'receipt-languages', 'email', 'trip-lifecycle', 'ui-language', 'financial-format', 'receipt-operations'].flatMap(name => {
     const url = new URL(`../../lib/${name}.ts`, import.meta.url).href;
     return [[`./${name}`, url], [`@/lib/${name}`, url]];
   })),
+  './site-access': new URL('./fixture-accounts.ts', import.meta.url).href,
+  '@/lib/site-access': new URL('./fixture-accounts.ts', import.meta.url).href,
   react: import.meta.resolve('react'),
   'react/jsx-runtime': import.meta.resolve('react/jsx-runtime'),
 };

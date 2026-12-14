@@ -298,7 +298,6 @@ export default function Home({ children }: { children: ReactNode }) {
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
     [auth, setAuth] = useState(false),
-    [authMode, setAuthMode] = useState<"register" | "login">("register"),
     [archivesOpen, setArchivesOpen] = useState(false),
     [uiLanguage,setLanguage]=useState<UiLanguage>("en"),
     [importOpen,setImportOpen]=useState(false),
@@ -643,7 +642,6 @@ export default function Home({ children }: { children: ReactNode }) {
       if (!active) return;
       const params = new URLSearchParams(entryQuery);
       setInvite(params.get("invite") || "");
-      if (params.get("account") === "login") setAuthMode("login");
     });
     return () => { active = false; };
   }, [entryQuery]);
@@ -735,7 +733,6 @@ export default function Home({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ledger, trip, editing, processedReceipt, profile?.id, saving, uploading]);
   function requestAccount() {
-    setAuthMode("login");
     requestAnimationFrame(() => {
       document.querySelector(".auth-panel")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
     });
@@ -3242,8 +3239,7 @@ export default function Home({ children }: { children: ReactNode }) {
             </div>
           ) : auth ? (
             <div className="panel standalone-account">
-              <AuthPanel key={authMode} initialMode={authMode} onAuthenticated={accountAuthenticated} />
-              <p className="footnote">{uiText("ChatGPT sign-in is temporarily unavailable. Use your existing TripTab password. Creating a new account won’t restore trips from another account.")}</p>
+              <AuthPanel onAuthenticated={accountAuthenticated} />
             </div>
           ) : !trip ? (
             <div className="onboarding panel">

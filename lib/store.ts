@@ -1,3 +1,4 @@
+import { privateAccountAllowed } from './site-access';
 import { billReceiptCurrencyChange } from './bills';
 import { canonicalJson as canonical } from './data-utils';
 import { env } from 'cloudflare:workers';
@@ -30,7 +31,9 @@ export class OperationUnauthorizedError extends RequestError {
 }
 
 export async function owner(request: Request) {
-  return (await resolveIdentity(request, { allowSession: true }, db())).id;
+  const { id } = await resolveIdentity(request, { allowSession: true }, db());
+  if (!privateAccountAllowed(id)) throw new Error('UNAUTHORIZED');
+  return id;
 }
 
 export function receiptKey(user: string, id: string) {
@@ -276,7 +279,7 @@ export async function ensureProfile(request: Request, options: { allowSession?: 
   if (!state.authenticated || !state.profile) throw new Error('UNAUTHORIZED');
   // Identity, profile and access flags come from one coherent indexed read.
   // Multi-step bootstrap still rechecks the snapshot after its guarded write.
-  if (!identity || identity.id !== state.profile.id) throw new Error('UNAUTHORIZED');
+  if (!identity || identity.id !== state.profile.id || !privateAccountAllowed(identity.id)) throw new Error('UNAUTHORIZED');
   const profile = state.profile;
   const result: Profile = { id: profile.id, email: profile.email, displayName: profile.displayName, createdAt: profile.createdAt,
     authMethod: identity.kind === 'session' ? 'password' : 'chatgpt', hasPassword: state.hasPassword,

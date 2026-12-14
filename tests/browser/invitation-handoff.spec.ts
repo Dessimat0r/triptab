@@ -9,10 +9,10 @@ const invitation = {
 };
 
 for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
-  for (const action of ['login', 'register']) {
+  for (const action of ['login', 'first_password']) {
     test(`TT-04: ${action} returns to the pending invitation at ${width}×${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      if (action === 'register') await page.emulateMedia({ reducedMotion: 'reduce' });
+      if (action === 'first_password') await page.emulateMedia({ reducedMotion: 'reduce' });
       let authenticated = false;
       let inviteWrites = 0;
       let tripName = invitation.tripName;
@@ -37,15 +37,16 @@ for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
       });
 
       await page.goto('/?invite=' + token);
-      await page.getByRole('button', { name: 'Create an account or sign in' }).click();
+      await page.getByRole('button', { name: 'Sign in to view invitation' }).click();
       const auth = page.locator('.auth-panel');
-      if (action === 'register') {
-        await auth.getByRole('button', { name: 'Create an account', exact: true }).click();
-        await auth.getByLabel('Display name').fill('Guest');
+      await expect(auth.getByRole('button', { name: 'Create an account' })).toHaveCount(0);
+      if (action === 'first_password') {
+        await auth.getByRole('button', { name: 'I have a setup code', exact: true }).click();
+        await auth.getByLabel('Setup code').fill('x'.repeat(43));
       }
       await auth.getByLabel('Email').fill(profile.email);
-      await auth.getByLabel('Password', { exact: true }).fill('test-password-123');
-      await auth.getByRole('button', { name: action === 'login' ? 'Sign in' : 'Create account', exact: true }).click();
+      await auth.getByLabel(action === 'login' ? 'Password' : 'New password', { exact: true }).fill('test-password-123');
+      await auth.getByRole('button', { name: action === 'login' ? 'Sign in' : 'Set password and sign in', exact: true }).click();
 
       const heading = page.getByRole('heading', { name: 'Join Test holiday' });
       await expect(heading).toBeFocused();

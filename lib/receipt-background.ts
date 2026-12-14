@@ -1,3 +1,4 @@
+import { privateAccountAllowed } from './site-access';
 import { db } from './store';
 import { receiptAICredential, ReceiptAIAccessError, type ReceiptAIEnvironment } from './receipt-ai-access';
 import { BACKGROUND_TIMEOUT_MS, backgroundResumeEnabled, claimResume, finishOperation, interruptedOperations, operationFence } from './receipt-operations';
@@ -40,6 +41,7 @@ export async function runReceiptOperationTick(environment: ReceiptBackgroundEnvi
   const candidates = await interruptedOperations(database, now, options.limit ?? 3);
   const result = { resumed: 0, skipped: 0, stored: 0, failed: 0, disabled: false };
   await Promise.all(candidates.map(async candidate => {
+    if (!privateAccountAllowed(candidate.userId)) { result.skipped++; return; }
     const claim = await claimResume(database, candidate.key, { now });
     if (!claim.owned) { result.skipped++; return; }
     result.resumed++;

@@ -12,7 +12,9 @@ import { receiptFlowImage } from './receipt-flow-worker';
 /**
  * R12/R07: the production receipt-processing route, ledger route, upload
  * route and the background runner, in Miniflare with real D1 and R2 and every
- * migration. Only two things are substituted, in tests/helpers/workers-shim.ts:
+ * migration. Tests supplying TRIPTAB_PRIVATE_ACCOUNT_IDS run the deployment
+ * policy. Other fixtures supply arbitrary member sets for authorisation tests.
+ * tests/helpers/workers-shim.ts provides
  * the OpenAI endpoint (a mocked provider, never a network or paid call) and an
  * observation point that can pause or fail one ledger commit batch.
  */
@@ -96,6 +98,9 @@ export async function createReceiptOperationWorker(options: { mockProviderIdenti
     },
     tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
     plugins: [{ name: 'workers-shim', setup(builder) {
+      if (!Object.hasOwn(options.bindings ?? {}, 'TRIPTAB_PRIVATE_ACCOUNT_IDS')) {
+        builder.onResolve({ filter: /\/site-access$/ }, () => ({ path: project + 'tests/helpers/fixture-accounts.ts' }));
+      }
       if (options.mockProviderIdentity) builder.onResolve({ filter: /\/provider-identity$/ }, () => ({ path: project + 'tests/helpers/synthetic-provider.ts' }));
       builder.onResolve({ filter: /^cloudflare:workers$/ }, args => args.importer === shim ? { path: 'cloudflare:workers', external: true } : { path: shim });
     } }],

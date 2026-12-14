@@ -1,3 +1,4 @@
+import { matchPrivateSetup } from './private-setup';
 import { encodeBase64url as base64url, decodeBase64url, sha256Hex, encodeHex as hex } from './data-utils';
 import { providerIdentityPolicy } from './provider-identity';
 import { accountAuditStatement } from './audit';
@@ -14,7 +15,7 @@ const RATE_WINDOW = 15 * 60 * 1000;
 const EMAIL_RATE_LIMIT = 8;
 // Actions have independent budgets so a group signing up on hotel Wi-Fi does
 // not exhaust sign-in or password-change attempts for that same network.
-const IP_RATE_LIMITS = { login: 40, register: 24, set_password: 24, verify_email: 24, reset_password: 24, delete_account: 24 };
+const IP_RATE_LIMITS = { login: 40, register: 24, first_password: 24, set_password: 24, verify_email: 24, reset_password: 24, delete_account: 24 };
 const AUTH_CLEANUP_BATCH = 100;
 const PASSWORD_ITERATIONS = 100_000;
 const SESSION_COOKIE = 'tt_session';
@@ -435,7 +436,45 @@ async function replacedBrowserSession(request: Request, database: D1Database, ga
   }
   return statements;
 }
-async function login(request: Request, body: Record<string, unknown>, database: D1Database) {
+type AccountCheck = (userId: string) => boolean;
+// First password only. A code is bound to a specific approved profile, its
+// unchanged address and expiry. It never proves mailbox ownership on its own.
+async function firstPassword(request: Request, body: Record<string, unknown>, database: D1Database,
+  setup: unknown, allowed: AccountCheck) {
+  const email = normalizeEmail(body.email);
+  const keys = await consumeAuthRateLimit(request, email, database, 'first_password');
+  const invalid = () => new AuthError('Setup is unavailable, expired or already complete. Try signing in or contact the Site owner.', 403);
+  const grant = await matchPrivateSetup(setup, email, body.code, allowed);
+  if (!grant) throw invalid();
+  const profile = await database.prepare("SELECT display_name FROM profiles WHERE id=? AND email=? AND deleted_at=''")
+    .bind(grant.id, email).first<{ display_name: string }>();
+  if (!profile) throw invalid();
+  const digest = await hashPassword(body.password);
+  const saved = { sql: 'EXISTS (SELECT 1 FROM auth_credentials WHERE user_id=? AND password_salt=?)', bindings: [grant.id, digest.salt] };
+  const session = await prepareSession(grant.id, profile.display_name, request, database, saved);
+  const actor = { userId: grant.id, actorName: profile.display_name, entityId: 'account' };
+  // The unique account and email indexes admit a single winner, even with
+  // concurrent redemptions. All later effects require the winning random salt.
+  const results = await database.batch([
+    database.prepare(`INSERT INTO auth_credentials(user_id,email,password_hash,password_salt,iterations,created_at)
+      SELECT id,email,?,?,?,${DB_NOW_ISO} FROM profiles
+      WHERE id=? AND email=? AND deleted_at='' AND ${DB_NOW_ISO} < ?
+      ON CONFLICT DO NOTHING`).bind(digest.hash, digest.salt, digest.iterations, grant.id, email, new Date(grant.expires).toISOString()),
+    accountAuditStatement(database, { ...actor, entityType: 'password', action: 'create',
+      before: { hasPassword: false }, after: { hasPassword: true, method: 'private setup' } }, saved),
+    database.prepare(`DELETE FROM auth_email_tokens WHERE user_id=? AND ${saved.sql}`).bind(grant.id, ...saved.bindings),
+    ...await replacedBrowserSession(request, database, saved),
+    database.prepare(`DELETE FROM auth_sessions WHERE user_id=? AND ${saved.sql}`).bind(grant.id, ...saved.bindings),
+    accountAuditStatement(database, { ...actor, entityType: 'session', action: 'delete', before: { active: true }, after: { active: false } }),
+    ...session.statements,
+  ]);
+  if (!results[0].meta.changes) throw invalid();
+  await clearEmailRateLimit(keys, database);
+  return { state: await readAuthState(requestWithSession(request, session.token), database), cookie: session.cookie,
+    additionalCookies: [signedOutCookie(request, false)] };
+}
+
+async function login(request: Request, body: Record<string, unknown>, database: D1Database, allowAccount?: AccountCheck) {
   const email = normalizeEmail(body.email);
   const keys = await consumeAuthRateLimit(request, email, database);
   const credential = await database.prepare('SELECT user_id, email, password_hash, password_salt, iterations FROM auth_credentials WHERE email = ?').bind(email).first<Credential>();
@@ -443,7 +482,7 @@ async function login(request: Request, body: Record<string, unknown>, database: 
   const digest = credential ? { hash: credential.password_hash, salt: credential.password_salt, iterations: credential.iterations }
     : { hash: '0'.repeat(64), salt: base64url(new Uint8Array(32)), iterations: PASSWORD_ITERATIONS };
   const valid = await verifyPassword(body.password, digest);
-  if (!credential || !valid) throw new AuthError('The email or password is incorrect.', 401);
+  if (!credential || !valid || (allowAccount && !allowAccount(credential.user_id))) throw new AuthError('The email or password is incorrect.', 401);
   const profile = await database.prepare('SELECT id,email,display_name,created_at FROM profiles WHERE id = ?').bind(credential.user_id).first<ProfileRow>();
   if (!profile) throw new Error('UNAUTHORIZED');
   const gate = { sql: 'EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND password_hash = ? AND password_salt = ?)',
@@ -464,6 +503,7 @@ async function setPassword(request: Request, body: Record<string, unknown>, data
   if (body.email !== undefined && normalizeEmail(body.email) !== email) throw new AuthError('Use the email address shown on your profile.');
   const keys = await consumeAuthRateLimit(request, email, database, 'set_password');
   const existing = await database.prepare('SELECT user_id, email, password_hash, password_salt, iterations FROM auth_credentials WHERE user_id = ?').bind(identity.id).first<Credential>();
+  if (!existing && identity.kind === 'session') throw new AuthError('Use a private setup code for the first password.', 403);
   if (existing && !await verifyPassword(body.currentPassword, { hash: existing.password_hash, salt: existing.password_salt, iterations: existing.iterations })) {
     throw new AuthError('Enter your current password to change it.', 401);
   }
@@ -553,7 +593,7 @@ async function requestVerification(request: Request, database: D1Database, maile
   return { state: await readAuthState(request, database), notice: `We sent a confirmation link to ${credential.email}. It expires in 24 hours.` };
 }
 
-async function verifyEmail(request: Request, body: Record<string, unknown>, database: D1Database) {
+async function verifyEmail(request: Request, body: Record<string, unknown>, database: D1Database, allowAccount?: AccountCheck) {
   const tokenHash = await hashToken(emailTokenValue(body.token, 'verify'));
   await consumeAuthRateLimit(request, tokenHash, database, 'verify_email');
   const now = new Date().toISOString();
@@ -561,7 +601,7 @@ async function verifyEmail(request: Request, body: Record<string, unknown>, data
     JOIN auth_credentials c ON c.user_id = t.user_id AND c.email = t.email JOIN profiles p ON p.id = t.user_id AND p.email = t.email
     WHERE t.token_hash = ? AND t.purpose = 'verify' AND t.expires_at > ?`).bind(tokenHash, now)
     .first<{ user_id: string; email: string; email_verified_at: string | null; display_name: string }>();
-  if (!row) throw invalidEmailLink('verify');
+  if (!row || (allowAccount && !allowAccount(row.user_id))) throw invalidEmailLink('verify');
   // The link is single-use; confirming needs no session, so it works on any device.
   const results = await database.batch([
     database.prepare("DELETE FROM auth_email_tokens WHERE token_hash = ? AND purpose = 'verify' AND expires_at > ?").bind(tokenHash, now),
@@ -577,12 +617,12 @@ async function verifyEmail(request: Request, body: Record<string, unknown>, data
 }
 
 const RESET_NOTICE = 'If a TripTab password account uses that email, we have sent it a reset link. The link expires in 1 hour.';
-async function requestPasswordReset(request: Request, body: Record<string, unknown>, database: D1Database, mailer?: Mailer | null) {
+async function requestPasswordReset(request: Request, body: Record<string, unknown>, database: D1Database, mailer?: Mailer | null, allowAccount?: AccountCheck) {
   const email = normalizeEmail(body.email);
   if (!mailer) throw new AuthError('Password reset emails are not set up on this TripTab server yet.', 503);
   await consumeAuthRateLimit(request, email, database, 'reset_password');
   const credential = await database.prepare('SELECT user_id FROM auth_credentials WHERE email = ?').bind(email).first<{ user_id: string }>();
-  if (credential) {
+  if (credential && (!allowAccount || allowAccount(credential.user_id))) {
     const reset = await prepareEmailToken(database, credential.user_id, email, 'reset');
     await database.batch(reset.statements);
     // The response never reveals whether an account exists or whether delivery worked.
@@ -592,7 +632,7 @@ async function requestPasswordReset(request: Request, body: Record<string, unkno
   return { state: await readAuthState(request, database), notice: RESET_NOTICE };
 }
 
-async function resetPassword(request: Request, body: Record<string, unknown>, database: D1Database) {
+async function resetPassword(request: Request, body: Record<string, unknown>, database: D1Database, allowAccount?: AccountCheck) {
   const tokenHash = await hashToken(emailTokenValue(body.token, 'reset'));
   await consumeAuthRateLimit(request, tokenHash, database, 'reset_password');
   const digest = await hashPassword(body.password);
@@ -601,7 +641,7 @@ async function resetPassword(request: Request, body: Record<string, unknown>, da
     JOIN auth_credentials c ON c.user_id = t.user_id AND c.email = t.email JOIN profiles p ON p.id = t.user_id AND p.email = t.email
     WHERE t.token_hash = ? AND t.purpose = 'reset' AND t.expires_at > ?`).bind(tokenHash, now)
     .first<{ user_id: string; email: string; password_hash: string; email_verified_at: string | null; display_name: string }>();
-  if (!row) throw invalidEmailLink('reset');
+  if (!row || (allowAccount && !allowAccount(row.user_id))) throw invalidEmailLink('reset');
   const saved = { sql: 'EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND password_salt = ?)', bindings: [row.user_id, digest.salt] };
   const statements = [
     database.prepare("DELETE FROM auth_email_tokens WHERE token_hash = ? AND purpose = 'reset' AND expires_at > ?").bind(tokenHash, now),
@@ -671,15 +711,24 @@ async function unlinkChatGPT(request: Request, database: D1Database) {
   return { state: await readAuthState(request, database) };
 }
 export type AuthActionResult = { state: AuthState; cookie?: string; additionalCookies?: string[]; notice?: string };
-export async function performAuthAction(request: Request, body: Record<string, unknown>, database: D1Database, options: { mailer?: Mailer | null } = {}): Promise<AuthActionResult> {
-  if (['register', 'login', 'set_password', 'request_password_reset', 'reset_password'].includes(String(body.action))) await cleanupExpiredAuthData(database);
+export async function performAuthAction(request: Request, body: Record<string, unknown>, database: D1Database, options: { mailer?: Mailer | null; allowAccount?: AccountCheck; privateSetup?: unknown } = {}): Promise<AuthActionResult> {
+  const { allowAccount } = options;
+  if (allowAccount && body.action === 'register') throw new AuthError('This TripTab is private. Registration is closed.', 403);
+  if (allowAccount && ['set_password', 'unlink_chatgpt', 'request_verification'].includes(String(body.action))) {
+    const actor = await sessionIdentity(request, database);
+    if (!actor || !allowAccount(actor.id)) throw new Error('UNAUTHORIZED');
+  }
+  if (['register', 'login', 'first_password', 'set_password', 'request_password_reset', 'reset_password'].includes(String(body.action))) await cleanupExpiredAuthData(database);
   switch (body.action) {
+    case 'first_password':
+      if (!allowAccount) throw new AuthError('Private setup is unavailable.', 403);
+      return firstPassword(request, body, database, options.privateSetup, allowAccount);
     case 'register': return register(request, body, database, options.mailer);
     case 'request_verification': return requestVerification(request, database, options.mailer);
-    case 'verify_email': return verifyEmail(request, body, database);
-    case 'request_password_reset': return requestPasswordReset(request, body, database, options.mailer);
-    case 'reset_password': return resetPassword(request, body, database);
-    case 'login': return login(request, body, database);
+    case 'verify_email': return verifyEmail(request, body, database, allowAccount);
+    case 'request_password_reset': return requestPasswordReset(request, body, database, options.mailer, allowAccount);
+    case 'reset_password': return resetPassword(request, body, database, allowAccount);
+    case 'login': return login(request, body, database, allowAccount);
     case 'set_password': return setPassword(request, body, database);
     case 'link_chatgpt': return linkChatGPT(request, database);
     case 'unlink_chatgpt': return unlinkChatGPT(request, database);

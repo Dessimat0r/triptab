@@ -51,7 +51,7 @@ cookie, a matching hash, an unexpired session and a live profile.
 
 | Boundary | Candidate behaviour |
 | --- | --- |
-| Auth, profile, ledger, exports and writes | No provider fallback, verified address, implicit profile creation or password setup. No provider login or new link. Local password sessions retain their account, including the ability to unlink. Existing links are historical state. |
+| Auth, profile, ledger, exports and writes | No provider fallback, provider-based verification, implicit profile creation or public registration. Only the configured pair may use the app. No provider login or new link. Local password sessions retain their account, including the ability to unlink. Existing links are historical state. |
 | Receipts | Private image reads still require resource access. Shared settings remain pinned to the canonical account. Matching email or a link cannot bootstrap an owner. The independent plan OAuth flow authorises inference only. |
 | Receipt work | New grants require the current session. Old provider grants fail the shared SQL guard before spend and at commit, including resumed work. |
 | MCP | Discovery and ping disclose no ledger data. Every tools/call requires provider-only resolution, which now fails with 401 before tool execution. Browser cookies cannot substitute. |
@@ -60,10 +60,10 @@ From a clean checkout with Node 24 and npm, run
 
 ```sh
 npm run install:ci
-npx --no-install tsx --test tests/security-headers.test.ts tests/f05.test.ts
+npx --no-install tsx --test tests/security-headers.test.ts tests/f05.test.ts tests/private-access.test.ts
 ```
 
-Local result on 2026-12-14 — seven passed. The wrapper test checks filtering,
+Local result on 2026-12-14 — eleven passed. The wrapper test checks filtering,
 body, cookie and abort propagation. The isolated Miniflare tests use migrated
 D1, R2, synthetic accounts, blocked external fetch and real route auth.
 They assert absent cookies on denied login, unchanged account and trip rows,
@@ -72,7 +72,11 @@ successful owner access, zero calls when a legacy grant is found before spend,
 and a refused commit when found after a mocked call. The fixture has
 no configurable remote target. Older positive provider tests explicitly
 substitute a synthetic verifier in Node or test-only bundles to keep dormant
-behaviour covered. They supply no evidence about hosting.
+behaviour covered. Multi-user fixtures substitute the account list to exercise
+arbitrary membership graphs. The F-05 and private access Worker tests use the
+real pair policy. They check cross-account denial, simultaneous code redemption,
+expiry, conflicting credentials and preservation of a shared trip for both users.
+They supply no evidence about hosting.
 
 ## Required private staging record
 
@@ -117,8 +121,9 @@ suspends provider-only sign-in, new links, external tools and first owner setup.
   for independent provenance before trusting existing state. Containment
   cannot undo earlier compromise. Quarantine uncertain cases for incident
   review before activation.
-- Provider-only users lose access. Preserve data and IDs. Do not merge by
+- Both current users report signing in via ChatGPT. They risk losing access. Preserve data and IDs. Do not merge by
   email, issue credentials from header claims, transfer pins or advise creating
-  another account to recover trips. A separate reviewed recovery process needs
-  independent ownership proof, collision handling, auditable authorisation,
-  revocation and rollback rehearsal. No new recovery policy is implemented.
+  another account to recover trips. The [proposed private setup](private-access.md)
+  is disabled without explicit, time-limited operator grants. It uses independent
+  ownership checks and preserves both canonical account IDs. No codes have
+  been issued for live accounts. This proposal is not approved.
