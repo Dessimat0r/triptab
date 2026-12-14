@@ -201,6 +201,6 @@ describe('pinned expected vectors', () => {
 
   test('review-f2/1001/1193 is in the stamped F2 register', () => {
     const f2 = stampedRegister.entries.find(e => e.id === 'F2');
-    assert.ok(f2?.fixtures.includes('review-f2/1001/1193'));
+    assert.ok(f2?.cases.some(c => c.fixtures.includes('review-f2/1001/1193')));
   });
 });

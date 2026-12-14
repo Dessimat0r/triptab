@@ -20,7 +20,7 @@ test('only the driver imports TripTab application code', () => {
     for (const specifier of imports) {
       if (specifier.startsWith('node:')) continue;
       if (file === DRIVER) {
-        assert.ok(specifier.startsWith('./') || specifier === '../../lib/model', `${file}: unexpected import ${specifier}`);
+        assert.ok(specifier.startsWith('./') || specifier === '../../lib/model' || specifier === '../../lib/adjustments', `${file}: unexpected import ${specifier}`);
         continue;
       }
       // Test files may reach TripTab only through the driver; ../python-command is a test utility.

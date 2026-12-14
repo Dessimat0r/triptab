@@ -52,7 +52,7 @@ describe('review F2 corpus', () => {
 
   test('every F2 exception is an explicit expected failure in the stamped register', () => {
     const register = readJson<Register>(path.join(EXPECTED_DIR, 'stamped', 'register.json'));
-    const f2 = new Set(register.entries.find(e => e.id === 'F2')!.fixtures);
+    const f2 = new Set(register.entries.find(e => e.id === 'F2')!.cases.flatMap(c => c.fixtures));
     for (const id of python.inadmissible) assert.ok(f2.has(id), id);
   });
 

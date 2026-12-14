@@ -136,11 +136,9 @@ export function attribute(f: Fixture, j: TripJudgement, record: ObservedRecord, 
 
 export type RegisterEntry = Mechanism & {
   status: 'expected-failure';
-  /** Issue keys this entry accounts for. */
-  issues: string[];
   count: number;
-  /** Fixture IDs, sorted. Each must still show at least one of `issues`; every listed issue on them is accounted for. */
-  fixtures: string[];
+  /** Each fixture belongs to exactly one group of exact issue keys for this finding. */
+  cases: { issues: string[]; fixtures: string[] }[];
 };
 export type Register = {
   mode: Mode;
@@ -178,7 +176,7 @@ export function buildRegisters(observeFn: (fixture: Fixture, mode: Mode) => Obse
   const registers: Record<string, Register> = {};
   const unattributed: string[] = [];
   for (const mode of modes) {
-    const lists = new Map<string, { issues: Set<string>; fixtures: Set<string> }>();
+    const lists = new Map<string, Map<string, Set<string>>>();
     let judged = 0;
     let passing = 0;
     for (const cls of CLASSES) {
@@ -190,9 +188,10 @@ export function buildRegisters(observeFn: (fixture: Fixture, mode: Mode) => Obse
         for (const [issue, mechanisms] of attribute(fixture, j, record, mode)) {
           if (!mechanisms.length) { unattributed.push(`${mode} ${fixture.id} ${issue}`); continue; }
           for (const id of mechanisms) {
-            const list = lists.get(id) ?? { issues: new Set(), fixtures: new Set() };
-            list.issues.add(issue);
-            list.fixtures.add(fixture.id);
+            const list = lists.get(id) ?? new Map<string, Set<string>>();
+            const issues = list.get(fixture.id) ?? new Set<string>();
+            issues.add(issue);
+            list.set(fixture.id, issues);
             lists.set(id, list);
           }
         }
@@ -202,7 +201,16 @@ export function buildRegisters(observeFn: (fixture: Fixture, mode: Mode) => Obse
       mode, description: MODE_TEXT[mode], fixturesJudged: judged, fixturesPassing: passing,
       entries: Object.keys(MECHANISMS).filter(id => lists.has(id)).map(id => {
         const list = lists.get(id)!;
-        return { ...MECHANISMS[id], status: 'expected-failure' as const, issues: [...list.issues].sort(), count: list.fixtures.size, fixtures: [...list.fixtures].sort(byId) };
+        const groups = new Map<string, RegisterEntry['cases'][number]>();
+        for (const fixture of [...list.keys()].sort(byId)) {
+          const issues = [...list.get(fixture)!].sort();
+          const key = JSON.stringify(issues);
+          const group = groups.get(key) ?? { issues, fixtures: [] };
+          group.fixtures.push(fixture);
+          groups.set(key, group);
+        }
+        const cases = [...groups.values()];
+        return { ...MECHANISMS[id], status: 'expected-failure' as const, count: list.size, cases };
       }),
     };
   }

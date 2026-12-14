@@ -7,15 +7,14 @@
  *    members whose shares moved.
  * 2. The expected-failure register (Layer B). Every difference between
  *    TripTab and the independent policy must be listed in the mode's
- *    register, and every listed fixture must still show one of its entry's
- *    differences. A listed fixture that now meets the policy fails too: its
- *    remediation has landed, so remove it from the register and the fixture
- *    becomes a blocking assertion.
+ *    register, and each fixture must still show exactly the differences that
+ *    were recorded for it. Remove resolved findings from that fixture only.
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import type { Register } from './attribution';
+import { diffRegisteredIssues, registeredIssues } from './register';
 import { judge, type TripJudgement } from './compare';
 import { CLASSES, loadClass } from './corpus';
 import { forStorage, fromStorage, type Mode, type ObservedRecord, type StoredRecord } from './records';
@@ -82,40 +81,28 @@ export function checkMode(mode: Mode) {
       });
     }
 
-    test('every difference from the policy is registered, and every registered failure still fails', () => {
+    test('every fixture shows exactly its registered policy differences', () => {
       assert.equal(judged.size, register.fixturesJudged, 'Run the whole mode file: the register covers every class');
-      const covered = new Map<string, Set<string>>();
-      for (const entry of register.entries) {
-        assert.equal(entry.status, 'expected-failure');
-        assert.equal(entry.count, entry.fixtures.length, `${entry.id}: count`);
-        for (const id of entry.fixtures) {
-          const set = covered.get(id) ?? new Set();
-          entry.issues.forEach(issue => set.add(issue));
-          covered.set(id, set);
-        }
-      }
+      const covered = registeredIssues(register);
       const unregistered: string[] = [];
+      const landed: string[] = [];
       let passing = 0;
       for (const [id, { judgement }] of judged) {
         if (!judgement.issues.length) passing++;
-        const missing = judgement.issues.filter(issue => !covered.get(id)?.has(issue));
-        if (missing.length) {
+        const { unexpected, resolved } = diffRegisteredIssues(covered.get(id) ?? [], judgement.issues);
+        if (unexpected.length) {
           const detail = judgement.entries.map((e, k) => (e.verdict === 'pass' ? '' : ` entry ${k}: ${e.verdict} ${e.detail ?? ''}`)).filter(Boolean).join(';');
-          unregistered.push(`${id}: ${missing.join(', ')}${detail ? ` (${detail.trim()})` : ''}`);
+          unregistered.push(`${id}: ${unexpected.join(', ')}${detail ? ` (${detail.trim()})` : ''}`);
         }
+        if (resolved.length) landed.push(`${id}: ${resolved.join(', ')}`);
       }
-      const landed: string[] = [];
-      for (const entry of register.entries) {
-        for (const id of entry.fixtures) {
-          const issues = judged.get(id)?.judgement.issues ?? [];
-          if (!issues.some(issue => entry.issues.includes(issue))) landed.push(`${entry.id} ${id}`);
-        }
-      }
+      for (const id of covered.keys()) assert.ok(judged.has(id), `Unknown registered fixture ${id}`);
       assert.equal(unregistered.length, 0,
-        `${unregistered.length} unregistered difference(s) from the policy under "${mode}" (a new defect, or a fixed one that moved). Shares are compared by member ID:\n  ${unregistered.slice(0, LIMIT).join('\n  ')}`);
+        `${unregistered.length} unregistered difference(s) from the policy under "${mode}":
+  ${unregistered.slice(0, LIMIT).join('\n  ')}`);
       assert.equal(landed.length, 0,
-        `${landed.length} registered expected failure(s) now meet the policy under "${mode}". The remediation has landed: `
-        + `remove these fixtures from tests/fixtures/expected/${mode}/register.json so they become blocking assertions:\n  ${landed.slice(0, LIMIT).join('\n  ')}`);
+        `${landed.length} fixture(s) no longer show every registered issue under "${mode}":
+  ${landed.slice(0, LIMIT).join('\n  ')}`);
       assert.equal(passing, register.fixturesPassing, 'Fixtures meeting the policy');
     });
   });

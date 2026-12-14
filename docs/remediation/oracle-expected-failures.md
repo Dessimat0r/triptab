@@ -6,13 +6,12 @@ Every difference from the policy is listed explicitly as an expected failure in 
 
 * the finding;
 * the remediation package that will turn it into a blocking assertion;
-* the issue keys it accounts for;
-* every fixture ID it covers.
+* groups of fixture IDs, each with the exact issue keys observed on those fixtures.
 
 The oracle job is strict in both directions:
 
 * **Unregistered differences fail.** A difference not in the register fails the job.
-* **Stale entries fail.** A registered fixture that now meets the policy fails the job until it is removed from the register. Its remediation has landed, so the fixture must become a blocking assertion.
+* **Stale entries fail.** A missing registered issue fails the job even if the fixture still exhibits a different issue. Remove the resolved fixture–issue pair, not any remaining failures.
 
 Known incorrect historical results are recorded here as failures. They are never the expected policy.
 
@@ -97,8 +96,8 @@ Across the corpus, the expected vectors hold 20,474 entries. Of these:
 ## How an entry is converted to a blocking assertion
 
 1. The remediation lands, for example package 3.1.
-2. The oracle job fails with "registered expected failure(s) now meet the policy" and lists the fixtures.
-3. The remediation's pull request removes them from `tests/fixtures/expected/stamped/register.json`. This can be done by hand or with `npm run oracle:freeze -- --phase expected`, followed by a review of the diff.
+2. The oracle job fails with "fixture(s) no longer show every registered issue" and lists the fixtures and resolved issue keys.
+3. The remediation's pull request removes them from `tests/fixtures/expected/stamped/register.json`. This can be done by hand or with `npm run oracle:freeze -- --phase register`, followed by a review of the diff.
 4. It also removes the `known` field from any matching case in `tests/oracle/pinned.test.ts`, for example fixture 1193 for F2.
 
 From then on, those fixtures must meet the policy, and any regression fails the job as an unregistered difference.

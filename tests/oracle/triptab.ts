@@ -20,6 +20,7 @@
 import {
   balances, expenseShares, expenseTotal, parseStoredTrip, settlements, validateLedger, type Trip as AppTrip,
 } from '../../lib/model';
+import { applyAdjustments } from '../../lib/adjustments';
 import { UNRELATED_MEMBER, VARIANTS, variant, type Variant } from './permute';
 import { type Mode, type ObservedEntry, type ObservedRecord } from './records';
 import type { Fixture, Trip } from './types';
@@ -136,4 +137,16 @@ export function observe(fixture: Fixture, mode: Mode): ObservedRecord {
     }
   }
   return record;
+}
+
+/** Observe the app's per-line parts for one item offer without modifying frozen ledger vectors. */
+export function observeOfferLines(fixture: Fixture, adjustmentId: string): Record<string, number> {
+  const { trip, refused } = prepared(fixture.trip, 'stamped');
+  if (!trip) throw new Error(refused ?? 'Offer fixture did not prepare');
+  const expense = trip.expenses[0];
+  const result = applyAdjustments(expense.items, expense.adjustments, expense.currency);
+  if (result.errors.length) throw new Error(result.errors.join('; '));
+  const allocation = result.applied.find(adjustment => adjustment.id === adjustmentId)?.allocation;
+  if (!allocation) throw new Error('Item offer has no line allocation');
+  return allocation;
 }

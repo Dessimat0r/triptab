@@ -2,7 +2,7 @@
  * Maintainer command: (re)build the committed corpus, the frozen observed
  * vectors, the oracle's expected vectors and the expected-failure registers.
  *
- *   npm run oracle:freeze -- [--phase corpus|observed|expected|all] [--review-corpus <dir>]
+ *   npm run oracle:freeze -- [--phase corpus|observed|expected|register|all] [--review-corpus <dir>]
  *
  * Never run this to make a failing oracle job pass. A changed observed vector
  * means TripTab's calculation changed; that must be a deliberate, reviewed
@@ -84,6 +84,9 @@ function expected() {
     log(`expected policy/${cls}: ${changed ? 'CHANGED' : 'unchanged'}`);
   }
   writeJson(path.join(EXPECTED_DIR, 'policy', 'MANIFEST.json'), manifest);
+}
+
+function register() {
   const { registers, unattributed } = buildRegisters(observe);
   for (const [mode, register] of Object.entries(registers)) {
     log(`register ${mode}: ${writeJson(path.join(EXPECTED_DIR, mode, 'register.json'), register) ? 'CHANGED' : 'unchanged'}`);
@@ -98,3 +101,4 @@ function expected() {
 if (phase === 'corpus' || phase === 'all') corpus();
 if (phase === 'observed' || phase === 'all') observed();
 if (phase === 'expected' || phase === 'all') expected();
+if (phase === 'register' || phase === 'expected' || phase === 'all') register();
