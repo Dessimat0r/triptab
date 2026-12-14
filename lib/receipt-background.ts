@@ -1,6 +1,7 @@
+import { privateReceiptCandidates } from './site-access';
 import { db } from './store';
 import { receiptAICredential, ReceiptAIAccessError, type ReceiptAIEnvironment } from './receipt-ai-access';
-import { BACKGROUND_TIMEOUT_MS, backgroundResumeEnabled, claimResume, finishOperation, interruptedOperations, operationFence } from './receipt-operations';
+import { BACKGROUND_TIMEOUT_MS, backgroundResumeEnabled, claimResume, finishOperation, operationFence } from './receipt-operations';
 import { errorCategory, executeOperation, loadOperationSource, logOperation, type OperationLog } from './receipt-operation-work';
 
 /**
@@ -37,7 +38,8 @@ export async function runReceiptOperationTick(environment: ReceiptBackgroundEnvi
   }
   const database = db();
   const now = options.now ?? Date.now();
-  const candidates = await interruptedOperations(database, now, options.limit ?? 3);
+  const candidates = await privateReceiptCandidates(database, now, options.limit ?? 3);
+  if (!candidates) return { resumed: 0, skipped: 0, stored: 0, failed: 0, disabled: true };
   const result = { resumed: 0, skipped: 0, stored: 0, failed: 0, disabled: false };
   await Promise.all(candidates.map(async candidate => {
     const claim = await claimResume(database, candidate.key, { now });

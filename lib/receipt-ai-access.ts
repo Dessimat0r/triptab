@@ -123,6 +123,9 @@ async function settings(database: D1Database) {
   return database.prepare("SELECT user_id,api_key_encrypted,provider,version FROM receipt_ai_settings WHERE id='shared'").first<SettingsRow>();
 }
 async function verifiedOwner(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment): Promise<boolean> {
+  // Private deployments retain the stored owner. Never bootstrap from
+  // a matching address when the private account policy is configured.
+  if ('TRIPTAB_PRIVATE_ACCOUNTS' in environment) return false;
   const OWNER_EMAIL = receiptAIOwnerEmail(environment);
   if (profile.email.toLowerCase() !== OWNER_EMAIL) return false;
   const provider = trustedChatGPTIdentity(request);

@@ -1,3 +1,4 @@
+import { sitePolicy } from './site-access';
 import { billReceiptCurrencyChange } from './bills';
 import { canonicalJson as canonical } from './data-utils';
 import { env } from 'cloudflare:workers';
@@ -30,7 +31,7 @@ export class OperationUnauthorizedError extends RequestError {
 }
 
 export async function owner(request: Request) {
-  return (await resolveIdentity(request, { allowSession: true }, db())).id;
+  return (await resolveIdentity(request, { ...sitePolicy, allowSession: true }, db())).id;
 }
 
 export function receiptKey(user: string, id: string) {
@@ -272,7 +273,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
 }
 
 export async function ensureProfile(request: Request, options: { allowSession?: boolean } = { allowSession: true }): Promise<Profile> {
-  const { state, identity } = await readAuthContext(request, db(), { ...options, requireIdentityEmail: true });
+  const { state, identity } = await readAuthContext(request, db(), { ...options, ...sitePolicy, requireIdentityEmail: true });
   if (!state.authenticated || !state.profile) throw new Error('UNAUTHORIZED');
   // Identity, profile and access flags come from one coherent indexed read.
   // Multi-step bootstrap still rechecks the snapshot after its guarded write.

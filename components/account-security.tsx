@@ -84,7 +84,7 @@ export default function AccountSecurity({
   }
   return (
     <>
-      {!profile.emailVerified && (
+      {profile.authMethod === 'password' && !profile.emailVerified && (
         <section className="account-section">
           <h3>{uiText('Verify your email')}</h3>
           <p className="footnote">

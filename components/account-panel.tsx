@@ -2,8 +2,8 @@
 import { rememberActiveTrip } from "@/lib/active-trip";
 import { t as uiText } from "@/lib/ui-language";
 
-import { useId, useState } from "react";
-import { X, UserRound, LogOut, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { X, UserRound, LogOut } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
 import AccountSecurity from "./account-security";
@@ -58,17 +58,12 @@ export default function AccountPanel({
   onSaved: (p: Profile) => void;
   trips?: Pick<Trip, "id" | "name">[];
 }) {
-  const id = useId();
   const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
   const [activityRefresh, setActivityRefresh] = useState(0);
   const refreshActivity = () => setActivityRefresh(value => value + 1);
   const [nameDraft, setName] = useState<string | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [password, setPassword] = useState(""),
-    [currentPassword, setCurrentPassword] = useState(""),
-    [passwordError, setPasswordError] = useState(""),
-    [passwordBusy, setPasswordBusy] = useState(false),
     [accountError, setAccountError] = useState(""),
     [accountBusy, setAccountBusy] = useState(false);
   const name = nameDraft ?? profile?.displayName ?? "";
@@ -149,144 +144,8 @@ export default function AccountPanel({
               </button>
             </form>
             <section className="account-section">
-              <h3>
-                {profile.hasPassword
-                  ? uiText("Change your password")
-                  : uiText("Sign in with your email")}
-              </h3>
-              <p className="footnote">
-                {profile.hasPassword
-                  ? uiText("Changing your password signs out your other sessions.")
-                  : uiText("Add a TripTab password to sign in without ChatGPT. Your holidays and profile stay in this account.")}
-              </p>
-              <p className="footnote">{uiText("Verify your email in account settings so you can recover your account if you forget your password.")}</p>
-              <form
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  if (passwordBusy) return;
-                  setPasswordBusy(true);
-                  setPasswordError("");
-                  try {
-                    const response = await fetch("/api/auth", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        action: "set_password",
-                        password,
-                        ...(profile.hasPassword ? { currentPassword } : {}),
-                      }),
-                    });
-                    const body = (await response.json()) as AuthResponse;
-                    const updatedProfile = profileFromAuth(body);
-                    if (!response.ok || !updatedProfile)
-                      throw Error(body.error || "Unable to save your password.");
-                    setPassword("");
-                    setCurrentPassword("");
-                    refreshActivity();
-                    onSaved(updatedProfile);
-                  } catch (cause) {
-                    setPasswordError(
-                      cause instanceof Error
-                        ? cause.message
-                        : "Unable to save your password.",
-                    );
-                  } finally {
-                    setPasswordBusy(false);
-                  }
-                }}
-              >
-                {profile.hasPassword && (
-                  <label htmlFor={`${id}-current-password`}>{uiText("Current TripTab password")}<input
-                      id={`${id}-current-password`}
-                      type="password"
-                      autoComplete="current-password"
-                      maxLength={128}
-                      required
-                      value={currentPassword}
-                      disabled={passwordBusy}
-                      onChange={(event) =>
-                        setCurrentPassword(event.target.value)
-                      }
-                    />
-                  </label>
-                )}
-                <label htmlFor={`${id}-new-password`}>{uiText("New TripTab password")}<input
-                    id={`${id}-new-password`}
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    maxLength={128}
-                    required
-                    value={password}
-                    disabled={passwordBusy}
-                    onChange={(event) => setPassword(event.target.value)}
-                    aria-describedby={`${id}-password-hint`}
-                  />
-                </label>
-                <small id={`${id}-password-hint`} className="muted">{uiText("Use 12–128 characters.")}</small>
-                {passwordError && (
-                  <p className="error" role="alert">
-                    {uiText(passwordError)}
-                  </p>
-                )}
-                <button className="quiet phone-wide" disabled={passwordBusy}>
-                  {passwordBusy
-                    ? uiText("Saving password…")
-                    : profile.hasPassword
-                      ? uiText("Change password")
-                      : uiText("Add password")}
-                </button>
-              </form>
-            </section>
-            <section className="account-section account-ai">
-              <h3>
-                <Sparkles size={17} aria-hidden="true" />{uiText(" Optional AI features")}</h3>
-              <p className="footnote">{uiText("ChatGPT or Codex can help read receipts, resolve inconsistencies, and enter expenses in natural language. You can use all manual expense, receipt, and sharing features without connecting them.")}</p>
-              {profile.chatgptConnected ? (
-                <>
-                  <p className="account-connection-status">{uiText("ChatGPT identity is linked.")}</p>
-                  <p className="footnote">{uiText("External TripTab tool availability is unknown. Enable TripTab in the conversation you use for assistance. ChatGPT and Codex connections must each be checked in that client.")}</p>
-                  <button
-                    className="quiet"
-                    disabled={accountBusy || !profile.hasPassword}
-                    onClick={async () => {
-                      setAccountBusy(true);
-                      setAccountError("");
-                      try {
-                        const response = await fetch("/api/auth", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "unlink_chatgpt" }),
-                        });
-                        const body = (await response.json()) as AuthResponse;
-                        const updatedProfile = profileFromAuth(body);
-                        if (!response.ok || !updatedProfile)
-                          throw Error(body.error || "Unable to unlink ChatGPT.");
-                        refreshActivity();
-                        onSaved(updatedProfile);
-                      } catch (cause) {
-                        setAccountError(
-                          cause instanceof Error
-                            ? cause.message
-                            : "Unable to unlink ChatGPT.",
-                        );
-                      } finally {
-                        setAccountBusy(false);
-                      }
-                    }}
-                  >
-                    {accountBusy ? uiText("Unlinking…") : uiText("Unlink ChatGPT")}
-                  </button>
-                  {!profile.hasPassword && (
-                    <small className="muted">{uiText("Add a TripTab password above before unlinking ChatGPT so you can still sign in.")}</small>
-                  )}
-                </>
-              ) : (
-                <a
-                  className="quiet account-link"
-                  href={chatgptLinkHref}
-                >{uiText("Link ChatGPT · optional")}</a>
-              )}
+              <h3>{uiText("ChatGPT sign-in")}</h3>
+              <p className="account-connection-status">{uiText("This private Site uses your existing ChatGPT account.")}</p>
               {accountError && (
                 <p className="error" role="alert">
                   {uiText(accountError)}
@@ -296,7 +155,7 @@ export default function AccountPanel({
             <ReceiptAISettings key={profile.id} accountId={profile.id} verificationHref={chatgptLinkHref} onChanged={refreshActivity} />
           </>
         ) : (
-          <p className="footnote">{uiText("Create a TripTab account with your email to save your profile and holidays. ChatGPT and Codex are optional.")}</p>
+          <p className="footnote">{uiText("Sign in with ChatGPT to open your existing profile.")}</p>
         )}
         {profile && <AccountSecurity key={profile.id} profile={profile} onSaved={onSaved} />}
         {profile && <DataExport key={profile.id} trips={trips} />}
@@ -325,8 +184,8 @@ export default function AccountPanel({
                     profile.chatgptAvailable || profile.authMethod === "chatgpt"
                       ? "/signout-with-chatgpt?return_to=/"
                       : "/";
-                  window.location.assign(
-                    new URL(destination, window.location.origin).href,
+                  window.open(
+                    new URL(destination, window.location.origin).href, "_top",
                   );
                 } catch (cause) {
                   setAccountError(
