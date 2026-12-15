@@ -116,10 +116,10 @@ function refusalMechanisms(text: string, f: Fixture, mode: Mode): string[] {
   if (/receipt totals must be whole currency units/.test(text)) return f.trip.expenses.some(wholeUnitPrinted) ? ['OBS-2.1-1'] : [];
   if (mode === 'exact-fx-v1' && /Review this foreign receipt|Exact FX/.test(text)) return ['HIST-NOT-APPLICABLE'];
   if (/Review an invalid recorded payment/.test(text)) return ['F5'];
-  // Package 1.6 (D1 containment) and its follow-up refuse a new multi-use offer whose line parts
-  // are not what it means. Attributed by the oracle's own reading of the fixture, never by the
-  // refusal alone: a refused custom offer is D1's interim outcome; a refused tagged preset that
-  // D01 spreads would be OBS-2.1-3 (none since the follow-up accepts them).
+  // Package 1.6 (D1 containment) refuses a new multi-use offer whose line parts are not what it
+  // means. Attributed by the oracle's own reading of the fixture, never by the refusal alone: a
+  // refused custom offer is D1's interim outcome; a refused tagged preset that D01 spreads would be
+  // OBS-2.1-3 (none since the 1.6 follow-up accepts them).
   // A refused entry prints no lines, so D1's evidence is the stored-entry calculation of the same
   // receipt (line allocation does not depend on the calculation rule): attribution.test.ts checks
   // that every refusal attributed to D1 here moves a saving between uses there.

@@ -55,7 +55,7 @@ Generated from the committed corpus (`tests/fixtures/corpus/offers.jsonl.gz`), t
 
 ## The 17 percentage fixtures that package 1.6 did not contain
 
-Fixture 87 is explained in the README: no saving crosses uses; its keys are whole-yen printing, attributed to OBS-2.1-1 only.
+Fixture 87 is explained in the README: no saving crosses uses; its keys are whole-yen printing (OBS-2.1-1). Before the consolidation with `main` they were also co-attributed to D1 by shape; with #112's evidence-based attribution they are OBS-2.1-1 only.
 
 | Fixture | Receipt | Rule | Split | Uses | 1.6 | Now | Now registered as |
 |---|---|---|---|---|---|---|---|

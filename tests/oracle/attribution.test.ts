@@ -69,15 +69,21 @@ describe('D1 is attributed only where a saving moves between uses', () => {
     });
   }
 
-  // Package 1.6 refused 90; its follow-up also refuses the 16 percentage offers that moved a saving
-  // between uses and 6 whole-unit receipts whose offers do the same, so no accepted stamped entry
-  // carries D1 any more.
-  test('stamped: 112 containment refusals and no accepted entry carry D1', () => {
+  // Package 1.6 refused 90 set-price or amount-off offers; its follow-up also contains the 16
+  // percentages off the cheapest item that 1.6 accepted, and reports 6 such percentages on whole-unit
+  // receipts (refused before for their sub-unit total) as containment refusals. No D1 entry is accepted.
+  test('stamped: every D1 fixture is a containment refusal: 90 set price or amount off, 22 percentages', () => {
     const { cases } = loadRegister('stamped');
     const d1 = cases.filter(c => Object.values(c.i).some(ids => ids.includes('D1')));
-    const refused = d1.filter(c => Object.keys(c.i).some(k => k.startsWith('trip-refused|')));
+    const refused = d1.filter(c => Object.keys(c.i).some(k => k.startsWith('trip-refused|') && CONTAINMENT.test(k)));
+    assert.equal(d1.length, 112);
     assert.equal(refused.length, 112);
-    assert.deepEqual(d1.filter(c => !refused.includes(c)).map(c => c.f), []);
+    for (const c of d1) assert.deepEqual(Object.values(c.i), [['D1']], `${c.f}: only the containment refusal`);
+    const percent = refused.filter(c => fixture(c.f).trip.expenses.some(e => customMultiUse(e, fixture(c.f)) && (e.adjustments ?? []).some(a => a.rule?.buy && !a.rule.pairing && a.rule.benefit === 'percent')));
+    assert.equal(percent.length, 22);
+    const wholeUnit = percent.filter(c => ['JPY', 'KRW', 'VND'].includes(fixture(c.f).trip.expenses[0].currency ?? ''));
+    assert.deepEqual(wholeUnit.map(c => c.f).sort(), ['47', '299', '331', '347', '504', '876'].map(n => `offers/210110/${n}`).sort());
+    assert.ok(!d1.some(c => c.f === PERCENT_87), `${PERCENT_87} is not D1`);
   });
 
   test(`${PERCENT_87}: per-use savings with sub-yen printing are OBS-2.1-1, not D1, in every mode`, () => {

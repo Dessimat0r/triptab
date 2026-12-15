@@ -1,6 +1,6 @@
 import { encodeBase64url as base64url, decodeBase64url, sha256Hex, encodeHex as hex } from './data-utils';
-// Authentication is independent of ChatGPT. Provider headers are supplied by the
-// Sites gateway; browser sessions are opaque tokens and are stored only hashed.
+// Private routes require a pinned ChatGPT identity. Header parsing itself
+// cannot establish Dispatch provenance. See docs/f05-chatgpt.md.
 import { accountAuditStatement } from './audit';
 import { DB_NOW_ISO, providerAuthenticatesAsSql } from './receipt-operations';
 import { emailLink, passwordResetEmail, verificationEmail, type Mailer } from './email';
@@ -166,10 +166,10 @@ export async function sessionIdentity(request: Request, database: D1Database): P
  * the trusted ChatGPT identity when no TripTab session is in use. Background
  * work and its commit stop as soon as that session is signed out, expires or
  * is revoked, the ChatGPT link changes, or the account is deleted. Precedence
- * matches resolveIdentity: a live session wins over provider headers.
+ * matches resolveIdentity: private routes use only the pinned subject.
  */
-export async function executionGrant(request: Request, database: D1Database, userId: string): Promise<{ kind: 'session' | 'chatgpt'; ref: string } | null> {
-  const token = sessionToken(request);
+export async function executionGrant(request: Request, database: D1Database, userId: string, options: IdentityOptions = {}): Promise<{ kind: 'session' | 'chatgpt'; ref: string } | null> {
+  const token = options.existingProvider ? null : sessionToken(request);
   if (token) {
     const row = await database.prepare(`SELECT s.session_id FROM auth_sessions s JOIN profiles p ON p.id=s.user_id AND p.deleted_at=''
       WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>${DB_NOW_ISO} AND s.session_id<>''`)
@@ -178,21 +178,27 @@ export async function executionGrant(request: Request, database: D1Database, use
   }
   const signedOut = (request.headers.get('cookie') || '').split(';').some(value => value.trim() === `${SIGNED_OUT_COOKIE}=1`);
   const provider = signedOut ? null : trustedChatGPTIdentity(request);
-  if (!provider) return null;
+  if (!provider || (options.existingProvider && !options.existingProvider(provider.id, userId))) return null;
   // R15: the same canonical rule that validates the grant later, so a grant is
   // never created for an identity that would not authenticate as this account.
   const linked = await database.prepare(`SELECT ${providerAuthenticatesAsSql('identity.provider_id', 'identity.account_id')} AS ok
     FROM (SELECT ? AS provider_id, ? AS account_id) identity`).bind(provider.id, userId).first<{ ok: number }>();
   return linked?.ok ? { kind: 'chatgpt', ref: provider.id } : null;
 }
-export async function resolveIdentity(request: Request, options: { allowSession?: boolean } = {}, database: D1Database): Promise<AuthIdentity> {
+export type IdentityOptions = {
+  allowSession?: boolean;
+  requireIdentityEmail?: boolean;
+  existingProvider?: (subject: string, id: string) => boolean;
+};
+
+export async function resolveIdentity(request: Request, options: IdentityOptions = {}, database: D1Database): Promise<AuthIdentity> {
   const snapshot = await authSnapshot(request, database, trustedChatGPTIdentity(request), options, false);
   if (!snapshot) throw new Error('UNAUTHORIZED');
   await rememberWriteAuthorization(request, snapshot.identity);
   return snapshot.identity;
 }
-async function authSnapshot(request: Request, database: D1Database, provider: AuthIdentity | null, options: { allowSession?: boolean }, accountFlags = true): Promise<AuthSnapshot | null> {
-  const token = options.allowSession !== false ? sessionToken(request) : null;
+async function authSnapshot(request: Request, database: D1Database, provider: AuthIdentity | null, options: IdentityOptions, accountFlags = true): Promise<AuthSnapshot | null> {
+  const token = !options.existingProvider && options.allowSession !== false ? sessionToken(request) : null;
   const signedOut = options.allowSession !== false && (request.headers.get('cookie') || '').split(';').some(value => value.trim() === `${SIGNED_OUT_COOKIE}=1`);
   const allowedProvider = signedOut ? null : provider;
   if (!token && !allowedProvider) return null;
@@ -216,6 +222,16 @@ async function authSnapshot(request: Request, database: D1Database, provider: Au
     .bind(token ? await hashToken(token) : null, allowedProvider?.id ?? null, new Date().toISOString())
     .first<ProviderStateRow & { session_user_id: string | null }>();
   if (!row) return null;
+  // This private Site admits only a pre-existing live profile. The SQL
+  // snapshot must independently agree with both operator-pinned IDs.
+  // Dispatch provenance still requires hosted verification (F-05).
+  if (options.existingProvider) {
+    if (!allowedProvider || !row.id || row.deleted_at || row.email === null || row.display_name === null
+      || !options.existingProvider(allowedProvider.id, row.id)
+      || (row.linked_user_id === null && row.legacy_disconnected)) return null;
+    return { identity: { id: row.id, kind: 'chatgpt', chatgptId: allowedProvider.id,
+      email: row.email, displayName: row.display_name, emailVerified: false }, row: row as ProfileStateRow };
+  }
   if (row.session_user_id && row.id && row.email !== null && row.display_name !== null) {
     return { identity: { id: row.id, email: row.email, displayName: row.display_name, kind: 'session' }, row: row as ProfileStateRow };
   }
@@ -223,7 +239,7 @@ async function authSnapshot(request: Request, database: D1Database, provider: Au
   const identity = providerIdentity(allowedProvider, row);
   return identity ? { identity, row: row.id ? row as ProfileStateRow : null } : null;
 }
-async function createProviderProfile(identity: AuthIdentity, database: D1Database, request?: Request, options: { allowSession?: boolean; requireIdentityEmail?: boolean } = {}) {
+async function createProviderProfile(identity: AuthIdentity, database: D1Database, request?: Request, options: IdentityOptions = {}) {
   if (identity.kind !== 'chatgpt' || !identity.email) throw new Error('UNAUTHORIZED');
   const providerId = identity.chatgptId || identity.id;
   // The application profile boundary historically allows an 80-character
@@ -258,7 +274,7 @@ async function profileRow(identity: AuthIdentity, database: D1Database): Promise
   if (!row) throw new Error('UNAUTHORIZED');
   return row;
 }
-export async function readAuthContext(request: Request, database: D1Database, options: { allowSession?: boolean; requireIdentityEmail?: boolean } = {}): Promise<{ state: AuthState; identity?: AuthIdentity }> {
+export async function readAuthContext(request: Request, database: D1Database, options: IdentityOptions = {}): Promise<{ state: AuthState; identity?: AuthIdentity }> {
   const provider = trustedChatGPTIdentity(request);
   let snapshot = await authSnapshot(request, database, provider, options);
   if (!snapshot) return { state: { authenticated: false, hasPassword: false, chatgptLinked: false, chatgptAvailable: !!provider, emailVerified: false } };
@@ -291,7 +307,7 @@ export async function readAuthContext(request: Request, database: D1Database, op
     hasPassword, chatgptLinked, chatgptAvailable: !!provider, emailVerified,
   } };
 }
-export async function readAuthState(request: Request, database: D1Database, options: { allowSession?: boolean; requireIdentityEmail?: boolean } = {}): Promise<AuthState> {
+export async function readAuthState(request: Request, database: D1Database, options: IdentityOptions = {}): Promise<AuthState> {
   return (await readAuthContext(request, database, options)).state;
 }
 
@@ -693,7 +709,10 @@ async function unlinkChatGPT(request: Request, database: D1Database) {
   return { state: await readAuthState(request, database) };
 }
 export type AuthActionResult = { state: AuthState; cookie?: string; additionalCookies?: string[]; notice?: string };
-export async function performAuthAction(request: Request, body: Record<string, unknown>, database: D1Database, options: { mailer?: Mailer | null } = {}): Promise<AuthActionResult> {
+export async function performAuthAction(request: Request, body: Record<string, unknown>, database: D1Database, options: IdentityOptions & { mailer?: Mailer | null } = {}): Promise<AuthActionResult> {
+  if (options.existingProvider && body.action !== 'logout' && body.action !== 'chatgpt_login') {
+    throw new AuthError('This private Site uses existing ChatGPT accounts only.', 403);
+  }
   if (['register', 'login', 'set_password', 'request_password_reset', 'reset_password'].includes(String(body.action))) await cleanupExpiredAuthData(database);
   switch (body.action) {
     case 'register': return register(request, body, database, options.mailer);
@@ -709,7 +728,7 @@ export async function performAuthAction(request: Request, body: Record<string, u
       const headers = new Headers(request.headers);
       headers.set('cookie', (headers.get('cookie') || '').split(';').filter(value => !value.trim().startsWith(`${SIGNED_OUT_COOKIE}=`)).join(';'));
       const resumed = new Request(request.url, { headers });
-      const state = await readAuthState(resumed, database);
+      const state = await readAuthState(resumed, database, options);
       const wasSignedOut = (request.headers.get('cookie') || '').split(';').some(value => value.trim() === `${SIGNED_OUT_COOKIE}=1`);
       if (state.authenticated && state.profile && wasSignedOut && !await sessionIdentity(resumed, database)) {
         await database.batch([accountAuditStatement(database, { userId: state.profile.id, actorName: state.profile.displayName,
@@ -723,7 +742,7 @@ export async function performAuthAction(request: Request, body: Record<string, u
       let actor: AuthIdentity | null = null;
       let actorName: string | undefined;
       try {
-        actor = await resolveIdentity(request, {}, database);
+        actor = await resolveIdentity(request, options, database);
         // A session identity already came from its stored profile. A provider
         // signout must never create a missing profile merely to log an event.
         actorName = actor.kind === 'session' ? actor.displayName :

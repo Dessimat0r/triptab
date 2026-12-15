@@ -266,9 +266,9 @@ for (const [language, add, travellers, close] of [
 }
 
 for (const labels of [
-  { code: 'es', close: 'Cerrar', summary: 'Resumen del viaje', person: 'Cada persona', closeSummary: 'Cerrar resumen', enable: 'Activar en este dispositivo', capture: 'Abrir formulario de captura', save: 'Guardar en este dispositivo', saved: 'Guardado en este dispositivo', account: 'Perfil y ajustes de la aplicación', recovery: 'Verifica tu correo en los ajustes de la cuenta para recuperarla si olvidas la contraseña.' },
-  { code: 'fr', close: 'Fermer', summary: 'Bilan du voyage', person: 'Chaque personne', closeSummary: 'Fermer le résumé', enable: 'Activer sur cet appareil', capture: 'Ouvrir le formulaire de saisie', save: 'Enregistrer sur cet appareil', saved: 'Enregistré sur cet appareil', account: 'Profil et réglages de l’application', recovery: 'Vérifiez votre adresse e-mail dans les réglages pour récupérer votre compte si vous oubliez votre mot de passe.' },
-  { code: 'de', close: 'Schließen', summary: 'Reiseübersicht', person: 'Jede Person', closeSummary: 'Zusammenfassung schließen', enable: 'Auf diesem Gerät aktivieren', capture: 'Erfassungsformular öffnen', save: 'Auf diesem Gerät speichern', saved: 'Auf diesem Gerät gespeichert', account: 'Profil und App-Einstellungen', recovery: 'Bestätige deine E-Mail in den Kontoeinstellungen, damit du dein Konto bei vergessenem Passwort wiederherstellen kannst.' },
+  { code: 'es', close: 'Cerrar', summary: 'Resumen del viaje', person: 'Cada persona', closeSummary: 'Cerrar resumen', enable: 'Activar en este dispositivo', capture: 'Abrir formulario de captura', save: 'Guardar en este dispositivo', saved: 'Guardado en este dispositivo', account: 'Perfil y ajustes de la aplicación', signIn: 'Este sitio privado utiliza tu cuenta de ChatGPT actual.' },
+  { code: 'fr', close: 'Fermer', summary: 'Bilan du voyage', person: 'Chaque personne', closeSummary: 'Fermer le résumé', enable: 'Activer sur cet appareil', capture: 'Ouvrir le formulaire de saisie', save: 'Enregistrer sur cet appareil', saved: 'Enregistré sur cet appareil', account: 'Profil et réglages de l’application', signIn: 'Ce site privé utilise votre compte ChatGPT actuel.' },
+  { code: 'de', close: 'Schließen', summary: 'Reiseübersicht', person: 'Jede Person', closeSummary: 'Zusammenfassung schließen', enable: 'Auf diesem Gerät aktivieren', capture: 'Erfassungsformular öffnen', save: 'Auf diesem Gerät speichern', saved: 'Auf diesem Gerät gespeichert', account: 'Profil und App-Einstellungen', signIn: 'Diese private Website verwendet dein bestehendes ChatGPT-Konto.' },
 ]) {
   test(`${labels.code} settings, summaries and offline capture preserve transaction values`, async ({ page }) => {
     const actions = await fixtures(page);
@@ -286,7 +286,7 @@ for (const labels of [
     await expect(page.getByRole('dialog')).toContainText(total);
     await page.getByRole('button', { name: labels.closeSummary }).click();
     await page.getByRole('button', { name: 'A Alice alice@example.test', exact: true }).click();
-    await expect(page.getByRole('dialog')).toContainText(labels.recovery);
+    await expect(page.getByRole('dialog')).toContainText(labels.signIn);
     await page.goto('/travellers');
     await page.getByRole('button', { name: labels.enable }).click();
     await page.getByRole('link', { name: labels.capture }).click();

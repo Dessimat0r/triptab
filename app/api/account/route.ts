@@ -1,3 +1,4 @@
+import { sitePolicy } from '@/lib/site-access';
 import {
   db,
   ensureProfile,
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
         new TextDecoder().decode(await readBoundedBody(request, 4096)),
       );
     if (body.action === 'delete') {
-      await deleteAccount(db(), request, profile, body);
+      await deleteAccount(db(), request, profile, body, sitePolicy);
       const result = signedOutAuthResult(request),
         responseHeaders = new Headers(headers);
       responseHeaders.append('Set-Cookie', result.cookie);

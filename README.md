@@ -8,7 +8,7 @@ The recovered audit implementation adds expense filters and spending breakdowns,
 
 ## Features
 
-- Email/password accounts, editable profiles, holiday dates and traveller names. Owners can list, revoke or replace pending invitation links; joining previews the shared history before confirmation. ChatGPT/Codex is an optional connection for AI assistance.
+- Private ChatGPT sign-in, editable profiles, holiday dates and traveller names. Owners can list, revoke or replace pending invitation links; joining previews the shared history before confirmation. AI assistance is optional.
 - Expenses, partial and editable payments with review before confirmation, balances, traveller statements and suggested settlements, with exact rounding of each participant's share.
 - Append-only holiday activity records who changed settings, travellers, receipts, items, payments, conversations, invitations and image metadata, with complete before/after details and recording times. Private account history covers profile, sign-in, connection, notification and private language preference changes. Deleted expenses and payments can be reviewed and confirmed as new entries. Shared-trip members can edit shared entries; there are no approval roles.
 - Open a receipt's **Receipt history** view for its saved edits, linked AI drafts, conversations and current/previous image activity. Older pages stay available, and switching back to details preserves unsaved item changes.
@@ -61,7 +61,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 npm run dev
 ```
 
-Open `http://localhost:5173` and create an email/password account. Do not replay migrations already applied locally. D1 and R2 preview data persist in the ignored `.wrangler/` directory; these commands do not modify production data.
+Use synthetic fixtures only. For the private access configuration and release hold see [L1 / F-05](docs/f05-chatgpt.md). There is no self-registration.
 
 A clean clone defaults to the portable execution profile on Windows, macOS and Linux. The scripts also support a Sites-managed Linux profile; checkout-local profile settings are ignored by Git. For the development server, a loopback-only optional ChatGPT identity simulation is available at `/signin-with-chatgpt?return_to=/`. It is excluded from production builds; hosted ChatGPT authentication is supplied by Sites.
 
@@ -89,11 +89,11 @@ For browser layout checks, run `npx --no-install playwright install --with-deps 
 
 ## Accounts and optional services
 
-Core features work without ChatGPT or an AI API key. Existing ChatGPT users can add a password in **Profile & app settings** while preserving their trips. Connecting ChatGPT requires an explicit account-linking action; matching email addresses do not merge accounts. Email verification and password recovery require `RESEND_API_KEY` and `EMAIL_FROM`; see [audit continuation and deployment requirements](docs/audit/CLAUDE-CONTINUATION.md). Recovery disconnects previous sign-ins.
+This draft requires ChatGPT sign-in for the two existing profiles. See the [blocked release and account continuity checklist](docs/f05-chatgpt.md).
 
-Automatic receipt reading uses OpenAI's native image input through the Responses API. In **Profile & app settings → Receipt AI**, the verified account selected by `RECEIPT_AI_OWNER_EMAIL` saves one shared OpenAI API key that funds receipt reading for all signed-in app users. Only that canonical owner account can replace or remove the key or change the provider; a password account merely claiming the same email cannot manage it. After the first verified setup, the owner can also manage the key through its existing password login. The server verifies and encrypts the key; browser storage, ledger exports, API responses and audit snapshots never contain it. API usage is billed to the supplied OpenAI API project, separately from a ChatGPT subscription.
+Automatic receipt reading uses the existing shared receipt settings. Only the pinned canonical owner may manage them. First setup by email is disabled.
 
-Set `RECEIPT_AI_OWNER_EMAIL` explicitly before building or starting a preview; an absent or invalid value fails startup. For a hosted release, configure the intended owner's email in the Sites build environment before building the version, and retain it in the preview/runtime configuration. A local shell export does not configure Sites. The value selects the verified bootstrap owner and has no personal-address fallback. Once pinned, the canonical owner remains able to manage the key even if this variable changes; participant processing uses the existing key independently. To transfer the pin, use `npm run receipt-owner` with the explicit resource and owner guards in [the operator procedure](docs/operations.md#receipt-ai-owner-configuration-and-transfer).
+Set `RECEIPT_AI_OWNER_EMAIL` explicitly before building or starting a preview; an absent or invalid value fails startup. For a hosted release, configure the intended owner's email in the Sites build environment before building the version, and retain it in the preview/runtime configuration. A local shell export does not configure Sites.
 
 Create a project-scoped key in the intended OpenAI project, such as **TripTab**. A `sk-proj-…` key identifies its project automatically; no project name or additional project header is required.
 

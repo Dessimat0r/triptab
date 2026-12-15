@@ -17,8 +17,8 @@ export type ReceiptFlowToolResult = { jsonrpc: '2.0'; id: number; error?: { code
   isError?: boolean; content?: { type: string; text?: string; data?: string; mimeType?: string }[];
 } };
 
-/** Isolated native production routes. Only the trusted gateway header is
- * synthetic; auth/session/SQL/CAS/audit/R2/image validation are production code.
+/** Isolated native production routes. Provider verification is
+ * synthetic. Session/SQL/CAS/audit/R2/image validation are production code.
  * This does not exercise the hosted gateway or make a model/provider request.
  */
 export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = {}) {
@@ -50,7 +50,10 @@ export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = 
         return handler ? handler(request) : new Response('Not found', { status: 404 });
       } };`
     },
-    tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser',
+    tsconfig: project + 'tsconfig.json', plugins: [{ name: 'fixture-accounts', setup(builder) {
+      builder.onResolve({ filter: /\/site-access$/ }, () => ({ path: project + 'tests/helpers/fixture-accounts.ts' }));
+    } }],
+    bundle: true, write: false, format: 'esm', platform: 'browser',
     target: 'es2022', external: ['cloudflare:workers'],
   });
   const fetchMock = createFetchMock();
