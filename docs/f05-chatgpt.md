@@ -31,6 +31,59 @@ After integrating #104 at `22a88141`, the reproduction commit `baf581cc` failed 
 
 The private route tests use synthetic subjects and isolated storage. They cover invitation creation and acceptance, recipient isolation, and account deletion including loss of the provider link before commit. Local tests cannot establish the hosted identity boundary. Both gates remain blocked.
 
+## Integration of main · 2026-12-15
+
+Merged main at `737667f6` (packages 1.3, 1.5, 1.8, 1.6) into `292bed39`. One textual conflict, `components/account-security.tsx`: the email panel stays limited to password sessions, because the private Site refuses `request_verification` for ChatGPT identities, and keeps the package 1.8 mailbox condition inside that gate. `lib/auth.ts`, `lib/store.ts`, `lib/model.ts` and `app/mcp/route.ts` merged without conflicts. The private snapshot reads `mailbox_verified` from the same row. Every identity path still passes `sitePolicy`. No migration beyond main's `0021_mailbox_verification.sql`.
+
+Package 1.8 consequence: `mailbox_verified_at` has no backfill and the private Site offers no mailbox confirmation, so neither pinned account can accept an email-restricted invitation unless it confirmed its mailbox before release. Organisers use unrestricted links, which bind on acceptance. This fails closed.
+
+`tests/private-routes.test.ts` now also runs package 1.8 through the real private binding rather than the fixture policy. Restricted invitations are refused despite a matching gateway email claim. Mailbox, password, registration and link actions are refused and write nothing. A pre-existing confirmed mailbox is honoured. Payment-destination authority holds for both pinned accounts and the owner cannot override a linked traveller. Disabling either 1.8 guard fails these tests.
+
+### Verified here and still outstanding
+
+| Verified in isolated tests (local Worker, D1, R2, synthetic subjects) | Outstanding hosted identity assurance (not testable here) |
+| --- | --- |
+| Only the two configured `[subject, profile]` pairs authenticate, and only when the stored link or legacy same-ID rule agrees. Missing or malformed configuration denies everyone. | Dispatch strips or overwrites client-supplied `oai-authenticated-*` metadata, including duplicates, on every ingress. |
+| No registration, password, reset, mailbox, link or unlink action. Password cookies are ignored. No profile is created on sign-in. | The Worker cannot be reached by a direct URL, alternate host, preview or internal binding that skips Dispatch. |
+| Trip membership, receipt ownership, photo isolation and settings owner apply after identity. Receipt resumption filters to permitted accounts before `LIMIT`. | `oai-authenticated-user-id` on the production Site equals the subject recorded in each existing `auth_links` row (subjects differ across Sites). |
+| Notifications, digests, reminders and push reach permitted recipients only. Excluded rows stay intact. | MCP tool calls get the same sanitisation and subject scope as browser requests. |
+| Package 1.8 restricted invitations and payment-destination authority hold under the private policy. Package 1.6 offer containment and 1.5 amount caps apply on every write path. | Written, dated platform assurance for the production environment, and isolated hosted results for this SHA. |
+
+Local tests show the application relies on the header. They do not show that the header is trustworthy. Gates A and B stay blocked until the right-hand column is evidenced.
+
+## Two-user release runbook
+
+The operator runs this for the existing deployment. No step creates, links, migrates or edits an account, trip, bill, receipt or financial row. Stop at the first failed check.
+
+**1. Configure `TRIPTAB_PRIVATE_ACCOUNTS` before main can publish this change.** The hourly publisher deploys main. Without valid configuration the release denies both people.
+- Store it as an encrypted Sites runtime secret on the production Site only. Never put it in Git, `wrangler` `vars`, build arguments, URLs, CI, logs, chat or release records. Staging gets its own synthetic pairs.
+- Value: `[["<site subject A>","<profile id A>"],["<site subject B>","<profile id B>"]]`. Two distinct subjects and two distinct profiles, no whitespace inside an ID, no `*` and no `deleted:` prefix.
+- Check the value offline without printing it. Read it from a file with mode 0600 on the operator machine, then shred the file: `npx tsx -e "import {parsePrivateAccounts as p} from './lib/private-accounts'; console.log(p(require('fs').readFileSync(0,'utf8').trim()) ? 'valid' : 'INVALID')" < /secure/pairs.json`.
+- A wrong pair denies access. It cannot cross accounts, because the stored link or legacy rule must agree with the pair.
+
+**2. Verify each account mapping read-only from production records** through the approved operator path. Do not use live sign-in probes. For each person record:
+- `profiles`: the canonical ID exists, `deleted_at = ''`, email and display name are present.
+- Subject: if an `auth_links` row exists, its `oai_user_id` is the subject and `user_id` the profile. Otherwise the profile ID itself is the subject (legacy same-ID). It must have **no** `auth_credentials` row, or the legacy disconnection rule denies it. If it has one, stop. Do not delete credentials or add links without a separate approved decision.
+- No other `auth_links` row maps either subject or either profile.
+- `receipt_ai_settings.user_id` for `shared` is one of the two profiles. Shared trip `memberships` reference the canonical IDs.
+- Both subjects came from sign-ins to this same production Site, not staging or a recreated Site.
+- Migration `0021_mailbox_verification` is recorded as applied. The private snapshot reads its column.
+
+**3. Recovery arrangements before release.**
+- Record the current production Sites version and environment revision as the rollback target. This change has no schema change of its own and 0021 is additive, so the previous version runs on the same D1 and R2.
+- Take and test-restore an encrypted D1 and R2 backup ([operations](operations.md)). Keep the key apart from the backup.
+- Baseline per person: trip and bill counts, memberships and owners, expense and payment totals, balances, receipt object count and hashes, receipt settings owner. Record counts and hashes, not contents.
+- There is no in-app recovery. No password, email reset or relinking. Losing a ChatGPT account means losing access until a separately approved operator procedure. Both people should accept this in writing.
+
+**4. Release, after CI, independent security review and explicit owner approval of the exact SHA.**
+- Merge only when steps 1 to 3 are recorded. The hourly publisher then runs migrations before publication. Do not change or pause it.
+- Each person, in a fresh browser: sign in with ChatGPT, confirm the same canonical ID and baseline, open a shared trip, a permitted receipt and settings, sign out and back in. Record both results.
+
+**5. On failure.**
+- Both denied: check the secret first (step 1). Fix it, or republish the recorded previous version. Do not clear queues or edit rows.
+- One person denied: recheck that person's mapping (step 2). Do not relink or re-register.
+- Wrong data visible, or suspected impersonation: restrict Site access, preserve evidence, republish the previous version, escalate. Restore data only for proven corruption, with separate approval.
+
 ## Alternative assessed 2026-12-14
 
 OpenAI's [website OIDC guide](https://developers.openai.com/siwc/website) and [client registration guide](https://developers.openai.com/siwc/request-client-id) describe a limited commercial partner trial. TripTab entitlement and registration are unverified. An enabled Platform organisation owner or OAuth apps manager must register exact HTTPS callbacks and submit for review. Separate clients isolate staging and production. Before publication testers must belong to that Platform organisation. Workspace membership alone is insufficient. No client requested or published.

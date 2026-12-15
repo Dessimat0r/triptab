@@ -93,3 +93,80 @@ test('reminder delivery requires a permitted recipient even with an active membe
   assert.equal((await remind()).status, 200);
   assert.equal((await f.database.prepare('SELECT user_id FROM notifications').first())?.user_id, 'guest');
 });
+
+// Package 1.8 under the real private policy (not the fixture substitute). A pinned
+// ChatGPT account has no TripTab-confirmed mailbox, so an email-restricted invitation
+// must fail closed and the private Site must not offer mailbox or password self-service.
+async function invite(f: Awaited<ReturnType<typeof setup>>, memberId: string, email?: string) {
+  const created = await f.requestAs(owner, '/api/invite', post({ mode: 'create', tripId: f.tripId, memberId, ...(email ? { email } : {}) }));
+  assert.equal(created.status, 200, await created.clone().text());
+  const token = new URL((await created.json() as { url: string }).url).searchParams.get('invite')!;
+  return { token, path: '/api/invite?token=' + encodeURIComponent(token) };
+}
+async function accept(f: Awaited<ReturnType<typeof setup>>, who: typeof owner, link: { token: string; path: string }) {
+  const preview = await f.requestAs(who, link.path);
+  if (!preview.ok) return preview;
+  const { historySnapshot } = await preview.json() as { historySnapshot: string };
+  return f.requestAs(who, '/api/invite', post({ mode: 'accept', token: link.token, acceptHistory: true, historySnapshot }));
+}
+
+test('private restricted invitations fail closed without a TripTab-confirmed mailbox and offer no self-service', async t => {
+  const f = await setup(t);
+  const restricted = await invite(f, 'bob', 'guest@example.test');
+  // The gateway email claim is identity metadata, never mailbox proof (F-05, package 1.8).
+  const claimed = { provider: { id: 'subject-b', email: 'guest@example.test' } };
+  for (const who of [guest, claimed]) {
+    const preview = await f.requestAs(who, restricted.path);
+    assert.equal(preview.status, 403);
+    assert.match((await preview.json() as { error: string }).error, /specific email address/);
+    assert.equal((await f.requestAs(who, '/api/invite', post({ mode: 'accept', token: restricted.token, acceptHistory: true, historySnapshot: 'x' }))).status, 403);
+  }
+  assert.equal(await f.database.prepare("SELECT 1 FROM memberships WHERE user_id='guest'").first(), null);
+  // No mailbox confirmation, password, registration or link change on the private Site.
+  for (const action of ['request_verification', 'set_password', 'register', 'request_password_reset', 'link_chatgpt', 'unlink_chatgpt'])
+    assert.equal((await f.requestAs(guest, '/api/auth', post({ action, email: 'guest@example.test', password: 'synthetic-password-1234', name: 'Bob' }))).status, 403, action);
+  assert.equal(await f.database.prepare("SELECT 1 FROM auth_credentials WHERE user_id='guest'").first(), null);
+  assert.equal(await f.database.prepare("SELECT 1 FROM auth_email_tokens").first(), null);
+  // A mailbox the account had already confirmed before release is honoured unchanged.
+  await f.database.prepare("INSERT INTO auth_credentials(user_id,email,password_hash,password_salt,iterations,created_at,mailbox_verified_at) VALUES('guest','guest@example.test','h','s',1,?,?)")
+    .bind(new Date().toISOString(), new Date().toISOString()).run();
+  assert.equal((await accept(f, guest, restricted)).status, 200);
+  assert.equal((await f.database.prepare("SELECT user_id FROM memberships WHERE trip_id=? AND member_id='bob'").bind(f.tripId).first())?.user_id, 'guest');
+  // An existing password still cannot open a session on the private Site.
+  assert.equal((await f.requestAs(guest, '/api/auth', post({ action: 'login', email: 'guest@example.test', password: 'x' }))).status, 403);
+});
+
+test('private payment destinations keep package 1.8 authority for both pinned accounts', async t => {
+  const f = await setup(t);
+  const current = await f.readLedger();
+  current.data.trips[0].members.push({ id: 'carol', name: 'Carol', payTo: { monzo: 'carolm' } });
+  await f.saveLedger(current.data, current.revision);
+  assert.equal((await accept(f, guest, await invite(f, 'bob'))).status, 200);
+  const edit = async (who: typeof owner, memberId: string, payTo: Record<string, string>) => {
+    const response = await f.requestAs(who, '/api/ledger');
+    assert.equal(response.status, 200);
+    const snapshot = await response.json() as Awaited<ReturnType<typeof f.readLedger>>;
+    snapshot.data.trips.find(trip => trip.id === f.tripId)!.members.find(member => member.id === memberId)!.payTo = payTo as never;
+    return f.requestAs(who, '/api/ledger', post(snapshot));
+  };
+  const stored = async (memberId: string) => (JSON.parse((await f.tripRow()).data) as { members: { id: string; payTo?: unknown; payToEndorsement?: { account: string } }[] })
+    .members.find(member => member.id === memberId)!;
+  const before = await f.tripRow();
+  // The guest is a member, not the organiser: an unlinked traveller's saved details and the owner's own are out of reach.
+  for (const [memberId, message] of [['carol', /Only the organiser can replace or remove them/], ['alice', /Only Alice can change their own payment details/]] as const) {
+    const refused = await edit(guest, memberId, { monzo: 'mallorym' });
+    assert.equal(refused.status, 403);
+    assert.match((await refused.json() as { error: string }).error, message);
+  }
+  assert.deepEqual(await f.tripRow(), before);
+  // Each pinned account controls only its own linked traveller; the endorsement is server-stamped.
+  assert.equal((await edit(guest, 'bob', { monzo: 'bobm' })).status, 200);
+  assert.deepEqual((await stored('bob')).payTo, { monzo: 'bobm' });
+  assert.equal((await stored('bob')).payToEndorsement?.account, 'guest');
+  const ownerOverride = await edit(owner, 'bob', { monzo: 'alicem' });
+  assert.equal(ownerOverride.status, 403);
+  assert.match((await ownerOverride.json() as { error: string }).error, /Only Bob can change their own payment details/);
+  assert.deepEqual((await stored('bob')).payTo, { monzo: 'bobm' });
+  // An excluded identity cannot read or write payment details at all.
+  assert.equal((await f.requestAs(excluded, '/api/ledger')).status, 401);
+});
