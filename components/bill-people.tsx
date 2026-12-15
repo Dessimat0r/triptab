@@ -17,8 +17,10 @@ async function linkConnected(tripId: string, memberId: string, accountId: string
   return body?.error || 'They couldn’t be added directly. Invite them from Bill options.';
 }
 
-export default function BillPeople({ trip, accountId, busy, onSave, onClose, confirm, onLinked }: {
-  trip: Trip; accountId?: string; busy: boolean; onSave: (next: Trip) => Promise<boolean>; onClose: () => void;
+export default function BillPeople({ trip, accountId, busy, error: saveError, onSave, onClose, confirm, onLinked }: {
+  trip: Trip; accountId?: string; busy: boolean;
+  /** The app's latest save refusal, so payment details can show the server's reason (re-review). */
+  error?: string; onSave: (next: Trip) => Promise<boolean>; onClose: () => void;
   confirm: (options: { title: string; message: string; confirmLabel: string; destructive?: boolean }) => Promise<boolean>;
   /** Reload after the server linked an account, so the bill shows it. */
   onLinked?: () => Promise<unknown>;
@@ -71,6 +73,6 @@ export default function BillPeople({ trip, accountId, busy, onSave, onClose, con
         aria-label={uiText('Add {value0} (on TripTab)', { value0: person.name })} onClick={() => void addConnected(person)}>{person.name}<small>{uiText(' · on TripTab')}</small></button>)}</div></div>}
     {error && <p className="error" role="alert">{uiText(error)}</p>}
     {notice && <p className="footnote" role="status">{notice}</p>}
-    <PaymentDetailsPanel trip={trip} accountId={accountId} busy={locked} paging={{ shown: 20, step: 20, onMore: () => {} }} onSave={onSave} />
+    <PaymentDetailsPanel trip={trip} accountId={accountId} busy={locked} error={saveError} paging={{ shown: 20, step: 20, onMore: () => {} }} onSave={onSave} />
   </section></ModalA11y>;
 }

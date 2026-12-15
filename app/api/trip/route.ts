@@ -2,7 +2,7 @@ import { bucket, db, ensureProfile, profileWriteAuthorization, failure, readBoun
 import { notifyMember, notifyMembers } from '@/lib/notifications';
 import { purgeDeletedTripReceipts } from '@/lib/receipt-lifecycle';
 import { financialFormatRefusal } from '@/lib/financial-format';
-import { addConnectedMember, discardEmptyBill, deleteTrip, leaveTrip, listArchivedTripData, listArchivedTrips, listConnections, listDeletedBills, purgeDeletedBill, restoreDeletedBill, setTripArchived, transferTripOwnership } from '@/lib/trip-lifecycle';
+import { addConnectedMember, confirmPaymentDetails, discardEmptyBill, deleteTrip, leaveTrip, listArchivedTripData, listArchivedTrips, listConnections, listDeletedBills, purgeDeletedBill, restoreDeletedBill, setTripArchived, transferTripOwnership } from '@/lib/trip-lifecycle';
 
 export const dynamic = 'force-dynamic';
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
@@ -66,6 +66,8 @@ export async function POST(request: Request) {
         });
         return respond({ added: true, memberId: result.memberId });
       }
+      case 'confirm-payment-details':
+        return respond(await confirmPaymentDetails(db(), actor, details.tripId, details.payTo));
       case 'transfer': {
         const result = await transferTripOwnership(db(), actor, details.tripId, details.memberId);
         await notifyMembers(String(details.tripId), profile.id, result.tripName,

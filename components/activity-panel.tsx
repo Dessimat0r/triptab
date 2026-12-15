@@ -12,7 +12,7 @@ import { formatMoney } from "@/lib/money-format";
 import { financialFormatHeaders } from "@/lib/financial-format";
 import { receiptWarningLabel } from "@/lib/receipt-scan";
 import { expenseIconSchema, iconLabel } from "@/lib/expense-icons";
-import { paymentDetailsSummary, payToSchema } from "@/lib/payment-links";
+import { paymentDetailsSummary, payToEndorsementSchema, payToSchema, payToSourceSchema } from "@/lib/payment-links";
 import "./activity-details.css";
 
 export type ActivityPanelProps = {
@@ -330,6 +330,18 @@ function changes(event: ActivityEvent, currency: Currency | undefined, names: Re
   add("status", String(event.entityType) === "invite" ? "Invitation status" : "Review status", value => String(event.entityType) === "invite" && value === "pending" ? "Waiting for the traveller to join" : STATES[auditText(value)] || readable(value));
   add("memberName", "Invited traveller name");
   add("payTo", "Payment details", value => paymentDetailsSummary(payToSchema.safeParse(value).data));
+  add("payToSource", "Payment details added by", value => {
+    const source = payToSourceSchema.safeParse(value).data;
+    if (!source) return "Not recorded";
+    const role = { self: "their own account", confirmed: "kept when joining", owner: "organiser", member: "traveller" }[source.role];
+    // Re-review: the supplier's name as recorded, never today's name for that traveller.
+    return `${source.name}${source.by ? ` (traveller ${source.by})` : ""} (${role})\n${auditTimestamp(source.at, true)}`;
+  });
+  add("payToEndorsement", "Payment details confirmed by", value => {
+    // Shown by its recorded name and time; the account identifier stays out of History.
+    const endorsement = payToEndorsementSchema.safeParse(value).data;
+    return endorsement ? `${endorsement.name}’s own account\n${auditTimestamp(endorsement.at, true)}` : "Not confirmed";
+  });
   add("emailRestricted", "Invitation email restriction", value => value === true ? "Only the invited email can join" : value === false ? "Anyone with the link can join as this traveller" : "Not recorded");
   for (const [key, label] of Object.entries({ amount: "Amount", tax: "Tax", tip: "Tip", discount: "Discount", bankAmount: "Actual bank charge" })) add(key, label, (value, snapshot) => money(value, key === "bankAmount" || String(event.entityType) === "payment" ? currency : auditText(snapshot.currency) || currency));
   for (const [key, label] of Object.entries({ from: "Paid by", to: "Paid to", payer: "Receipt payer", memberId: "Traveller" })) add(key, label, value => traveller(value, names));

@@ -1,0 +1,16 @@
+OPUS-06 member adds unlinked Carol's Monzo (initial)                           200
+  stored provenance                                                            {"by":"mallory","name":"Mallory","at":"2026-12-15T12:00:28.287Z","role":"member"}
+OPUS-06 organiser replaces it (Alice)                                          200
+OPUS-06 member Mallory replaces it with her own                                403
+  Carol's stored Monzo afterwards                                              {"monzo":"carol2"}
+C01 Revolut address saved in Monzo field (server)                              400
+C01 right-to-left override in bank text (server)                               400
+OPUS-06 Mallory replaces departed Rae's own Monzo                              403
+OPUS-06 organiser replaces departed Rae's own Monzo                            403
+OPUS-07 former member Rae previews her used invitation                         409 This invitation has already been used. Ask the trip owner for a new link.
+OPUS-06 joiner sees inherited details in the preview                           {"payTo":{"monzo":"carol2"},"source":{"by":"alice","name":"Alice","at":"2026-12-15T12:00:28.327Z","role":"owner"},"problem":null}
+OPUS-06 joiner accepts without choosing about inherited details                409
+  Carol after joining: payTo / provenance                                      [{"monzo":"carol2"},{"by":"alice","name":"Alice","at":"2026-12-15T12:00:28.327Z","role":"owner"}]
+OPUS-07 used invitation after expiry (current member Bob)                      410
+OPUS-07 address-restricted link, ChatGPT-header email only                     403
+  accept from that unconfirmed identity                                        403
