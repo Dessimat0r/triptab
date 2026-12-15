@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { adjustmentSchema, personControlled, type Adjustment } from '@/lib/adjustments';
+import { offerContainmentError } from '@/lib/offer-containment';
 import { receiptExpenseIconSchema, receiptExpenseIconJsonSchema, nextSuggestedIcon } from '@/lib/receipt-proposals';
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema, RECEIPT_LANGUAGES } from '@/lib/receipt-languages';
 import { readTripLanguagePreferences } from '@/lib/trip-language-preferences';
@@ -823,6 +824,9 @@ export async function POST(request: Request) {
             const portions = adjustment.scope.portions ? Object.fromEntries(Object.entries(adjustment.scope.portions).filter(([id]) => scope.includes(id))) : undefined;
             return [{ ...rest, scope: { type: 'items' as const, itemIds: scope, ...(portions && Object.keys(portions).length ? { portions } : {}) }, ...(allocation ? { allocation } : {}) }];
           });
+        // D1 containment, ahead of the ledger write's own check so the assistant gets the reason.
+        const containment = offerContainmentError({ items, adjustments: nextAdjustments, currency: existing?.currency }, existing);
+        if (containment) throw new Error(containment);
         const candidate = {
           title: '', currency: null, tax: 0, tip: 0, discount: 0,
           ...existing,

@@ -107,7 +107,7 @@ export function claimEditedProposals(adjustments: readonly Adjustment[], earlier
 
 type Line = { id?: string; amount: number | null; quantity?: { total: number } };
 export const enhancedAdjustment = (value: Adjustment) => Boolean(value.rule || value.group || value.memberSplit || value.scope.type === 'items' && value.scope.portions);
-export type AppliedAdjustment = { id: string; amount: number; expected?: number; pairCount?: number; allocation?: Record<string, number>; members?: Record<string, number> };
+export type AppliedAdjustment = { id: string; amount: number; expected?: number; pairCount?: number; /** Times an item offer's rule is used on this receipt. */ uses?: number; allocation?: Record<string, number>; members?: Record<string, number> };
 export type AdjustmentResult = {
   /** Net price of each line, in input order. Unreadable lines stay null. */
   net: (number | null)[];
@@ -200,6 +200,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
     let parts: number[];
     let expected: number | undefined;
     let pairCount: number | undefined;
+    let uses: number | undefined;
     let exactRewards: Map<number, Map<number, number>> | undefined;
     const selectedUnits = new Map<number, number[]>();
     if (adjustment.allocation) {
@@ -252,6 +253,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
         for (const { line, unit } of paired) selectedUnits.set(line, [...(selectedUnits.get(line) ?? []), unit]);
       }
       expected = offer?.amount;
+      uses = offer?.uses;
       const reward = adjustment.rewardOnly && offer ? offer.rewards : prices;
       const weights = indexes.map(index => reward.get(index) ?? 0);
       const amount = adjustment.printedAmount ?? expected ?? adjustment.amount ?? percentOf([...prices.values()].reduce((sum, price) => sum + price, 0), adjustment.percent!);
@@ -319,7 +321,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       }
       net[index] = net[index]! + delta;
     });
-    applied.push({ id: adjustment.id, amount, ...(expected === undefined ? {} : { expected }), ...(pairCount === undefined ? {} : { pairCount }), ...(members ? { members } : {}),
+    applied.push({ id: adjustment.id, amount, ...(expected === undefined ? {} : { expected }), ...(pairCount === undefined ? {} : { pairCount }), ...(uses === undefined ? {} : { uses }), ...(members ? { members } : {}),
       allocation: Object.fromEntries(scope.itemIds.map((itemId, position) => [itemId, parts[position]])) });
   }
   const subtotal = () => net.reduce<number>((sum, value) => sum + (value ?? 0), 0);

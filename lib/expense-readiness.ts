@@ -1,5 +1,6 @@
 import { expenseSchema, itemSplitError, receiptSplitError, total, type ReceiptMessage, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
+import { offerContainmentError } from './offer-containment';
 import { acknowledgeReceiptReview, carryReviewAcknowledgements, RECEIPT_DIFFERENCE_ERROR, reconcileReceiptScan, receiptScanSaveError } from './receipt-scan';
 
 /** Stable element IDs the save checklist can move focus to. */
@@ -19,6 +20,7 @@ export const EXPENSE_TARGETS = {
   splitStep: 'expense-split-step',
   summary: 'expense-check-summary',
   adjustment: 'expense-adjustment-draft',
+  discounts: 'expense-discounts',
 } as const;
 
 /** The element that holds one receipt line's controls. */
@@ -55,6 +57,8 @@ const plural = (count: number, one: string, many = one + 's') => `${count} ${cou
 export type ExpenseSaveState = {
   uploading?: boolean; processing?: boolean; conflict?: boolean; offline?: boolean; fxLookupPending?: boolean;
   pendingAdjustment?: 'discount' | 'charge';
+  /** The saved version of this entry, so an unchanged historical offer is not blocked (package 1.6). */
+  previous?: { items: ReceiptEditor['items']; adjustments?: ReceiptEditor['adjustments']; currency?: string | null };
   /** Amounts typed above the limit; the stored value is the earlier one and must not be saved. */
   amountLimits?: { message: string; target: string; focus?: string }[];
 };
@@ -75,6 +79,8 @@ export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'curr
   if (state.pendingAdjustment) add('adjustment', state.pendingAdjustment === 'discount'
     ? 'Apply or cancel the discount before saving'
     : 'Apply or cancel the charge before saving', EXPENSE_TARGETS.adjustment, '[data-apply-adjustment]:not(:disabled)');
+  const containment = offerContainmentError(entry, state.previous);
+  if (containment) add('offer-containment', containment, EXPENSE_TARGETS.discounts, '[aria-label^="Edit "]');
   state.amountLimits?.forEach((problem, index) => add(`amount-limit-${index}`, problem.message, problem.target, problem.focus));
   if (entry.bankAmount !== undefined && entry.currency === trip.currency) {
     add('bank-currency', 'Remove the conversion bank charge for an expense in the holiday currency', EXPENSE_TARGETS.fx);

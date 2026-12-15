@@ -32,6 +32,7 @@ import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage, amountUnfinishedMessage, settlementLimitMessage } from "@/lib/amount-limit";
+import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
@@ -1855,7 +1856,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (receiptHistoryOpen) return;
     if (!trip || !editing || saving || expenseSubmitInFlight.current) return;
     const blockers = visibleExpenseBlockers(expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending, amountLimits: amountLimitProblems,
+      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending, previous: [...(billEditorTrip || trip).expenses, ...(billEditorTrip || trip).drafts].find(value => value.id === editing.id), amountLimits: amountLimitProblems,
     }), quickMode);
     if (blockers.length) {
       setSaveAttempted(true);
@@ -2412,7 +2413,7 @@ export default function Home({ children }: { children: ReactNode }) {
       focus: itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
   }), [amountDrafts, editing, trip?.currency, quickMode]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment, amountLimits: amountLimitProblems,
+    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment, previous: previousTripEntry(billEditorTrip ?? trip, editing.id), amountLimits: amountLimitProblems,
   }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading, pendingAdjustment, amountLimitProblems]);
   // Save stays available to explain and focus other blockers. An amount above
   // the limit is different: the stored value is the earlier one, so Save is
@@ -3896,7 +3897,15 @@ export default function Home({ children }: { children: ReactNode }) {
                       }))} />
                     : <>
                       {editing.percentages !== undefined && <div className="split-scope" id={EXPENSE_TARGETS.split}>
-                        <p className="footnote">{uiText("These shares apply to the whole receipt, including tax, tip, discounts and any bank charge.")}</p>
+                        {(() => {
+                          // D2: named credits take precedence, so the sentence must not promise a uniform split.
+                          const named = namedAdjustments(editing, trip.members);
+                          if (!named.length) return <p className="footnote">{uiText("These shares apply to the whole receipt, including tax, tip, discounts and any bank charge.")}</p>;
+                          const sign = (kind: "discount" | "charge") => kind === "discount" ? "−" : "+";
+                          const list = named.map(value => `${value.label} ${sign(value.kind)}${money(value.amount, editing.currency ?? trip.currency)} ${uiText("for")} ${value.people.length === 1 ? value.people[0].name
+                            : value.people.map(person => `${person.name} ${sign(value.kind)}${money(person.amount, editing.currency ?? trip.currency)}`).join(", ")}`).join("; ");
+                          return <p className="footnote" data-named-credits>{uiText("{value0} apply first and affect only the people named: {value1}. The whole-bill percentages are worked out before them, on the receipt including tax, tip, other discounts and any bank charge, so a person’s share can differ from their percentage.", { value0: uiText(namedAdjustmentHeading(named)), value1: list })}</p>;
+                        })()}
                         {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
                         <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
                       </div>}
