@@ -11,10 +11,12 @@ const rule = (fields: Record<string, unknown>) => offerRuleSchema.parse({ versio
 
 test('the policy names exactly the shapes whose per-use savings are not proportional to price', () => {
   const affected: Record<string, unknown>[] = [{ buy: 2, benefit: 'price', value: 500 }, { buy: 3, benefit: 'amount', value: 100 },
-    { buy: 2, cheapest: 1, benefit: 'price', value: 100 }, { buy: 2, cheapest: 1, benefit: 'amount', value: 100, limit: 3 }];
+    { buy: 2, cheapest: 1, benefit: 'price', value: 100 }, { buy: 2, cheapest: 1, benefit: 'amount', value: 100, limit: 3 },
+    // A pairing tag is not a safe marker: this shape is affected, and allowed only where the calculator allocates per use (see offer-containment-pairing.test.ts).
+    builtInOffers.secondPrice.rule, { ...builtInOffers.bogof.rule, benefit: 'amount', value: 100 }];
   const unaffected: Record<string, unknown>[] = [{ benefit: 'percent', value: 10 }, { buy: 2, benefit: 'percent', value: 25 }, { buy: 2, cheapest: 1, benefit: 'percent', value: 100 },
     { buy: 3, cheapest: 1, benefit: 'price', value: 0 }, { benefit: 'price', value: 500 }, { benefit: 'amount', value: 100 },
-    builtInOffers.bogof.rule, builtInOffers.secondPrice.rule, builtInOffers.bundle.rule, builtInOffers.percentage.rule, builtInOffers.fixed.rule];
+    builtInOffers.bogof.rule, builtInOffers.bundle.rule, builtInOffers.percentage.rule, builtInOffers.fixed.rule];
   for (const shape of affected) assert.equal(pooledSavingShape(rule(shape)), true, JSON.stringify(shape));
   for (const shape of unaffected) assert.equal(pooledSavingShape(rule(shape)), false, JSON.stringify(shape));
   assert.equal(pooledSavingShape(undefined), false);

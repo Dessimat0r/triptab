@@ -90,3 +90,22 @@ test('without named credits the concise whole-bill sentence is unchanged', async
   await expect(page.getByText('These shares apply to the whole receipt, including tax, tip, discounts and any bank charge.')).toBeVisible();
   await expect(page.locator('[data-named-credits]')).toHaveCount(0);
 });
+
+test('customising a preset while it keeps its pairing tag cannot pool savings across pairs', async ({ page }) => {
+  await fixtures(page, { ...structuredClone(base), drafts: [draft()] });
+  await open(page);
+  await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('radio', { name: 'Offer rule' }).check();
+  await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('secondPrice');
+  for (let i = 0; i < 4; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
+  // As chosen (saving on the discounted portions) the preset is allocated per pair and is accepted.
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  // Following item shares instead would pool the savings of both pairs.
+  await form.getByText('Change split', { exact: true }).click();
+  await form.getByRole('combobox', { name: 'Split method' }).selectOption('items');
+  await expect(form.getByRole('status').filter({ hasText: 'can’t yet share that saving' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await form.getByRole('combobox', { name: 'Split method' }).selectOption('cheapest');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+});

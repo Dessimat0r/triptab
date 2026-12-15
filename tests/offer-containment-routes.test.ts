@@ -121,3 +121,30 @@ test('containment: MCP refuses an affected offer in a draft with the reason and 
     assert.notEqual(ok.result.isError, true, JSON.stringify(ok));
   } finally { await f.dispose(); }
 });
+
+test('containment: a client-supplied pairing tag does not bypass it on /api/ledger, and the exact per-pair form is accepted', async () => {
+  const f = await createReceiptOperationWorker();
+  try {
+    const entry = (id: string, extra: Record<string, unknown>) => {
+      const items = [1000, 800, 600, 200].map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [i % 2 ? 'bob' : 'alice'] }));
+      return { id, title: 'Pairs', date: '2026-10-01', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'alice', tax: 0, tip: 0, discount: 0, items,
+        adjustments: [{ id: 'pairs', kind: 'discount', scope: { type: 'items', itemIds: items.map(item => item.id) }, ...extra,
+          rule: { version: 1, buy: 2, cheapest: 1, pairing: 'highest-lowest', benefit: 'amount', value: 100 } }] } as unknown as Expense;
+    };
+    const post = async (expense: Expense) => {
+      const snapshot = await f.readLedger();
+      snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [expense];
+      return f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+    };
+    const before = await state(f);
+    for (const extra of [{}, { rewardOnly: true, printedAmount: 250 }]) {
+      const refused = await post(entry('pooled', extra));
+      assert.equal(refused.status, 400); assert.match(await refused.text(), NOTICE);
+      assert.deepEqual(await state(f), before);
+    }
+    const accepted = await post(entry('exact', { rewardOnly: true }));
+    assert.equal(accepted.status, 200, await accepted.text());
+    const stored = await storedExpense(f, 'exact');
+    assert.deepEqual(applyAdjustments(stored.items, stored.adjustments, 'GBP').net, [1000, 800, 500, 100]);
+  } finally { await f.dispose(); }
+});

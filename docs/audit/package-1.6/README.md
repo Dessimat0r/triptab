@@ -7,13 +7,13 @@ not proportional to price (set price, fixed amount), one use's saving lands on a
 could not see it: the total is the same, only the lines differ.
 
 ## Shared containment policy — `lib/offer-containment.ts`
-* Affected shape: custom rule with `buy`, no `pairing` tag, benefit `amount`, or `price` with value > 0.
+* Affected shape: a rule with `buy` and benefit `amount`, or `price` with value > 0. **A `pairing` tag does not exempt it** (see review follow-up).
 * Uses are taken from the calculator for the actual receipt (`AppliedAdjustment.uses`): quantity, selected portions and `limit` all count.
 * A new or changed offer with more than one use is refused (never just warned).
 * An existing offer passes only when, against the previous version of the *same entry*: the adjustment record is identical, its
   qualifying lines' price/quantity are identical, and its amount, per-line parts and uses are identical. Retaining the ID does not
   carry a change through; a copy, or a record moved to another entry, has no previous version and is refused.
-* Not restricted: percentages, cheapest-free (price 0 / 100%), BOGOF and second-for-£1 presets, single-use offers, manual allocations.
+* Not restricted: percentages, cheapest-free (price 0 / 100%), single-use offers, and any rule the calculator allocates per use (`AppliedAdjustment.perUse`).
 
 ## Write-boundary matrix
 | Boundary | Enforcement | Test |
@@ -60,3 +60,27 @@ UI: the "Offer rule" select now starts at “Choose an offer…”, presets firs
 * Re-importing an export containing a historical affected offer is refused (an import is a new trip with no previous version).
 * The editor's client check uses the last saved entry; a draft posted to an expense has a different id, so the server stays authoritative.
 * Package 2.3 still has to list existing affected entries; saved reusable rules of an affected shape can still be stored but cannot be applied.
+
+## Review follow-up (PR #110, pairing exemption)
+The first version exempted every `pairing`-tagged rule. The calculator keeps each pair's own saving only in its exact
+branch (`rewardOnly`, no printed override, no binding cap, pair savings sum to the amount). Reproduced on the reviewed head
+(prices £10/£8/£6/£2, pairs (10,2) and (8,6), tagged `highest-lowest`):
+
+| Tagged rule | Net per line | Allocation |
+|---|---|---|
+| £1 off each pair, saving on discounted portions | 10 / 8 / 5 / 1 | exact per pair (correct) |
+| £1 off each pair, follow item shares | 9.23 / 7.38 / 5.54 / 1.85 | pooled |
+| set price £1, follow item shares | 7.69 / 6.15 / 4.62 / 1.54 | pooled |
+| £1 off each pair, printed saving £2.50 | 10 / 8 / 4.12 / 1.38 | pooled |
+| £1.50 off each pair, binding £1 cap | 10 / 8 / 5.25 / 1.75 | pooled |
+
+Correction: the calculator now reports `perUse` when it used the exact branch, and the policy trusts that, not the tag. Tagged
+rules outside it (customised preset, client-supplied rule, direct API) are refused like untagged ones. Presets still work with the
+saving on the discounted portions (the default for new pair presets and AI proposals).
+Deliberate sharing policy kept: a free item (price 0, BOGOF) saves its full price in every use, so "follow item shares" is presentation only.
+Limitation: a pair preset whose printed saving differs from the rule's calculation, or with a binding cap, is now refused; so is the
+set-price preset with "Follow item shares" over several pairs (use "discounted portions" or a manual split).
+Evidence: `pairing-before.log` (11 of 13 fail on the reviewed head), tests in `tests/offer-containment-pairing.test.ts`,
+the direct-API test in the routes file and a browser test for customising a preset.
+Case C now asserts per line: stored 2.97 / 2.54 / 2.37 / 2.12 versus the 3.2 target 2.69 / 2.31 / 2.64 / 2.36 (neutral within-deal proportional default;
+the audit leaves the within-deal choice to 3.2), so redistribution between one person's two items is visible.

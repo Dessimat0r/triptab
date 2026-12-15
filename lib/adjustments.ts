@@ -107,7 +107,7 @@ export function claimEditedProposals(adjustments: readonly Adjustment[], earlier
 
 type Line = { id?: string; amount: number | null; quantity?: { total: number } };
 export const enhancedAdjustment = (value: Adjustment) => Boolean(value.rule || value.group || value.memberSplit || value.scope.type === 'items' && value.scope.portions);
-export type AppliedAdjustment = { id: string; amount: number; expected?: number; pairCount?: number; /** Times an item offer's rule is used on this receipt. */ uses?: number; allocation?: Record<string, number>; members?: Record<string, number> };
+export type AppliedAdjustment = { id: string; amount: number; expected?: number; pairCount?: number; /** Times an item offer's rule is used on this receipt. */ uses?: number; /** True when each use's own saving was kept inside that use (the exact pair branch), not pooled. */ perUse?: boolean; allocation?: Record<string, number>; members?: Record<string, number> };
 export type AdjustmentResult = {
   /** Net price of each line, in input order. Unreadable lines stay null. */
   net: (number | null)[];
@@ -201,6 +201,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
     let expected: number | undefined;
     let pairCount: number | undefined;
     let uses: number | undefined;
+    let perUse = false;
     let exactRewards: Map<number, Map<number, number>> | undefined;
     const selectedUnits = new Map<number, number[]>();
     if (adjustment.allocation) {
@@ -270,6 +271,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
         // Only exact pair totals have a known per-unit saving. Printed
         // overrides and binding caps retain their existing prorated split.
         exactRewards = new Map();
+        perUse = true;
         for (const [{ line, unit }, saving] of offer.pairSavings) {
           const rewards = exactRewards.get(line) ?? new Map<number, number>();
           rewards.set(unit, saving);
@@ -321,7 +323,7 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       }
       net[index] = net[index]! + delta;
     });
-    applied.push({ id: adjustment.id, amount, ...(expected === undefined ? {} : { expected }), ...(pairCount === undefined ? {} : { pairCount }), ...(uses === undefined ? {} : { uses }), ...(members ? { members } : {}),
+    applied.push({ id: adjustment.id, amount, ...(expected === undefined ? {} : { expected }), ...(pairCount === undefined ? {} : { pairCount }), ...(uses === undefined ? {} : { uses }), ...(perUse ? { perUse } : {}), ...(members ? { members } : {}),
       allocation: Object.fromEntries(scope.itemIds.map((itemId, position) => [itemId, parts[position]])) });
   }
   const subtotal = () => net.reduce<number>((sum, value) => sum + (value ?? 0), 0);

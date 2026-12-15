@@ -14,15 +14,21 @@ import type { OfferRule } from './offer-rules';
  * only an offer whose record and whole result are unchanged is let through.
  *
  * Unaffected: percentages (savings are proportional to price), cheapest-free
- * (a set price of zero saves each reward in full, so pooling changes nothing),
- * the two tagged pair presets (they keep each pair's own saving), one-use offers
- * and manual allocations. The number of uses comes from the receipt, through
+ * (a set price of zero saves each reward in full in every use, so the sharing choice is
+ * presentation only), any rule the calculator allocates per use (`perUse`: BOGOF and
+ * set-price pairs with the saving on the discounted portions), and one-use offers.
+ * Tagged rules outside that branch (follow item shares, a printed saving that differs,
+ * a binding cap) pool exactly like untagged ones and are refused. The number of uses comes from the receipt, through
  * the calculator itself, not from whether repetition is allowed.
  */
 
-/** The rule shapes whose per-use savings are not proportional to price. */
+/**
+ * The rule shapes whose per-use savings are not proportional to price. A `pairing` tag is NOT a
+ * safe marker: the calculator only keeps each pair's own saving in its exact branch (see
+ * `perUse`), and a customised preset, a client-supplied rule or a printed/capped saving falls out of it.
+ */
 export function pooledSavingShape(rule: OfferRule | undefined): boolean {
-  return !!rule?.buy && !rule.pairing && (rule.benefit === 'amount' || rule.benefit === 'price' && rule.value > 0);
+  return !!rule?.buy && (rule.benefit === 'amount' || rule.benefit === 'price' && rule.value > 0);
 }
 
 type Entry = { items: Parameters<typeof applyAdjustments>[0]; adjustments?: readonly Adjustment[]; currency?: string | null };
@@ -39,7 +45,10 @@ export function multiUsePooledOffers(entry: Entry): OfferRefusal[] {
   if (!candidates.length) return [];
   const { applied } = applyAdjustments(entry.items, entry.adjustments, entry.currency);
   return candidates.flatMap(adjustment => {
-    const uses = applied.find(value => value.id === adjustment.id)?.uses ?? 0;
+    const result = applied.find(value => value.id === adjustment.id);
+    const uses = result?.uses ?? 0;
+    // Allocated per use by the calculator itself (BOGOF and set-price second item, discounted portions): correct.
+    if (result?.perUse) return [];
     return uses > 1 ? [{ id: adjustment.id, label: labelOf(adjustment), uses }] : [];
   });
 }
