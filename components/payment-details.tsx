@@ -7,7 +7,7 @@ import { Check, Copy, ExternalLink } from "lucide-react";
 import PagedList from "./paged-list";
 import { formatMoney as money } from "@/lib/money-format";
 import { formatInstant } from "@/lib/dates";
-import { bankDetailsProblem, hasPaymentDetails, MAX_BANK_DETAILS, normalisePaymentHandle, PAYMENT_METHODS, paymentDetailsEndorsed, paymentDetailsLeftByTraveller, paymentHandleProblem, paymentSourceText, paymentLinks, payToProblem, type PayTo, type PaymentMethodKey } from "@/lib/payment-links";
+import { bankDetailsProblem, visibleHiddenText, hasPaymentDetails, MAX_BANK_DETAILS, normalisePaymentHandle, PAYMENT_METHODS, paymentDetailsEndorsed, paymentDetailsLeftByTraveller, paymentHandleProblem, paymentSourceText, paymentLinks, payToProblem, type PayTo, type PaymentMethodKey } from "@/lib/payment-links";
 import type { Currency, Trip } from "@/lib/model";
 import "./payment-details.css";
 
@@ -49,15 +49,8 @@ export function paymentSource(member: Member): string {
   return paymentSourceText(member, iso => formatInstant(iso), (text, values) => uiText(text, values));
 }
 
-/**
- * Review finding 6: characters that would make shown and copied text differ are
- * made visible as code points ([U+202E]) instead of acting. The stored text is
- * never rewritten; this is only how it is displayed for review.
- */
-export function visibleText(text: string): string {
-  return text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g,
-    character => `[U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
-}
+/** Review finding 6: hidden characters are shown as code points ([U+202E]); see lib/payment-links. */
+export const visibleText = visibleHiddenText;
 
 /**
  * Review finding 3: every destination in full, exactly as the confirmation

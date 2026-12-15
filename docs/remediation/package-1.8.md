@@ -39,7 +39,7 @@ Evidence in this folder: [`package-1.8-evidence/`](package-1.8-evidence/): the r
 Two separate server-stamped records sit beside `payTo` (review findings 2 and 5):
 
 * **Historical attribution, `payToSource: { by, name, at, role }`.** `by` is the supplier's traveller ID on this trip, `name` their traveller name at that moment, `at` server time, `role` `self`, `owner` or `member` (`confirmed` was written only by the reviewed draft and is still read). It is shown **as recorded**: a later rename, removal or membership change never rewrites it. The exception is account deletion, which erases the deleted person's name everywhere, including attributions.
-* **Current endorsement, `payToEndorsement: { account, name, at }`.** It records the account that supplied or confirmed exactly these details. It counts only while that same account is linked to the traveller, and is removed when the details change or when a different account is connected.
+* **Current endorsement, `payToEndorsement: { account, name, at }`.** It records the account (an ID of up to 512 characters, as everywhere else) that supplied or confirmed exactly these details. It counts only while that same account is linked to the traveller, and is removed when the details change or when a different account is connected.
 * No email is stored. The account ID already sits on the linked member (`userId`); the endorsement repeats it so that it can be compared after the traveller leaves.
 * The server keeps both while details are unchanged and stamps them when details change. Any value a client sends is discarded.
 
@@ -53,7 +53,7 @@ They are shown wherever destinations are: the payment-details panel ("Added for 
 * The following are refused, never reinterpreted: another host or provider; credentials or a port; a trailing-dot host or a look-alike host; any non-ASCII or invisible character; any `%` encoding or backslash; `.` or `..` segments; empty segments; and any other path shape.
 * A handle may not be `.` or `..`, or a payment provider's own address (such as `revolut.me` in the Monzo field). The reviewed draft also refused handles that merely ended in `.com`, `.me` and so on. That heuristic is gone: such names are legitimate usernames, and their link stays on the provider's host.
 * Stored handle, displayed recipient and generated link agree. `paymentLinks` builds the URL, parses it back, and offers it only if the URL's own normalised path still names the stored handle.
-* Bank text may not contain bidirectional overrides, zero-width or other invisible control characters (new lines are allowed).
+* Bank text may not contain control characters (other than a new line), Unicode format characters (bidirectional overrides, zero-width joiners) or default-ignorable code points (combining grapheme joiners, variation selectors, fillers, tag characters). Validation and the review rendering, which shows such characters as `[U+XXXX]`, share one definition.
 * `payToProblem` runs on the server for every new or changed destination. `paymentLinks` applies the same handle check, so an older stored value that fails it is shown but not linked.
 * The stored schema is unchanged, so every existing record still parses. Existing valid handles produce the same links as before.
 
@@ -133,7 +133,7 @@ Route-level tests use the real route handlers on Miniflare D1 with every migrati
   * Imports go through the same stamping: a client's values are discarded, and only the importer's own traveller is endorsed (by the importer's account).
   * Both fields are excluded from the content-size budget and from MCP output, and are removed with a deleted account's details.
   * The data export and backups carry the trip JSON and tables unchanged, so the fields and the column are included and need no special handling.
-* **History.** Member update events include both fields in their before/after snapshots. Older events are unchanged.
+* **History.** Member update events include both fields in their before/after snapshots. History shows the supplier's recorded name and the endorsement by its recorded name and time, never the account ID. Older events are unchanged.
 * **Rollback.** Reverting the code is safe. Older code ignores and strips the two fields on its next save of that trip (losing only provenance and endorsement, never details), and returns to the previous, weaker rules. The column can stay; nothing older reads it. Dropping it is not required.
 * **Behaviour that intentionally changes for existing data:**
   * Saved details of an unlinked traveller can no longer be changed by non-owners.

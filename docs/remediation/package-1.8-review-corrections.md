@@ -2,7 +2,7 @@
 
 **Reviewed head:** `3e54db66d7b0562116f6668f223a4473cd6e752d` (PR #108). **Verdict:** REQUEST CHANGES.
 
-The corrections are made within PR #108 on `claude/dreamy-mendel-xonffr`, which has been updated to current `main` (`8fe2bd3`, packages 1.2 and 1.3). The exact corrected head SHA and its CI results are recorded in the PR description. A document can't name the commit that contains it.
+The corrections are made within PR #108 on `claude/dreamy-mendel-xonffr`, which has been updated to current `main` (`8fe2bd3`, packages 1.2 and 1.3). The exact corrected head SHAs and their CI results are recorded in the PR description. A document can't name the commit that contains it.
 
 The package description, [package-1.8.md](package-1.8.md), has been revised in place to describe the corrected behaviour.
 
@@ -15,6 +15,66 @@ The package description, [package-1.8.md](package-1.8.md), has been revised in p
 * `screenshots/` (Chromium at 2x): `reviewed-3e54db6-unconfirmed-own-details-chromium.png` is the reviewed "before" for finding 3. The remaining screenshots show the corrected UI.
 
 No production system was probed, no payment was sent and no real destination was contacted.
+
+## Second review (REQUEST CHANGES on `ed09ed5`)
+
+The second independent review confirmed that the four original high findings are resolved, that the concurrency protections hold, and that migration 0021 is sound. Its 20 mutations reproduced as 18 detected and 2 legitimate layered survivors. It raised one new high finding and two partially open medium findings. All three are corrected below, along with the two non-blocking UX notes where that was cheap.
+
+### Re-review high: an endorsement could make a valid ledger unsaveable
+
+**Problem.** Account IDs are accepted up to 512 characters (`trustedChatGPTIdentity` in `lib/auth.ts`, `accountId` in `lib/model.ts`, `addConnectedMember` in `lib/trip-lifecycle.ts`). `payToEndorsementSchema.account` allowed only 200. An account with a longer ID could accept an invitation and keep the details. After that, every save of that trip, including unrelated ones, failed with 400.
+
+**Correction.** `lib/payment-links.ts` now exports a single `accountIdSchema` (1–512 characters). The endorsement uses it, and so does `lib/model.ts` for `userId` and `ownerId`, so a stored reference to an account can't be narrower than the accounts that exist.
+
+**Evidence.**
+* `tests/payment-destinations.test.ts`, "re-review: … longest supported ID (512)". It uses an account ID of exactly 512 characters for:
+  * invitation acceptance with Keep;
+  * an unrelated organiser save, and one by that account;
+  * bill connection and confirmation, followed by an unrelated save;
+  * a self-save followed by another save.
+* With the old 200 limit restored, the test fails at the first unrelated save with `actual: 400`, which is the reviewer's result. With the fix it passes.
+* `tests/payment-links.test.ts` checks the schema boundary at 512 and 513 characters.
+* Mutation M19 is killed.
+
+### Re-review medium: History rewrote supplier attribution and exposed the endorsing account
+
+**Problem.** `components/activity-panel.tsx` resolved `payToSource.by` through today's traveller names, and rendered `payToEndorsement` through the generic object formatter, which included the account ID.
+
+**Correction.**
+* History shows `payToSource.name` as recorded, with the traveller ID for reference.
+* `payToEndorsement` has its own row, "Payment details confirmed by": "{recorded name}’s own account" and its recorded time. The account ID is never shown.
+
+**Evidence.**
+* `tests/activity-renderer.test.ts`, "re-review: History shows the payment-details supplier as recorded …": the supplier is recorded as `Original` and later renamed `Renamed`, and the account ID is absent from the rendered markup.
+* The test fails on `ed09ed5` and passes now.
+* Mutations M20 and M21 are killed.
+
+### Re-review medium: invisible bank characters
+
+**Problem.** U+034F (combining grapheme joiner) and U+FE0F (variation selector) were accepted. The validation list and the review rendering were also two separate copies.
+
+**Correction.**
+* `lib/payment-links.ts` has one definition: every control character except a new line, every Unicode format character (`\p{Cf}`), every default-ignorable code point (`\p{Default_Ignorable_Code_Point}`, which covers combining grapheme joiners, variation selectors, Mongolian free variation selectors, Hangul fillers and tag characters), and the line and paragraph separators.
+* `bankDetailsProblem` and the new `visibleHiddenText` both use it. `components/payment-details.tsx` re-exports the latter as `visibleText`.
+* Stored text is still never rewritten. Legacy text containing these characters becomes not usable as shown: it stays readable with the code points made visible, it can't be copied, kept or confirmed, and an allowed person can replace it.
+
+**Evidence.**
+* `tests/payment-links.test.ts`, "re-review: bank text refuses every invisible or default-ignorable character …":
+  * 18 representative characters are refused and revealed, including U+034F, U+FE0F, U+E0041 and U+1D173;
+  * ordinary accented, currency and multi-line bank text is still accepted;
+  * validation and rendering agree on every code point in the Basic Multilingual Plane and the tag block.
+* Mutation M22 is killed.
+
+### Non-blocking notes
+
+* **Bills.** The bill people panel now receives the app's save refusal, like the holiday panel (`components/bill-people.tsx`, `components/trip-app.tsx`), so the server's reason appears there too.
+* **Previously linked legacy travellers.** These may still look editable where only the server knows their membership history. The server refuses the change and its reason is shown, as the reviewer observed. Sending membership history to every client to close this gap would widen what clients learn, so it is left as is.
+
+### Operational prerequisite: the hourly publisher
+
+`docs/operations.md` now names `0021_mailbox_verification.sql` as the required schema level; it previously said 0020. It also states that the release adding 0021 must go through the Sites release path that applies migrations before uploading the Worker. A failing `/healthz` detects a missing column but can't order a release.
+
+The hourly main deployment task's configuration isn't in this repository, and I can't inspect or change it. **Before merge, the owner or operator needs to confirm that the task publishes through that migration-aware path.** The publisher has not been modified.
 
 ## Summary
 

@@ -65,6 +65,15 @@ const mutations: Mutation[] = [
     test: 'tests/payment-destinations.test.ts', pattern: 'unsafe legacy bank text' },
   { id: 'M18', finding: '6', file: 'app/api/invite/route.ts', find: "if (unsafe && body.paymentDetails === 'keep') {", replace: "if (false && unsafe && body.paymentDetails === 'keep') {",
     test: 'tests/payment-destinations.test.ts', pattern: 'unsafe legacy bank text' },
+  // Re-review of ed09ed5.
+  { id: 'M19', finding: 're-review: account ID length', file: 'lib/payment-links.ts', find: '  account: accountIdSchema,', replace: '  account: z.string().min(1).max(200),',
+    test: 'tests/payment-destinations.test.ts', pattern: 'longest supported ID' },
+  { id: 'M20', finding: 're-review: History attribution', file: 'components/activity-panel.tsx', find: 'return `${source.name}${source.by ?', replace: 'return `${source.by ? traveller(source.by, names) : source.name}${source.by ?',
+    test: 'tests/activity-renderer.test.ts', pattern: 'History shows the payment-details supplier' },
+  { id: 'M21', finding: 're-review: History endorsement', file: 'components/activity-panel.tsx', find: 'add("payToEndorsement", "Payment details confirmed by"', replace: 'add("payToEndorsementRemoved", "Payment details confirmed by"',
+    test: 'tests/activity-renderer.test.ts', pattern: 'History shows the payment-details supplier' },
+  { id: 'M22', finding: 're-review: invisible characters', file: 'lib/payment-links.ts', find: String.raw`\p{Cf}\p{Default_Ignorable_Code_Point}`, replace: String.raw`\p{Cf}`,
+    test: 'tests/payment-links.test.ts', pattern: 'invisible or default-ignorable' },
 ];
 
 let survived = 0;

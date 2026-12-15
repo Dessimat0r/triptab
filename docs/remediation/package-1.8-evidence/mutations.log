@@ -18,4 +18,8 @@ M15b finding 4 lib/payment-links.ts + lib/payment-links.ts: KILLED (1 test run, 
 M16 finding 5 lib/payment-links.ts: KILLED (1 test run, tests/payment-links.test.ts › attribution is shown as recorded)
 M17 finding 6 lib/trip-lifecycle.ts: KILLED (1 test run, tests/payment-destinations.test.ts › unsafe legacy bank text)
 M18 finding 6 app/api/invite/route.ts: KILLED (1 test run, tests/payment-destinations.test.ts › unsafe legacy bank text)
-All 20 mutations were detected or are documented layered backstops.
+M19 finding re-review: account ID length lib/payment-links.ts: KILLED (1 test run, tests/payment-destinations.test.ts › longest supported ID)
+M20 finding re-review: History attribution components/activity-panel.tsx: KILLED (1 test run, tests/activity-renderer.test.ts › History shows the payment-details supplier)
+M21 finding re-review: History endorsement components/activity-panel.tsx: KILLED (1 test run, tests/activity-renderer.test.ts › History shows the payment-details supplier)
+M22 finding re-review: invisible characters lib/payment-links.ts: KILLED (1 test run, tests/payment-links.test.ts › invisible or default-ignorable)
+All 24 mutations were detected or are documented layered backstops.

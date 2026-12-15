@@ -4,7 +4,7 @@ import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
 import { expenseIconSchema } from './expense-icons';
-import { payToEndorsementSchema, payToSchema, payToSourceSchema } from './payment-links';
+import { accountIdSchema, payToEndorsementSchema, payToSchema, payToSourceSchema } from './payment-links';
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema } from './receipt-languages';
 import { fieldSourcesSchema, itemFieldSourcesSchema, scanSourceSchema, receiptScanSchema,
   reconcileReceiptScan, receiptScanSaveError, receiptScanHumanReviewChanged } from './receipt-scan';
@@ -80,7 +80,7 @@ export const REFERENCE_RATE_CURRENCIES: ReadonlySet<string> = new Set([
 export type Currency = typeof CURRENCIES[number]['code'];
 const currencySchema = z.enum(CURRENCIES.map(currency => currency.code) as [Currency, ...Currency[]]);
 const id = z.string().min(1).max(100);
-const accountId = z.string().min(1).max(512);
+const accountId = accountIdSchema;
 // Amounts stored in hundredths of a major currency unit for consistent receipt entry.
 export const MAX_AMOUNT = 100000000;
 const cents = z.number().int().min(0).max(MAX_AMOUNT);

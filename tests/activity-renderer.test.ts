@@ -201,3 +201,24 @@ test('receipt translation-only history shows original and changed reading names'
 });
 
 test('exact audit timestamps keep their UTC form', () => { assert.equal(renderer.auditTimestamp('2026-07-28T00:30:00Z', true), '2026-07-28T00:30:00.000Z (UTC)'); });
+
+test('re-review: History shows the payment-details supplier as recorded and the endorsement by name, never a later name or an account ID', () => {
+  const account = 'acct-private-identifier-123';
+  const change: ActivityEvent = { id: 'pay', sequence: 2, tripId: 'holiday', actorId: account, actorName: 'Carol',
+    createdAt: '2026-10-04T13:00:00Z', entityType: 'member', entityId: 'carol', action: 'update', revision: 3, source: 'web',
+    before: { id: 'carol', name: 'Carol', userId: account },
+    after: { id: 'carol', name: 'Carol', userId: account, payTo: { monzo: 'carolm' },
+      payToSource: { by: 'supplier', name: 'Original', at: '2026-10-04T12:00:00Z', role: 'member' },
+      payToEndorsement: { account, name: 'Carol', at: '2026-10-04T13:00:00Z' } } };
+  // The supplier's traveller has since been renamed.
+  const fields = renderer.changes(change, 'GBP', { ...names, supplier: 'Renamed', carol: 'Carol' }, {});
+  const source = fields.find(field => field.label === 'Payment details added by');
+  assert.match(source!.after, /^Original \(traveller supplier\) \(traveller\)/);
+  assert.doesNotMatch(source!.after, /Renamed/);
+  const endorsement = fields.find(field => field.label === 'Payment details confirmed by');
+  assert.ok(endorsement, 'the endorsement has its own explicit row');
+  assert.match(endorsement!.after, /^Carol’s own account\n/);
+  assert.equal(endorsement!.before, 'Not confirmed');
+  const html = renderToStaticMarkup(createElement(renderer.ActivityChanges, { fields, before: true, after: true }));
+  assert.doesNotMatch(html, /acct-private-identifier-123/, 'the endorsement never exposes the account ID');
+});

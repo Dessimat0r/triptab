@@ -590,3 +590,30 @@ test('review finding 8: substituting the reviewed trip data before commit is ref
   assert.equal((await stored('mallory')).payToEndorsement, undefined);
   assert.deepEqual((await stored('mallory')).payTo, { monzo: 'swapped' });
 }));
+
+test('re-review: an endorsement by an account with the longest supported ID (512) is stored and every later save still succeeds', () => withWorker(async context => {
+  const { f, owner, setPayTo, stored, invite, preview, accept, edit } = context;
+  const longId = `acct-${'x'.repeat(512 - 5)}`;
+  assert.equal(longId.length, 512);
+  const long = await f.createAccount({ id: longId, name: 'Carol', email: 'carol-long@example.test', session: true }) as Identity;
+  // Acceptance keeps inherited details: the endorsement records the full account ID.
+  assert.equal((await setPayTo(owner, 'carol', { monzo: 'carolm' })).status, 200);
+  const token = await invite('carol');
+  const info = await (await preview(long, token)).json() as { historySnapshot: string };
+  assert.equal((await accept(long, token, info.historySnapshot, 'keep')).status, 200);
+  assert.equal((await stored('carol')).payToEndorsement?.account, longId);
+  // An unrelated save by the organiser, then by the long account itself.
+  assert.equal((await edit(owner, 'rae', member => { member.name = 'Rae (renamed)'; })).status, 200, 'unrelated organiser save after acceptance');
+  assert.equal((await edit(long, 'rae', member => { member.name = 'Rae'; })).status, 200, 'unrelated save by the endorsing account');
+  // Confirming connected details on a bill, then an unrelated save.
+  const { connect, confirm, pat, setBillPayTo } = await addBill(context);
+  assert.equal((await setBillPayTo(owner, { monzo: 'patm' })).status, 200);
+  assert.equal((await connect(owner, 'b-pat', longId)).status, 200);
+  assert.equal((await confirm(long, { monzo: 'patm' })).status, 200);
+  assert.equal((await pat()).payToEndorsement?.account, longId);
+  assert.equal((await edit(owner, 'rae', member => { member.name = 'Rae again'; })).status, 200, 'unrelated save after confirmation');
+  // A self-save by the long account endorses for it, and saving again still works.
+  assert.equal((await setPayTo(long, 'carol', { monzo: 'carolnew' })).status, 200);
+  assert.equal((await stored('carol')).payToEndorsement?.account, longId);
+  assert.equal((await edit(owner, 'rae', member => { member.name = 'Rae'; })).status, 200);
+}));

@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/**
+ * An account ID as the rest of the app accepts it (provider identities and
+ * memberships allow up to 512 characters). Shared so a stored reference to an
+ * account can never be narrower than the accounts that exist (re-review).
+ */
+export const accountIdSchema = z.string().min(1).max(512);
+
 // Handles only: TripTab builds every payment URL itself, so a saved value can
 // never redirect a payer to an arbitrary site.
 //
@@ -97,9 +104,26 @@ export function normalisePaymentHandle(key: PaymentMethodKey, input: string): st
   return paymentHandleProblem(key, recipient) === null ? recipient : null;
 }
 
-// Bidirectional overrides, zero-width characters and other invisible controls
-// can make bank text read differently from what is copied.
-const HIDDEN_TEXT = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+/**
+ * The one definition of characters that can make bank text read differently
+ * from what is copied (package 1.8 re-review): every control character except
+ * a new line, every format character (bidirectional overrides, zero-width
+ * joiners, interlinear annotations), every Unicode default-ignorable code point
+ * (combining grapheme joiner U+034F, variation selectors such as U+FE0F, Hangul
+ * fillers, tag characters) and the line and paragraph separators. Validation
+ * and the visible review rendering both use it.
+ */
+const HIDDEN_TEXT_SOURCE = String.raw`(?!\n)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]`;
+const HIDDEN_TEXT = new RegExp(HIDDEN_TEXT_SOURCE, 'u');
+
+/**
+ * Review finding 6: the same characters made visible as code points ([U+202E])
+ * instead of acting, for review. The stored text is never rewritten.
+ */
+export function visibleHiddenText(text: string): string {
+  return text.replace(new RegExp(HIDDEN_TEXT_SOURCE, 'gu'),
+    character => `[U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`);
+}
 
 /**
  * Why bank text cannot be used as shown, or null. Package 1.8 review finding 6:
@@ -187,7 +211,7 @@ export type PayToSource = z.infer<typeof payToSourceSchema>;
  * connected. `name` is the traveller name when it was given, kept as recorded.
  */
 export const payToEndorsementSchema = z.object({
-  account: z.string().min(1).max(200),
+  account: accountIdSchema,
   name: z.string().min(1).max(80),
   at: z.string().datetime(),
 });

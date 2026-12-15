@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasPaymentDetails, normalisePaymentHandle, PAYMENT_METHODS, paymentDetailsSummary, paymentLinks, payToSchema, type PaymentMethodKey } from '../lib/payment-links';
+import { accountIdSchema, bankDetailsProblem, hasPaymentDetails, payToEndorsementSchema, visibleHiddenText, normalisePaymentHandle, PAYMENT_METHODS, paymentDetailsSummary, paymentLinks, payToSchema, type PaymentMethodKey } from '../lib/payment-links';
 import { validateLedger, type Trip } from '../lib/model';
 
 test('pasted links, @handles and bare usernames normalise to one handle', () => {
@@ -142,4 +142,32 @@ test('review findings 2 and 5: attribution is shown as recorded and endorsement 
   // Saved by the traveller's own account: one line, not a separate confirmation.
   assert.equal(paymentSourceText({ ...carol, userId: 'acct-carol', payToSource: { by: 'c', name: 'Carol', at, role: 'self' }, payToEndorsement: { account: 'acct-carol', name: 'Carol', at } }), 'Added by Carol on 2026-12-15');
   assert.equal(paymentSourceText({ id: 'c', name: 'Carol' }), '');
+});
+
+test('re-review: bank text refuses every invisible or default-ignorable character, and review rendering reveals exactly the same set', () => {
+  const refused = ['‮', '​', '͏', '️', '︀', '᠋', '⁦', '­', 'ㅤ', 'ﾠ', '؜', '﻿', ' ', '\t', '\r', '\u0085', '\u{E0041}', '\u{1D173}'];
+  for (const character of refused) {
+    const text = `Sort code 12${character}34`;
+    assert.ok(bankDetailsProblem(text), `U+${character.codePointAt(0)!.toString(16)} is refused`);
+    assert.match(visibleHiddenText(text), /\[U\+[0-9A-F]{4,6}\]/, 'and shown as its code point');
+  }
+  for (const text of ['Sort code 12-34-56\nAccount 12345678', 'IBAN GB29 NWBK 6016 1331 9268 19', 'Zoë Müller, Crédit Agricole, €/£', 'Bank Ålesund — Øst'])
+    assert.equal(bankDetailsProblem(text), null, text);
+  // One definition: validation and the visible rendering agree on every code point in the BMP and the tag block.
+  const mismatches: string[] = [];
+  const check = (code: number) => {
+    if (code >= 0xd800 && code <= 0xdfff) return;
+    const character = String.fromCodePoint(code);
+    if ((bankDetailsProblem(character) !== null) !== (visibleHiddenText(character) !== character)) mismatches.push(code.toString(16));
+  };
+  for (let code = 0; code <= 0xffff; code++) check(code);
+  for (let code = 0xe0000; code <= 0xe0fff; code++) check(code);
+  assert.deepEqual(mismatches, []);
+});
+
+test('re-review: an endorsement accepts every account ID the app accepts, up to 512 characters', () => {
+  const at = new Date().toISOString();
+  assert.equal(payToEndorsementSchema.safeParse({ account: 'a'.repeat(512), name: 'Carol', at }).success, true);
+  assert.equal(payToEndorsementSchema.safeParse({ account: 'a'.repeat(513), name: 'Carol', at }).success, false);
+  assert.equal(accountIdSchema.safeParse('a'.repeat(512)).success, true);
 });
