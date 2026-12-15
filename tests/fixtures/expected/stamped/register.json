@@ -6,11 +6,11 @@
   "entriesUnjudged": 0,
   "entriesAgreeRefused": 28,
   "fixturesRegistered": 5203,
-  "pairs": 27570,
+  "pairs": 27606,
   "cases": {
     "file": "cases.jsonl.gz",
     "records": 5203,
-    "sha256": "cf3cbb49916bc6f972551cb17772bc196b9c2ce8da0695f1ad2c15f810c56e44"
+    "sha256": "ddacb8b667a9c7ae209619a3704178bc4f731a98a6188379502dbcba98264c5c"
   },
   "entries": [
     {
@@ -33,10 +33,10 @@
       "summary": "Named adjustments are rounded per person before they are combined with item shares (and, on foreign receipts, rounded again on conversion), so a share can miss its exact entitlement or take an untied unit out of remainder order. Includes order-dependent cases where a reordering lines the two roundings up.",
       "status": "expected-failure",
       "fixtures": 1887,
-      "pairs": 12588,
+      "pairs": 12624,
       "invariants": {
         "cancelling-errors": 46,
-        "entry:tie-count": 54,
+        "entry:tie-count": 90,
         "settled:policy-residual": 271,
         "share:inadmissible": 3045,
         "share:order": 1802,
@@ -78,14 +78,13 @@
       "id": "D1",
       "finding": "D1",
       "remediation": "1.6 (refusal), 3.2 (per-use savings)",
-      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers.",
+      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab's printed line parts show it: for some use, the parts on its items do not add up to that use's saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.",
       "status": "expected-failure",
-      "fixtures": 107,
-      "pairs": 302,
+      "fixtures": 106,
+      "pairs": 296,
       "invariants": {
-        "line:net": 78,
-        "line:part": 78,
-        "offer:use-saving": 2,
+        "line:net": 76,
+        "line:part": 76,
         "share:inadmissible": 44,
         "trip-refused": 90,
         "variant:append:failing-entry": 4,

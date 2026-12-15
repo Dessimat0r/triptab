@@ -6,11 +6,11 @@
   "entriesUnjudged": 0,
   "entriesAgreeRefused": 28,
   "fixturesRegistered": 5280,
-  "pairs": 29842,
+  "pairs": 29879,
   "cases": {
     "file": "cases.jsonl.gz",
     "records": 5280,
-    "sha256": "c54b4f2a6156b74a0866f58c13abeec38140bb8b697d972a5dce423ec77699e8"
+    "sha256": "bcd6a44e4df54bdd4139717ff101e48cd6ff6229683265d11f28380a0b8b4e75"
   },
   "entries": [
     {
@@ -33,10 +33,10 @@
       "summary": "Named adjustments are rounded per person before they are combined with item shares (and, on foreign receipts, rounded again on conversion), so a share can miss its exact entitlement or take an untied unit out of remainder order. Includes order-dependent cases where a reordering lines the two roundings up.",
       "status": "expected-failure",
       "fixtures": 2264,
-      "pairs": 14836,
+      "pairs": 14872,
       "invariants": {
         "cancelling-errors": 46,
-        "entry:tie-count": 54,
+        "entry:tie-count": 90,
         "settled:policy-residual": 313,
         "share:inadmissible": 3096,
         "share:order": 1841,
@@ -78,15 +78,16 @@
       "id": "D1",
       "finding": "D1",
       "remediation": "1.6 (refusal), 3.2 (per-use savings)",
-      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers.",
+      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab's printed line parts show it: for some use, the parts on its items do not add up to that use's saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.",
       "status": "expected-failure",
-      "fixtures": 118,
-      "pairs": 1388,
+      "fixtures": 112,
+      "pairs": 1349,
       "invariants": {
-        "line:amount": 11,
-        "line:net": 490,
-        "line:part": 490,
-        "offer:use-saving": 20,
+        "entry:tie-count": 1,
+        "line:amount": 6,
+        "line:net": 477,
+        "line:part": 477,
+        "offer:use-saving": 11,
         "share:inadmissible": 292,
         "share:order": 15,
         "variant:append:failing-entry": 36,

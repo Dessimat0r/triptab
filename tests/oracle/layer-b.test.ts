@@ -347,6 +347,141 @@ describe('Layer B detects changes the observed-vector refresh cannot hide', () =
     }
     assert.ok(found, 'no candidate fixture');
   });
+  // An exact tie group's count is judged from its own members. A violation on another member
+  // of the same entry must not hide it (review of PR #112, finding 1).
+  const fixture = (id: string) => fixturesOf(id.split('/')[0]).find(x => x.id === id)!;
+  const tieOf = (f: Fixture, k: number) => expectedEntry(f.trip.expenses[k], f.trip, f).tie;
+
+  test('a tie winner\'s unit moved to a member who is already failing: the tie group is short, and the tie count is reported', () => {
+    const f = fixture('named/210109/0');
+    const e = f.trip.expenses[0].id;
+    const r = observe(f, MODE);
+    const tie = tieOf(f, 0)!;
+    assert.deepEqual([tie.members, tie.extraUnits], [['m00-300ce3', 'm03-6b694f', 'm05-676351', 'm06-bc6c04'], 1]);
+    // Today: m00 wins the tie (the count is right); m01 is already inadmissible (F2).
+    assert.equal(shares(r, 0)['m00-300ce3'], tie.floor.get('m00-300ce3')! + 1);
+    assert.ok(byId.get(f.id)![`share:inadmissible|${e}|m01-9d53e1`]);
+    const m = clone(r);
+    shares(m, 0)['m00-300ce3'] -= 1;
+    shares(m, 0)['m01-9d53e1'] += 1;
+    settleVariants(m, [0]);
+    restateLedger(m, { 'm00-300ce3': -1, 'm01-9d53e1': 1 });
+    const result = afterRefresh(f, r, m);
+    // m01 stays inadmissible under the same key, so before the fix this mutation was invisible.
+    assert.ok(result.judgement.issues.includes(`share:inadmissible|${e}|m01-9d53e1`));
+    assert.deepEqual(result.unexpected, [`entry:tie-count|${e}`]);
+    assert.ok(result.resolved.every(k => k.startsWith(`variant:lists:failing-entry|${e}|`)), 'only the touched entry\'s re-serialisation keys resolve');
+  });
+
+  test('named/210109/182: the committed result gives the tie group three extra units for one, beside an unrelated inadmissible share', () => {
+    const f = fixture('named/210109/182');
+    const e = f.trip.expenses[0].id;
+    const r = observe(f, MODE);
+    const tie = tieOf(f, 0)!;
+    assert.equal(tie.extraUnits, 1);
+    assert.equal(tie.members.filter(id => shares(r, 0)[id] === tie.floor.get(id)! + 1).length, 3);
+    const issues = judge(f, r, { stamped: true }).issues;
+    assert.ok(issues.includes(`share:inadmissible|${e}|m06-808409`) && issues.includes(`entry:tie-count|${e}`));
+    assert.deepEqual(byId.get(f.id)![`entry:tie-count|${e}`], ['F2'], 'registered individually, attributed to F2');
+    // The changed app gives one of the three back to its untied owner: still the wrong count (two for one).
+    const m = clone(r);
+    shares(m, 0)['m00-7dde7a'] -= 1;
+    shares(m, 0)['m06-808409'] += 1;
+    settleVariants(m, [0]);
+    restateLedger(m, { 'm00-7dde7a': -1, 'm06-808409': 1 });
+    const result = afterRefresh(f, r, m);
+    assert.ok(result.judgement.issues.includes(`entry:tie-count|${e}`), 'the tie group is still over its count');
+    assert.ok(!result.unexpected.includes(`entry:tie-count|${e}`) && !result.resolved.includes(`entry:tie-count|${e}`));
+  });
+
+  test('an unrelated sub-unit share does not hide a tie count on a whole-unit settlement', () => {
+    let found = false;
+    for (const f of fixturesOf('fx', 'trips', 'cancel', 'equal', 'weighted')) {
+      if (unitOf(f) !== 100) continue;
+      const keys = byId.get(f.id) ?? {};
+      const r = observe(f, MODE);
+      if (!computed(r)) continue;
+      const k = f.trip.expenses.findIndex((x, n) => !Object.keys(keys).some(key => key.split('|')[1] === x.id) && tieOf(f, n));
+      if (k < 0) continue;
+      const tie = tieOf(f, k)!;
+      const winner = tie.members.find(id => shares(r, k)[id] === tie.floor.get(id)! + 100);
+      const [a, b] = Object.keys(shares(r, k)).filter(id => !tie.members.includes(id) && shares(r, k)[id] >= 100).sort();
+      if (!winner || !b) continue;
+      // A and B lose and gain half a unit; the tie winner's unit goes to A.
+      const m = clone(r);
+      shares(m, k)[winner] -= 100;
+      shares(m, k)[a] += 50;
+      shares(m, k)[b] += 50;
+      settleVariants(m, [k]);
+      restateLedger(m, { [winner]: -100, [a]: 50, [b]: 50 });
+      const result = afterRefresh(f, r, m);
+      const e = f.trip.expenses[k].id;
+      assert.deepEqual(result.unexpected.filter(key => !key.startsWith('settlement:')),
+        [`entry:tie-count|${e}`, `share:quantum|${e}|${a}`, `share:quantum|${e}|${b}`].sort());
+      assert.ok(result.unexpected.filter(key => key.startsWith('settlement:')).every(key => key.startsWith('settlement:not-whole-units|')));
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('legitimate alternative exact-tie winners still pass on a real fixture', () => {
+    let found = false;
+    for (const f of fixturesOf('equal', 'weighted')) {
+      const keys = byId.get(f.id) ?? {};
+      const r = observe(f, MODE);
+      if (!computed(r) || f.trip.expenses.length !== 1) continue;
+      const e = f.trip.expenses[0].id;
+      if (Object.keys(keys).some(key => key.startsWith('share:') || key.startsWith('entry:'))) continue;
+      const tie = tieOf(f, 0);
+      if (!tie) continue;
+      const q = unitOf(f);
+      const winner = tie.members.find(id => shares(r, 0)[id] === tie.floor.get(id)! + q);
+      const other = tie.members.find(id => shares(r, 0)[id] === tie.floor.get(id)!);
+      if (!winner || !other) continue;
+      const m = clone(r);
+      shares(m, 0)[winner] -= q;
+      shares(m, 0)[other] += q;
+      assert.ok(!judge(f, m, { stamped: true }).issues.some(key => key.includes(`|${e}`) && !key.startsWith('variant:') && !key.startsWith('ledger:') && !key.startsWith('settlement:')),
+        `${f.id}: ${other} winning the tie instead of ${winner} meets the policy`);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  // Duplicate promotion uses (review of PR #112, finding 2): offers/210110/19's first use is
+  // [i0, i2] with a saving of 270. A map keyed by item set used to collapse a duplicate of it.
+  test('offers/210110/19: a duplicated promotion use is a grouping violation, and its saving is still checked', () => {
+    const f = fixture('offers/210110/19');
+    assert.ok(!byId.has(f.id), 'meets the policy today');
+    const r = observe(f, MODE);
+    const k = 0;
+    const e = f.trip.expenses[k].id;
+    const [adjustmentId] = Object.entries((r.l![k] as LineRecord).a).find(([, a]) => a.length === 3)!;
+    const usesOf = (record: ObservedRecord) => ((record.l![k] as LineRecord).a[adjustmentId] as [number, Record<string, number> | null, [string[], number][]])[2];
+    const first = usesOf(r)[0];
+    assert.deepEqual([first[0].map(id => id.split('-').pop()), first[1]], [['i0', 'i2'], 270]);
+    const label = first[0].join('+');
+    const mutate = (change: (uses: [string[], number][]) => void) => { const m = clone(r); change(usesOf(m)); return afterRefresh(f, r, m); };
+    // 1. The first use and its saving of 270, duplicated.
+    const duplicate = mutate(uses => { uses.push(clone(uses[0])); });
+    assert.deepEqual([duplicate.unexpected, duplicate.resolved], [[`offer:grouping|${e}|${adjustmentId}`], []]);
+    // 2. Duplicated with a different saving.
+    const differing = mutate(uses => { uses.push([clone(uses[0][0]), 300]); });
+    assert.deepEqual([differing.unexpected, differing.resolved], [[`offer:grouping|${e}|${adjustmentId}`, `offer:use-saving|${e}|${adjustmentId}|${label}`], []]);
+    // 3. Uses reordered: equivalent, no difference.
+    const reordered = clone(r);
+    usesOf(reordered).reverse();
+    assert.deepEqual(layerB(f, reordered, MODE, registered).judgement.issues, []);
+    // 4. A use missing, and another use's saving wrong: both reported.
+    const missing = mutate(uses => { uses.shift(); uses[0][1] += 1; });
+    assert.deepEqual(missing.unexpected, [`offer:grouping|${e}|${adjustmentId}`, `offer:use-saving|${e}|${adjustmentId}|${usesOf(r)[1][0].join('+')}`]);
+    // 5. An extra use, beside the stated ones.
+    const extra = mutate(uses => { uses.push([[`${e}-i9`], 1]); });
+    assert.deepEqual(extra.unexpected, [`offer:grouping|${e}|${adjustmentId}`]);
+  });
+
   // Package 1.6 refuses some new offers outright (lib/offer-containment.ts). The refusal is
   // registered as an exact `trip-refused` key per fixture, so it cannot silently lift, spread
   // to another fixture or change reason, even after the observed vectors are refreshed.

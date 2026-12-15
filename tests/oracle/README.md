@@ -41,8 +41,8 @@ npx tsx --test tests/oracle/review-f2.test.ts    # cross-check with the review's
 | `permute.ts` | Financially equivalent re-serialisations: member order, key order, list order, and an appended unrelated traveller. |
 | `triptab.ts` | **The driver.** The only module that imports TripTab (`lib/model.ts`). It runs a fixture under a calculation mode and records per-member results. |
 | `records.ts`, `store.ts`, `corpus.ts` | Record formats, gzipped JSON Lines files with SHA-256 manifests, and corpus loading. |
-| `compare.ts` | The comparator. It judges one observed record against the policy, by member ID. |
-| `attribution.ts` | The freeze command uses it to attribute each difference to a known mechanism. CI does not use it. |
+| `compare.ts` | The comparator. It judges one observed record against the policy, by member ID. A tie group's count is judged from its own members; offer uses are compared as multisets of item sets. |
+| `attribution.ts` | The freeze command uses it to attribute each difference to a known mechanism. CI does not use it, but `attribution.test.ts` checks the committed D1 attributions against their evidence. |
 | `freeze.ts` | The maintainer command that writes the corpus, observed vectors, expected vectors and registers. |
 | `mode-check.ts`, `mode-*.test.ts` | The per-mode frozen-vector and register checks. There are 10 files so the runner can run them in parallel. |
 | `*.test.ts` | The rest of the oracle job: see below. |
@@ -78,7 +78,7 @@ Full text is in the header of `policy.ts`.
 * **Exact ties are not decided.** Package 3.1 defines the ranking, so until then the oracle reports the tie group. For tied members the comparator checks only:
   * admissibility: each share is the floor or the ceiling;
   * conservation: shares add up to the total;
-  * the right number of extra units.
+  * the right number of extra units, judged whenever every member of the tie group is admissible, whatever other members of the entry show.
 
   Untied allocations are checked exactly.
 * **Determinism.** Each variant in `permute.ts` must leave every member's share unchanged.
@@ -102,7 +102,9 @@ Inputs whose meaning the recorded policy does not settle are reported as "undefi
 | `pinned.test.ts` | 19 hand-derived cases, worked in comments, including:<ul><li>seed 1001 fixture 1193 (£286.70 each);</li><li>domestic and foreign rounding: GBP, JPY, VND and EUR→GBP/JPY;</li><li>remainders 2×10⁻¹² apart;</li><li>the §6 offer cases, with hand-derived line parts, item net prices and offer uses;</li><li>an exact tie between line parts.</li></ul>Cases that meet the policy must show no issue at all, receipt lines included. Known defects assert TripTab's current wrong shares and line parts. The three D1 cases also assert that package 1.6 refuses them as new entries. Their wrong results are then asserted on an entry stored under `receipt-offers`. |
 | `offer-lines.test.ts` | Hand-derived offer parts by receipt line, checked against the application; detects penny movement within one buyer’s unchanged total. It also checks two things about package 1.6. It refuses a new "2 for £5" used twice, while a stored entry keeps D1. It does not contain a percentage off the cheaper item used twice, which still shows D1 on the write path. |
 | `register.test.ts` | Register format: keys are exact per fixture, expense and member; partially resolved failures are detected; every committed register matches its digest and summary. |
-| `layer-b.test.ts` | Mutation tests on real fixtures: a failure moving between expenses, members or items; an extra failure beside a registered one; one of two failures resolving; offer grouping and per-use savings; discrepancies that leave every balance unchanged. It also checks package 1.6's refusals: one lifted, one spreading to another fixture, or one changing reason. Each still fails Layer B after the observed vectors are refreshed, with the register unrefreshed. |
+| `layer-b.test.ts` | Mutation tests on real fixtures: a failure moving between expenses, members or items; an extra failure beside a registered one; one of two failures resolving; offer grouping and per-use savings; a duplicated promotion use (`offers/210110/19`); a tie count hidden behind an unrelated inadmissible or sub-unit share (`named/210109/0`, `named/210109/182`); discrepancies that leave every balance unchanged. It also checks package 1.6's refusals: one lifted, one spreading to another fixture, or one changing reason. Each still fails Layer B after the observed vectors are refreshed, with the register unrefreshed. |
+| `compare.test.ts` | The comparator's tie-count and offer-use rules on hand-built expectations: an unrelated inadmissible or sub-unit share cannot hide a tie count; every admissible tie resolution passes; a duplicated, missing or extra use is a grouping violation, and each use's saving is still checked. |
+| `attribution.test.ts` | Every key attributed to D1, in every mode, rests on TripTab's printed lines moving a saving between uses (for a containment refusal, the same receipt stored under `receipt-offers`). `offers/210110/87` is OBS-2.1-1, not D1. |
 | `oracle.test.ts` | The oracle's arithmetic against hand-derived values. |
 | `review-f2.test.ts` | The inadmissible set equals the review's 227 exceptions exactly (36 same-currency, 191 foreign). Scored fixtures are 1,102 and refusals 248. `exact-fx-v1` makes all 652 scored foreign fixtures admissible and cannot reach the same-currency ones. |
 | `ledger.test.ts` | Balances are payer credits minus shares plus payments, per member. Transfers clear in whole units. Already-settled trips are at zero. Cancelling errors are caught. Mutation tests show the comparator catches moved, lost and sub-unit shares and transfers that do not clear. Results are deterministic. |
