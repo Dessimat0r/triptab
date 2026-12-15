@@ -1,5 +1,47 @@
 [
   [
+    "ChatGPT sign-in",
+    "Inicio de sesión con ChatGPT",
+    "Connexion avec ChatGPT",
+    "Anmeldung mit ChatGPT"
+  ],
+  [
+    "Sign in with ChatGPT",
+    "Iniciar sesión con ChatGPT",
+    "Se connecter avec ChatGPT",
+    "Mit ChatGPT anmelden"
+  ],
+  [
+    "Sign in to join",
+    "Iniciar sesión para unirse",
+    "Se connecter pour participer",
+    "Zum Beitreten anmelden"
+  ],
+  [
+    "This private Site uses your existing ChatGPT account.",
+    "Este sitio privado utiliza tu cuenta de ChatGPT actual.",
+    "Ce site privé utilise votre compte ChatGPT actuel.",
+    "Diese private Website verwendet dein bestehendes ChatGPT-Konto."
+  ],
+  [
+    "Use the ChatGPT account you already use for this private Site.",
+    "Usa la cuenta de ChatGPT que ya utilizas para este sitio privado.",
+    "Utilisez le compte ChatGPT que vous utilisez déjà pour ce site privé.",
+    "Verwende das ChatGPT-Konto, das du bereits für diese private Website nutzt."
+  ],
+  [
+    "Sign in with ChatGPT to open your existing profile.",
+    "Inicia sesión con ChatGPT para abrir tu perfil actual.",
+    "Connectez-vous avec ChatGPT pour ouvrir votre profil actuel.",
+    "Melde dich mit ChatGPT an, um dein bestehendes Profil zu öffnen."
+  ],
+  [
+    "This ChatGPT account does not have access to this private Site.",
+    "Esta cuenta de ChatGPT no tiene acceso a este sitio privado.",
+    "Ce compte ChatGPT n’a pas accès à ce site privé.",
+    "Dieses ChatGPT-Konto hat keinen Zugriff auf diese private Website."
+  ],
+  [
     "Tip added separately",
     "Propina añadida por separado",
     "Pourboire ajouté séparément",

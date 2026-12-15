@@ -9,6 +9,7 @@ import {
 } from '@/lib/store';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized } from '@/lib/auth';
 import { parseStoredTrip, settlements } from '@/lib/model';
+import { privateAccountAllowed } from '@/lib/site-access';
 import { notifyAccountPush } from '@/lib/notifications';
 import { formatMoney } from '@/lib/money-format';
 export const dynamic = 'force-dynamic';
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
         'Only the recipient or holiday owner can remind this traveller.',
         403,
       );
-    if (!recipient || recipient.user_id === actor.id)
+    if (!recipient || recipient.user_id === actor.id || !privateAccountAllowed(recipient.user_id))
       throw new RequestError(
         'This reminder needs another traveller’s connected account.',
       );

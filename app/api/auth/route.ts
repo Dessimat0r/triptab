@@ -1,3 +1,4 @@
+import { sitePolicy } from '@/lib/site-access';
 import { env } from 'cloudflare:workers';
 import { AuthError, authFailure, performAuthAction, readAuthState, resolveIdentity, signedOutAuthResult } from '@/lib/auth';
 import { configuredMailer } from '@/lib/email';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  try { return Response.json(await readAuthState(request, db()), { headers: PRIVATE_HEADERS }); }
+  try { return Response.json(await readAuthState(request, db(), sitePolicy), { headers: PRIVATE_HEADERS }); }
   catch (error) { return authFailure(error); }
 }
 export async function POST(request: Request) {
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     // Each of these can replace the browser's signed-in account.
     const signsIn = ['login', 'register', 'reset_password'].includes(String(details.action));
     if (logoutRequest || signsIn) {
-      try { previousActor = (await resolveIdentity(request, {}, db())).id; }
+      try { previousActor = (await resolveIdentity(request, sitePolicy, db())).id; }
       catch (error) {
         if (!logoutRequest && (!(error instanceof Error) || error.message !== 'UNAUTHORIZED')) throw error;
       }
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       try { await revokeBrowserPush(request, previousActor); }
       catch { console.warn('TripTab could not revoke this browser’s notifications during logout.'); }
     }
-    const result = await performAuthAction(request, details, db(), { mailer: configuredMailer(env as unknown as Record<string, string | undefined>, request) });
+    const result = await performAuthAction(request, details, db(), { ...sitePolicy, mailer: configuredMailer(env as unknown as Record<string, string | undefined>, request) });
     const nextActor = result.state.authenticated ? result.state.profile?.id : undefined;
     const switched = signsIn && previousActor && nextActor && previousActor !== nextActor;
     // Revoke only the old actor's hash-bound browser after the new credentials

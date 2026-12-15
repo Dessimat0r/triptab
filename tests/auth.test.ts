@@ -76,6 +76,7 @@ async function logoutRoute(database: SQLiteD1, revokePush = async () => {}) {
   }).outputText;
   const loaded = { exports: {} as { POST(request: Request): Promise<Response> } };
   new Function('require', 'module', 'exports', compiled)((name: string) => {
+    if (name === '@/lib/site-access') return { sitePolicy: {} };
     if (name === '@/lib/email') return emailModule;
     if (name === 'cloudflare:workers') return {env:{}};
     if (name === '@/lib/auth') return authModule;

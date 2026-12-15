@@ -10,6 +10,8 @@ const sharedImports: Readonly<Record<string, string>> = {
     const url = new URL(`../../lib/${name}.ts`, import.meta.url).href;
     return [[`./${name}`, url], [`@/lib/${name}`, url]];
   })),
+  './site-access': new URL('./fixture-accounts.ts', import.meta.url).href,
+  '@/lib/site-access': new URL('./fixture-accounts.ts', import.meta.url).href,
   react: import.meta.resolve('react'),
   'react/jsx-runtime': import.meta.resolve('react/jsx-runtime'),
 };

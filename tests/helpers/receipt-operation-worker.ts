@@ -12,7 +12,9 @@ import { receiptFlowImage } from './receipt-flow-worker';
 /**
  * R12/R07: the production receipt-processing route, ledger route, upload
  * route and the background runner, in Miniflare with real D1 and R2 and every
- * migration. Only two things are substituted, in tests/helpers/workers-shim.ts:
+ * migration. Tests supplying TRIPTAB_PRIVATE_ACCOUNTS run the deployment
+ * policy. Other fixtures supply arbitrary member sets for authorisation tests.
+ * tests/helpers/workers-shim.ts provides
  * the OpenAI endpoint (a mocked provider, never a network or paid call) and an
  * observation point that can pause or fail one ledger commit batch.
  */
@@ -46,6 +48,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       import * as imports from './app/api/import/route.ts';
       import * as offline from './app/api/offline-expenses/route.ts';
       import * as aiStatus from './app/api/receipt/ai-status/route.ts';
+      import * as aiSettings from './app/api/receipt/ai-settings/route.ts';
       import * as tripLanguage from './app/api/trip-language/route.ts';
       import * as notifications from './app/api/notifications/route.ts';
       import * as receiptAudit from './app/api/receipt/audit/route.ts';
@@ -58,7 +61,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       import { hooks } from ${JSON.stringify(shim)};
       import { readLedger as storedLedger, writeLedger } from './lib/store.ts';
       ${hasBackground ? "import * as background from './lib/receipt-background.ts';" : 'const background = undefined;'}
-      const routes = { '/api/ledger': ledger, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
+      const routes = { '/api/ledger': ledger, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/receipt/ai-settings': aiSettings, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
       export default {
         async fetch(request, env, ctx) {
           const url = new URL(request.url);
@@ -95,6 +98,9 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
     },
     tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
     plugins: [{ name: 'workers-shim', setup(builder) {
+      if (!Object.hasOwn(options.bindings ?? {}, 'TRIPTAB_PRIVATE_ACCOUNTS')) {
+        builder.onResolve({ filter: /\/site-access$/ }, () => ({ path: project + 'tests/helpers/fixture-accounts.ts' }));
+      }
       builder.onResolve({ filter: /^cloudflare:workers$/ }, args => args.importer === shim ? { path: 'cloudflare:workers', external: true } : { path: shim });
     } }],
   });
@@ -133,6 +139,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
     ]);
     const request = async (path: string, init: RequestInit & { body?: string | Uint8Array } = {}) => {
       const headers = new Headers(init.headers);
+      if (options.bindings?.TRIPTAB_PRIVATE_ACCOUNTS) headers.set('oai-authenticated-user-id', owner.id);
       headers.set('cookie', `tt_session=${sessionToken}`);
       headers.set(FINANCIAL_FORMAT_HEADER, String(FINANCIAL_FORMAT));
       if (!['GET', 'HEAD'].includes(init.method ?? 'GET')) {
@@ -184,8 +191,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       body: JSON.stringify({ userId: owner.id, tripId, operation }) })).json() as Promise<{ saved: boolean; error?: string }>;
     const tick = async (now = Date.now()) => (await worker.dispatchFetch(`${origin}/__test/tick?now=${now}`)).json() as Promise<{ resumed: number; skipped: number; stored: number; failed: number; disabled: boolean }>;
     /**
-     * Any identity: a TripTab session cookie, the trusted ChatGPT headers Sites
-     * adds (synthetic here, as in the other native-flow tests), both, or none.
+     * Any identity: a TripTab session cookie, synthetic provider fields, both or neither.
      */
     type Identity = { sessionToken?: string; provider?: { id: string; email?: string } };
     const requestAs = (identity: Identity, path: string, init: RequestInit & { body?: string | Uint8Array } = {}) => {

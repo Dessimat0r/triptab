@@ -84,7 +84,10 @@ export default function AccountSecurity({
   }
   return (
     <>
-      {(!profile.emailVerified || (profile.hasPassword && profile.mailboxConfirmed === false)) && (
+      {/* F-05: the private Site accepts only ChatGPT sign-in and refuses request_verification,
+          so the link is offered only to a password session. Package 1.8 still applies there:
+          a provider-verified address needs an opened TripTab link before restricted invitations. */}
+      {profile.authMethod === 'password' && (!profile.emailVerified || (profile.hasPassword && profile.mailboxConfirmed === false)) && (
         <section className="account-section">
           <h3>{uiText('Verify your email')}</h3>
           <p className="footnote">

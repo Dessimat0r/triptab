@@ -1,3 +1,4 @@
+import { sitePolicy } from '@/lib/site-access';
 import { env, waitUntil } from 'cloudflare:workers';
 import { z } from 'zod';
 import { db, ensureProfile, failure, readBoundedBody, readLedger, RequestError, sameOrigin } from '@/lib/store';
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     // resumes it if the platform cuts it off). It acts only under this
     // person's execution grant: their server-side session or trusted ChatGPT
     // identity, rechecked before spending and inside the commit.
-    const grant = await executionGrant(request, database, profile.id);
+    const grant = await executionGrant(request, database, profile.id, sitePolicy);
     if (!grant) throw new RequestError('Sign in to TripTab again before reading this receipt.', 401);
     const job: OperationSource = { tripId: source.trip.id, draftId: source.draft.id, draftHash: values.draftHash, receiptId: values.receiptId,
       imageVersion: source.image?.version, questionId: values.questionId, readPurchaseDetails: values.readPurchaseDetails };
