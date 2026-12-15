@@ -236,9 +236,15 @@ test('percentage offers whose saving is proportional to every portion of each us
 
 /**
  * A randomised check, independent of the containment code: whenever a repeated offer is accepted, its
- * line parts are what its stored choice means, rebuilt here by hand from price-descending uses (the
- * grouping the calculator states; pair presets use highest with lowest). Whenever the per-use
- * allocation differs by more than an exact tie allows, the offer must be refused.
+ * line parts are exactly what its stored choice means, and whenever they are not, it is refused.
+ *
+ * The meaning is rebuilt here by hand. Units come from each line's quantity; uses from price-descending
+ * units (the grouping the calculator states; pair presets use highest with lowest). For each use (or,
+ * for D01, the whole promotion) every largest-remainder result is enumerated, every way an exact tie may
+ * go included, and the admissible receipts are every sum of one such result per use. TripTab's parts
+ * must be one of those sums exactly: no tolerance per line, so a tie resolved one way on one line and
+ * the other way on its neighbour, handing one use two units and another none, is not admissible.
+ * Prices repeat and quantities share lines so that exact ties are common.
  */
 test('accepted repeated offers always keep each use’s saving with that use', () => {
   let seed = 7;
@@ -246,47 +252,70 @@ test('accepted repeated offers always keep each use’s saving with that use', (
     seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return (((t ^ (t >>> 14)) >>> 0) / 4294967296 * n) | 0;
   };
-  const split = (amount: number, weights: number[]) => {
+  /** Every largest-remainder split of `amount` over `weights`, by its defining property, not by its algorithm. */
+  const splits = (amount: number, weights: number[]) => {
     const total = weights.reduce((a, b) => a + b, 0);
-    const exact = weights.map(w => amount * w / total);
-    const out = exact.map(Math.floor);
-    const order = exact.map((value, k) => ({ k, r: value - Math.floor(value) })).sort((a, b) => b.r - a.r);
-    for (let left = amount - out.reduce((a, b) => a + b, 0), i = 0; left > 0; left--, i++) out[order[i].k]++;
-    return { out, ties: new Set(order.filter((o, i, all) => all.some((p, j) => j !== i && Math.abs(p.r - o.r) < 1e-9)).map(o => o.k)) };
+    const w = total ? weights : weights.map(() => 1), d = total || weights.length;
+    const floor = w.map(x => Math.floor(amount * x / d)), rem = w.map(x => amount * x % d);
+    const out: number[][] = [];
+    for (let mask = 0; mask < 1 << w.length; mask++) {
+      const up = w.map((_, k) => (mask >> k & 1) === 1);
+      if (floor.reduce((a, b) => a + b, 0) + up.filter(Boolean).length !== amount) continue;
+      // Only lines with a remainder take a unit, and never one with a smaller remainder than a line left out.
+      if (up.some((u, k) => u && (!rem[k] || up.some((v, m) => !v && rem[m] > rem[k])))) continue;
+      out.push(floor.map((f, k) => f + (up[k] ? 1 : 0)));
+    }
+    return out;
   };
-  let accepted = 0, refused = 0;
-  for (let run = 0; run < 400; run++) {
-    const count = 4 + 2 * next(2);
-    const prices = new Set<number>();
-    while (prices.size < count) prices.add(50 + next(3000));
-    const items = [...prices].map((amount, k) => line(`i${k}`, amount, members[k % 4].id));
+  const unitPrices = (amount: number, count: number) => Array.from({ length: count }, (_, u) => Math.floor(amount / count) + (u < amount % count ? 1 : 0));
+  let accepted = 0, refused = 0, tiedAccepted = 0, tiedRefused = 0;
+  for (let run = 0; run < 1200; run++) {
+    const lines = 2 + next(4);
+    const palette = [100, 150, 200, 250, 300 + next(2700)];
+    const items = Array.from({ length: lines }, (_, k) => {
+      const quantity = next(3) ? 1 : 2 + next(2);
+      return line(`i${k}`, palette[next(palette.length)] * quantity, members[k % 4].id, quantity > 1 ? { quantity: { total: quantity } } : {});
+    });
+    const units = items.flatMap((item, k) => unitPrices(item.amount, (item as { quantity?: { total: number } }).quantity?.total ?? 1).map(price => ({ k, price })));
+    if (units.length % 2) { items.push(line(`i${lines}`, palette[next(palette.length)], members[lines % 4].id)); units.push({ k: lines, price: items[lines].amount }); }
     const benefit = (['percent', 'price', 'amount'] as const)[next(3)];
     const preset = next(4) === 0;
+    const small = next(2) === 0; // small savings make remainders, and so exact ties, common
     const rule = preset ? { ...builtInOffers.secondPrice.rule, value: 50 * (1 + next(6)) }
-      : { buy: 2, ...(next(4) ? { cheapest: 1 } : {}), benefit, value: benefit === 'percent' ? [10, 25, 33.33, 50][next(4)] : 50 * (1 + next(6)) };
+      : { buy: 2, ...(next(4) ? { cheapest: 1 } : {}), benefit, value: benefit === 'percent' ? [1, 10, 25, 33.33, 50][next(5)] : small && benefit === 'amount' ? 1 + next(5) : 50 * (1 + next(6)) };
     const rewardOnly = 'cheapest' in rule && next(2) === 0;
-    const entry = receipt('r', items, [offer(items, rule, rewardOnly ? { rewardOnly: true } : {})]);
+    const order = items.map(item => item.id).sort(() => next(3) - 1); // the scope's order decides the calculator's ties
+    const entry = receipt('r', items, [{ ...offer(items, rule, rewardOnly ? { rewardOnly: true } : {}), scope: { type: 'items', itemIds: order } }]);
     let ok = true;
     try { write(entry, empty); accepted++; } catch (error) { assert.match(String(error), NOTICE); refused++; ok = false; }
     // The meaning, rebuilt by hand.
-    const sorted = [...items].sort((a, b) => b.amount - a.amount);
-    const uses = preset ? sorted.slice(0, count / 2).map((high, i) => [high, sorted[count - 1 - i]]) : Array.from({ length: count / 2 }, (_, i) => sorted.slice(2 * i, 2 * i + 2));
-    const saving = (use: typeof items) => {
+    const sorted = [...units].sort((a, b) => b.price - a.price || a.k - b.k);
+    const n = sorted.length;
+    const uses = preset ? sorted.slice(0, n / 2).map((high, i) => [high, sorted[n - 1 - i]]) : Array.from({ length: n / 2 }, (_, i) => sorted.slice(2 * i, 2 * i + 2));
+    const saving = (use: typeof units) => {
       const reward = 'cheapest' in rule ? [use[1]] : use;
-      const base = reward.reduce((s, i) => s + i.amount, 0);
-      return { reward, value: rule.benefit === 'percent' ? Math.floor(base * rule.value / 100 + 0.5 + 1e-9) : rule.benefit === 'amount' ? Math.min(rule.value, base) : Math.max(0, base - rule.value) };
+      const base = reward.reduce((s, u) => s + u.price, 0);
+      return { reward, value: rule.benefit === 'percent' ? Math.floor((base * Math.round(rule.value * 100) + 5000) / 10000)
+        : rule.benefit === 'amount' ? Math.min(rule.value, base) : Math.max(0, base - rule.value) };
     };
     const groups = preset && !rewardOnly ? [{ targets: uses.flat(), value: uses.reduce((s, u) => s + saving(u).value, 0) }]
       : uses.map(use => ({ targets: rewardOnly ? saving(use).reward : use, value: saving(use).value }));
-    const expected = new Map<string, number>(), tied = new Set<string>();
+    let admissible = [items.map(() => 0)];
+    let tie = false;
     for (const group of groups) {
-      const { out, ties } = split(group.value, group.targets.map(i => i.amount));
-      group.targets.forEach((item, k) => { expected.set(item.id, (expected.get(item.id) ?? 0) + out[k]); if (ties.has(k)) tied.add(item.id); });
+      const keys = [...new Set(group.targets.map(u => u.k))];
+      const options = splits(group.value, keys.map(k => group.targets.filter(u => u.k === k).reduce((s, u) => s + u.price, 0)));
+      if (options.length > 1) tie = true;
+      admissible = admissible.flatMap(sum => options.map(option => sum.map((v, k) => v + (keys.includes(k) ? option[keys.indexOf(k)] : 0))));
     }
-    const actual = applyAdjustments(entry.items, entry.adjustments, 'GBP').applied[0].allocation!;
-    const matches = items.every(item => tied.has(item.id) ? Math.abs((actual[item.id] ?? 0) - (expected.get(item.id) ?? 0)) <= 1 : (actual[item.id] ?? 0) === (expected.get(item.id) ?? 0));
-    if (ok) assert.ok(matches, `accepted but misallocated: ${JSON.stringify({ rule, rewardOnly, prices: [...prices], actual, expected: [...expected] })}`);
-    else assert.ok(!matches, `refused although correct: ${JSON.stringify({ rule, rewardOnly, prices: [...prices], actual, expected: [...expected] })}`);
+    const allocation = applyAdjustments(entry.items, entry.adjustments, 'GBP').applied[0].allocation!;
+    const actual = items.map(item => allocation[item.id] ?? 0);
+    const matches = admissible.some(vector => vector.every((v, k) => v === actual[k]));
+    const detail = () => JSON.stringify({ rule, rewardOnly, items: items.map(i => [i.amount, (i as { quantity?: { total: number } }).quantity?.total ?? 1]), order, actual });
+    if (ok) assert.ok(matches, `accepted but not jointly admissible: ${detail()}`);
+    else assert.ok(!matches, `refused although jointly admissible: ${detail()}`);
+    if (tie) { if (ok) tiedAccepted++; else tiedRefused++; }
   }
   assert.ok(accepted > 50 && refused > 50, `both outcomes exercised (${accepted} accepted, ${refused} refused)`);
+  assert.ok(tiedAccepted > 20 && tiedRefused > 20, `exact ties exercised both ways (${tiedAccepted} accepted, ${tiedRefused} refused)`);
 });

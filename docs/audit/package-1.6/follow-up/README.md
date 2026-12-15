@@ -25,7 +25,7 @@ Nothing is trusted from the rule's shape: not the benefit type, and not the pair
    * **"Give saving to discounted portions"**: each use's saving goes on that use's rewarded portions, by price.
    * **Default**: each use's saving stays inside that use, by price.
    * **D01 sharing**: the total goes over all the promotion's items, by price. This applies only to an **uncustomised** "Buy one, get one free" or "Buy one, get one for a set price" preset: buy 2, cheapest 1, set price (its own price may be chosen), no maximum, no use limit, no other field. The tag alone is never enough. The editor now names this option "Share across all the offer’s items" and states its meaning under the select.
-3. TripTab's line parts must match that allocation (largest remainder in the calculator's minor units; an exact tie for the last unit may go either way). Otherwise a new or financially changed offer is refused.
+3. TripTab's line parts must match that allocation (largest remainder in the calculator's minor units). An exact tie for the last unit may go either way within a use, but the parts must be **jointly admissible**: the exact sum of one admissible split per use, chosen together. Otherwise a new or financially changed offer is refused. (Corrected after review; see "Joint admissibility correction" below.)
 4. If the amount is not the sum of the uses' savings, the offer cannot be checked and is refused. That happens with a printed saving that differs from the calculation, or a binding maximum.
 
 Unchanged from 1.6: one policy at every write boundary, single-use offers unaffected, and an offer whose record, qualifying lines and result are exactly as stored on the previous version of the same entry keeps its calculation.
@@ -77,7 +77,31 @@ Per-fixture tables: [`fixture-accounting.md`](fixture-accounting.md), generated 
 
 * **44 presets: all accepted.** Each observed record is byte-identical to TripTab's result before package 1.6 (`16cdb89`), and its register keys are identical to that register. 31 meet the policy. 13 keep only pre-existing keys unrelated to containment: OBS-2.1-1 whole-unit printing (JPY, KRW, VND), or F3/F4 tie order. OBS-2.1-3 is resolved and removed from the register.
 * **16 of the 17: refused.** Each is a percentage off the cheapest item(s) with "follow item shares", over two uses. Each is now one `trip-refused` key attributed to D1.
-* **`offers/210110/87`: accepted, deliberately, and still registered as D1 + OBS-2.1-1.** It is a JPY "buy 3, 25% off the cheapest" with "discounted portions", used twice. TripTab puts ¥9.75 on use 1's rewarded line and ¥378.25 on use 2's. That is exactly the oracle's own per-use policy computed in hundredths (`offerDetail`, quantum 1). The oracle's whole-yen policy gives ¥10 / ¥378. No saving crosses uses; the difference is OBS-2.1-1's sub-yen printing. `attribution.ts` co-attributes it to D1 by input shape. Refusing it would refuse a correctly allocated percentage offer. **Owner decision requested:** accept this reading, or treat whole-unit offers under OBS-2.1-1 separately.
+* **`offers/210110/87`: accepted, deliberately, and still registered as D1 + OBS-2.1-1.** It is a JPY "buy 3, 25% off the cheapest" with "discounted portions", used twice. TripTab puts ¥9.75 on use 1's rewarded line and ¥378.25 on use 2's. That is exactly the oracle's own per-use policy computed in hundredths (`offerDetail`, quantum 1). The oracle's whole-yen policy gives ¥10 / ¥378. No saving crosses uses; the difference is OBS-2.1-1's sub-yen printing. `attribution.ts` co-attributes it to D1 by input shape. Refusing it would refuse a correctly allocated percentage offer. **Owner decision (confirmed):** it stays accepted, and its whole-yen discrepancy belongs under OBS-2.1-1. The unsupported D1 co-attribution is removed by #112's outstanding oracle correction, not here, so that this branch does not overwrite #112's comparator and attribution changes.
+
+## Joint admissibility correction (review of `fdf4e62`)
+
+**Defect.** `misallocation()` checked each line on its own against a lowest and highest part summed over every use's possible split. Per-line bounds are not a joint condition. Four £1 items with an untagged "1p off every two", shared proportionally: each use must get exactly 1p. The calculator's pooled split gives `[1, 1, 0, 0]`. Every line is within its bounds (0–1), so `fdf4e62` accepted it through `validateLedger`, although the first use gets 2p and the second none. The same happens when several quantities share one receipt line. A quantity of 3 at £1.50 each plus three £1.50 items forms uses {A, A}, {A, B} and {C, D}. The pooled `[2, 1, 0, 0]` leaves the third use with nothing.
+
+**Correction (containment only).**
+* `admissibleSplit()` describes each use's largest-remainder results exactly: the units every result gives, plus the one exact tie (the lines in it, and how many of them take a unit).
+* `jointlyAdmissible()` accepts TripTab's parts only if one tie choice per use sums to them exactly. Each use gives its tie units to distinct lines, and each line takes exactly the units its part leaves. This is decided as a bipartite assignment (augmenting paths), so a line shared by several uses is handled.
+* The parts must also add up to the offer's saving.
+* D01 sharing is one group, as before.
+* Nothing in the calculation changed. Where the parts are not jointly admissible, the new or changed offer is refused, with the existing message. Historical entries keep their stored calculation.
+
+**Tests.**
+* `tests/offer-containment-joint.test.ts`:
+  * the reported case on the web, MCP and import paths;
+  * the same tie accepted when it falls one unit per use;
+  * a receipt line shared by two uses;
+  * unchanged historical entries, and printed or capped refusals;
+  * direct tests of `admissibleSplit` and `jointlyAdmissible`;
+  * 3,000 random instances checked against brute-force enumeration.
+* `tests/offer-containment-routes.test.ts`: the reported case through `/api/ledger`. It is refused, persists nothing and leaves the sync revision unchanged; the one-unit-per-use order is accepted.
+* The randomised test in `offer-containment.test.ts` now enumerates every admissible split of every use and requires an exact match. The old per-line tolerance of one unit is gone. It covers 1,200 receipts with repeated prices, quantity lines and shuffled scope order, so exact ties are common. It asserts that ties are exercised both accepted and refused. On `fdf4e62` it fails on the first such receipt.
+
+**Oracle.** No frozen observed vector changed in any mode (`oracle:freeze --phase observed`: 130 of 130 unchanged), so the 44 restored presets, the 16 refused percentage cases and every register are as on `fdf4e62`. No register entry is edited here.
 
 ## Oracle changes (each justified in `docs/remediation/oracle-expected-failures.md`, "Package 1.6 follow-up")
 

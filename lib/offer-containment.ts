@@ -29,7 +29,8 @@ import type { OfferRule } from './offer-rules';
  * A saving that is not the sum of the uses' savings (a printed amount that differs from the
  * calculation, or a binding maximum) cannot be divided between uses by any recorded rule, so such
  * an offer is refused when it is used more than once. Line parts are compared in the calculator's
- * own minor units; an exact tie for the last unit may go either way.
+ * own minor units. An exact tie for the last unit may go either way within a use, but the parts
+ * must be jointly admissible: one tie choice per use whose sum is exactly TripTab's parts.
  *
  * Only NEW or CHANGED offers are refused. An offer whose record, qualifying lines and whole result
  * are exactly as stored on the previous version of the same entry keeps its calculation. Package
@@ -70,33 +71,76 @@ function calculate(entry: Entry) {
 }
 
 /**
- * The admissible printed parts of `saving` over lines weighted by price, by largest remainder:
- * for each line the lowest and highest part, where an exact tie for the last units may go either way.
+ * What largest remainder may give each line when `saving` is spread over lines weighted by price:
+ * a part every admissible result gives (`fixed`), plus, where an exact tie for the last units may
+ * go either way, `picks` further units to be given to distinct lines among `tied`, one each.
  */
-function admissibleParts(saving: number, weights: Map<number, number>): Map<number, [number, number]> {
+export type AdmissibleSplit = { fixed: Map<number, number>; tied: number[]; picks: number };
+
+export function admissibleSplit(saving: number, weights: Map<number, number>): AdmissibleSplit {
   const lines = [...weights.keys()];
+  const fixed = new Map<number, number>(lines.map(line => [line, 0]));
+  if (!saving || !lines.length) return { fixed, tied: [], picks: 0 };
   const total = lines.reduce((sum, line) => sum + BigInt(weights.get(line)!), BigInt(0));
-  const out = new Map<number, [number, number]>();
-  if (!saving) { for (const line of lines) out.set(line, [0, 0]); return out; }
   const weight = (line: number) => total > BigInt(0) ? BigInt(weights.get(line)!) : BigInt(1);
   const denominator = total > BigInt(0) ? total : BigInt(lines.length);
   const exact = lines.map(line => BigInt(saving) * weight(line));
-  const floors = exact.map(value => Number(value / denominator));
   const remainders = exact.map(value => value % denominator);
-  let left = saving - floors.reduce((sum, value) => sum + value, 0);
-  lines.forEach((line, k) => out.set(line, [floors[k], floors[k]]));
-  const groups = [...new Set(remainders.filter(value => value > BigInt(0)))].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
-  for (const remainder of groups) {
+  lines.forEach((line, k) => fixed.set(line, Number(exact[k] / denominator)));
+  let left = saving - [...fixed.values()].reduce((sum, value) => sum + value, 0);
+  const classes = [...new Set(remainders.filter(value => value > BigInt(0)))].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+  for (const remainder of classes) {
     if (left <= 0) break;
     const members = lines.filter((_, k) => remainders[k] === remainder);
-    const certain = members.length <= left;
-    for (const line of members) {
-      const [low, high] = out.get(line)!;
-      out.set(line, certain ? [low + 1, high + 1] : [low, high + 1]);
-    }
-    left -= Math.min(left, members.length);
+    // A whole class that fits gets its unit for certain; a class larger than what is left is the
+    // one exact tie, and any `left` of its members may take the remaining units.
+    if (members.length > left) return { fixed, tied: members, picks: left };
+    for (const line of members) fixed.set(line, fixed.get(line)! + 1);
+    left -= members.length;
   }
-  return out;
+  return { fixed, tied: [], picks: 0 };
+}
+
+/**
+ * Whether `parts` (line index to part) is the sum of one admissible split per group, chosen
+ * together. Checking each line against its own lowest and highest part is not enough: the same tie
+ * resolved one way for a line and the other way for its neighbour can hand one use two units and
+ * another none. Each group's tie is a choice of `picks` distinct lines from `tied`, and each line
+ * needs exactly the units its part leaves after every fixed part. That is a bipartite assignment,
+ * decided exactly by maximum flow.
+ */
+export function jointlyAdmissible(splits: readonly AdmissibleSplit[], parts: ReadonlyMap<number, number>): boolean {
+  const need = new Map<number, number>();
+  for (const [line, part] of parts) need.set(line, part);
+  for (const { fixed } of splits) for (const [line, part] of fixed) need.set(line, (need.get(line) ?? 0) - part);
+  if ([...need.values()].some(value => value < 0 || !Number.isSafeInteger(value))) return false;
+  const required = splits.reduce((sum, split) => sum + split.picks, 0);
+  if ([...need.values()].reduce((sum, value) => sum + value, 0) !== required) return false;
+  if (!required) return true;
+  // Augmenting paths: group g sends `picks` units, each along a distinct tied line, into lines
+  // that each accept exactly `need` units.
+  const holder = new Map<number, Set<number>>(); // line -> groups currently giving it a unit
+  const taken = splits.map(() => new Set<number>()); // group -> lines it currently gives a unit
+  const load = (line: number) => holder.get(line)?.size ?? 0;
+  const augment = (group: number, visited: Set<number>): boolean => {
+    for (const line of splits[group].tied) {
+      if (taken[group].has(line) || visited.has(line) || !(need.get(line) ?? 0)) continue;
+      visited.add(line);
+      const give = () => { taken[group].add(line); holder.set(line, (holder.get(line) ?? new Set()).add(group)); return true; };
+      if (load(line) < need.get(line)!) return give();
+      // Full: move one of its current givers to another line, if that giver can go elsewhere.
+      for (const other of [...holder.get(line)!]) {
+        taken[other].delete(line); holder.get(line)!.delete(other);
+        if (augment(other, visited)) return give();
+        taken[other].add(line); holder.get(line)!.add(other);
+      }
+    }
+    return false;
+  };
+  for (let group = 0; group < splits.length; group++) {
+    for (let unit = 0; unit < splits[group].picks; unit++) if (!augment(group, new Set())) return false;
+  }
+  return true;
 }
 
 /** Why this offer's line parts are not what it means, or undefined when they are. */
@@ -109,22 +153,21 @@ function misallocation(adjustment: Adjustment, entry: Entry, result: AppliedAdju
   const groups = promotionSharing(adjustment)
     ? [{ portions: uses.flatMap(use => use.portions), saving: calculated }]
     : uses.map(use => ({ portions: adjustment.rewardOnly ? use.reward : use.portions, saving: use.saving }));
-  const bounds = new Map<number, [number, number]>();
-  for (const group of groups) {
+  const splits = groups.map(group => {
     const weights = new Map<number, number>();
     for (const { line, price } of group.portions) weights.set(line, (weights.get(line) ?? 0) + price);
-    for (const [line, [low, high]] of admissibleParts(group.saving, weights)) {
-      const [a, b] = bounds.get(line) ?? [0, 0];
-      bounds.set(line, [a + low, b + high]);
-    }
-  }
-  const ok = adjustment.scope.itemIds.every(itemId => {
-    const line = entry.items.findIndex(item => item.id === itemId);
-    const part = result.allocation?.[itemId] ?? 0;
-    const [low, high] = bounds.get(line) ?? [0, 0];
-    return part >= low && part <= high;
+    return admissibleSplit(group.saving, weights);
   });
-  return ok ? undefined : 'shared';
+  // TripTab's part on every line the offer names, summed if a line is named more than once (the
+  // calculator keys parts by item, so that cannot occur, but nothing is assumed from it).
+  const parts = new Map<number, number>();
+  for (const itemId of new Set(adjustment.scope.itemIds)) {
+    const line = entry.items.findIndex(item => item.id === itemId);
+    if (line < 0) return 'shared';
+    parts.set(line, (parts.get(line) ?? 0) + (result.allocation?.[itemId] ?? 0));
+  }
+  if ([...parts.values()].reduce((sum, value) => sum + value, 0) !== calculated) return 'shared';
+  return jointlyAdmissible(splits, parts) ? undefined : 'shared';
 }
 
 /** Offers on this receipt used more than once whose line parts do not match what the offer means. */
