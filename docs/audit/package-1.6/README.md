@@ -77,7 +77,7 @@ branch (`rewardOnly`, no printed override, no binding cap, pair savings sum to t
 Correction: the calculator now reports `perUse` when it used the exact branch, and the policy trusts that, not the tag. Tagged
 rules outside it (customised preset, client-supplied rule, direct API) are refused like untagged ones. Presets still work with the
 saving on the discounted portions (the default for new pair presets and AI proposals).
-Deliberate sharing policy kept: a free item (price 0, BOGOF) saves its full price in every use, so "follow item shares" is presentation only.
+Deliberate sharing policy kept: a free item (price 0, BOGOF) saves its full price in every use, so "follow item shares" is presentation only. This holds only while the calculated saving stands: a printed saving that differs from the rule's calculation (a printed override), or a binding cap, changes the amount saved, and such offers are refused when they span more than one use (see Limitation below).
 Limitation: a pair preset whose printed saving differs from the rule's calculation, or with a binding cap, is now refused; so is the
 set-price preset with "Follow item shares" over several pairs (use "discounted portions" or a manual split).
 Evidence: `pairing-before.log` (11 of 13 fail on the reviewed head), tests in `tests/offer-containment-pairing.test.ts`,
