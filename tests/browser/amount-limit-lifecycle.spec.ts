@@ -20,27 +20,32 @@ const baseTrip = {
 type Trip = typeof baseTrip;
 type Posted = { data: { trips: Trip[] } };
 
-async function fixtures(page: Page) {
-  const posted: Posted[] = [];
+async function fixtures(page: Page, trip: Trip = baseTrip) {
+  const posted: Posted[] & { server?: { trip: Trip } } = [];
   let revision = 1;
-  let current = structuredClone(baseTrip);
+  const server = { trip: structuredClone(trip) };
+  posted.server = server;
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/ledger' && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Posted;
       posted.push(body);
-      current = body.data.trips[0];
+      server.trip = body.data.trips[0];
       return route.fulfill({ json: { data: body.data, revision: ++revision }, headers: { 'X-TripTab-Account': owner } });
     }
-    const json = path === '/api/ledger' ? { data: { trips: [current] }, revision }
+    if (path === '/api/receipt' && route.request().method() === 'POST') return route.fulfill({ json: { receiptId: 'receipt-1' } });
+    const json = path === '/api/ledger' ? { data: { trips: [server.trip] }, revision }
       : path === '/api/profile' ? { id: owner, displayName: 'Ana', email: 'ana@example.invalid', authMethod: 'password' }
       : path === '/api/trip-language' ? { accountId: owner, tripId: baseTrip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
       : path === '/api/receipt/ai-status' ? { configured: false, connected: false, provider: 'api', eligible: false, manageable: false, siwcAvailable: false }
       : { events: [], notifications: [], items: [] };
     return route.fulfill({ json, headers: path === '/api/ledger' ? { 'X-TripTab-Account': owner } : {} });
   });
-  return posted;
+  // The ledger changes under the editor: a revision bump is what the editor's refresh notices.
+  Object.assign(posted, { change(edit: (value: Trip) => void) { edit(server.trip); revision++; } });
+  return posted as Posted[] & { server: { trip: Trip }; change(edit: (value: Trip) => void): void };
 }
+const refreshNow = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -82,7 +87,7 @@ test('1. over-limit text survives switching to By item and cannot be saved as th
   await invalidAndBlocked(page, itemAmount(page));
   await expect(page.locator('.editor-footer-total')).toContainText('Incomplete');
   await itemAmount(page).press('Enter');
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
 });
 
 test('2. returning to a single amount keeps the same protection', async ({ page }) => {
@@ -92,7 +97,7 @@ test('2. returning to a single amount keeps the same protection', async ({ page 
   await invalidAndBlocked(page, itemAmount(page));
   await useOneAmount(page);
   await invalidAndBlocked(page, quickAmount(page));
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
 });
 
 test('3. a refresh does not turn the invalid amount into the earlier one: the text is recovered and still blocks Save', async ({ page }) => {
@@ -104,7 +109,7 @@ test('3. a refresh does not turn the invalid amount into the earlier one: the te
   await expect(banner).toBeVisible();
   await banner.getByRole('button', { name: 'Resume' }).click();
   await invalidAndBlocked(page, quickAmount(page));
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
 });
 
 test('3b. recovering an edit to a saved expense keeps the invalid text', async ({ page }) => {
@@ -120,7 +125,7 @@ test('3b. recovering an edit to a saved expense keeps the invalid text', async (
   await expect(quickAmount(page)).toHaveValue('2500000');
   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
   await expect(save(page)).toBeDisabled();
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
 });
 
 test('4. correcting the amount restores normal saving and sends only the corrected amount', async ({ page }) => {
@@ -154,7 +159,7 @@ test('5. explicitly discarding an invalid edit asks first, then closes cleanly w
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await expect(quickAmount(page)).not.toHaveAttribute('aria-invalid', 'true');
   await expect(quickAmount(page)).not.toHaveValue(OVER);
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
 });
 
 test('6. the message still names the maximum after a mode switch', async ({ page }) => {
@@ -183,11 +188,122 @@ test('7. over-limit tax text survives a mode switch and re-opens its section; th
   await expect(page.getByRole('textbox', { name: 'tax', exact: true })).toHaveValue(OVER);
   await expect(page.getByRole('textbox', { name: 'tax', exact: true })).toHaveAttribute('aria-invalid', 'true');
   await expect(save(page)).toBeDisabled();
-  expect(posted).toEqual([]);
+  expect([...posted]).toEqual([]);
   await page.getByRole('textbox', { name: 'tax', exact: true }).fill('5000');
   await expect(save(page)).toBeEnabled();
   await save(page).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].data.trips[0].expenses.find(value => value.title === 'Beach hotel')).toMatchObject({ tax: 500000 });
   neverInvalid(posted);
+});
+
+
+// ---- review findings on 5a62415 ----
+test('8. a refresh straight after typing (before any delayed write) still recovers the unresolved text', async ({ page }) => {
+  const posted = await fixtures(page);
+  await newExpense(page);
+  await page.reload();
+  await page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+  await invalidAndBlocked(page, quickAmount(page));
+  expect([...posted]).toEqual([]);
+});
+
+test('9. a 401-digit paste is kept, not dropped, by both recovery stores', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await name(page).fill('Beach hotel');
+  await quickAmount(page).fill('150000');
+  await quickAmount(page).fill('9'.repeat(401));
+  await page.reload();
+  await page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+  await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(save(page)).toBeDisabled();
+  await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  await page.locator('.expense-open').first().click();
+  await quickAmount(page).fill('9'.repeat(401));
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(save(page)).toBeDisabled();
+  expect([...posted]).toEqual([]);
+});
+
+test('10. a long item identifier does not stop an unresolved amount being recovered', async ({ page }) => {
+  const id = 'long-item-' + 'x'.repeat(46); // 56 characters
+  const trip: Trip = { ...structuredClone(baseTrip), expenses: [{ ...saved, items: [{ ...saved.items[0], id }] }] };
+  const posted = await fixtures(page, trip);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await quickAmount(page).fill('2500000');
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(quickAmount(page)).toHaveValue('2500000');
+  await expect(save(page)).toBeDisabled();
+  expect([...posted]).toEqual([]);
+});
+
+test('11. "Save as a new expense" after a remote delete cannot save the earlier amount', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await quickAmount(page).fill('1500000');
+  await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+  posted.change(value => { value.expenses = []; });
+  await refreshNow(page);
+  await page.getByRole('button', { name: 'Save as a new expense', exact: true }).click();
+  await invalidAndBlocked(page, quickAmount(page));
+  await quickAmount(page).press('Enter');
+  expect([...posted]).toEqual([]);
+  await quickAmount(page).fill('120000');
+  await expect(save(page)).toBeEnabled();
+});
+
+test('12. a remote price change never silently resolves unresolved input', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await quickAmount(page).fill('1500000');
+  posted.change(value => { value.expenses[0].items[0].amount = 30000000; });
+  await refreshNow(page);
+  await page.waitForTimeout(500);
+  await invalidAndBlocked(page, quickAmount(page));
+  expect([...posted]).toEqual([]);
+});
+
+test('13. attaching a receipt to a manual expense with an unresolved amount does not erase it', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await quickAmount(page).fill(OVER);
+  await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+  await page.waitForTimeout(800);
+  await expect(page.locator('.editor [aria-invalid="true"]').first()).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  await expect(page.locator('.editor .amount-limit-error').first()).toBeVisible();
+  neverInvalid(posted);
+});
+
+test('14. replacing over-limit text with a bare decimal point keeps Save refused', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await quickAmount(page).fill('1500000');
+  await quickAmount(page).fill('.');
+  await expect(quickAmount(page)).toHaveValue('.');
+  await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(save(page)).toBeDisabled();
+  await quickAmount(page).blur();
+  await expect(quickAmount(page)).toHaveValue('.');
+  await expect(save(page)).toBeDisabled();
+  await quickAmount(page).press('Enter');
+  expect([...posted]).toEqual([]);
+  await quickAmount(page).fill('120000');
+  await expect(save(page)).toBeEnabled();
+  await save(page).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].data.trips[0].expenses[0].items[0].amount).toBe(12000000);
 });

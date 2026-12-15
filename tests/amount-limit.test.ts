@@ -98,7 +98,14 @@ test('recovery keeps over-limit text beside the entry, never inside it, and igno
   assert.deepEqual(stored.entry, entry, 'the entry still holds only the earlier valid number');
   writeUnsavedEntry(storage, 'acct', 'trip', entry);
   assert.equal(readUnsavedEntry(storage, 'acct', 'trip')!.amountDrafts, undefined);
-  assert.deepEqual(cleanAmountDrafts({ ok: '12', n: 5, long: 'x'.repeat(401), ['k'.repeat(61)]: '1' }), { ok: '12' });
+  // Nothing that can legitimately exist is dropped: a 401-character paste is kept (cut to 400, still unresolved),
+  // a key for a 100-character item ID fits, and every field of a 200-item editor fits. Only non-text and absurd keys go.
+  const cleaned = cleanAmountDrafts({ ok: '12', n: 5, long: '9'.repeat(401), ['item:' + 'k'.repeat(100)]: '1', ['k'.repeat(121)]: '1' });
+  assert.deepEqual(Object.keys(cleaned).sort(), ['item:' + 'k'.repeat(100), 'long', 'ok'].sort());
+  assert.equal(cleaned.long.length, 400);
+  const many = Object.fromEntries(Array.from({ length: 204 }, (_, index) => [index < 200 ? `item:i${index}` : ['tax', 'tip', 'discount', 'bank'][index - 200], '1500000']));
+  assert.equal(Object.keys(cleanAmountDrafts(many)).length, 204, 'every field of the largest editor is kept');
+  assert.equal(Object.keys(cleanAmountDrafts(Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`f${index}`, '1'])))).length, 210);
   assert.deepEqual(cleanAmountDrafts([1, 2]), {});
   assert.deepEqual(cleanAmountDrafts(null), {});
 
@@ -111,4 +118,16 @@ test('recovery keeps over-limit text beside the entry, never inside it, and igno
   assert.deepEqual(edit.amountDrafts, { 'item:si': '2500000' });
   assert.equal(savedExpenseStillNeedsRecovery(edit, expense), true);
   assert.equal(writeSavedExpenseEdit(storage, 'acct', 'trip', expense, { ...expense } as Parameters<typeof writeSavedExpenseEdit>[4], 1, new Date(), 'none'), null);
+});
+
+test('when unresolved amounts cannot be stored, an older stored copy is removed rather than recovered in their place', async () => {
+  const { writeUnsavedEntry, readUnsavedEntry } = await import('../lib/unsaved-entry');
+  const values = new Map<string, string>();
+  let full = false;
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { if (full) throw Error('quota'); values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
+  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 });
+  assert(readUnsavedEntry(storage, 'acct', 'trip'));
+  full = true;
+  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 }, new Date(), { 'item:i': '1500000' });
+  assert.equal(readUnsavedEntry(storage, 'acct', 'trip'), null);
 });

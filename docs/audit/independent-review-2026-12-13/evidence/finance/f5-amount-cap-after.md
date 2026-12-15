@@ -127,8 +127,22 @@ Correction (no limit, calculation, stored value or format change):
 * It counts as unsaved work: closing asks "Discard unsaved changes?", and leaving the page raises the browser warning. Discarding clears it.
 * A change made elsewhere to the stored amount (a merge, a scan) replaces the text; remounting with held text does not.
 * Recovery: the two existing local stores (`lib/unsaved-entry.ts`) gain an optional `amountDrafts` string map beside the entry, never inside it, so Resume shows
-  the text and still blocks Save. It is bounded (at most 40 fields, 60-character keys, 400-character values) and ignored when malformed. The ledger, the offline queue
+  the text and still blocks Save. It is bounded (at most 210 fields, 120-character keys, 400-character values), covering every field an editor can hold. Longer text is kept cut to 400 characters, so the field stays unresolved rather than being dropped; only non-text values and absurd keys are ignored. The ledger, the offline queue
   and every payload are unchanged; the browser spec asserts no posted ledger contains the typed amount.
 
 Tests: `tests/browser/amount-limit-lifecycle.spec.ts` (8 tests: By item, Use one amount, refresh and Resume for a new and a saved expense, correction,
 Keep editing then explicit discard, message after a switch, tax text across switches) and a recovery-store unit test in `tests/amount-limit.test.ts`.
+
+## Second review correction (reviewed head 5a62415)
+
+Reproduced on 5a62415 (`f5-lifecycle-before-5a62415.txt`; 7 new tests fail, the earlier 8 pass) and corrected:
+
+1. **Recovery dropped unresolved amounts.** (a) The new-entry store wrote after a 400 ms delay, so an immediate refresh recovered only the earlier number; it now writes at once while any amount is unresolved.
+   (b) Text over 400 characters, keys over 60 characters (a 56-character item ID) and more than 40 fields were silently omitted; the bounds now cover every possible field and long text is cut rather than dropped.
+   (c) If unresolved amounts cannot be stored (quota, size), the older stored copy, which holds the earlier valid number, is removed instead of being left to be recovered in their place.
+2. **Conflict resolution bypassed the gate.** "Save as a new expense" gives the entry a new ID, which disconnected it from the held text. The held text now moves with the new ID. A newer value from another traveller (merge, scan) no longer replaces unresolved input.
+3. **Receipt attachment erased unresolved input.** An entry holding an unresolved amount is no longer classified as a blank manual expense, so attaching a receipt keeps the item, the blocker and the leave-page warning.
+4. **A bare decimal point cleared the blocker.** Replacing over-limit text with `.` now keeps the field unresolved (with its own message), on blur as well; only a complete amount, or deliberately emptying the field, resolves it.
+
+Also: removing the bank charge (unchecking it or changing currency) now ends its unresolved text, so re-adding it starts clean.
+Tests: `tests/browser/amount-limit-lifecycle.spec.ts` tests 8 to 14, and the recovery-store unit tests for bounds and failed writes.

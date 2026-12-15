@@ -17,3 +17,8 @@ export function amountLimitMessage(currency: string): string {
 export function settlementLimitMessage(currency: string): string {
   return t('This transfer is above the {max} limit for one recorded payment, so it cannot be recorded as a single payment yet. The amount owed is shown in full and has not been reduced.', { max: maxAmountText(currency) });
 }
+
+/** Shown beside an amount that replaced over-limit text but is not yet a complete amount. */
+export function amountUnfinishedMessage(): string {
+  return t('This amount is not finished, so the earlier amount cannot be saved in its place. Enter a complete amount to continue.');
+}

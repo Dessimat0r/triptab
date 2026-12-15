@@ -18,10 +18,14 @@ const PREFIX = 'triptab:unsaved-entry:v1:';
  */
 export type AmountDrafts = Record<string, string>;
 type Stored<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts };
+// Bounds cover every field an editor can hold (200 items of up to 105-character keys, plus tax, tip, discount and bank charge).
+// A longer pasted text is kept as its first 400 characters, never dropped: the field stays unresolved and Save stays refused.
+const DRAFT_KEY_MAX = 120, DRAFT_TEXT_MAX = 400, DRAFT_FIELDS_MAX = 210;
 export function cleanAmountDrafts(value: unknown): AmountDrafts {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-    .filter(([field, text]) => field.length <= 60 && typeof text === 'string' && text.length <= 400).slice(0, 40)) as AmountDrafts;
+    .filter(([field, text]) => field.length <= DRAFT_KEY_MAX && typeof text === 'string')
+    .map(([field, text]) => [field, (text as string).slice(0, DRAFT_TEXT_MAX)]).slice(0, DRAFT_FIELDS_MAX)) as AmountDrafts;
 }
 const key = (accountId: string, tripId: string) => `${PREFIX}${accountId}:${tripId}`;
 
@@ -37,7 +41,11 @@ export function readUnsavedEntry<T extends { id: string }>(storage: Storage | un
   } catch { return null; }
 }
 export function writeUnsavedEntry<T>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date(), amountDrafts: AmountDrafts = {}) {
-  try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry, ...(Object.keys(amountDrafts).length ? { amountDrafts: cleanAmountDrafts(amountDrafts) } : {}) })); } catch { /* Private mode or full storage: recovery is a convenience. */ }
+  try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry, ...(Object.keys(amountDrafts).length ? { amountDrafts: cleanAmountDrafts(amountDrafts) } : {}) })); } catch {
+    // Private mode or full storage: recovery is a convenience. But an older stored copy holds the earlier valid amount, so with unresolved
+    // amounts it must not stay behind to be recovered in their place.
+    if (Object.keys(amountDrafts).length) { try { storage?.removeItem(key(accountId, tripId)); } catch { /* Ignore unavailable storage. */ } }
+  }
 }
 export function clearUnsavedEntry(storage: Storage | undefined, accountId?: string, tripId?: string) {
   if (!accountId || !tripId) return;
@@ -91,7 +99,7 @@ type ExpenseEdit = z.infer<typeof expenseEdit>;
 const storedEdit = z.object({
   accountId: z.string().min(1).max(512), tripId: id, expenseId: id, savedAt: z.string().datetime(),
   generation: z.string().uuid(), revision: z.number().int().nonnegative(), base: expenseEdit, changes: expenseEdit,
-  amountDrafts: z.record(z.string().max(60), z.string().max(400)).optional(),
+  amountDrafts: z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)).optional(),
 });
 export type SavedExpenseEdit = z.infer<typeof storedEdit>;
 export type SavedExpenseEditOwnership = Pick<SavedExpenseEdit, 'accountId' | 'tripId' | 'expenseId' | 'generation'>;

@@ -31,7 +31,7 @@ import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-l
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
-import { amountLimitMessage, settlementLimitMessage } from "@/lib/amount-limit";
+import { amountLimitMessage, amountUnfinishedMessage, settlementLimitMessage } from "@/lib/amount-limit";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
@@ -213,18 +213,22 @@ function Amount({
   const shown = (amount: number | null) => amount === null || (!nullable && amount === 0) ? "" : (amount / 100).toFixed(2);
   const drafts = useContext(AmountDrafts);
   const held = draftKey ? drafts?.drafts[draftKey] : undefined;
+  // Held text means an earlier entry here was above the limit and is still unresolved, whatever the field shows now.
+  const unresolved = held !== undefined;
   const [v, set] = useState(held !== undefined ? held : shown(value));
   const generated = useId();
   const fieldId = id ?? `amount-${generated}`;
   // Over the limit: the text stays exactly as typed and the field says why.
   const overLimit = amountTextProblem(v) === "limit";
-  const limitMessage = overLimit ? amountLimitMessage(currency ?? "") : "";
+  const limitMessage = overLimit ? amountLimitMessage(currency ?? "") : unresolved ? amountUnfinishedMessage() : "";
   const seen = useRef(value);
   useEffect(() => {
     // Only a change made elsewhere replaces what is shown. Mounting again with
     // held text (a different editor view) must not.
     if (seen.current === value) return;
     seen.current = value;
+    // A newer value from elsewhere (a merge, a scan) never silently resolves unresolved input.
+    if (draftKey && drafts?.drafts[draftKey] !== undefined) return;
     let active = true;
     Promise.resolve().then(() => {
       if (active) set(previous => {
@@ -243,9 +247,9 @@ function Amount({
       id={fieldId}
       aria-label={label}
       placeholder={nullable ? uiText("Unreadable / missing") : "0.00"}
-      aria-invalid={overLimit || (nullable && value === null)}
-      aria-describedby={overLimit ? `${fieldId}-limit` : undefined}
-      className={overLimit ? "amount-invalid" : undefined}
+      aria-invalid={overLimit || unresolved || (nullable && value === null)}
+      aria-describedby={overLimit || unresolved ? `${fieldId}-limit` : undefined}
+      className={overLimit || unresolved ? "amount-invalid" : undefined}
       inputMode="decimal"
       autoComplete="off"
       value={v}
@@ -269,6 +273,8 @@ function Amount({
         }
         e.target.setCustomValidity?.("");
         set(e.target.value.trim());
+        // A bare decimal separator is not a replacement: the unresolved state stays until a complete amount or an empty field.
+        if (unresolved && parsed.hundredths === undefined && parsed.text) { if (draftKey) drafts?.set(draftKey, e.target.value.trim()); return; }
         if (draftKey) drafts?.set(draftKey, null);
         if (parsed.hundredths === undefined) {
           if (nullable) { if (value !== null) onChange(null); }
@@ -280,6 +286,7 @@ function Amount({
         // Leaving the field never swaps an over-limit entry for another amount.
         if (amountTextProblem(v) === "limit") return;
         const parsed = parseAmountText(v);
+        if (unresolved && parsed?.hundredths === undefined && v !== "") return;
         if (!parsed || parsed.hundredths === undefined) {
           if (nullable) { if (value !== null) onChange(null); set(""); }
           else set(shown(parsed && !parsed.text ? 0 : value ?? 0));
@@ -289,7 +296,7 @@ function Amount({
         set(shown(parsed.hundredths));
       }}
     />
-    {overLimit && <span id={`${fieldId}-limit`} className="amount-limit-error" role="alert">{limitMessage}</span>}
+    {(overLimit || unresolved) && <span id={`${fieldId}-limit`} className="amount-limit-error" role="alert">{limitMessage}</span>}
   </>);
 }
 /**
@@ -1260,7 +1267,10 @@ export default function Home({ children }: { children: ReactNode }) {
       if (resumedExpense.current) return false;
       editorBaseline.current = { tripId: trip.id };
       resetReceiptReview(); setRestoration(null);
-      setEditing({ ...editing, id: uid(), expenseId: undefined, draftId: undefined, sourceDraftId: undefined });
+      const identity = uid(), previous = editing.id;
+      // The unresolved amounts belong to this editor, not to the identifier it has just replaced.
+      setAmountDraftState(held => ({ id: identity, fields: held.id === previous ? held.fields : {} }));
+      setEditing({ ...editing, id: identity, expenseId: undefined, draftId: undefined, sourceDraftId: undefined });
     }
     setEditorConflict(null); setMergeChoices({}); setError("");
     return true;
@@ -1568,7 +1578,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!trip || !editing) return;
     const entry = editing, tripId = trip.id, accountId = profile?.id || "";
     // F-07: a name typed before the photo leaves the receipt blank for reading.
-    const blank = blankReceiptEditor.current?.editorId === entry.id && blankReceiptEditor.current.tripId === tripId
+    const blank = !hasAmountDrafts && blankReceiptEditor.current?.editorId === entry.id && blankReceiptEditor.current.tripId === tripId
       && isBlankApartFromPersonalDetails(entry, blankReceiptEditor.current.financial);
     const notes = captureNotes.trim();
     if (notes && (entry.conversation?.length || 0) >= 100) { setError("This receipt conversation has reached its message limit."); return; }
@@ -2156,12 +2166,18 @@ export default function Home({ children }: { children: ReactNode }) {
   }), [editingAmountId]);
   const amountDraftContext = useMemo(() => ({ drafts: amountDrafts, set: setAmountDraft }), [amountDrafts, setAmountDraft]);
   const hasAmountDrafts = Object.keys(amountDrafts).length > 0;
+  // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
+  useEffect(() => {
+    if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
+  }, [editing, amountDraftState, setAmountDraft]);
   // F-18: keep a new manual expense in this browser until it is saved or
   // closed, so a killed app or tab can offer to resume it. Receipt entries
   // already have a saved draft; existing expenses are on the server.
   useEffect(() => {
     if (!editing || !trip || !profile?.id || editing.receiptId || editing.draftId || editing.receiptScan || trip.expenses.some(value => value.id === editing.id)) return;
     if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts) return;
+    // Unresolved amounts are written at once: the earlier valid number alone must never be what a refresh recovers.
+    if (hasAmountDrafts) { writeUnsavedEntry(safeStorage(), profile.id, trip.id, editing, new Date(), amountDrafts); return; }
     const timer = setTimeout(() => writeUnsavedEntry(safeStorage(), profile.id, trip.id, editing, new Date(), amountDrafts), 400);
     return () => clearTimeout(timer);
   }, [editing, trip, profile?.id, amountDrafts, hasAmountDrafts]);
@@ -2187,10 +2203,14 @@ export default function Home({ children }: { children: ReactNode }) {
     if (anotherDraft) return;
     const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts);
     if (next) savedExpenseWrite.current = next;
+    else if (hasAmountDrafts) {
+      // Could not store the unresolved amounts: drop the older copy rather than let it be recovered in their place.
+      if (existing) clearSavedExpenseEditIfCurrent(storage, { accountId: profile.id, tripId: trip.id, expenseId: editing.id, generation: existing.generation });
+    }
     else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
       savedExpenseWrite.current = null;
     }
-  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts]);
+  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts]);
   useEffect(() => {
     function updateRecovery(event: StorageEvent) {
       if (event.key === null || event.key.startsWith("triptab:expense-edit")) setUnsavedVersion(value => value + 1);
@@ -2387,7 +2407,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const amountLimitProblems = useMemo(() => Object.entries(amountDrafts).map(([key, text]) => {
     const itemId = key.startsWith("item:") ? key.slice(5) : "";
     const first = !!editing && editing.items[0]?.id === itemId;
-    return { message: amountLimitMessage(key === "bank" ? trip?.currency ?? "" : editing?.currency ?? ""), text,
+    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
       target: itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
       focus: itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
   }), [amountDrafts, editing, trip?.currency, quickMode]);
