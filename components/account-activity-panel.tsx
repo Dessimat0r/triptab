@@ -23,6 +23,7 @@ function accountChanges(event: AccountAuditEvent): AuditChange[] {
   add("connected", "ChatGPT account connected", yesNo);
   add("verified", "Email address confirmed", yesNo);
   add("emailVerified", "Email address confirmed", yesNo);
+  add("mailboxConfirmed", "Email address confirmed by a link TripTab sent to it", yesNo);
   add("method", "Method", value => auditText(value) || "Not recorded");
   add("holidayName", "Holiday", value => auditText(value) || "Not recorded");
   add("archived", "Holiday archived for you", yesNo);

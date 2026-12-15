@@ -199,6 +199,12 @@ export async function deleteAccount(
       delete target.userId;
       delete target.email;
       delete target.payTo;
+      delete target.payToSource; delete target.payToEndorsement;
+      // Attribution keeps names as recorded (package 1.8), except that a deleted
+      // account's name is erased wherever it supplied details for someone else.
+      for (const other of trip.members) {
+        if (other.payToSource?.by === target.id) other.payToSource = { ...other.payToSource, name: target.name };
+      }
       statements.push(
         database
           .prepare(`UPDATE trips SET data=? WHERE id=? AND ${gate.sql}`)

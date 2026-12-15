@@ -1,0 +1,16 @@
+OPUS-06 member adds unlinked Carol's Monzo (initial)                           200
+  stored provenance                                                            none recorded
+OPUS-06 organiser replaces it (Alice)                                          200
+OPUS-06 member Mallory replaces it with her own                                200
+  Carol's stored Monzo afterwards                                              {"monzo":"mallorym"}
+C01 Revolut address saved in Monzo field (server)                              200
+C01 right-to-left override in bank text (server)                               200
+OPUS-06 Mallory replaces departed Rae's own Monzo                              200
+OPUS-06 organiser replaces departed Rae's own Monzo                            200
+OPUS-07 former member Rae previews her used invitation                         200 tripName=Operations holiday history={"available":true,"currency":"GBP","expenseCount":0,"paymentCount":0,"costShare":0,"paidUpfront":0,"paymentsSent":0,"paymentsReceived":0,"netBalance":0}
+OPUS-06 joiner sees inherited details in the preview                           not shown
+OPUS-06 joiner accepts without choosing about inherited details                200
+  Carol after joining: payTo / provenance                                      [{"monzo":"mallorym"},null]
+OPUS-07 used invitation after expiry (current member Bob)                      200
+OPUS-07 address-restricted link, ChatGPT-header email only                     200
+  accept from that unconfirmed identity                                        200
