@@ -9,6 +9,8 @@ import { validCalendarDate } from "@/lib/dates";
 import { TripReceiptLanguage } from "@/components/receipt-language-select";
 import { receiptLanguageSchema } from "@/lib/receipt-languages";
 import { isBill, type Trip } from "@/lib/model";
+import { amountTextProblem } from "@/lib/amount-text";
+import { amountLimitMessage } from "@/lib/amount-limit";
 
 export type TripDetailsProps = {
   trip: Trip;
@@ -114,6 +116,7 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
       if (values.receiptLanguage !== (trip.receiptLanguage || "auto")) next.receiptLanguage = receiptLanguageSchema.parse(values.receiptLanguage);
       if (values.startDate) next.startDate = values.startDate; else delete next.startDate;
       if (values.endDate) next.endDate = values.endDate; else delete next.endDate;
+      if (parsedBudget === null && amountTextProblem(values.budget) === "limit") { setError(amountLimitMessage(trip.currency)); return; }
       if (parsedBudget === null) { setError("Enter the budget as an amount such as 1500 or 1500.00, or leave it empty."); return; }
       if (parsedBudget) next.budget = parsedBudget; else delete next.budget;
       setSubmitting(true);

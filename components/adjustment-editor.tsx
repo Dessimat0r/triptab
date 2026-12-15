@@ -4,7 +4,8 @@ import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Minus, Pencil, Plus } from "lucide-react";
 import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type Adjustment } from "@/lib/adjustments";
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
-import { parseAmountText } from "@/lib/amount-text";
+import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
+import { amountLimitMessage } from "@/lib/amount-limit";
 import { formatMoney } from "@/lib/money-format";
 import { previewAdjustment } from "@/lib/adjustment-preview";
 import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
@@ -212,7 +213,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   // preview, its validation and Save. Shares use the rule Save stamps.
   const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
-  const problem = invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
+  const overLimit = mode === "amount" && (amountTextProblem(amountText) === "limit" || (manual && chosen.some(itemId => amountTextProblem(parts[itemId] ?? "") === "limit")));
+  const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
+    : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
     : candidate && !list ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
     : !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
     : after?.errors[0] ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
@@ -241,7 +244,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
     </div>
     {mode === "amount" ? <label>{uiText("Amount")}<input aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
-      onChange={event => { if (parseAmountText(event.target.value)) setAmountText(event.target.value); }} /></label>
+      onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
       : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
         <label>Offer rule<select value={ruleMode} onChange={event => {
@@ -327,7 +330,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       }} />{uiText("Split between items manually")}</label>
       {manual ? chosen.map(itemId => <label key={itemId}>{entry.items.find(item => item.id === itemId)?.name || uiText("Item")}
         <input inputMode="decimal" autoComplete="off" aria-label={uiText("Part for {value0}", { value0: entry.items.find(item => item.id === itemId)?.name || uiText("item") })}
-          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value)) setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
+          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
     {problem ? <p id={`${formId}-error`} className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">
