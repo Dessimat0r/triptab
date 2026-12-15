@@ -8,17 +8,22 @@
  *    the case is a registered known defect. A known defect asserts TripTab's
  *    current, wrong result; when the remediation lands that assertion fails
  *    and the case must be converted to a blocking one (see README).
+ *  - A known defect that package 1.6 contains (`contained`) asserts both that
+ *    the write path refuses it as a new entry and the wrong result an entry
+ *    already stored under its rule still gets, until package 3.2.
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { judge } from './compare';
 import { loadClass } from './corpus';
 import { expectedEntry } from './policy';
-import { observe } from './triptab';
+import { observe, writeRefusal } from './triptab';
 import type { Adjustment, Expense, Fixture, Intent, Trip } from './types';
 import { loadRegister } from './register';
 
 const NAMES = ['ada', 'ben', 'cam', 'dan'];
+/** Package 1.6's refusal of a new multi-use offer that pools its savings (lib/offer-containment.ts). */
+const CONTAINED = (uses: number) => new RegExp(`uses a set price or fixed amount off ${uses} times, and TripTab can’t yet share that saving fairly between the uses\\.`);
 const member = (name: string) => ({ id: `id-${name}`, name: name[0].toUpperCase() + name.slice(1) });
 const id = (name: string) => `id-${name}`;
 
@@ -58,7 +63,12 @@ type Case = {
     ties?: Record<string, { items: string[]; extra: number }>;
   };
   /** Registered defect: TripTab's current (wrong) shares by name, and its current line parts where those are wrong too. */
-  known?: { register: string; observed: Record<string, number>; parts?: Record<string, Record<string, number>> };
+  known?: {
+    register: string; observed: Record<string, number>; parts?: Record<string, Record<string, number>>;
+    /** Package 1.6 refuses this case as a new entry; the known wrong result is then asserted on an
+     * entry already stored under `mode`, the rule the write path stamped on it before 1.6. */
+    contained?: { refusal: RegExp; mode: 'receipt-offers' };
+  };
 };
 
 const offer = (lines: number[], rest: Partial<Adjustment>): Adjustment => ({ id: 'offer', kind: 'discount', scope: { type: 'items', itemIds: lines.map(k => `i${k}`) }, ...rest });
@@ -150,14 +160,14 @@ const CASES: Case[] = [
     why: 'Uses (10, 8) and (6, 0.50). 8 drops to £1 and saves 7; 0.50 is already below £1 and saves nothing, so it gets none of the 7.',
     total: 1750, pinned: { ada: 1000, ben: 100, cam: 600, dan: 50 },
     lines: { amounts: { offer: 700 }, parts: { offer: { i0: 0, i1: 700, i2: 0, i3: 0 } }, net: { i0: 1000, i1: 100, i2: 600, i3: 50 }, uses: { offer: [[['i0', 'i1'], 700], [['i2', 'i3'], 0]] } },
-    known: { register: 'D1', observed: { ada: 1000, ben: 141, cam: 600, dan: 9 }, parts: { offer: { i0: 0, i1: 659, i2: 0, i3: 41 } } },
+    known: { register: 'D1', observed: { ada: 1000, ben: 141, cam: 600, dan: 9 }, parts: { offer: { i0: 0, i1: 659, i2: 0, i3: 41 } }, contained: { refusal: CONTAINED(2), mode: 'receipt-offers' } },
   },
   {
     fixture: fixture('custom-pound-off-cheaper', { lines: [[1000, ['ada']], [800, ['ben']], [600, ['cam']], [200, ['dan']]], adjustments: [offer([0, 1, 2, 3], { rule: { version: 1, buy: 2, cheapest: 1, benefit: 'amount', value: 100 }, rewardOnly: true })], intent: { offerUses: { offer: [['i0', 'i1'], ['i2', 'i3']] } } }),
     why: 'Each use saves £1 on its cheaper portion: 8 → 7 and 2 → 1.',
     total: 2400, pinned: { ada: 1000, ben: 700, cam: 600, dan: 100 },
     lines: { amounts: { offer: 200 }, parts: { offer: { i0: 0, i1: 100, i2: 0, i3: 100 } }, net: { i0: 1000, i1: 700, i2: 600, i3: 100 }, uses: { offer: [[['i0', 'i1'], 100], [['i2', 'i3'], 100]] } },
-    known: { register: 'D1', observed: { ada: 1000, ben: 640, cam: 600, dan: 160 }, parts: { offer: { i0: 0, i1: 160, i2: 0, i3: 40 } } },
+    known: { register: 'D1', observed: { ada: 1000, ben: 640, cam: 600, dan: 160 }, parts: { offer: { i0: 0, i1: 160, i2: 0, i3: 40 } }, contained: { refusal: CONTAINED(2), mode: 'receipt-offers' } },
   },
   {
     fixture: fixture('two-for-five', { lines: [[350, ['ada']], [300, ['ada']], [280, ['ben']], [250, ['ben']]], people: 2, adjustments: [offer([0, 1, 2, 3], { rule: { version: 1, buy: 2, benefit: 'price', value: 500 } })], intent: { offerUses: { offer: [['i0', 'i1'], ['i2', 'i3']] } } }),
@@ -165,7 +175,7 @@ const CASES: Case[] = [
     total: 1000, pinned: { ada: 500, ben: 500 },
     // 150 over 350 : 300 is 80.77 / 69.23, so 81 / 69; 30 over 280 : 250 is 15.85 / 14.15, so 16 / 14.
     lines: { amounts: { offer: 180 }, parts: { offer: { i0: 81, i1: 69, i2: 16, i3: 14 } }, net: { i0: 269, i1: 231, i2: 264, i3: 236 }, uses: { offer: [[['i0', 'i1'], 150], [['i2', 'i3'], 30]] } },
-    known: { register: 'D1', observed: { ada: 551, ben: 449 }, parts: { offer: { i0: 53, i1: 46, i2: 43, i3: 38 } } },
+    known: { register: 'D1', observed: { ada: 551, ben: 449 }, parts: { offer: { i0: 53, i1: 46, i2: 43, i3: 38 } }, contained: { refusal: CONTAINED(2), mode: 'receipt-offers' } },
   },
   {
     fixture: fixture('coupon-then-basket', { lines: [[600, ['ada']], [300, ['ben']], [900, ['cam']]], people: 3, adjustments: [offer([0, 1], { amount: 300 }), { id: 'basket', kind: 'discount', percent: 10, scope: { type: 'receipt' } }] }),
@@ -215,8 +225,15 @@ describe('pinned expected vectors', () => {
     });
 
     test(`${f.id}: TripTab ${c.known ? `(known defect ${c.known.register})` : 'meets the policy'}`, () => {
-      const record = observe(f, 'stamped');
-      const verdict = judge(f, record, { stamped: true });
+      const contained = c.known?.contained;
+      if (contained) {
+        // The write path refuses the new entry outright, and the stamped register holds that refusal.
+        assert.match(writeRefusal(f) ?? '', contained.refusal, `Package 1.6 no longer refuses known defect ${c.known!.register} as a new entry. Investigate before updating this case.`);
+        const refused = judge(f, observe(f, 'stamped'), { stamped: true });
+        assert.deepEqual(refused.issues.map(issue => issue.split('|')[0]), ['trip-refused']);
+      }
+      const record = observe(f, contained?.mode ?? 'stamped');
+      const verdict = judge(f, record, { stamped: !contained });
       const entry = verdict.entries[0];
       const observedShares = record.e?.[0]?.[2];
       if (!c.known) {

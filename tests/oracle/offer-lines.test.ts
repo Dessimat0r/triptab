@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { offerParts, type Line } from './offers';
-import { observeOfferLines } from './triptab';
+import { observeOfferLines, writeRefusal } from './triptab';
 import type { Adjustment, Fixture } from './types';
 
 const BUYER = ['oracle-a', 'oracle-b'];
@@ -46,12 +46,32 @@ test('preset BOGOF matches the independent allocation on each receipt line', () 
   assert.deepEqual(observeOfferLines(f, 'deal'), BOGOF_PARTS);
 });
 
-test('two uses of a fixed-price offer: exact line parts, including known D1 on the app path', () => {
+// The containment message of package 1.6 (lib/offer-containment.ts), as the write path reports it.
+const CONTAINED = /“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses\./;
+
+test('two uses of a fixed-price offer: exact line parts; package 1.6 refuses it as new, and known D1 stays on stored entries', () => {
   const f = fixture([350, 300, 280, 250], { version: 1, buy: 2, benefit: 'price', value: 500 }, false);
   // The first use saves 150 (81 + 69); the second saves 30 (16 + 14).
   assert.deepEqual(expectedOfferLines(f), { 'line-a': 81, 'line-b': 69, 'line-c': 16, 'line-d': 14 });
-  // D1 currently pools the 180 discount and apportions it across all four lines.
-  assert.deepEqual(observeOfferLines(f, 'deal'), { 'line-a': 53, 'line-b': 46, 'line-c': 43, 'line-d': 38 });
+  // Package 1.6: a new entry with this offer is refused, so the write path cannot store D1's pooled parts.
+  assert.match(writeRefusal(f) ?? '', CONTAINED);
+  assert.throws(() => observeOfferLines(f, 'deal'), CONTAINED);
+  // An entry already stored under receipt-offers (the rule the write path stamped before 1.6) is still
+  // read with D1: the 180 discount is pooled and apportioned across all four lines. Package 3.2 fixes it.
+  assert.deepEqual(observeOfferLines(f, 'deal', 'receipt-offers'), { 'line-a': 53, 'line-b': 46, 'line-c': 43, 'line-d': 38 });
+});
+
+test('two uses of a percentage off the cheaper item: D1 is still reachable on the write path after package 1.6', () => {
+  // Ada buys 9.50 + 7.00 and Ben 5.20 + 3.10, as two uses of "buy 2, 50% off the cheaper".
+  const f = fixture([950, 700, 520, 310], { version: 1, buy: 2, cheapest: 1, benefit: 'percent', value: 50 }, false);
+  // Use 1 saves 50% of 7.00 = 3.50, over 9.50 : 7.00 → 201.52 / 148.48 → 202 / 148.
+  // Use 2 saves 50% of 3.10 = 1.55, over 5.20 : 3.10 → 97.11 / 57.89 → 97 / 58.
+  assert.deepEqual(expectedOfferLines(f), { 'line-a': 202, 'line-b': 148, 'line-c': 97, 'line-d': 58 });
+  // Package 1.6 treats percentage offers as proportional to price and lets this through, but the
+  // saving is proportional to the cheaper item only, so pooling 5.05 across all four lines moves
+  // savings between the uses: Ada is credited 3.36 instead of 3.50 and Ben 1.69 instead of 1.55.
+  assert.equal(writeRefusal(f), undefined);
+  assert.deepEqual(observeOfferLines(f, 'deal'), { 'line-a': 193, 'line-b': 143, 'line-c': 106, 'line-d': 63 });
 });
 
 test('same-buyer penny movement is detected even when the totals remain identical', () => {

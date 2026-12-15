@@ -347,4 +347,45 @@ describe('Layer B detects changes the observed-vector refresh cannot hide', () =
     }
     assert.ok(found, 'no candidate fixture');
   });
+  // Package 1.6 refuses some new offers outright (lib/offer-containment.ts). The refusal is
+  // registered as an exact `trip-refused` key per fixture, so it cannot silently lift, spread
+  // to another fixture or change reason, even after the observed vectors are refreshed.
+  const CONTAINMENT = /can’t yet share that saving fairly between the uses/;
+  const containedCase = (mechanism: string) => cases.find(c => Object.entries(c.i).some(([key, ids]) => key.startsWith('trip-refused|') && CONTAINMENT.test(key) && ids.includes(mechanism)));
+
+  test('a containment refusal that is lifted is reported resolved, and the pooled result it was hiding is unexpected', () => {
+    const c = containedCase('D1');
+    assert.ok(c, 'no contained D1 fixture in the stamped register');
+    const f = fixturesOf(c.f.split('/')[0]).find(x => x.id === c.f)!;
+    const r = observe(f, MODE);
+    assert.match(r.refused ?? '', CONTAINMENT);
+    // The changed app accepts the new entry with today's pooled calculation, as it did before 1.6.
+    const m = observe(f, 'receipt-offers');
+    assert.ok(m.e && !m.refused);
+    const result = afterRefresh(f, r, m);
+    assert.deepEqual(result.resolved, Object.keys(c.i), 'the refusal key is resolved');
+    assert.ok(result.unexpected.some(k => k.startsWith(`line:part|${f.trip.expenses[0].id}|`)), 'D1\'s pooled line parts are unexpected');
+    assert.ok(result.unexpected.some(k => k.startsWith('share:')), 'D1\'s moved shares are unexpected');
+  });
+
+  test('a containment refusal that spreads to a passing offer fixture is unexpected', () => {
+    const f = fixturesOf('offers').find(x => !byId.has(x.id) && observe(x, MODE).e)!;
+    assert.ok(f, 'no passing offer fixture');
+    const r = observe(f, MODE);
+    const message = '“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses.';
+    const result = afterRefresh(f, r, { id: f.id, refused: message });
+    assert.equal(result.unexpected.length, 1);
+    assert.match(result.unexpected[0], /^trip-refused\|.*can’t yet share that saving fairly/);
+    assert.deepEqual(result.resolved, []);
+  });
+
+  test('a contained preset (OBS-2.1-3) refused for another reason swaps exactly its refusal key', () => {
+    const c = containedCase('OBS-2.1-3');
+    assert.ok(c, 'no contained preset in the stamped register');
+    const f = fixturesOf(c.f.split('/')[0]).find(x => x.id === c.f)!;
+    const r = observe(f, MODE);
+    const result = afterRefresh(f, r, { id: f.id, refused: 'Converted amount is out of range' });
+    assert.deepEqual(result.resolved, Object.keys(c.i));
+    assert.deepEqual(result.unexpected, ['trip-refused|Converted amount is out of range']);
+  });
 });

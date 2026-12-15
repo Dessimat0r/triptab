@@ -198,9 +198,18 @@ export function observe(fixture: Fixture, mode: Mode): ObservedRecord {
   return record;
 }
 
-/** Observe the app's per-line parts for one item offer without modifying frozen ledger vectors. */
-export function observeOfferLines(fixture: Fixture, adjustmentId: string): Record<string, number> {
-  const { trip, refused } = prepared(fixture.trip, 'stamped');
+/** Whether TripTab's write path for a new entry refuses this fixture, and with what message. */
+export function writeRefusal(fixture: Fixture): string | undefined {
+  return prepared(fixture.trip, 'stamped').refused;
+}
+
+/**
+ * Observe the app's per-line parts for one item offer without modifying frozen ledger vectors.
+ * `stamped` is the write path for a new entry; a rule mode reads the entry as already stored
+ * under that rule (package 1.6 refuses some new offers that stored entries still calculate).
+ */
+export function observeOfferLines(fixture: Fixture, adjustmentId: string, mode: Mode = 'stamped'): Record<string, number> {
+  const { trip, refused } = prepared(fixture.trip, mode);
   if (!trip) throw new Error(refused ?? 'Offer fixture did not prepare');
   const expense = trip.expenses[0];
   const result = applyAdjustments(expense.items, expense.adjustments, expense.currency);
