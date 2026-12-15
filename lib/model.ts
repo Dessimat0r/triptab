@@ -4,7 +4,7 @@ import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
 import { expenseIconSchema } from './expense-icons';
-import { payToSchema } from './payment-links';
+import { payToSchema, payToSourceSchema } from './payment-links';
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema } from './receipt-languages';
 import { fieldSourcesSchema, itemFieldSourcesSchema, scanSourceSchema, receiptScanSchema,
   reconcileReceiptScan, receiptScanSaveError, receiptScanHumanReviewChanged } from './receipt-scan';
@@ -398,6 +398,8 @@ export const paymentSchema = z.object({
 });
 const memberSchema = z.object({ id, name: z.string().trim().min(1).max(50), userId: accountId.optional(), email: z.string().email().optional(),
   payTo: payToSchema.optional(), retired: z.boolean().optional(),
+  // Server-stamped provenance of payTo (OPUS-06). Clients cannot set it; see lib/store.ts.
+  payToSource: payToSourceSchema.optional(),
   // How many people this traveller stands for in equal splits (a couple or family). Absent means 1.
   weight: z.number().int().min(1).max(MAX_MEMBER_WEIGHT).optional(),
   // Days this traveller was on the holiday. They only guide new-expense defaults; existing splits are unchanged.

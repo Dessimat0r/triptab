@@ -63,7 +63,7 @@ const compile = (value: string) => transpileWithSharedImports(value, { compilerO
 let source = compile(await readFile(new URL('../lib/store.ts', import.meta.url), 'utf8'))
   .replace("'cloudflare:workers'", JSON.stringify(envUrl)).replace("'zod'", JSON.stringify(import.meta.resolve('zod')))
   .replace("'./notifications'", JSON.stringify(notificationsUrl));
-for (const name of ['model', 'auth', 'activity-scope', 'receipt-lifecycle', 'receipt-context', 'receipt-memory-ownership']) {
+for (const name of ['model', 'auth', 'activity-scope', 'receipt-lifecycle', 'receipt-context', 'receipt-memory-ownership', 'payment-links']) {
   source = source.replaceAll(`'./${name}'`, JSON.stringify(new URL(`../lib/${name}.ts`, import.meta.url).href));
 }
 const store = await import(dataUrl(source)) as typeof import('../lib/store');

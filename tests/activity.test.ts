@@ -55,7 +55,7 @@ const storeUrl = dataUrl(compile(await readFile(new URL('../lib/store.ts', impor
   .replace("'./activity-scope'", JSON.stringify(new URL('../lib/activity-scope.ts', import.meta.url).href))
   .replace("'./receipt-lifecycle'", JSON.stringify(new URL('../lib/receipt-lifecycle.ts', import.meta.url).href))
   .replace("'./receipt-context'", JSON.stringify(new URL('../lib/receipt-context.ts', import.meta.url).href))
-  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href))
+  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href)).replace("'./payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'./notifications'", JSON.stringify(notificationUrl)));
 const store = await import(storeUrl) as typeof import('../lib/store');
 const route = await import(dataUrl(compile(await readFile(new URL('../app/api/activity/route.ts', import.meta.url), 'utf8'))

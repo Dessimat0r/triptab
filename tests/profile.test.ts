@@ -51,7 +51,7 @@ const compiledStore = transpileWithSharedImports(await readFile(new URL('../lib/
   .replace("'./activity-scope'", JSON.stringify(new URL('../lib/activity-scope.ts', import.meta.url).href))
   .replace("'./receipt-lifecycle'", JSON.stringify(new URL('../lib/receipt-lifecycle.ts', import.meta.url).href))
   .replace("'./receipt-context'", JSON.stringify(new URL('../lib/receipt-context.ts', import.meta.url).href))
-  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href))
+  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href)).replace("'./payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'./notifications'", JSON.stringify(notificationURL));
 const storeURL = dataURL(compiledStore);
 const routeSource = transpileWithSharedImports(await readFile(new URL('../app/api/profile/route.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText

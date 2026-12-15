@@ -66,7 +66,7 @@ const compiled = transpileWithSharedImports(source, { compilerOptions: { module:
   .replace("'zod'", JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('zod').replace(/\.cjs$/, '.js')).href))
   .replace("'cloudflare:workers'", JSON.stringify(envUrl))
   .replace("'./model'", JSON.stringify(new URL('../lib/model.ts', import.meta.url).href))
-  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href))
+  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href)).replace("'./payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'./receipt-context'", JSON.stringify(new URL('../lib/receipt-context.ts', import.meta.url).href))
   .replace("'./auth'", JSON.stringify(new URL('../lib/auth.ts', import.meta.url).href))
   .replace("'./activity-scope'", JSON.stringify(new URL('../lib/activity-scope.ts', import.meta.url).href))
@@ -78,6 +78,7 @@ const routeSource = await readFile(new URL('../app/api/invite/route.ts', import.
 const routeCompiled = transpileWithSharedImports(routeSource, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText
   .replace("'@/lib/store'", JSON.stringify(storeUrl))
   .replace("'@/lib/model'", JSON.stringify(new URL('../lib/model.ts', import.meta.url).href))
+  .replace("'@/lib/payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'@/lib/notifications'", JSON.stringify(notificationUrl));
 const route = await import('data:text/javascript;base64,' + Buffer.from(routeCompiled).toString('base64')) as typeof import('../app/api/invite/route');
 
@@ -127,6 +128,13 @@ async function preview(invitation: Created, user: keyof typeof users = 'bob') {
 function accept(invitation: Created, info: Preview, user: keyof typeof users = 'bob') {
   return post({ mode: 'accept', token: token(invitation), acceptHistory: true, historySnapshot: info.historySnapshot }, user);
 }
+/** OPUS-07: a TripTab-confirmed address (password account with email_verified_at), the only proof an address-restricted link accepts. */
+function confirmEmail(database: SQLiteD1, user: keyof typeof users) {
+  database.sqlite.prepare("INSERT INTO auth_credentials (user_id,email,password_hash,password_salt,iterations,created_at,email_verified_at) VALUES (?,?,'synthetic-hash','synthetic-salt',1,'2026-10-04T00:00:00Z','2026-10-04T00:00:00Z')")
+    .run(users[user], `${user}@example.com`);
+  // A provider account that also holds a password keeps its explicit ChatGPT link.
+  database.sqlite.prepare('INSERT OR IGNORE INTO auth_links (oai_user_id,user_id,created_at) VALUES (?,?,?)').run(users[user], users[user], '2026-10-04T00:00:00Z');
+}
 function activityCount(database: SQLiteD1) { return database.sqlite.prepare('SELECT COUNT(*) AS n FROM activity_events').get()?.n as number; }
 function revision(database: SQLiteD1) { return database.sqlite.prepare('SELECT revision FROM sync_state WHERE id=1').get()?.revision as number; }
 function inviteEvents(database: SQLiteD1) {
@@ -163,6 +171,9 @@ test('regenerating a traveller invitation atomically invalidates every earlier u
   assert.notEqual(token(fresh), token(old)); assert.notEqual(fresh.invitationId, old.invitationId);
   assert.equal((await get('token=' + token(old))).status, 404);
   assert.equal((await get('token=' + token(carol))).status, 200);
+  // The ChatGPT gateway's email header alone is not a confirmed address.
+  assert.equal((await get('token=' + token(fresh))).status, 403);
+  confirmEmail(database, 'bob');
   assert.equal((await get('token=' + token(fresh))).status, 200);
   assert.equal(database.sqlite.prepare("SELECT COUNT(*) AS n FROM invites WHERE member_id='b' AND used_by IS NULL").get()?.n, 1);
   assert.equal((await post({ mode: 'accept', token: token(old), acceptHistory: true, historySnapshot: '0'.repeat(64) }, 'bob')).status, 404);
@@ -201,6 +212,7 @@ test('invitation create, replacement, revoke and accept use stable safe identiti
   assert.deepEqual(events[3].after, { ...events[2].after, status: 'revoked', reason: 'owner' });
   assert.equal((await json<{ revision: number }>(revoked)).revision, baseline);
   const third = await create('b', 'bob@example.com');
+  confirmEmail(database, 'bob');
   const accepted = await accept(third, await preview(third));
   assert.equal(accepted.status, 200);
   events = inviteEvents(database);
@@ -263,6 +275,7 @@ test('activity insert failures roll back create, replacement, revoke and accepta
   for (const operation of ['create', 'replace', 'revoke', 'accept'] as const) await context.test(operation, async () => {
     const database = await storage(true);
     const invitation = operation === 'create' ? undefined : await create('b', 'bob@example.com');
+    if (operation === 'accept') confirmEmail(database, 'bob');
     const info = operation === 'accept' ? await preview(invitation!) : undefined;
     const invitationsBefore = database.sqlite.prepare('SELECT * FROM invites ORDER BY token_hash').all();
     const tripsBefore = database.sqlite.prepare('SELECT * FROM trips ORDER BY id').all();
@@ -732,15 +745,27 @@ test('expired invitations are excluded from active list and cannot preview or jo
   assert.deepEqual((await json<{ invitations: unknown[] }>(await get('mode=list&tripId=trip-1', 'owner'))).invitations, []);
 });
 
-test('standalone email/password accounts can confirm and join without any ChatGPT identity', async () => {
+test('standalone email/password accounts join an address-restricted link only after confirming that address, without any ChatGPT identity', async () => {
   const database = await storage(true);
   const authRequest = new Request('https://triptab.test/api/auth', { headers: { 'cf-connecting-ip': '203.0.113.2' } });
   const account = await performAuthAction(authRequest, { action: 'register', email: 'native@example.com', password: 'native suitcase 2026', displayName: 'My own profile' }, database.asD1());
   const cookie = account.cookie!.split(';')[0]; const invitation = await create('b', 'native@example.com');
-  const nativeGet = await route.GET(new Request('https://triptab.test/api/invite?token=' + token(invitation), { headers: { ...declared, cookie } }));
-  assert.equal(nativeGet.status, 200); const info = await json<Preview>(nativeGet);
-  const accepted = await route.POST(new Request('https://triptab.test/api/invite', { method: 'POST', headers: { ...declared, cookie, origin: 'https://triptab.test', 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'accept', token: token(invitation), acceptHistory: true, historySnapshot: info.historySnapshot }) }));
-  assert.equal(accepted.status, 200); assert.equal(account.state.emailVerified, false);
+  const nativeGet = () => route.GET(new Request('https://triptab.test/api/invite?token=' + token(invitation), { headers: { ...declared, cookie } }));
+  const nativeAccept = (historySnapshot: string) => route.POST(new Request('https://triptab.test/api/invite', { method: 'POST', headers: { ...declared, cookie, origin: 'https://triptab.test', 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'accept', token: token(invitation), acceptHistory: true, historySnapshot }) }));
+  // OPUS-07: a registered but unconfirmed address is only a claim. Nothing is revealed or written.
+  assert.equal(account.state.emailVerified, false);
+  const refused = await nativeGet();
+  assert.equal(refused.status, 403);
+  assert.doesNotMatch(JSON.stringify(await refused.json()), /Lisbon|historySnapshot|costShare/);
+  const before = { trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) };
+  assert.equal((await nativeAccept('0'.repeat(64))).status, 403);
+  assert.deepEqual({ trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) }, before);
+  // Confirming the address through TripTab's own email flow is what makes it count.
+  database.sqlite.prepare('UPDATE auth_credentials SET email_verified_at=? WHERE user_id=?').run('2026-10-05T00:00:00Z', account.state.profile!.id);
+  const confirmed = await nativeGet();
+  assert.equal(confirmed.status, 200); const info = await json<Preview>(confirmed);
+  const accepted = await nativeAccept(info.historySnapshot);
+  assert.equal(accepted.status, 200);
   assert.equal(database.sqlite.prepare("SELECT user_id FROM memberships WHERE member_id='b'").get()?.user_id, account.state.profile!.id);
   assert.equal(database.sqlite.prepare('SELECT display_name FROM profiles WHERE id=?').get(account.state.profile!.id)?.display_name, 'My own profile');
 });

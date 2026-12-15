@@ -97,3 +97,25 @@
 }
 
 .settlement-reminder { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* OPUS-06: the handle a link opens and who supplied the details are always visible. */
+.settlement-pay-handle {
+  margin-inline-start: var(--space-1);
+  font-weight: 400;
+  color: var(--muted);
+}
+.settlement-pay-source,
+.payment-details-source {
+  display: block;
+  color: var(--muted);
+}
+.payment-details-confirm {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.payment-details-confirm p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-s);
+}

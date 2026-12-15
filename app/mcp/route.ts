@@ -435,7 +435,7 @@ function toolLedger(ledger: { data: Ledger; revision: number }, tripId?: string)
   const trips = ledger.data.trips.filter(trip => !tripId || trip.id === tripId).map(trip => {
     const members = trip.members.map(member => {
       const safeMember = { ...member };
-      delete safeMember.email; delete safeMember.payTo;
+      delete safeMember.email; delete safeMember.payTo; delete safeMember.payToSource;
       return safeMember;
     });
     return tripId ? { ...trip, kind: trip.kind ?? 'holiday', members, expenses: trip.expenses.map(toolReceipt), drafts: trip.drafts.map(toolReceipt) } : {
@@ -490,7 +490,7 @@ async function receiptContext(ledger: { revision: number }, trip: Trip, receipt:
     receipt: { ...safeReceipt, conversation: safeReceipt.conversation ?? [], memory: { notes: savedMemory.notes, aliases: contextualAliases } },
     members: trip.members.map(member => {
       const safe = { ...member };
-      delete safe.email; delete safe.payTo;
+      delete safe.email; delete safe.payTo; delete safe.payToSource;
       return safe;
     }),
     callerMemberId,

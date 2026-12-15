@@ -9,6 +9,8 @@ import { isBill, type Trip, type TravellerFinancialPreview } from "@/lib/model";
 import type { Profile } from "./account-panel";
 import { useConfirmation } from "./confirmation-dialog";
 import { financialFormatHeaders } from "@/lib/financial-format";
+import { formatInstant as formatSourceTime } from "@/lib/dates";
+import { PAYMENT_METHODS, paymentSourceText, type PayTo, type PayToSource } from "@/lib/payment-links";
 
 type Invitation = {
   id: string; memberId: string; memberName: string; email: string | null; expiresAt: string;
@@ -137,7 +139,7 @@ export function TripSharing({ trip, profile, currentScope, onChanged }: {
       </label>
       <label>{uiText("Invitee email ")}<span className="muted">{uiText("optional")}</span>
         <input type="email" value={email} disabled={busy} onChange={event => setEmail(event.target.value)} placeholder={uiText("traveller@example.com")} autoComplete="off" />
-        <small>{uiText("If supplied, the account email must match. Email addresses are not verified by TripTab, so share the link only with the intended traveller.")}</small>
+        <small>{uiText("If supplied, only an account that has confirmed this exact address in TripTab can join. Accounts that sign in only with ChatGPT can’t confirm an address yet, so leave this blank for them and share the link only with the intended traveller.")}</small>
       </label>
       <button className="quiet phone-wide" disabled={busy}><Link size={16} aria-hidden="true" />{busy ? uiText("Creating…") : uiText("Create invite link")}</button>
     </form> : <p className="footnote">{uiText("All travellers are linked to an account. Add another traveller to invite someone new.")}</p>}
@@ -188,7 +190,27 @@ export function TripSharing({ trip, profile, currentScope, onChanged }: {
 type JoinInfo = {
   tripId: string; tripName: string; kind?: Trip["kind"]; memberName: string; alreadyMember?: boolean;
   history: TravellerFinancialPreview; historySnapshot: string; error?: string;
+  /** OPUS-06: details already saved for this traveller; the joiner keeps or removes them. */
+  paymentDetails?: { payTo: PayTo; source: PayToSource | null };
 };
+type PaymentChoice = { snapshot: string; value: "keep" | "clear" };
+
+/** Inherited payment details, who entered them, and the required keep-or-remove choice. */
+function InheritedPaymentDetails({ info, choice, busy, onChoose }: {
+  info: JoinInfo & { paymentDetails: NonNullable<JoinInfo["paymentDetails"]> }; choice: PaymentChoice["value"] | null; busy: boolean; onChoose: (value: PaymentChoice["value"]) => void;
+}) {
+  const { payTo, source } = info.paymentDetails;
+  const lines = [...PAYMENT_METHODS.filter(method => payTo[method.key]).map(method => `${method.label}: ${payTo[method.key]}`), ...(payTo.bank ? [uiText("Bank: {value0}", { value0: payTo.bank })] : [])];
+  const provenance = paymentSourceText({ id: "", name: info.memberName, payTo, payToSource: source ?? undefined }, [], iso => formatSourceTime(iso), (text, values) => uiText(text, values));
+  return <fieldset className="join-payment-details">
+    <legend>{uiText("Payment details already saved for {value0}", { value0: info.memberName })}</legend>
+    <ul className="join-payment-lines">{lines.map(line => <li key={line}>{line}</li>)}</ul>
+    <p className="footnote">{provenance}</p>
+    <p className="footnote">{uiText("Others will pay you using these. Keep them only if they are yours.")}</p>
+    <label className="join-profile-option"><input type="radio" name="join-payment-details" value="keep" required checked={choice === "keep"} disabled={busy} onChange={() => onChoose("keep")} /><span>{uiText("These are mine. Keep them.")}</span></label>
+    <label className="join-profile-option"><input type="radio" name="join-payment-details" value="clear" required checked={choice === "clear"} disabled={busy} onChange={() => onChoose("clear")} /><span>{uiText("These aren’t mine. Remove them.")}</span></label>
+  </fieldset>;
+}
 export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoined, onAuthenticate }: {
   token: string; accountId?: string; revealAfterAuth?: boolean; onRevealed?: () => void; onJoined: (id: string) => void; onAuthenticate?: () => void;
 }) {
@@ -196,8 +218,12 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
     [error, setError] = useState(""),
     [auth, setAuth] = useState(false),
     [busy, setBusy] = useState(false),
-    [acceptedHistorySnapshot, setAcceptedHistorySnapshot] = useState<string | null>(null);
+    [acceptedHistorySnapshot, setAcceptedHistorySnapshot] = useState<string | null>(null),
+    [paymentChoice, setPaymentChoice] = useState<PaymentChoice | null>(null);
   const acceptedHistory = !!info && acceptedHistorySnapshot === info.historySnapshot;
+  // A choice counts only for the exact snapshot it was made on; any change to the trip clears it.
+  const chosenPayment = info && paymentChoice?.snapshot === info.historySnapshot ? paymentChoice.value : null;
+  const paymentReady = !info?.paymentDetails || !!chosenPayment;
   const joinScope = useRef(token), infoRequest = useRef<AbortController | null>(null), joinBusy = useRef(busy);
   useLayoutEffect(() => { joinScope.current = token; joinBusy.current = busy; }, [token, busy]);
   const refreshInfo = useCallback(async (signal?: AbortSignal) => {
@@ -257,11 +283,11 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
       : <a className="primary" href={"/?account=login&invite=" + encodeURIComponent(token)}>{uiText("Create an account or sign in")}</a>
       : info?.alreadyMember ? <button className="primary" onClick={() => onJoined(info.tripId)}>{uiText(info?.kind === "bill" ? "Open bill" : "Open holiday")}</button>
       : info && history && <form onSubmit={async event => {
-        event.preventDefault(); if (busy || !acceptedHistory) return;
+        event.preventDefault(); if (busy || !acceptedHistory || !paymentReady) return;
         infoRequest.current?.abort(); infoRequest.current = null;
         setBusy(true); setError("");
         try {
-          const response = await fetch("/api/invite", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ mode: "accept", token, acceptHistory: true, historySnapshot: info.historySnapshot }) });
+          const response = await fetch("/api/invite", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ mode: "accept", token, acceptHistory: true, historySnapshot: info.historySnapshot, ...(info.paymentDetails ? { paymentDetails: chosenPayment } : {}) }) });
           const body = await response.json() as { tripId?: string; error?: string };
           if (!response.ok) {
             if (response.status === 409) await refreshInfo();
@@ -286,11 +312,13 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
           </> : <p className="error" role="alert">{history.message}{uiText(" Ask the organiser to review these expenses before relying on the totals.")}</p>}
           <p className="footnote">{uiText("Joining links these existing records to your account. It does not record a payment or transfer any money.")}</p>
         </section>
+        {info.paymentDetails && <InheritedPaymentDetails info={info as JoinInfo & { paymentDetails: NonNullable<JoinInfo["paymentDetails"]> }} choice={chosenPayment} busy={busy}
+          onChoose={value => setPaymentChoice({ snapshot: info.historySnapshot, value })} />}
         <label className="join-history-confirm">
           <input type="checkbox" required checked={acceptedHistory} disabled={busy} onChange={event => setAcceptedHistorySnapshot(event.target.checked ? info.historySnapshot : null)} />
           <span>{uiText("I have reviewed this history and agree to join as ")}{info.memberName}.</span>
         </label>
-        <button className="primary" disabled={busy || !acceptedHistory}>{busy ? uiText("Joining…") : uiText(info?.kind === "bill" ? "Confirm history & join bill" : "Confirm history & join holiday")}</button>
+        <button className="primary" disabled={busy || !acceptedHistory || !paymentReady}>{busy ? uiText("Joining…") : uiText(info?.kind === "bill" ? "Confirm history & join bill" : "Confirm history & join holiday")}</button>
       </form>}
   </div>;
 }

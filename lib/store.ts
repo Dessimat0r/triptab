@@ -13,6 +13,7 @@ export { activityStatements, type ActivityEntity, type ActivitySource, type Acti
 import { receiptMemorySchema, type ReceiptMemory } from './receipt-context';
 import { receiptAliasIdentity, ReceiptMemoryOwnershipError, validateReceiptMemoryOwnership } from './receipt-memory-ownership';
 import { OPEN_TRIP_IDS, openTripBindings, TripLifecycleError } from './trip-lifecycle';
+import { hasPaymentDetails, paymentDetailsOwnChoice, payToProblem, type PayToSource } from './payment-links';
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
 export class RequestError extends Error {
@@ -440,7 +441,7 @@ export function ledgerContentBytes(ledger: Ledger): number {
     delete content.ownerId;
     content.members = content.members.map(member => {
       const contentMember = { ...member };
-      delete contentMember.userId; delete contentMember.email;
+      delete contentMember.userId; delete contentMember.email; delete contentMember.payToSource;
       return contentMember;
     });
     content.expenses = content.expenses.map(receiptContent);
@@ -576,6 +577,64 @@ async function expenseCreatorMembers(tripId: string, expenseIds: string[]) {
   return (rows.results ?? []).map(row => row.member_id);
 }
 
+type TripMember = Trip['members'][number];
+
+/** Whether this traveller was ever linked to an account, from append-only history and used invitations. */
+async function everLinked(tripId: string, memberId: string) {
+  return !!await db().prepare(`SELECT 1 AS linked FROM activity_events WHERE trip_id = ? AND entity_type = 'member' AND entity_id = ?
+      AND (json_extract(before_data, '$.userId') IS NOT NULL OR json_extract(after_data, '$.userId') IS NOT NULL)
+    UNION ALL SELECT 1 FROM invites WHERE trip_id = ? AND member_id = ? AND used_by IS NOT NULL LIMIT 1`)
+    .bind(tripId, memberId, tripId, memberId).first();
+}
+
+/**
+ * OPUS-06: who may change a traveller's payment details. Checked on the
+ * baseline snapshot; the commit's revision, owner and membership fences make
+ * the decision hold until the write commits (any change in between conflicts).
+ * - A linked traveller: only their own account (unchanged; the owner has no override).
+ * - An unlinked traveller with no details: any current member may add them.
+ * - An unlinked traveller with details: only the trip owner may replace or clear them,
+ *   unless they were entered or confirmed by the traveller's own account before
+ *   leaving (or predate provenance on a traveller who was once linked): then no one can.
+ */
+async function authorisePaymentDetailsChange(tripId: string, member: TripMember, old: TripMember | undefined, link: MembershipRow | undefined,
+  context: { actor: string; owner: string }) {
+  const who = old?.name || member.name;
+  if (link) {
+    if (link.user_id !== context.actor) throw new RequestError(`Only ${who} can change their own payment details.`, 403);
+    return;
+  }
+  if (!old || !hasPaymentDetails(old.payTo)) return;
+  if (paymentDetailsOwnChoice(old) || (!old.payToSource && await everLinked(tripId, member.id))) {
+    throw new RequestError(`${who} saved these payment details with their own account before leaving, so they stay as ${who} left them. ${who} can change them after joining again.`, 403);
+  }
+  if (context.owner !== context.actor) {
+    throw new RequestError(`Payment details for ${who} are already saved. Only the organiser can replace or remove them.`, 403);
+  }
+}
+
+/** Server-controlled provenance: kept while details are unchanged, stamped when they change, never taken from the client. */
+function stampPaymentDetails(trip: Trip, previous: Trip | undefined, actorMemberId: string | undefined, actorIsOwner: boolean, actorDisplayName: string | undefined, at: string) {
+  const actorName = (actorMemberId && trip.members.find(member => member.id === actorMemberId)?.name) || actorDisplayName?.trim() || 'Traveller';
+  for (const member of trip.members) {
+    const old = previous?.members.find(value => value.id === member.id);
+    const changed = canonical(member.payTo ?? null) !== canonical(old?.payTo ?? null);
+    if (changed) {
+      const problem = payToProblem(member.payTo);
+      if (problem) throw new RequestError(`${member.name}: ${problem}`);
+    }
+    if (!hasPaymentDetails(member.payTo)) { delete member.payToSource; continue; }
+    if (!changed) {
+      if (old?.payToSource) member.payToSource = old.payToSource; else delete member.payToSource;
+      continue;
+    }
+    const source: PayToSource = { name: actorName.slice(0, 80), at,
+      role: actorMemberId === member.id ? 'self' : actorIsOwner ? 'owner' : 'member' };
+    if (actorMemberId) source.by = actorMemberId;
+    member.payToSource = source;
+  }
+}
+
 export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness: true; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<LedgerSnapshot>;
 export async function writeLedger(id: string, data: unknown, revision: unknown, options?: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness?: false; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
 export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness?: boolean; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> } = {}) {
@@ -628,6 +687,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   const previousTrips = new Map<string, Trip>();
   const conversationAuthors: { tripId: string; memberId?: string }[] = [];
 
+  const stampedAt = new Date().toISOString();
   for (const trip of ledger.trips) {
     const stored = existing.get(trip.id);
     const links = linkedRows.results.filter(row => row.trip_id === trip.id);
@@ -646,14 +706,20 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       if (trip.currency !== previous.currency && !(isBill(previous) && !previous.expenses.length && !previous.payments.length && !previous.drafts.length) && !billReceiptCurrencyChange(previous, trip)) throw new RequestError('A saved trip’s settlement currency cannot be changed.');
       if (links.some(link => !trip.members.some(member => member.id === link.member_id))) throw new RequestError('An account-linked traveller cannot be removed.');
       trip.ownerId = stored.owner;
+      // Removing a traveller removes their saved details too, under the same rule as replacing them.
+      for (const old of previous.members) {
+        if (!trip.members.some(member => member.id === old.id) && hasPaymentDetails(old.payTo)) {
+          const removed = { ...old }; delete removed.payTo;
+          await authorisePaymentDetailsChange(trip.id, removed, old, links.find(value => value.member_id === old.id), { actor: id, owner: stored.owner });
+        }
+      }
       for (const member of trip.members) {
         const old = previous.members.find(value => value.id === member.id);
         const link = links.find(value => value.member_id === member.id);
+        if (canonical(member.payTo ?? null) !== canonical(old?.payTo ?? null)) {
+          await authorisePaymentDetailsChange(trip.id, member, old, link, { actor: id, owner: stored.owner });
+        }
         if (link) {
-          // Payers follow these handles, so only the linked account may change them.
-          if (link.user_id !== id && canonical(member.payTo ?? null) !== canonical(old?.payTo ?? null)) {
-            throw new RequestError(`Only ${old?.name || member.name} can change their own payment details.`, 403);
-          }
           member.userId = link.user_id;
           member.email = link.email || old?.email;
         } else {
@@ -686,6 +752,8 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
         for(const other of trip.members)if(other.id!==firstMember.id&&other.name.trim().toLowerCase()===firstMember.name.trim().toLowerCase())other.name=`${other.name.slice(0,44)} (${trip.members.indexOf(other)+1})`;
       }
     }
+    stampPaymentDetails(trip, previousTrips.get(trip.id), stored ? links.find(link => link.user_id === id)?.member_id : ownerMembers.get(trip.id),
+      !stored || stored.owner === id, profile?.display_name, stampedAt);
     // Bill photos use the existing authenticated image store, but never become receipt drafts.
     if (trip.billPhotoId && !receiptRows.results.some(receipt => receipt.id === trip.billPhotoId && receipt.trip_id === trip.id)) {
       throw new RequestError('This bill photo is unavailable or belongs to another bill. Upload it again before saving.');
@@ -887,7 +955,7 @@ export function failure(e: unknown) {
   if (!(e instanceof RequestError) && !(e instanceof AuthError) && !(e instanceof ReceiptLifecycleError) && !(e instanceof TripLifecycleError) && !(e instanceof LedgerValidationError) && !(e instanceof ZodError) && !(e instanceof Error && ['UNAUTHORIZED', 'CONFLICT'].includes(e.message))) console.error('TripTab request failed', { kind: e instanceof Error ? e.name : 'UnknownError' });
   const m = e instanceof Error ? e.message : '';
   const issue = e instanceof ZodError ? e.issues[0] : undefined;
-  const knownFields = new Set(['trips', 'id', 'ownerId', 'name', 'currency', 'startDate', 'endDate', 'members', 'userId', 'email', 'expenses', 'drafts', 'payments', 'title', 'date', 'time', 'timezone', 'fx', 'rate', 'asOf', 'source', 'bankAmount', 'payer', 'items', 'amount', 'percentages', 'quantity', 'sourceText', 'units', 'total', 'allocations', 'label', 'conversation', 'role', 'text', 'createdAt', 'replyTo', 'itemId', 'authorMemberId', 'authorName', 'memory', 'notes', 'aliases', 'memberId', 'scopeMemberId', 'tax', 'tip', 'discount', 'receiptId', 'sourceDraftId', 'expenseId', 'status', 'from', 'to', 'note', 'method', 'payTo', 'paypal', 'monzo', 'revolut', 'wise', 'bank']);
+  const knownFields = new Set(['trips', 'id', 'ownerId', 'name', 'currency', 'startDate', 'endDate', 'members', 'userId', 'email', 'expenses', 'drafts', 'payments', 'title', 'date', 'time', 'timezone', 'fx', 'rate', 'asOf', 'source', 'bankAmount', 'payer', 'items', 'amount', 'percentages', 'quantity', 'sourceText', 'units', 'total', 'allocations', 'label', 'conversation', 'role', 'text', 'createdAt', 'replyTo', 'itemId', 'authorMemberId', 'authorName', 'memory', 'notes', 'aliases', 'memberId', 'scopeMemberId', 'tax', 'tip', 'discount', 'receiptId', 'sourceDraftId', 'expenseId', 'status', 'from', 'to', 'note', 'method', 'payTo', 'paypal', 'monzo', 'revolut', 'wise', 'bank', 'payToSource', 'by', 'at', 'role']);
   for (const field of ['receiptScan', 'version', 'printedSubtotal', 'printedTotal', 'printedCurrency', 'calculatedSubtotal', 'calculatedTotal', 'warnings', 'code', 'itemIds', 'lineIndex', 'observedText', 'difference', 'resolved', 'sourceLines', 'kind', 'mappedTo', 'processedAt', 'processor', 'attemptId', 'imageIds', 'acknowledgement', 'missingTotalAcknowledgement', 'fingerprint', 'scanSource', 'confidence', 'fieldSources']) knownFields.add(field);
   for (const field of ['memberWeights', 'weight', 'joinedOn', 'leftOn', 'budget', 'billPhotoId']) knownFields.add(field);
   for (const field of ['icon', 'suggestedIcon', 'symbol', 'background', 'receiptLanguage', 'detectedLanguage', 'nameLanguage', 'translations', 'pairedText', 'sourceLanguage', 'provenance', 'languageViewId', 'readingLanguage', 'primaryVersion', 'itemVersions', 'itemKey', 'itemVersion']) knownFields.add(field);

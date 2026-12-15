@@ -6,6 +6,7 @@ import { joinedNotification, notifyMembers } from '@/lib/notifications';
 import { isBill, parseStoredTrip, travellerFinancialPreview, type Trip } from '@/lib/model';
 import { openListGate } from '@/lib/trip-lifecycle';
 import { financialFormatRefusal } from '@/lib/financial-format';
+import { hasPaymentDetails, type PayTo, type PayToSource } from '@/lib/payment-links';
 
 export const dynamic = 'force-dynamic';
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
@@ -58,17 +59,40 @@ async function getInvite(hash: string): Promise<Invite> {
   return invite;
 }
 
-function checkInvite(invite: Invite, profile: Profile, allowUsedBySelf = true) {
-  if (invite.used_by) {
-    if (allowUsedBySelf && invite.used_by === profile.id) return;
-    throw new RequestError('This invitation has already been used. Ask the trip owner for a new link.', 409);
-  }
+const RESTRICTED_INVITE_MESSAGE = 'This invitation is for a specific email address. Join from a TripTab account that has confirmed that address, or ask the organiser for a new link without an email address.';
+
+/**
+ * OPUS-07: the SQL that proves the account holds a confirmed email equal to an
+ * invitation's address. Only TripTab's own confirmation (auth_credentials.
+ * email_verified_at, for the profile's current address) counts. The address in
+ * the ChatGPT gateway headers is identity metadata, not independently verified
+ * ownership (F-05 is unresolved), so it never satisfies a restricted invitation:
+ * such accounts fail closed and need an unrestricted link instead.
+ */
+const VERIFIED_INVITE_EMAIL = `EXISTS (SELECT 1 FROM auth_credentials verified JOIN profiles verified_profile
+  ON verified_profile.id = verified.user_id AND verified_profile.email = verified.email
+  WHERE verified.user_id = ? AND verified.email_verified_at IS NOT NULL AND lower(verified.email) = lower(?))`;
+async function verifiedInviteEmail(email: string, userId: string) {
+  return !!await db().prepare(`SELECT ${VERIFIED_INVITE_EMAIL} AS ok`).bind(userId, email).first<{ ok: number }>().then(row => row?.ok);
+}
+
+/**
+ * Returns 'linked' when the caller is the current member this used invitation
+ * linked, or 'open' for an unused invitation the caller may review. Expiry
+ * applies to used and unused invitations alike, and a used invitation never
+ * reveals anything to anyone else, including the person who used it and has
+ * since left (OPUS-07).
+ */
+async function checkInvite(invite: Invite, profile: Profile): Promise<'linked' | 'open'> {
   if (invite.expires_at <= new Date().toISOString()) {
     throw new RequestError('This invitation has expired. Ask the trip owner for a new link.', 410);
   }
-  if (invite.email && invite.email.toLowerCase() !== profile.email.toLowerCase()) {
-    throw new RequestError('Sign in to a TripTab account with the invited email address.', 403);
+  if (invite.used_by) {
+    if (invite.used_by === profile.id && (await membership(invite.trip_id, profile.id))?.member_id === invite.member_id) return 'linked';
+    throw new RequestError('This invitation has already been used. Ask the trip owner for a new link.', 409);
   }
+  if (invite.email && !await verifiedInviteEmail(invite.email, profile.id)) throw new RequestError(RESTRICTED_INVITE_MESSAGE, 403);
+  return 'open';
 }
 
 async function membership(tripId: string, userId: string) {
@@ -81,6 +105,12 @@ function inviteMember(invite: Invite): { trip: Trip; member: Member } {
   const member = trip.members.find(value => value.id === invite.member_id);
   if (!member) throw new RequestError('This traveller is no longer on the trip. Ask for a new invitation.', 409);
   return { trip, member };
+}
+
+function inheritedPaymentDetails(trip: Trip, member: Member): { payTo: PayTo; source: PayToSource | null } {
+  const source = member.payToSource;
+  return { payTo: member.payTo!, source: source ? { ...source,
+    name: (source.by && trip.members.find(value => value.id === source.by)?.name) || source.name } : null };
 }
 
 async function managementId(hash: string) {
@@ -166,8 +196,13 @@ export async function GET(request: Request) {
     }
     if (params.getAll('token').length !== 1) throw new RequestError('This invitation link is invalid.', 404);
     const invite = await getInvite(await sha256Hex(tokenValue(params.get('token'))));
-    checkInvite(invite, profile);
+    const state = await checkInvite(invite, profile);
     const { trip, member } = inviteMember(invite);
+    if (state === 'linked') {
+      // The current member this link joined: a way back to the trip, never a financial preview.
+      return Response.json({ tripId: invite.trip_id, tripName: trip.name, memberName: member.name,
+        ...(trip.kind === 'bill' ? { kind: trip.kind } : {}), alreadyMember: true, expiresAt: invite.expires_at }, { headers: PRIVATE_HEADERS });
+    }
     if (member.userId && member.userId !== profile.id) {
       throw new RequestError('This traveller has already joined. Ask the trip owner for a new invitation.', 409);
     }
@@ -177,6 +212,9 @@ export async function GET(request: Request) {
       ...(trip.kind === 'bill' ? { kind: trip.kind } : {}),
       alreadyMember: invite.owner === profile.id || Boolean(linked), expiresAt: invite.expires_at,
       history: travellerFinancialPreview(trip, member.id), historySnapshot: await historySnapshot(invite),
+      // OPUS-06: details already recorded for this traveller, and who entered them,
+      // so the joiner keeps or removes them knowingly. The history snapshot pins them.
+      ...(hasPaymentDetails(member.payTo) ? { paymentDetails: inheritedPaymentDetails(trip, member) } : {}),
     }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     return failure(error);
@@ -298,10 +336,10 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
   const authorization = requestWriteAuthorizationSql(profileWriteAuthorization(profile), profile.id);
   const hash = await sha256Hex(tokenValue(body.token));
   const invite = await getInvite(hash);
-  checkInvite(invite, profile);
+  const inviteState = await checkInvite(invite, profile);
   const { member } = inviteMember(invite);
   const linked = await membership(invite.trip_id, profile.id);
-  if (invite.used_by === profile.id) {
+  if (inviteState === 'linked') {
     if (!linked || linked.member_id !== invite.member_id || member.userId !== profile.id) {
       throw new RequestError('Your access to this trip changed. Ask its owner for a new invitation.', 409);
     }
@@ -315,12 +353,30 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
     throw new RequestError('Review and confirm this traveller’s current financial history before joining.', 409);
   }
 
+  // OPUS-06: payment details recorded before this person joined become theirs
+  // only by an explicit choice, made against the same snapshot the history
+  // consent pins (the commit compares the whole stored trip, so nobody can
+  // substitute other details between this review and the write).
+  const inherited = hasPaymentDetails(member.payTo);
+  if (inherited && body.paymentDetails !== 'keep' && body.paymentDetails !== 'clear') {
+    throw new RequestError(`Choose whether to keep or remove the payment details already saved for ${member.name} before joining.`, 409);
+  }
+
   const accountEmail = profile.email.trim().toLowerCase();
   // Preserve the stored financial representation; parsing for validation may
   // supply defaults that must not become an incidental invitation change.
   const nextTrip = JSON.parse(invite.data) as Trip;
-  nextTrip.members = nextTrip.members.map(value => value.id === invite.member_id
-    ? { ...value, userId: profile.id, email: accountEmail } : value);
+  const joinedAt = new Date().toISOString();
+  let joined: Member | undefined;
+  nextTrip.members = nextTrip.members.map(value => {
+    if (value.id !== invite.member_id) return value;
+    const next: Member = { ...value, userId: profile.id, email: accountEmail };
+    if (inherited && body.paymentDetails === 'clear') { delete next.payTo; delete next.payToSource; }
+    else if (inherited) next.payToSource = { by: value.id, name: value.name, at: joinedAt, role: 'confirmed' };
+    else delete next.payToSource;
+    return joined = next;
+  });
+  if (!joined) throw new RequestError('This traveller is no longer on the trip. Ask for a new invitation.', 409);
   const nextData = JSON.stringify(nextTrip);
   if (new TextEncoder().encode(nextData).byteLength > MAX_STORED_TRIP_BYTES) {
     throw new RequestError('This holiday has too much stored receipt or payment content to link another account. Ask its owner to reduce that content before joining.', 413);
@@ -341,7 +397,7 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
         SELECT 1 FROM invites i JOIN trips t ON t.id = i.trip_id
         WHERE i.token_hash = ? AND i.audit_id = ? AND i.trip_id = ? AND i.member_id = ? AND i.created_by = ? AND i.email IS ?
           AND i.used_by IS NULL AND i.expires_at = ? AND i.expires_at > ${DB_NOW_ISO}
-          AND (i.email IS NULL OR lower(i.email) = ?)
+          AND (i.email IS NULL OR (lower(i.email) = ? AND ${VERIFIED_INVITE_EMAIL.replace('lower(?)', 'lower(i.email)')}))
           AND t.owner = i.created_by AND t.owner <> ?
           AND t.data = ?
           AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND (m.user_id = ? OR m.member_id = i.member_id))
@@ -349,7 +405,7 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
             WHERE json_extract(j.value, '$.id') = i.member_id AND json_extract(j.value, '$.userId') IS NULL)
       )
     `).bind(marker, state.revision, ...authorization.bindings, ...openList.bindings, hash, invite.audit_id, invite.trip_id, invite.member_id, invite.created_by, invite.email,
-      invite.expires_at, accountEmail, profile.id, invite.data, profile.id),
+      invite.expires_at, accountEmail, profile.id, profile.id, invite.data, profile.id),
     database.prepare(`
       UPDATE invites SET used_by = ? WHERE token_hash = ? AND used_by IS NULL
         AND EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?)
@@ -366,7 +422,7 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
     `).bind(nextData, invite.trip_id, marker, hash, profile.id),
     ...activityStatements(database, [
       { tripId: invite.trip_id, entityType: 'invite', entityId: before.id, action: 'update', before, after: { ...before, status: 'accepted' } },
-      { tripId: invite.trip_id, entityType: 'member', entityId: invite.member_id, action: 'update', before: { ...member }, after: { ...member, userId: profile.id, email: accountEmail } },
+      { tripId: invite.trip_id, entityType: 'member', entityId: invite.member_id, action: 'update', before: { ...member }, after: { ...joined } },
     ], { id: profile.id, displayName: profile.displayName }, marker, state.revision + 1),
   ]);
   if (!results[0].meta.changes) {

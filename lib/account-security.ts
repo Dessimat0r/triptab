@@ -199,6 +199,7 @@ export async function deleteAccount(
       delete target.userId;
       delete target.email;
       delete target.payTo;
+      delete target.payToSource;
       statements.push(
         database
           .prepare(`UPDATE trips SET data=? WHERE id=? AND ${gate.sql}`)
