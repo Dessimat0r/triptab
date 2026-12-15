@@ -11,7 +11,7 @@ import { expenseShares, parseStoredTrip, stampCalculationRules, type Expense } f
  */
 type Fixture = Awaited<ReturnType<typeof createReceiptOperationWorker>>;
 const members = [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }];
-const NOTICE = /can’t yet share that saving/;
+const NOTICE = /can’t yet keep each use’s saving with its own items/;
 const two = (id: string, prices: number[], owners: string[]) => prices.map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [owners[i]] }));
 // FINANCIAL_CROSSCHECK §6, case C: two deals of "2 for £5".
 const dealExpense = (id: string, extra: Partial<Expense> = {}): Expense => {

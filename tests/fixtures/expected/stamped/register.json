@@ -2,15 +2,15 @@
   "mode": "stamped",
   "description": "Today's write path for a new entry (validateLedger stamps the current rule). Entries here are known defects in what TripTab does now; each pair turns into a blocking assertion when its remediation lands: remove the resolved pairs and the fixtures must pass.",
   "fixturesJudged": 13350,
-  "fixturesPassing": 8147,
+  "fixturesPassing": 8178,
   "entriesUnjudged": 0,
   "entriesAgreeRefused": 28,
-  "fixturesRegistered": 5203,
-  "pairs": 27570,
+  "fixturesRegistered": 5172,
+  "pairs": 27424,
   "cases": {
     "file": "cases.jsonl.gz",
-    "records": 5203,
-    "sha256": "cf3cbb49916bc6f972551cb17772bc196b9c2ce8da0695f1ad2c15f810c56e44"
+    "records": 5172,
+    "sha256": "a985ae3754b1ab3398cd372492275a6aa72c779cac711efd38a2a691a210be27"
   },
   "entries": [
     {
@@ -53,11 +53,11 @@
       "remediation": "2.2 (stored allocations, history) and 3.1 (new entries)",
       "summary": "Exact-tie winners follow input order: percentage key order, the order people are listed on items and adjustments, or trip-member order. Reordering equivalent inputs moves a tied unit between people. Only tie winners move: both results meet the policy.",
       "status": "expected-failure",
-      "fixtures": 2636,
-      "pairs": 6800,
+      "fixtures": 2639,
+      "pairs": 6806,
       "invariants": {
         "variant:keys": 854,
-        "variant:lists": 5936,
+        "variant:lists": 5942,
         "variant:members": 10
       }
     },
@@ -67,11 +67,11 @@
       "remediation": "2.2 (stored allocations; the guard change) and 3.1 (new entries)",
       "summary": "Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit; the roster guard then refuses the traveller.",
       "status": "expected-failure",
-      "fixtures": 2161,
-      "pairs": 5215,
+      "fixtures": 2165,
+      "pairs": 5231,
       "invariants": {
-        "append-refused": 2161,
-        "variant:append": 3054
+        "append-refused": 2165,
+        "variant:append": 3066
       }
     },
     {
@@ -80,17 +80,13 @@
       "remediation": "1.6 (refusal), 3.2 (per-use savings)",
       "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers.",
       "status": "expected-failure",
-      "fixtures": 107,
-      "pairs": 302,
+      "fixtures": 113,
+      "pairs": 118,
       "invariants": {
-        "line:net": 78,
-        "line:part": 78,
+        "line:net": 2,
+        "line:part": 2,
         "offer:use-saving": 2,
-        "share:inadmissible": 44,
-        "trip-refused": 90,
-        "variant:append:failing-entry": 4,
-        "variant:lists:failing-entry": 4,
-        "variant:lists:untied": 2
+        "trip-refused": 112
       }
     },
     {
@@ -111,30 +107,18 @@
       "remediation": "Triage: product decision on printed amounts in whole-unit receipt currencies",
       "summary": "On a whole-unit receipt (JPY, KRW, VND), TripTab computes printed adjustment amounts in hundredths: a percentage gives a sub-yen amount and the entry is refused (\"receipt totals must be whole currency units\"), and a fixed item discount is divided into sub-yen line parts. The oracle reads the printed-line policy as whole receipt units (ISO 4217); a reviewer may decide otherwise.",
       "status": "expected-failure",
-      "fixtures": 323,
-      "pairs": 1355,
+      "fixtures": 322,
+      "pairs": 1415,
       "invariants": {
         "cancelling-errors": 1,
         "entry:tie-count": 2,
-        "line:net": 582,
-        "line:part": 574,
+        "line:net": 614,
+        "line:part": 606,
         "line:part-inadmissible": 8,
         "offer:use-saving": 2,
         "share:inadmissible": 10,
-        "share:order": 30,
-        "trip-refused": 146
-      }
-    },
-    {
-      "id": "OBS-2.1-3",
-      "finding": "New observation (unreviewed): package 1.6 containment versus D01",
-      "remediation": "Triage: owner decision on whether D01 permits a preset's saving to be spread across several uses; 3.2 (per-use savings) either way",
-      "summary": "Package 1.6 refuses a new \"second item at a set price\" preset (pairing tag, saving spread over every item, not only the discounted ones) used more than once on a receipt. The oracle reads D01 as spreading such a preset's saving over all the promotion's items, and TripTab's pooled result meets that policy, so these refusals block entries whose result was correct. No amount is wrong: the entry is refused, not miscalculated.",
-      "status": "expected-failure",
-      "fixtures": 44,
-      "pairs": 44,
-      "invariants": {
-        "trip-refused": 44
+        "share:order": 32,
+        "trip-refused": 140
       }
     }
   ]

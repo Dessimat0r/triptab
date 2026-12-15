@@ -49,7 +49,7 @@ Line parts that tie exactly for the last unit (31 adjustments in the corpus) hav
 
 Known incorrect historical results are recorded here as failures. They are never the expected policy.
 
-Results were generated on 15 December 2026 with Node 24.22.3 on Linux, on this branch after merging `main` at `737667f` (packages 1.3, 1.5, 1.8 and 1.6). Only the `stamped` register changed in that merge, and only through package 1.6: see [Package 1.6: offer containment](#package-16-offer-containment).
+Results were generated on 15 December 2026 with Node 24.22.3 on Linux, on this branch after merging `main` at `737667f` (packages 1.3, 1.5, 1.8 and 1.6). Only the `stamped` register changed in that merge, and only through package 1.6: see [Package 1.6: offer containment](#package-16-offer-containment). The `stamped` observed vectors and register were refreshed again on 15 December 2026 with Node 24.24.0 for the package 1.6 follow-up; again only `stamped` changed: see [Package 1.6 follow-up](#package-16-follow-up-percentages-and-d01-sharing).
 
 ## Today's write path (`stamped`)
 
@@ -59,12 +59,11 @@ Results were generated on 15 December 2026 with Node 24.22.3 on Linux, on this b
 |---|---|---|---|---|
 | F1 | 168 | F1 | 3.1 | "Split equally" on the whole bill is stored as two-decimal percentages, so shares differ from equal membership. For example, £600 between three gives £200.04, £199.98 and £199.98. |
 | F2 | 1,887 | F2 | 3.1 | Named adjustments are rounded per person before they are combined, on same-currency and foreign receipts alike. This gives inadmissible shares and untied units out of remainder order. It also causes cancelling errors across entries and residuals after settling, and reordering moves the errors. Includes all 227 review exceptions and fixture 1193 (£286.71 / £286.69, policy £286.70 each). |
-| F3 | 2,636 | F3 | 2.2 (history), 3.1 (new entries) | Exact-tie winners follow percentage key order, the order people are listed on items and adjustments, or trip-member order. Only tie winners move: both results meet the policy. |
-| F4 | 2,161 | F4 | 2.2 (guard), 3.1 | Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit. The roster guard then refuses the traveller ("Changing travellers would redistribute …"). |
-| D1 | 107 | D1 | 1.6 (refusal), 3.2 | A custom multi-use offer pools savings across uses. For example, "2 for £5" between Ada and Ben gives £5.51 / £4.49 instead of £5 / £5. The line parts are wrong too: £0.53, £0.46, £0.43, £0.38 instead of £0.81, £0.69, £0.16, £0.14. Since package 1.6, 90 of these fixtures (set price or amount off) are refused as new entries and registered as that refusal (`trip-refused`). The other 17 (a percentage off the cheapest item of each use) are still accepted with D1's pooled result: package 1.6 does not contain them. |
+| F3 | 2,639 | F3 | 2.2 (history), 3.1 (new entries) | Exact-tie winners follow percentage key order, the order people are listed on items and adjustments, or trip-member order. Only tie winners move: both results meet the policy. |
+| F4 | 2,165 | F4 | 2.2 (guard), 3.1 | Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit. The roster guard then refuses the traveller ("Changing travellers would redistribute …"). |
+| D1 | 113 | D1 | 1.6 (refusal), 3.2 | A custom multi-use offer pools savings across uses. For example, "2 for £5" between Ada and Ben gives £5.51 / £4.49 instead of £5 / £5. The line parts are wrong too: £0.53, £0.46, £0.43, £0.38 instead of £0.81, £0.69, £0.16, £0.14. Since the package 1.6 follow-up, 112 of these fixtures are refused as new entries and registered as that refusal (`trip-refused`): 90 set price or amount off, 16 a percentage off the cheapest item of each use, and 6 such percentages on whole-unit receipts that were refused before for their sub-unit total (OBS-2.1-1). The remaining fixture, `offers/210110/87`, is accepted: no saving crosses uses there, and its keys are the whole-yen printing of OBS-2.1-1, co-attributed to D1 by shape (see the follow-up section). |
 | OPUS-01 | 437 | OPUS-01 | 2.4 | Ordinary foreign receipts are refused because the converted total exceeds the single 1,000,000-unit cap. |
-| OBS-2.1-1 | 323 | New observation, **unreviewed** | Triage needed | On whole-unit receipts (JPY, KRW, VND), printed adjustment amounts are computed in hundredths. A percentage gives a sub-yen amount and the entry is refused ("receipt totals must be whole currency units"). A fixed item discount is divided into sub-yen line parts. For example, ¥10 over ¥5 + ¥71 lines becomes ¥0.66 + ¥9.34; the oracle's printed-line policy gives ¥1 + ¥9. The same happens to offer line parts and per-use savings. Needs a product decision on printed amounts in zero-decimal currencies. |
-| OBS-2.1-3 | 44 | New observation, **unreviewed** | Owner decision on D01; 3.2 | Package 1.6 refuses a new "second item at a set price" preset whose saving is spread over every item (not only the discounted ones) when it is used more than once. The oracle reads owner decision D01 as spreading such a preset's saving over all the promotion's items, and TripTab's result met that policy: 31 of these fixtures had no difference at all before 1.6. Nothing is miscalculated; a correct entry is refused. Package 1.6's message recommends "Buy one, get one for a set price", which is the preset it refuses here. |
+| OBS-2.1-1 | 322 | New observation, **unreviewed** | Triage needed | On whole-unit receipts (JPY, KRW, VND), printed adjustment amounts are computed in hundredths. A percentage gives a sub-yen amount and the entry is refused ("receipt totals must be whole currency units"). A fixed item discount is divided into sub-yen line parts. For example, ¥10 over ¥5 + ¥71 lines becomes ¥0.66 + ¥9.34; the oracle's printed-line policy gives ¥1 + ¥9. The same happens to offer line parts and per-use savings. Needs a product decision on printed amounts in zero-decimal currencies. |
 
 ### Package 1.6: offer containment
 
@@ -84,6 +83,28 @@ Package 1.6 (`lib/offer-containment.ts`) intentionally refuses a new or financia
 * **Not contained.** 17 fixtures with registered D1 keys are still accepted with the pooled result. All 17 are a percentage off the cheapest item(s) of each use. Package 1.6 treats percentage offers as proportional to price, but such a saving is proportional to the cheapest item only. `offer-lines.test.ts` shows this by hand: two uses of "buy 2, 50% off the cheaper", with Ada's 9.50 + 7.00 and Ben's 5.20 + 3.10. Ada is credited 3.36 instead of 3.50, and Ben 1.69 instead of 1.55. The test asserts that the write path accepts it today. These fixtures' D1 keys are unchanged.
 * **Pinned cases.** The three known D1 cases now assert two things: the write path refuses each case, and the stamped register holds only that `trip-refused` key. The cases still assert TripTab's exact wrong shares and line parts on an entry stored under `receipt-offers`, the rule the write path stamped on them before 1.6.
 * **Mutation evidence.** Three Layer B tests cover a lifted refusal, a refusal spreading to an offer that meets the policy, and a refusal changing reason (see below).
+
+### Package 1.6 follow-up: percentages and D01 sharing
+
+The independent oracle found two shortcomings in package 1.6: the 17 fixtures above, and the 44 presets of the former OBS-2.1-3. The follow-up changes the containment policy, not the calculation (`lib/offer-containment.ts`; reporting only in `lib/adjustments.ts` and `lib/offer-rules.ts`):
+
+* **Nothing is trusted from the rule's shape.** For every item offer used more than once, the calculator reports each use's portions, rewarded portions and saving. The policy rebuilds the allocation the offer's stored choice means, and TripTab's line parts must match it: "Give saving to discounted portions" means each use's saving on that use's rewarded portions; otherwise each use's saving stays inside that use. Both are in proportion to price, in the calculator's minor units, and an exact tie for the last unit may go either way. A percentage is checked like any other benefit.
+* **Deliberate proportional sharing (D01).** An uncustomised "Buy one, get one free" or "Buy one, get one for a set price" preset, with the split left on its sharing option, means the total saving is shared across all the promotion's items in proportion to price. The editor now names that option "Share across all the offer’s items" and states the meaning beside it. The pairing tag alone does not qualify: the rule must be exactly the preset (its own price may be set; no other benefit, maximum or use limit), and the line parts must still match.
+* **Unverifiable savings are refused when used more than once.** A printed saving that differs from the calculation, or a binding maximum, has no recorded division between uses.
+* **The message** names the reason and suggests only alternatives that work. "Give saving to discounted portions" is suggested only when the policy, run on that variant, accepts it. It always offers adding each use as its own offer. It never suggests a preset. Every variant contains the phrase "TripTab can’t yet keep each use’s saving with its own items", which `attribution.ts` uses.
+
+Effect on the oracle. Only `stamped/offers` observed vectors changed (156 of 1,000 fixtures). Every other `stamped` class, every historical mode's observed vectors and registers (+0 −0), and the expected vectors are byte-identical. The `stamped` register changed by +202 −348 pairs, each accounted for:
+
+| Fixtures | Observed change | Register change | Justification |
+|---|---|---|---|
+| 44 presets (former OBS-2.1-3) | refused → accepted | −44 refusal keys; +90 keys restored | Each record is byte-identical to TripTab's observed result before package 1.6 (`16cdb89`), and each fixture's register keys are identical to that register: 31 meet the policy outright, 13 keep only their pre-existing OBS-2.1-1, F3 or F4 keys, unrelated to containment. OBS-2.1-3 is resolved and removed. |
+| 16 percentage D1 fixtures | accepted → refused | −208 line, share and variant keys; +16 `trip-refused` (D1) | Contained: each pooled a percentage of the cheapest item across uses. |
+| 6 whole-unit percentages (`offers/210110/47`, 299, 331, 347, 504, 876) | refusal reason changed | ±6: `trip-refused` OBS-2.1-1 → D1 | Already refused for a sub-unit total; containment now reports their cross-use misallocation first. Still refused. |
+| 90 existing D1 refusals | refusal text changed | ±90 `trip-refused` keys, D1 both sides | The corrected message. |
+
+**`offers/210110/87` is not refused, deliberately.** It is a JPY "buy 3, 25% off the cheapest" with "Give saving to discounted portions", used twice. TripTab puts each use's own saving on that use's rewarded line: ¥9.75 on ¥39 and ¥378.25 on ¥1,513. That is exactly the oracle's own per-use policy computed in hundredths (`offerDetail` with quantum 1). The oracle's whole-yen policy gives ¥10 and ¥378: the difference is OBS-2.1-1's sub-yen printing, not a saving moving between uses. `attribution.ts` co-attributes its keys to D1 by shape (a custom multi-use offer), so its six keys stay registered as D1 and OBS-2.1-1, unchanged. Refusing it would refuse a correctly allocated percentage offer, which the follow-up's brief says to preserve. Whether whole-unit receipts need their own containment is the OBS-2.1-1 product decision.
+
+Evidence: `tests/offer-containment.test.ts` (the hand-derived "buy two, 50% off the cheaper item" example, the suggested alternatives accepted, and 400 randomised receipts checked against a per-use allocation built independently in the test), `tests/offer-containment-pairing.test.ts` (D01 sharing accepted with hand-derived lines; customised, printed and capped forms refused), `tests/oracle/offer-lines.test.ts` (the percentage case now refused), `tests/oracle/layer-b.test.ts`, and `tests/browser/offer-containment.spec.ts`.
 
 ## Historical rules
 
@@ -107,7 +128,7 @@ Beyond the findings above, the historical registers use these entries:
 
 | Mode | Judged | Meet policy | Registered | Pairs | F1 | F2 | F3 | F4 | D1 | OPUS-01 | OBS-2.1-1 | OBS-2.1-3 | HIST-ITEM-ROUNDING | HIST-SUBUNIT | HIST-FX | HIST-ALL-MEMBERS | OBS-2.1-2 | HIST-NAMED-SUBUNIT | HIST-NOT-APPLICABLE |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `stamped` | 13,350 | 8,147 | 5,203 | 27,570 | 168 | 1,887 | 2,636 | 2,161 | 107 | 437 | 323 | 44 | – | – | – | – | – | – | – |
+| `stamped` | 13,350 | 8,178 | 5,172 | 27,424 | 168 | 1,887 | 2,639 | 2,165 | 113 | 437 | 322 | – | – | – | – | – | – | – | – |
 | `legacy` | 13,350 | 3,906 | 9,444 | 64,891 | 238 | 2,529 | 1,980 | – | 128 | 443 | 386 | – | 7,325 | 1,388 | 1,651 | 2 | 266 | – | – |
 | `selected-participants` | 13,350 | 3,906 | 9,444 | 64,867 | 238 | 2,529 | 1,981 | – | 128 | 443 | 386 | – | 7,323 | 1,388 | 1,651 | – | 266 | – | – |
 | `receipt-total` | 13,350 | 7,457 | 5,893 | 35,967 | 238 | 1,927 | 2,550 | – | 119 | 443 | 385 | – | – | 1,384 | 804 | – | 266 | – | – |
@@ -139,7 +160,7 @@ Under the historical modes, F1, F2, F3 and the other findings describe the same 
 | `fx` | 1,000 | 1,000 | 0 | 916 (916) | 834 | – | – | – |
 | `discounts` | 1,000 | 1,000 | 999 | 867 (919) | 715 | – | – | – |
 | `named` | 1,000 | 1,000 | 990 | 642 (642) | 488 | – | – | – |
-| `offers` | 1,000 | 1,000 | 1,000 | 735 (800) | 574 | – | – | – |
+| `offers` | 1,000 | 1,000 | 1,000 | 774 (842) | 605 | – | – | – |
 | `trips` | 1,000 | 6,022 | 2,280 | 4,821 (4,934) | 258 | 367 | 3 | 48 |
 | `cancel` | 1,000 | 3,102 | 3,102 | 2,277 (2,277) | 85 | 485 | 43 | 75 |
 | `review-f2` | 1,350 | 1,350 | 1,350 | 643 (643) | 383 | – | – | – |
@@ -167,9 +188,10 @@ Across the corpus, the expected vectors hold 20,474 entries. Of these:
 | Extra unit moved to a third member of the same expense | `review-f2/1001/1050` | the gainer's key resolved (the loser's remains); the third member's key unexpected |
 | One unit of an item discount moved between two lines; receipt total, shares and balances unchanged | `discounts/210108/0` | `line:part` and `line:net` for both items unexpected |
 | Offer item swapped between uses; then, separately, one unit of saving moved between uses | `offers/210110/19` | `offer:grouping`; then `offer:use-saving` for both uses |
-| Package 1.6's refusal lifted: the new entry is accepted with the pooled calculation | `offers/210110/43` | its `trip-refused` key resolved; D1's line parts and shares unexpected |
+| Package 1.6's refusal lifted: the new entry is accepted with the pooled calculation | `offers/210110/39` | its `trip-refused` key resolved; D1's line parts and shares unexpected |
 | Package 1.6's refusal spread to an offer that meets the policy | `offers/210110/0` | exactly one `trip-refused` key unexpected; nothing resolved |
-| A contained preset refused for another reason | `offers/210110/7` | its containment key resolved; the new refusal key unexpected |
+| A contained offer refused for another reason | `offers/210110/39` | its containment key resolved; the new refusal key unexpected |
+| Containment returning to a set-price preset shared across the offer (D01, accepted since the 1.6 follow-up) | first passing such fixture in `offers` | exactly one `trip-refused` key unexpected; nothing resolved |
 | New failure on a clean expense of a fixture with registered failures | `trips/210111/0` | exactly the new expense's two member keys unexpected; nothing resolved |
 | One of two failing expenses fixed | `cancel/210112/4` | that expense's 4 keys resolved; the other expense's keys still reproduce; nothing unexpected |
 | Opposite errors in two entries; every balance unchanged | `cancel/210112/16` | `share:inadmissible` for both members on both expenses, and `cancelling-errors`, unexpected |

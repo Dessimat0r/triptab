@@ -60,7 +60,11 @@ test('the offer selector starts neutral, lists presets first, and a pooled custo
   await form.getByLabel('Saving type').selectOption('price');
   await form.getByRole('textbox', { name: 'Offer price' }).fill('5');
   for (let i = 0; i < 4; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
-  await expect(form.getByRole('status').filter({ hasText: 'can’t yet share that saving' })).toBeVisible();
+  const refusal = form.getByRole('status').filter({ hasText: 'can’t yet keep each use’s saving' });
+  await expect(refusal).toBeVisible();
+  // The alternatives it names are ones that work, never the configuration it refuses.
+  await expect(refusal).toContainText('Add each use as its own offer on just its items');
+  await expect(refusal).not.toContainText('Choose Buy one');
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('offer-refused-custom.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -91,7 +95,7 @@ test('without named credits the concise whole-bill sentence is unchanged', async
   await expect(page.locator('[data-named-credits]')).toHaveCount(0);
 });
 
-test('customising a preset while it keeps its pairing tag cannot pool savings across pairs', async ({ page }) => {
+test('the set-price preset may share its saving across the offer’s items, said plainly; a differing printed saving cannot', async ({ page }, testInfo) => {
   await fixtures(page, { ...structuredClone(base), drafts: [draft()] });
   await open(page);
   await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
@@ -101,11 +105,55 @@ test('customising a preset while it keeps its pairing tag cannot pool savings ac
   for (let i = 0; i < 4; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
   // As chosen (saving on the discounted portions) the preset is allocated per pair and is accepted.
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
-  // Following item shares instead would pool the savings of both pairs.
+  // Sharing across the offer's items (owner decision D01) is offered by name, with its meaning, and accepted.
   await form.getByText('Change split', { exact: true }).click();
-  await form.getByRole('combobox', { name: 'Split method' }).selectOption('items');
-  await expect(form.getByRole('status').filter({ hasText: 'can’t yet share that saving' })).toBeVisible();
+  const split = form.getByRole('combobox', { name: 'Split method' });
+  await expect(split.locator('option[value="items"]')).toHaveText('Share across all the offer’s items');
+  await split.selectOption('items');
+  await expect(form.getByText('The saving from every pair is shared across all the offer’s items in proportion to price')).toBeVisible();
+  await expect(form.getByRole('status').filter({ hasText: 'Preview only' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath('offer-preset-shared.png') });
+  // A printed saving that differs from the calculation (£3.30 for two pairs at £1) cannot be divided by pair.
+  await form.getByLabel('Printed saving (optional)').fill('2.50');
+  const refusal = form.getByRole('status').filter({ hasText: 'its printed saving differs from the offer’s own calculation' });
+  await expect(refusal).toBeVisible();
+  await expect(refusal).toContainText('Clear the printed saving');
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await form.getByLabel('Printed saving (optional)').fill('3.30');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  // Customised (£1 off each pair instead of a set price), it is no longer the preset: following item shares pools
+  // unequal savings and is refused. Opening Custom rule without changing anything leaves the same preset rule.
+  await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('custom');
+  await form.getByLabel('Printed saving (optional)').fill('');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  await form.getByLabel('Saving type').selectOption('amount');
+  await form.getByRole('textbox', { name: 'Amount off' }).fill('1');
+  await expect(split.locator('option[value="items"]')).toHaveText('Follow item shares');
+  await expect(form.getByRole('status').filter({ hasText: 'can’t yet keep each use’s saving' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+});
+
+test('a percentage off the cheaper item used twice is refused, and its suggested split is accepted', async ({ page }, testInfo) => {
+  await fixtures(page, { ...structuredClone(base), drafts: [draft()] });
+  await open(page);
+  await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('radio', { name: 'Offer rule' }).check();
+  await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('custom');
+  await form.getByLabel('Portions per offer').fill('2');
+  await form.getByLabel('Cheapest portions discounted').fill('1');
+  await form.getByLabel('Saving type').selectOption('percent');
+  await form.getByRole('textbox', { name: 'Percentage off' }).fill('50');
+  for (let i = 0; i < 4; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
+  const refusal = form.getByRole('status').filter({ hasText: 'can’t yet keep each use’s saving' });
+  await expect(refusal).toBeVisible();
+  await expect(refusal).toContainText('Choose Give saving to discounted portions');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath('offer-refused-percentage.png') });
+  await form.getByText('Change split', { exact: true }).click();
   await form.getByRole('combobox', { name: 'Split method' }).selectOption('cheapest');
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(discounts(page).locator('.adjustment-form')).toHaveCount(0);
 });

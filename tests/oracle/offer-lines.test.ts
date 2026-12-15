@@ -47,7 +47,7 @@ test('preset BOGOF matches the independent allocation on each receipt line', () 
 });
 
 // The containment message of package 1.6 (lib/offer-containment.ts), as the write path reports it.
-const CONTAINED = /“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses\./;
+const CONTAINED = /“This offer” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items\./;
 
 test('two uses of a fixed-price offer: exact line parts; package 1.6 refuses it as new, and known D1 stays on stored entries', () => {
   const f = fixture([350, 300, 280, 250], { version: 1, buy: 2, benefit: 'price', value: 500 }, false);
@@ -61,17 +61,19 @@ test('two uses of a fixed-price offer: exact line parts; package 1.6 refuses it 
   assert.deepEqual(observeOfferLines(f, 'deal', 'receipt-offers'), { 'line-a': 53, 'line-b': 46, 'line-c': 43, 'line-d': 38 });
 });
 
-test('two uses of a percentage off the cheaper item: D1 is still reachable on the write path after package 1.6', () => {
+test('two uses of a percentage off the cheaper item: refused as new since the 1.6 follow-up, known D1 on stored entries', () => {
   // Ada buys 9.50 + 7.00 and Ben 5.20 + 3.10, as two uses of "buy 2, 50% off the cheaper".
   const f = fixture([950, 700, 520, 310], { version: 1, buy: 2, cheapest: 1, benefit: 'percent', value: 50 }, false);
   // Use 1 saves 50% of 7.00 = 3.50, over 9.50 : 7.00 → 201.52 / 148.48 → 202 / 148.
   // Use 2 saves 50% of 3.10 = 1.55, over 5.20 : 3.10 → 97.11 / 57.89 → 97 / 58.
   assert.deepEqual(expectedOfferLines(f), { 'line-a': 202, 'line-b': 148, 'line-c': 97, 'line-d': 58 });
-  // Package 1.6 treats percentage offers as proportional to price and lets this through, but the
-  // saving is proportional to the cheaper item only, so pooling 5.05 across all four lines moves
+  // The saving is proportional to the cheaper item only, so pooling 5.05 across all four lines moves
   // savings between the uses: Ada is credited 3.36 instead of 3.50 and Ben 1.69 instead of 1.55.
-  assert.equal(writeRefusal(f), undefined);
-  assert.deepEqual(observeOfferLines(f, 'deal'), { 'line-a': 193, 'line-b': 143, 'line-c': 106, 'line-d': 63 });
+  // Package 1.6 let this through as "a percentage"; its follow-up refuses it as a new entry.
+  assert.match(writeRefusal(f) ?? '', CONTAINED);
+  assert.throws(() => observeOfferLines(f, 'deal'), CONTAINED);
+  // An entry already stored under receipt-offers keeps the pooled parts. Package 3.2 fixes it.
+  assert.deepEqual(observeOfferLines(f, 'deal', 'receipt-offers'), { 'line-a': 193, 'line-b': 143, 'line-c': 106, 'line-d': 63 });
 });
 
 test('same-buyer penny movement is detected even when the totals remain identical', () => {

@@ -8,7 +8,7 @@ import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 import { formatMoney } from "@/lib/money-format";
 import { previewAdjustment } from "@/lib/adjustment-preview";
-import { offerContainmentError } from "@/lib/offer-containment";
+import { offerContainmentError, promotionSharing } from "@/lib/offer-containment";
 import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import type { Currency, Draft, Expense } from "@/lib/model";
@@ -196,6 +196,8 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     sourceLineIndex: draft.sourceLineIndex, source: "user",
   });
   const candidate = parsed.success && !invalidPrinted ? parsed.data : null;
+  // D01: an uncustomised pair preset may share its saving across all the promotion's items. Say so where it is chosen.
+  const sharesPromotion = !!rule && promotionSharing({ rule, rewardOnly: undefined, allocation: undefined });
   const existingGroups = [...new Map((entry.adjustments ?? []).flatMap(value => value.group && value.scope.type === "items" ? [[value.group, value.scope] as const] : [])).entries()].sort();
   async function saveRule(replace: boolean) {
     if (!rule || !savedName.trim() || savingRule) return;
@@ -276,7 +278,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
         {ruleMode === "custom" && <div className="offer-fields-row">
           <label>Maximum saving (optional)<input inputMode="decimal" value={cap} onChange={event => setCap(event.target.value)} /></label>
         </div>}
-        {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">Custom rules that repeat a set price or amount off, such as “2 for £5” on several pairs, aren’t available yet. Use a preset, a percentage, or split an amount between items yourself.</p>}
+        {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">A custom rule used more than once must keep each use’s saving with that use’s own items. TripTab checks this before you add it.</p>}
         {buy && <details>
           <summary>{limit ? `Offer limit · up to ${limit}` : "Offer limit · all complete groups"}</summary>
           <label>Maximum uses (optional)<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
@@ -322,11 +324,12 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     </fieldset>}
     <details open={sharing === "equal" || sharing === "exact" ? true : undefined}><summary>{kind === "discount" ? "Change split" : "Change who pays the charge"}</summary>
       <label>Split method<select value={sharing} onChange={event => setSharing(event.target.value as typeof sharing)}>
-        <option value="items">Follow item shares</option>
+        <option value="items">{sharesPromotion ? "Share across all the offer’s items" : "Follow item shares"}</option>
         {rule?.cheapest && <option value="cheapest">Give saving to discounted portions</option>}
         <option value="equal">Split equally between selected people</option>
         <option value="exact">Set amounts per person</option>
       </select></label>
+      {sharesPromotion && sharing === "items" && <p className="footnote offer-sharing-hint">The saving from every pair is shared across all the offer’s items in proportion to price, so the full-price items share it too.</p>}
       {(sharing === "equal" || sharing === "exact") && members.map(member => <div className="offer-person" key={member.id}>
         <label><input type="checkbox" checked={selectedPeople.includes(member.id)} onChange={event => setPeople(event.target.checked ? [...selectedPeople, member.id] : selectedPeople.filter(id => id !== member.id))} />{member.name}</label>
         {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={`Amount for ${member.name}`} inputMode="decimal" value={memberAmounts[member.id] ?? ""} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}

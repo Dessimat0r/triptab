@@ -142,7 +142,12 @@ export function percentOf(base: number, percent: number): number {
   return Number((BigInt(base) * basisPoints + BigInt(5000)) / BigInt(10000));
 }
 
-export function applyAdjustments(items: readonly Line[], adjustments: readonly Adjustment[] | undefined, currency?: string | null): AdjustmentResult {
+/** One use of an item offer as the calculator formed it: line indexes and portion prices at that point. */
+export type OfferUseTrace = { portions: { line: number; price: number }[]; reward: { line: number; price: number }[]; saving: number };
+/** Optional observers. They receive copies and cannot change any result. */
+export type AdjustmentTrace = { offerUses?: (adjustmentId: string, uses: OfferUseTrace[]) => void };
+
+export function applyAdjustments(items: readonly Line[], adjustments: readonly Adjustment[] | undefined, currency?: string | null, trace?: AdjustmentTrace): AdjustmentResult {
   const net = items.map(item => item.amount);
   const applied: AppliedAdjustment[] = [];
   const errors: string[] = [];
@@ -255,6 +260,10 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       }
       expected = offer?.amount;
       uses = offer?.uses;
+      if (offer && trace?.offerUses) {
+        const copy = ({ line, price }: { line: number; price: number }) => ({ line, price });
+        trace.offerUses(adjustment.id, offer.sets.map(set => ({ portions: set.portions.map(copy), reward: set.reward.map(copy), saving: set.saving })));
+      }
       const reward = adjustment.rewardOnly && offer ? offer.rewards : prices;
       const weights = indexes.map(index => reward.get(index) ?? 0);
       const amount = adjustment.printedAmount ?? expected ?? adjustment.amount ?? percentOf([...prices.values()].reduce((sum, price) => sum + price, 0), adjustment.percent!);

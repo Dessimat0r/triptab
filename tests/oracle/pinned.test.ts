@@ -22,8 +22,8 @@ import type { Adjustment, Expense, Fixture, Intent, Trip } from './types';
 import { loadRegister } from './register';
 
 const NAMES = ['ada', 'ben', 'cam', 'dan'];
-/** Package 1.6's refusal of a new multi-use offer that pools its savings (lib/offer-containment.ts). */
-const CONTAINED = (uses: number) => new RegExp(`uses a set price or fixed amount off ${uses} times, and TripTab can’t yet share that saving fairly between the uses\\.`);
+/** Package 1.6's refusal of a new multi-use offer whose line parts are not what it means (lib/offer-containment.ts). */
+const CONTAINED = (uses: number) => new RegExp(`is used ${uses} times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items\\.`);
 const member = (name: string) => ({ id: `id-${name}`, name: name[0].toUpperCase() + name.slice(1) });
 const id = (name: string) => `id-${name}`;
 

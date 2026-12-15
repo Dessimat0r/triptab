@@ -13,7 +13,7 @@ import { expenseShares, LedgerValidationError, stampCalculationRules, validateLe
  * assertions in this file to successful allocations that equal `expected`.
  */
 const members = ['ada', 'ben', 'cam', 'dan'].map(id => ({ id, name: id }));
-const NOTICE = /can’t yet share that saving/;
+const NOTICE = /can’t yet keep each use’s saving with its own items/;
 const line = (id: string, amount: number, owner: string, extra: Record<string, unknown> = {}) => ({ id, name: id, amount, members: [owner], ...extra });
 const baseTrip = (expenses: unknown[] = []): Trip => ({ id: 'trip', name: 'Shop', currency: 'GBP', members, drafts: [], payments: [], expenses } as unknown as Trip);
 const receipt = (id: string, items: ReturnType<typeof line>[], adjustments: unknown[], extra: Record<string, unknown> = {}) => ({
@@ -113,18 +113,30 @@ test('uses are counted from the receipt, not from whether repetition is allowed'
   // The same line bought twice is two uses; a single line with quantity 2 is one.
   const single = [line('q', 700, 'ada', { quantity: { total: 2 } })];
   assert.doesNotThrow(() => write(receipt('qty2', single, [offer(single, rule)]), empty));
+  // Two uses on one line cannot move saving between lines: £2 + £2 on the same line is what each use means.
   const quad = [line('q', 1400, 'ada', { quantity: { total: 4 } })];
-  assert.throws(() => write(receipt('qty4', quad, [offer(quad, rule)]), empty), NOTICE);
+  assert.doesNotThrow(() => write(receipt('qty4', quad, [offer(quad, rule)]), empty));
+  // A quantity that forms a use with other lines is checked per use: (3.50, 3.50) saves £2 on q, (3.00, 2.80) saves £0.80 on
+  // Ben's and Cam's lines; pooled by line price the £2.80 would be 1.53 / 0.66 / 0.61.
+  const mixed = [line('q', 700, 'ada', { quantity: { total: 2 } }), line('b', 300, 'ben'), line('c', 280, 'cam')];
+  assert.throws(() => write(receipt('mixed', mixed, [offer(mixed, rule)]), empty), NOTICE);
   // Selecting only two of four purchased portions is one use.
   assert.doesNotThrow(() => write(receipt('part', quad, [offer(quad, rule, { scope: { type: 'items', itemIds: ['q'], portions: { q: 2 } } })]), empty));
 });
 
-test('turning a single-use offer into a multi-use one is a financial change that is refused', () => {
-  const single = [line('q', 700, 'ada', { quantity: { total: 2 } })];
-  const historical = write(receipt('e', single, [offer(single, { buy: 2, benefit: 'price', value: 500 })]), empty).trips[0].expenses[0];
+test('turning a single-use offer into a multi-use one is a financial change that is checked', () => {
+  const single = [line('q', 700, 'ada', { quantity: { total: 2 } }), line('b', 300, 'ben'), line('c', 280, 'cam')];
+  const rule = { buy: 2, benefit: 'price', value: 500 };
+  const one = receipt('e', single, [offer(single, rule, { scope: { type: 'items', itemIds: ['q'] } })]);
+  const historical = write(one, empty).trips[0].expenses[0];
+  // The same offer grown to cover the other lines is two uses whose pooled split moves saving: refused.
   const grown = structuredClone(historical);
-  grown.items[0] = { ...grown.items[0], amount: 1400, quantity: { total: 4 } };
+  grown.adjustments![0].scope = { type: 'items', itemIds: ['q', 'b', 'c'] };
   assert.throws(() => write(grown, saved(historical)), NOTICE);
+  // A quantity change that keeps every use on the one line is still correct, so it is accepted.
+  const more = structuredClone(historical);
+  more.items[0] = { ...more.items[0], amount: 1400, quantity: { total: 4 } };
+  assert.doesNotThrow(() => write(more, saved(historical)));
 });
 
 test('supported promotions keep working, per line', () => {
@@ -164,7 +176,117 @@ test('receipt chat refuses an affected custom offer, and a scan leaves its print
   applyOfferProposals(trip, scanned, [deal], { scan: true });
   assert.deepEqual(scanned.adjustments ?? [], [], 'nothing proposed');
   assert.equal(scanned.receiptScan!.sourceLines![0].mappedTo, 'unmapped', 'left for a person');
+  // A preset whose printed line differs from its calculation over two uses is refused too: £1.80 printed, £5.30 calculated.
+  assert.throws(() => applyOfferProposals(trip, make(), [proposal(null, 'bogof')], {}), NOTICE);
+  // With the printed line matching the calculation (3.50 with 2.50 free, 3.00 with 2.80 free), the preset is proposed.
   const supported = make();
+  supported.receiptScan!.sourceLines![0].amount = -530;
   applyOfferProposals(trip, supported, [proposal(null, 'bogof')], {});
   assert.equal(supported.adjustments!.length, 1, 'presets are still proposed');
+});
+
+/**
+ * Package 1.6 follow-up: a percentage is not safe because it is a percentage. "Buy 2, 50% off the
+ * cheaper" saves half of each use's cheaper item, which is proportional to that item, not to the use.
+ *
+ * Hand-derived. Uses are the price-descending pairs (9.50, 7.00) for Ada and (5.20, 3.10) for Ben.
+ * Use 1 saves 3.50 (half of 7.00); use 2 saves 1.55 (half of 3.10); 5.05 in all.
+ *  - Pooled over the four lines by price (what the calculator does with "Follow item shares"):
+ *    5.05 x 9.50/24.80 = 1.934, x 7.00/24.80 = 1.425, x 5.20/24.80 = 1.059, x 3.10/24.80 = 0.631
+ *    -> 1.93 / 1.43 / 1.06 / 0.63 (largest remainder), so Ada saves 3.36 and Ben 1.69: 0.14 of Ada's
+ *    saving lands on Ben's items.
+ *  - Each use keeping its saving: Ada 3.50, Ben 1.55.
+ */
+const halfOff = () => {
+  const items = [line('i0', 950, 'ada'), line('i1', 700, 'ada'), line('i2', 520, 'ben'), line('i3', 310, 'ben')];
+  return (extra: Record<string, unknown> = {}) => receipt('half', items, [offer(items, { buy: 2, cheapest: 1, benefit: 'percent', value: 50 }, { label: 'Half price', ...extra })]);
+};
+
+test('percentage off the cheaper item, used twice: the pooled split is refused and the per-use one accepted', () => {
+  const make = halfOff();
+  const pooled = make();
+  assert.deepEqual(applyAdjustments(pooled.items, pooled.adjustments, 'GBP').applied[0].allocation, { i0: 193, i1: 143, i2: 106, i3: 63 }, 'the calculation existing entries keep');
+  assert.deepEqual(perPerson(pooled), [1650 - 336, 830 - 169]);
+  for (const [path, previous, options] of [['web', empty, { source: 'web' }], ['mcp', empty, { source: 'mcp' }],
+    ['import', undefined, { source: 'web', preserveCalculationRules: true }]] as const) {
+    assert.throws(() => write(make(), previous, options), (error: unknown) => error instanceof LedgerValidationError && NOTICE.test(error.message), path);
+  }
+  // The message recommends a choice that works, and it does: each cheaper item at half price.
+  assert.throws(() => write(make(), empty), /Choose Give saving to discounted portions/);
+  const discounted = write(make({ rewardOnly: true }), empty).trips[0].expenses[0];
+  assert.deepEqual(net(discounted), [950, 350, 520, 155]);
+  assert.deepEqual(perPerson(discounted), [1300, 675], 'Ada saves 3.50, Ben 1.55');
+  // So does the other alternative: one offer per use, each on just its own items.
+  const items = make().items;
+  const perUse = receipt('split', items, [offer(items.slice(0, 2), { buy: 2, cheapest: 1, benefit: 'percent', value: 50 }), { ...offer(items.slice(2), { buy: 2, cheapest: 1, benefit: 'percent', value: 50 }), id: 'offer-2' }]);
+  assert.deepEqual(perPerson(write(perUse, empty).trips[0].expenses[0]), [1300, 675]);
+  // A stored entry of the refused shape keeps its calculation on an unrelated edit.
+  const historical = historicalEntry(make());
+  assert.deepEqual(perPerson(write({ ...structuredClone(historical), title: 'Renamed' } as Expense, saved(historical)).trips[0].expenses[0]), [1314, 661]);
+});
+
+test('percentage offers whose saving is proportional to every portion of each use are preserved', () => {
+  const four = fourItems(200);
+  // Every portion rewarded: 25% of each pair, spread within the pair, is 25% of each line.
+  assert.deepEqual(net(write(receipt('all', four, [offer(four, { buy: 2, benefit: 'percent', value: 25 })]), empty).trips[0].expenses[0]), [750, 600, 450, 150]);
+  // A quantity line forming two uses on its own.
+  const quad = [line('q', 1000, 'ada', { quantity: { total: 4 } })];
+  assert.doesNotThrow(() => write(receipt('qty', quad, [offer(quad, { buy: 2, cheapest: 1, benefit: 'percent', value: 50 }, { rewardOnly: true })]), empty));
+});
+
+/**
+ * A randomised check, independent of the containment code: whenever a repeated offer is accepted, its
+ * line parts are what its stored choice means, rebuilt here by hand from price-descending uses (the
+ * grouping the calculator states; pair presets use highest with lowest). Whenever the per-use
+ * allocation differs by more than an exact tie allows, the offer must be refused.
+ */
+test('accepted repeated offers always keep each use’s saving with that use', () => {
+  let seed = 7;
+  const next = (n: number) => { // mulberry32
+    seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296 * n) | 0;
+  };
+  const split = (amount: number, weights: number[]) => {
+    const total = weights.reduce((a, b) => a + b, 0);
+    const exact = weights.map(w => amount * w / total);
+    const out = exact.map(Math.floor);
+    const order = exact.map((value, k) => ({ k, r: value - Math.floor(value) })).sort((a, b) => b.r - a.r);
+    for (let left = amount - out.reduce((a, b) => a + b, 0), i = 0; left > 0; left--, i++) out[order[i].k]++;
+    return { out, ties: new Set(order.filter((o, i, all) => all.some((p, j) => j !== i && Math.abs(p.r - o.r) < 1e-9)).map(o => o.k)) };
+  };
+  let accepted = 0, refused = 0;
+  for (let run = 0; run < 400; run++) {
+    const count = 4 + 2 * next(2);
+    const prices = new Set<number>();
+    while (prices.size < count) prices.add(50 + next(3000));
+    const items = [...prices].map((amount, k) => line(`i${k}`, amount, members[k % 4].id));
+    const benefit = (['percent', 'price', 'amount'] as const)[next(3)];
+    const preset = next(4) === 0;
+    const rule = preset ? { ...builtInOffers.secondPrice.rule, value: 50 * (1 + next(6)) }
+      : { buy: 2, ...(next(4) ? { cheapest: 1 } : {}), benefit, value: benefit === 'percent' ? [10, 25, 33.33, 50][next(4)] : 50 * (1 + next(6)) };
+    const rewardOnly = 'cheapest' in rule && next(2) === 0;
+    const entry = receipt('r', items, [offer(items, rule, rewardOnly ? { rewardOnly: true } : {})]);
+    let ok = true;
+    try { write(entry, empty); accepted++; } catch (error) { assert.match(String(error), NOTICE); refused++; ok = false; }
+    // The meaning, rebuilt by hand.
+    const sorted = [...items].sort((a, b) => b.amount - a.amount);
+    const uses = preset ? sorted.slice(0, count / 2).map((high, i) => [high, sorted[count - 1 - i]]) : Array.from({ length: count / 2 }, (_, i) => sorted.slice(2 * i, 2 * i + 2));
+    const saving = (use: typeof items) => {
+      const reward = 'cheapest' in rule ? [use[1]] : use;
+      const base = reward.reduce((s, i) => s + i.amount, 0);
+      return { reward, value: rule.benefit === 'percent' ? Math.floor(base * rule.value / 100 + 0.5 + 1e-9) : rule.benefit === 'amount' ? Math.min(rule.value, base) : Math.max(0, base - rule.value) };
+    };
+    const groups = preset && !rewardOnly ? [{ targets: uses.flat(), value: uses.reduce((s, u) => s + saving(u).value, 0) }]
+      : uses.map(use => ({ targets: rewardOnly ? saving(use).reward : use, value: saving(use).value }));
+    const expected = new Map<string, number>(), tied = new Set<string>();
+    for (const group of groups) {
+      const { out, ties } = split(group.value, group.targets.map(i => i.amount));
+      group.targets.forEach((item, k) => { expected.set(item.id, (expected.get(item.id) ?? 0) + out[k]); if (ties.has(k)) tied.add(item.id); });
+    }
+    const actual = applyAdjustments(entry.items, entry.adjustments, 'GBP').applied[0].allocation!;
+    const matches = items.every(item => tied.has(item.id) ? Math.abs((actual[item.id] ?? 0) - (expected.get(item.id) ?? 0)) <= 1 : (actual[item.id] ?? 0) === (expected.get(item.id) ?? 0));
+    if (ok) assert.ok(matches, `accepted but misallocated: ${JSON.stringify({ rule, rewardOnly, prices: [...prices], actual, expected: [...expected] })}`);
+    else assert.ok(!matches, `refused although correct: ${JSON.stringify({ rule, rewardOnly, prices: [...prices], actual, expected: [...expected] })}`);
+  }
+  assert.ok(accepted > 50 && refused > 50, `both outcomes exercised (${accepted} accepted, ${refused} refused)`);
 });
