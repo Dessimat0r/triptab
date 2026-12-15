@@ -118,6 +118,7 @@ This branch now includes PR #115 (`58cda8e`, joint per-use admissibility above) 
 * **Kept from the follow-up and #115:** containment (`lib/offer-containment.ts`, joint admissibility across uses, shared quantity lines and exact rounding ties), the refusal text, which `attribution.ts` now matches, and the refreshed `stamped/offers` observed vectors.
 * **Registers rebuilt** (`npm run oracle:freeze -- --phase register`, Node 24.24.0). Against `main`: `stamped` +202 −348 pairs (the same pair sets as the follow-up's change from `bf1e906`), every historical mode +0 −0. Against `58cda8e`: `stamped` +36 `entry:tie-count` (F2) and 6 re-attributed (fixture 87, D1 + OBS-2.1-1 → OBS-2.1-1); the historical modes gain exactly #112's corrections. Details: `docs/remediation/oracle-expected-failures.md`, "Consolidation of the follow-up with `main`".
 * **Outcomes preserved:** the 16 contained percentages are refused and D1; the 44 presets are accepted, each with exactly its pre-1.6 (`16cdb89`) keys and attributions, 31 with none; `offers/210110/87` is accepted with OBS-2.1-1 keys only. Stamped D1: 112 fixtures, 112 pairs, all `trip-refused`.
+* **Parallel merge `c4c461c`** (884e7bd merged into `fdf4e62` by another session, before #115) is merged too, so no pushed history is lost. Its registers and fixtures are byte-identical to this branch's.
 * **Vectors:** no observed, expected-policy or corpus file differs from `58cda8e`; every observed file of the nine historical modes is identical to `main`.
 
 ## Before / after

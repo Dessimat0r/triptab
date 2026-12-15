@@ -185,6 +185,8 @@ The package 1.6 follow-up (PR #113) and its joint-allocation correction (PR #115
 | `main` (`90d3ed9`) | +202 −348 pairs, 0 re-attributed; 5,203 → 5,172 registered fixtures (−31, the presets that now meet the policy). The same pair sets as the follow-up's own change from `bf1e906` (table above). | +0 −0, 0 re-attributed: byte-identical `cases.jsonl.gz` and `register.json` |
 | PR #115 (`58cda8e`) | +36 `entry:tie-count` (F2, the review's tie-count correction); 6 re-attributed: the keys of `offers/210110/87`, D1 + OBS-2.1-1 → OBS-2.1-1 | `main`'s review corrections, unchanged (see the table under 1 and 3 above) |
 
+A parallel resolution of the same merge, `c4c461c` (884e7bd merged into the follow-up, before #115), is also merged here. Its registers and every fixture file are byte-identical to this one; where its prose or tests differ, this branch keeps the version that also covers #115 and the stricter `stamped` D1 count test.
+
 Every pair, against both, is listed in [oracle-register-changes-consolidation.txt](oracle-register-changes-consolidation.txt).
 
 Under `stamped`, D1 is now 112 fixtures and 112 pairs, every one a `trip-refused` key: 90 set price or amount off, 16 contained percentages and 6 whole-unit percentages. `attribution.test.ts` checks that each of these refusals moves a saving between uses when the same receipt is stored under `receipt-offers`. `offers/210110/87` stays accepted, with six OBS-2.1-1 keys and no D1. Each of the 44 restored presets has exactly the register keys and attributions it had before package 1.6 (`16cdb89`).
