@@ -15,11 +15,24 @@ type Invitation = {
 };
 type InvitationList = { invitations: Invitation[]; hasMore: boolean; error?: string };
 
-export function TripSharing({ trip, profile, onChanged }: { trip: Trip; profile: Profile | null; onChanged?: () => void | Promise<unknown> }) {
+/** The trip on screen and the signed-in account, read at the moment of use. */
+export type SharingScope = { tripId: string; accountId: string };
+
+export function TripSharing({ trip, profile, currentScope, onChanged }: {
+  trip: Trip; profile: Profile | null;
+  /**
+   * Reports the trip and account that are active right now. Props alone cannot
+   * answer this for a panel left over from an earlier render, so a write asks
+   * here, and a panel whose own trip or account differs refuses to write.
+   */
+  currentScope: () => SharingScope;
+  onChanged?: () => void | Promise<unknown>;
+}) {
   const [memberId, setMemberId] = useState(""),
     [email, setEmail] = useState(""),
     [link, setLink] = useState(""),
     [linkId, setLinkId] = useState(""),
+    [linkKey, setLinkKey] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [copied, setCopied] = useState(false),
@@ -31,11 +44,19 @@ export function TripSharing({ trip, profile, onChanged }: { trip: Trip; profile:
   const owner = trip.ownerId === profile?.id;
   const memberName = (invitation: { memberId: string; memberName: string }) => trip.members.find(member => member.id === invitation.memberId)?.name ?? invitation.memberName;
   const invitationKey = `${trip.id}:${profile?.id || ""}`;
+  // A one-use URL is only ever shown in the trip and account that created it.
+  const shownLink = linkKey === invitationKey ? link : "";
   const { confirm, dialog: confirmationDialog, confirming } = useConfirmation(invitationKey);
   const listed = invitations.key === invitationKey ? invitations : { invitations: [], hasMore: false, error: undefined };
   const activeScope = useRef(invitationKey), listRequest = useRef<AbortController | null>(null);
   const latestLink = useRef({ id: linkId, busy });
-  useLayoutEffect(() => { activeScope.current = invitationKey; latestLink.current = { id: linkId, busy }; }, [invitationKey, linkId, busy]);
+  useLayoutEffect(() => { latestLink.current = { id: linkId, busy }; }, [linkId, busy]);
+  // The scope is cleared on unmount, so a request that finishes after the panel
+  // has gone neither updates it nor starts another invitation-list read.
+  useLayoutEffect(() => {
+    activeScope.current = invitationKey;
+    return () => { activeScope.current = ""; };
+  }, [invitationKey]);
   const refreshInvitations = useCallback(async () => {
     if (!owner || activeScope.current !== invitationKey || listRequest.current) return;
     const controller = new AbortController();
@@ -75,6 +96,14 @@ export function TripSharing({ trip, profile, onChanged }: { trip: Trip; profile:
 
   async function createLink(target: string, inviteeEmail: string) {
     if (busy) return;
+    // The trip and account this panel was opened for must still be the active
+    // ones when the request is dispatched. Being a member of the trip is not enough.
+    const accountId = profile?.id || "";
+    const isCurrent = () => {
+      const active = currentScope();
+      return activeScope.current === invitationKey && active.tripId === trip.id && active.accountId === accountId;
+    };
+    if (!isCurrent()) { setError("This invitation panel is out of date. Open Travellers again and retry."); return; }
     listRequest.current?.abort(); listRequest.current = null;
     setBusy(true); setError(""); setCopied(false);
     try {
@@ -83,12 +112,16 @@ export function TripSharing({ trip, profile, onChanged }: { trip: Trip; profile:
         body: JSON.stringify({ mode: "create", tripId: trip.id, memberId: target, email: inviteeEmail.trim() || undefined }),
       });
       const body = await response.json() as { url: string; invitationId: string; error?: string };
+      // The trip or account changed while the request was in flight. The
+      // invitation exists for the trip it was requested for and is listed there,
+      // but its one-use URL must not appear anywhere else.
+      if (!isCurrent()) { void onChanged?.(); return; }
       if (!response.ok) throw Error(body.error || "Unable to create an invitation.");
-      setMemberId(target); setEmail(inviteeEmail); setLink(body.url); setLinkId(body.invitationId);
+      setMemberId(target); setEmail(inviteeEmail); setLink(body.url); setLinkId(body.invitationId); setLinkKey(invitationKey);
       await refreshInvitations();
       await onChanged?.();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to create an invitation.");
+      if (isCurrent()) setError(cause instanceof Error ? cause.message : "Unable to create an invitation.");
     } finally { setBusy(false); }
   }
 
@@ -108,10 +141,10 @@ export function TripSharing({ trip, profile, onChanged }: { trip: Trip; profile:
       </label>
       <button className="quiet phone-wide" disabled={busy}><Link size={16} aria-hidden="true" />{busy ? uiText("Creating…") : uiText("Create invite link")}</button>
     </form> : <p className="footnote">{uiText("All travellers are linked to an account. Add another traveller to invite someone new.")}</p>}
-    {link && <div className="invite-link">
-      <input readOnly value={link} aria-label={uiText("Invitation link")} onFocus={event => event.currentTarget.select()} />
+    {shownLink && <div className="invite-link">
+      <input readOnly value={shownLink} aria-label={uiText("Invitation link")} onFocus={event => event.currentTarget.select()} />
       <button className="quiet" onClick={async () => {
-        try { await navigator.clipboard.writeText(link); setCopied(true); }
+        try { await navigator.clipboard.writeText(shownLink); setCopied(true); }
         catch { setError("Select and copy the invitation link above."); }
       }}>{copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copied ? uiText("Copied") : uiText("Copy")}</button>
       <small>{uiText("Expires in 7 days · One use · Only this newly created link can be copied here")}</small>
