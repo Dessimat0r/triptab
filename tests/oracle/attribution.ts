@@ -8,7 +8,8 @@
  * attribute is never registered, so the job fails until someone investigates.
  *
  * Attribution is by mechanism, decided from the failing entry's inputs:
- * a named adjustment (F2), a custom multi-use offer (D1), a whole-unit
+ * a named adjustment (F2), a custom multi-use offer whose printed lines move
+ * a saving between uses (D1), a whole-unit
  * receipt with printed adjustment amounts (OBS-2.1-1), a historical rule's
  * documented behaviour (HIST-*), and so on. No TripTab imports.
  */
@@ -16,7 +17,7 @@ import { expectation, identity, judge, type TripJudgement } from './compare';
 import { summarise, type Register, type RegisterCase } from './register';
 import { CLASSES, loadClass } from './corpus';
 import { quantumOf, type ExpectedEntry } from './policy';
-import { MODES, type Mode, type ObservedRecord } from './records';
+import { MODES, type LineRecord, type Mode, type ObservedRecord } from './records';
 import type { Expense, Fixture } from './types';
 
 export type Mechanism = {
@@ -39,7 +40,7 @@ export const MECHANISMS: Record<string, Mechanism> = {
   F4: { id: 'F4', finding: 'F4', remediation: '2.2 (stored allocations; the guard change) and 3.1 (new entries)',
     summary: 'Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit; the roster guard then refuses the traveller.' },
   D1: { id: 'D1', finding: 'D1', remediation: '1.6 (refusal), 3.2 (per-use savings)',
-    summary: 'A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers.' },
+    summary: 'A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab\'s printed line parts show it: for some use, the parts on its items do not add up to that use\'s saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.' },
   'OPUS-01': { id: 'OPUS-01', finding: 'OPUS-01', remediation: '2.4 (currency-aware limits)',
     summary: 'The single 1,000,000-unit cap refuses ordinary amounts: the converted total of a receipt exceeds it.' },
   F5: { id: 'F5', finding: 'F5', remediation: '2.4',
@@ -66,7 +67,25 @@ export const MECHANISMS: Record<string, Mechanism> = {
 };
 
 const named = (e: Expense) => Boolean(e.adjustments?.some(a => a.memberSplit));
-const customMultiUse = (e: Expense, f: Fixture) => Boolean(e.adjustments?.some(a => a.rule && !a.rule.pairing && a.rule.buy && (f.intent.offerUses?.[a.id]?.length ?? 0) > 1));
+const customMultiUseOffers = (e: Expense, f: Fixture) => (e.adjustments ?? []).filter(a => a.rule && !a.rule.pairing && a.rule.buy && (f.intent.offerUses?.[a.id]?.length ?? 0) > 1);
+/** The inputs D1 needs: a custom (untagged) offer used more than once. Necessary, not sufficient: see `savingsMove`. */
+export const customMultiUse = (e: Expense, f: Fixture) => customMultiUseOffers(e, f).length > 0;
+/**
+ * D1's own evidence on an accepted entry: TripTab's printed line parts move a
+ * saving between uses of a custom multi-use offer, that is, for some use
+ * TripTab formed, the parts on that use's items do not add up to the saving
+ * TripTab states for that use. A custom multi-use offer alone is not D1: an
+ * offer whose saving TripTab allocates per use (a percentage off the reward
+ * item of each use) moves nothing, and any difference it shows has another
+ * mechanism (for example whole-unit printed amounts, OBS-2.1-1).
+ */
+export function savingsMove(e: Expense, f: Fixture, lines: LineRecord | string | null | undefined): boolean {
+  if (!lines || typeof lines === 'string') return false;
+  return customMultiUseOffers(e, f).some(a => {
+    const [, parts, uses] = lines.a[a.id] ?? [];
+    return Boolean(uses?.some(([items, saving]) => items.reduce((sum, id) => sum + (parts?.[id] ?? 0), 0) !== saving));
+  });
+}
 /** A tagged preset whose saving is spread over every item of the promotion (D01), used more than once, with a saving that is not the reward itself. */
 const presetSpreadMultiUse = (e: Expense, f: Fixture) => Boolean(e.adjustments?.some(a => a.rule?.pairing && a.rule.buy && !a.rewardOnly
   && (a.rule.benefit === 'amount' || a.rule.benefit === 'price' && a.rule.value > 0) && (f.intent.offerUses?.[a.id]?.length ?? 0) > 1));
@@ -79,10 +98,10 @@ const PER_ITEM = new Set(['legacy', 'selected-participants']);
 const NAMED_HUNDREDTHS = new Set(['native-minor-units', 'scoped-adjustments', 'receipt-offers']);
 
 /** Mechanisms that explain a failing entry, from its inputs and the mode. */
-function entryMechanisms(e: Expense, f: Fixture, mode: Mode, verdict: string): string[] {
+function entryMechanisms(e: Expense, f: Fixture, mode: Mode, verdict: string, lines: LineRecord | string | null | undefined): string[] {
   const out: string[] = [];
   if (named(e)) out.push('F2');
-  if (customMultiUse(e, f)) out.push('D1');
+  if (savingsMove(e, f, lines)) out.push('D1');
   if (wholeUnitPrinted(e)) out.push('OBS-2.1-1');
   if (PER_ITEM.has(mode)) out.push('HIST-ITEM-ROUNDING');
   if (PRE_NATIVE.has(mode) && wholeUnitSettlement(f) && (verdict === 'quantum' || verdict === 'inadmissible' || verdict === 'order' || verdict === 'total')) out.push('HIST-SUBUNIT');
@@ -101,6 +120,9 @@ function refusalMechanisms(text: string, f: Fixture, mode: Mode): string[] {
   // means. Attributed by the oracle's own reading of the fixture, never by the refusal alone: a
   // refused custom offer is D1's interim outcome; a refused tagged preset that D01 spreads would be
   // OBS-2.1-3 (none since the 1.6 follow-up accepts them).
+  // A refused entry prints no lines, so D1's evidence is the stored-entry calculation of the same
+  // receipt (line allocation does not depend on the calculation rule): attribution.test.ts checks
+  // that every refusal attributed to D1 here moves a saving between uses there.
   if (/can’t yet keep each use’s saving with its own items/.test(text)) {
     if (f.trip.expenses.some(e => customMultiUse(e, f))) return ['D1'];
     if (f.trip.expenses.some(e => presetSpreadMultiUse(e, f))) return ['OBS-2.1-3'];
@@ -110,10 +132,10 @@ function refusalMechanisms(text: string, f: Fixture, mode: Mode): string[] {
   return [];
 }
 
-/** Mechanisms that can make a receipt line differ: the offer pooling defect and whole-unit printed amounts. */
-function lineMechanisms(e: Expense, f: Fixture): string[] {
+/** Mechanisms that can make a receipt line differ: the offer pooling defect, where the lines show it, and whole-unit printed amounts. */
+function lineMechanisms(e: Expense, f: Fixture, lines: LineRecord | string | null | undefined): string[] {
   const out: string[] = [];
-  if (customMultiUse(e, f)) out.push('D1');
+  if (savingsMove(e, f, lines)) out.push('D1');
   if (wholeUnitPrinted(e)) out.push('OBS-2.1-1');
   return out;
 }
@@ -128,7 +150,7 @@ const SHARE_VERDICT = /^(?:entry|share):(total|conservation|quantum|inadmissible
 export function attribute(f: Fixture, j: TripJudgement, record: ObservedRecord, mode: Mode): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const index = (expenseId: string) => f.trip.expenses.findIndex(e => e.id === expenseId);
-  const forEntry = (k: number, verdict: string) => (k < 0 ? [] : entryMechanisms(f.trip.expenses[k], f, mode, verdict));
+  const forEntry = (k: number, verdict: string) => (k < 0 ? [] : entryMechanisms(f.trip.expenses[k], f, mode, verdict, record.l?.[k]));
   const failingEntries = j.entries.map((entry, k) => (entry.verdict !== 'pass' && entry.verdict !== 'agree-refused' ? k : -1)).filter(k => k >= 0);
   const failing = () => [...new Set(failingEntries.flatMap(k => forEntry(k, j.entries[k].verdict)))];
   for (const issue of j.issues) {
@@ -139,7 +161,7 @@ export function attribute(f: Fixture, j: TripJudgement, record: ObservedRecord, 
     if (invariant.startsWith('intent:')) mechanisms = ['F1'];
     else if (invariant === 'entry:refused') mechanisms = k < 0 ? [] : refusalMechanisms(j.entries[k].detail ?? '', f, mode);
     else if (share) mechanisms = forEntry(k, share[1]);
-    else if (invariant.startsWith('line:') || invariant.startsWith('offer:')) mechanisms = k < 0 ? [] : lineMechanisms(f.trip.expenses[k], f);
+    else if (invariant.startsWith('line:') || invariant.startsWith('offer:')) mechanisms = k < 0 ? [] : lineMechanisms(f.trip.expenses[k], f, record.l?.[k]);
     else if (invariant === 'trip-refused') mechanisms = refusalMechanisms(subject.join('|'), f, mode);
     else if (invariant === 'append-refused') mechanisms = ['F4'];
     else if (invariant.startsWith('variant:')) {
