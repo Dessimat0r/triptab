@@ -16,9 +16,9 @@ const compiled = transpileModule(parserSource + '\n' + declaration.getText(synta
 function control(initial: number | null, nullable: boolean, currency = 'GBP') {
   let value = initial, text: unknown;
   const changes: (number | null)[] = [];
-  const hooks = {useEffect() {}, useId() {return 'test';}, useContext() {return null;}, useState(next: unknown) {if(text === undefined)text = next;return [text, (next: unknown) => {text = next;}];}};
+  const hooks = {useEffect() {}, useId() {return 'test';}, useContext() {return null;}, useRef(initial: unknown) {return {current: initial};}, useState(next: unknown) {if(text === undefined)text = next;return [text, (next: unknown) => {text = next;}];}};
   const loaded = {exports: {} as (props: {value: number | null; nullable: boolean; label: string; currency?: string; onChange(value: number | null): void}) => React.ReactElement<Record<string, unknown>>};
-  new Function('require', 'module', 'exports', 'useState', 'useEffect', 'useId', 'useContext', 'AmountProblems', 'amountLimitMessage', 'uiText', compiled)(() => runtime, loaded, loaded.exports, hooks.useState, hooks.useEffect, hooks.useId, hooks.useContext, null, amountLimitMessage, t);
+  new Function('require', 'module', 'exports', 'useState', 'useEffect', 'useId', 'useContext', 'useRef', 'AmountDrafts', 'amountLimitMessage', 'uiText', compiled)(() => runtime, loaded, loaded.exports, hooks.useState, hooks.useEffect, hooks.useId, hooks.useContext, hooks.useRef, null, amountLimitMessage, t);
   const parts = () => {
     const rendered = loaded.exports({value, nullable, label: 'Full line total', currency, onChange(next) {value = next; changes.push(next);}});
     return (rendered.type === React.Fragment ? React.Children.toArray(rendered.props.children as React.ReactNode) : [rendered]) as React.ReactElement<Record<string, unknown>>[];

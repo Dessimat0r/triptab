@@ -86,3 +86,29 @@ test('payment entry refuses an amount above the limit before anything can be sav
   assert.match(source, /disabled=\{locked \|\| \(!review && amountOverLimit\)\}/);
   assert(!/maxLength=\{16\}/.test(source), 'a long paste is no longer cut to 16 characters');
 });
+
+test('recovery keeps over-limit text beside the entry, never inside it, and ignores junk', async () => {
+  const { cleanAmountDrafts, readUnsavedEntry, writeUnsavedEntry, writeSavedExpenseEdit, readSavedExpenseEdit, savedExpenseStillNeedsRecovery } = await import('../lib/unsaved-entry');
+  const values = new Map<string, string>();
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
+  const entry = { id: 'e1', title: 'Hotel', items: [{ id: 'i1', amount: 15000000 }] };
+  writeUnsavedEntry(storage, 'acct', 'trip', entry, new Date(), { 'item:i1': '1500000' });
+  const stored = readUnsavedEntry<typeof entry>(storage, 'acct', 'trip')!;
+  assert.deepEqual(stored.amountDrafts, { 'item:i1': '1500000' });
+  assert.deepEqual(stored.entry, entry, 'the entry still holds only the earlier valid number');
+  writeUnsavedEntry(storage, 'acct', 'trip', entry);
+  assert.equal(readUnsavedEntry(storage, 'acct', 'trip')!.amountDrafts, undefined);
+  assert.deepEqual(cleanAmountDrafts({ ok: '12', n: 5, long: 'x'.repeat(401), ['k'.repeat(61)]: '1' }), { ok: '12' });
+  assert.deepEqual(cleanAmountDrafts([1, 2]), {});
+  assert.deepEqual(cleanAmountDrafts(null), {});
+
+  const expense = { id: 'saved', title: 'Villa', date: '2026-10-04', time: '09:00', timezone: 'UTC', currency: 'VND', payer: 'a', tax: 0, tip: 0, discount: 0,
+    items: [{ id: 'si', name: 'Villa', amount: 25000000, members: ['a', 'b'] }] } as unknown as Parameters<typeof writeSavedExpenseEdit>[3];
+  // Nothing but an invalid amount differs from the saved expense: it is still recoverable work.
+  const ownership = writeSavedExpenseEdit(storage, 'acct', 'trip', expense, { ...expense } as Parameters<typeof writeSavedExpenseEdit>[4], 1, new Date(), undefined, { 'item:si': '2500000' });
+  assert(ownership);
+  const edit = readSavedExpenseEdit(storage, 'acct', 'trip', 'saved')!;
+  assert.deepEqual(edit.amountDrafts, { 'item:si': '2500000' });
+  assert.equal(savedExpenseStillNeedsRecovery(edit, expense), true);
+  assert.equal(writeSavedExpenseEdit(storage, 'acct', 'trip', expense, { ...expense } as Parameters<typeof writeSavedExpenseEdit>[4], 1, new Date(), 'none'), null);
+});

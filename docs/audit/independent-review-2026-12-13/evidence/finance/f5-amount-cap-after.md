@@ -105,7 +105,30 @@ Screenshots at a 360 px viewport (`f5-amount-cap-screenshots/`): `vnd-invalid-am
 
 ## Remaining limitations
 
-* The over-limit text is a draft of the field only. It is not stored, so closing the editor, or restoring a local draft, shows the last valid amount, never the
-  over-limit one. Nothing invalid can be saved or queued, but the typed text is not recoverable after the editor closes.
+* Over-limit text is recovered only by the two local, per-browser recovery stores that already exist (a new manual expense, and edits to a saved manual
+  expense). Receipt drafts live in the ledger on the server, which must never hold invalid text, so for them the protection is the discard confirmation
+  and the browser's leave-page warning, not recovery. Broader recovery is package 4.1 and is not started here.
 * A ₫1,200,000 debt still cannot be recorded in one payment. Splitting is package 2.4. The limits themselves are unchanged and are not raised here.
 * WebKit could not be installed in the authoring sandbox (its download hosts are not allowed), so the WebKit run is the CI browser job.
+
+## Review correction: invalid text across editor transitions (reviewed head 7046b31)
+
+The first version kept over-limit text inside the field. Switching between the quick form and By item unmounts the field, so the text was lost and the
+earlier valid amount (₫150,000) was shown and could be saved. Recovery and the discard prompt knew only the valid number.
+
+Reproduced on 7046b31 (`f5-lifecycle-before-7046b31.txt`): after typing `1500000`, By item showed `150000.00`, Use one amount showed `150000.00`, a reload
+and Resume showed `150000.00` (and `250000.00` for a saved expense), and closing the editor asked nothing.
+
+Correction (no limit, calculation, stored value or format change):
+
+* The text is held at editor level (`AmountDrafts` in `components/trip-app.tsx`), keyed by field: `item:<id>`, `tax`, `tip`, `discount`, `bank`.
+  The quick amount and item 1 share the key, so By item and Use one amount keep it. Save is blocked from the held text, not from whether a field is mounted, and the
+  blocker focuses the field. The tip/tax/discount section opens if one of those holds text. A draft with no field left to correct it (a removed item, an unchecked bank charge) does not block.
+* It counts as unsaved work: closing asks "Discard unsaved changes?", and leaving the page raises the browser warning. Discarding clears it.
+* A change made elsewhere to the stored amount (a merge, a scan) replaces the text; remounting with held text does not.
+* Recovery: the two existing local stores (`lib/unsaved-entry.ts`) gain an optional `amountDrafts` string map beside the entry, never inside it, so Resume shows
+  the text and still blocks Save. It is bounded (at most 40 fields, 60-character keys, 400-character values) and ignored when malformed. The ledger, the offline queue
+  and every payload are unchanged; the browser spec asserts no posted ledger contains the typed amount.
+
+Tests: `tests/browser/amount-limit-lifecycle.spec.ts` (8 tests: By item, Use one amount, refresh and Resume for a new and a saved expense, correction,
+Keep editing then explicit discard, message after a switch, tax text across switches) and a recovery-store unit test in `tests/amount-limit.test.ts`.
