@@ -87,15 +87,19 @@ export function judgeEntry(expected: Expectation, observed: ObservedEntry, expen
   }
   if (sum !== total) add('conservation', '', `sum ${sum} != total ${total}`);
   const q = want.quantum;
+  // The tie group's count is judged from its own members' shares. It is undefined only when a
+  // member of the group is itself not a whole unit or outside floor/ceiling (reported on that
+  // member); a violation on any other member never suppresses it.
+  const tied = new Set(want.tie?.members ?? []);
   let tieJudgeable = true;
   for (const id of ids) {
     if (!want.exact.has(id)) continue;
     const share = shares[id] ?? 0;
-    if (share % q !== 0) { add('quantum', id, `${id}: ${share}`); tieJudgeable = false; continue; }
+    if (share % q !== 0) { add('quantum', id, `${id}: ${share}`); if (tied.has(id)) tieJudgeable = false; continue; }
     const units = want.exact.get(id)!.div(Q.of(q));
     const low = Number(units.floor()) * q;
     const high = Number(units.ceil()) * q;
-    if (share !== low && share !== high) { add('inadmissible', id, `${id}: ${share} vs exact ${want.exact.get(id)!.toString()}`); tieJudgeable = false; continue; }
+    if (share !== low && share !== high) { add('inadmissible', id, `${id}: ${share} vs exact ${want.exact.get(id)!.toString()}`); if (tied.has(id)) tieJudgeable = false; continue; }
     const pinned = want.pinned.get(id);
     if (pinned !== undefined && share !== pinned) add('order', id, `${id}: ${share} != ${pinned}`);
   }
@@ -145,19 +149,49 @@ export function judgeLines(expected: ExpectedEntry, observed: LineRecord | strin
     if (want.uses) {
       const formed = got[2];
       if (!formed) { issues.push(`offer:uses-missing|${expenseId}|${adjustmentId}`); continue; }
-      const key = (items: string[]) => items.join('+');
-      const stated = new Map(want.uses.map(use => [key(use.items), use.saving]));
-      const made = new Map(formed.map(([items, saving]) => [key(items), saving]));
-      if (stated.size !== made.size || [...stated.keys()].some(k => !made.has(k))) issues.push(`offer:grouping|${expenseId}|${adjustmentId}`);
-      for (const [k, saving] of stated) {
-        const theirs = made.get(k);
-        if (theirs !== undefined && BigInt(theirs) !== saving) issues.push(`offer:use-saving|${expenseId}|${adjustmentId}|${k}`);
-      }
+      issues.push(...judgeUses(want.uses, formed, expenseId, adjustmentId));
     }
   }
   for (const [itemId, net] of expected.lines.net) {
     const value = observed.n[itemId];
     if (value === undefined || BigInt(value) !== net) issues.push(`line:net|${expenseId}|${itemId}`);
+  }
+  return issues;
+}
+
+/** A use's identity: its set of item IDs. Unambiguous whatever characters an ID contains. */
+const identityOfUse = (items: readonly string[]) => JSON.stringify([...items].sort());
+/** A use's subject in an issue key: its item IDs, sorted, joined by "+". */
+const labelOfUse = (items: readonly string[]) => [...items].sort().join('+');
+
+/**
+ * An offer's uses as TripTab formed them, against the stated uses, as
+ * multisets of item sets: a use formed twice, a use missing or an extra use
+ * is a grouping violation. Every formed use whose item set is a stated use is
+ * then checked individually for its saving, whether or not the grouping holds,
+ * so a grouping violation never hides a wrong saving (including a wrong saving
+ * on a duplicate of a stated use).
+ */
+export function judgeUses(stated: readonly { items: readonly string[]; saving: bigint }[], formed: readonly [readonly string[], number][], expenseId: string, adjustmentId: string): string[] {
+  const issues: string[] = [];
+  const want = new Map<string, { label: string; saving: bigint; count: number }>();
+  for (const use of stated) {
+    const id = identityOfUse(use.items);
+    const known = want.get(id);
+    if (known) known.count++;
+    else want.set(id, { label: labelOfUse(use.items), saving: use.saving, count: 1 });
+  }
+  const made = new Map<string, number[]>();
+  for (const [items, saving] of formed) {
+    const id = identityOfUse(items);
+    made.set(id, [...(made.get(id) ?? []), saving]);
+  }
+  const identities = new Set([...want.keys(), ...made.keys()]);
+  if (formed.length !== stated.length || [...identities].some(id => (want.get(id)?.count ?? 0) !== (made.get(id)?.length ?? 0))) {
+    issues.push(`offer:grouping|${expenseId}|${adjustmentId}`);
+  }
+  for (const [id, use] of want) {
+    if ((made.get(id) ?? []).some(saving => BigInt(saving) !== use.saving)) issues.push(`offer:use-saving|${expenseId}|${adjustmentId}|${use.label}`);
   }
   return issues;
 }

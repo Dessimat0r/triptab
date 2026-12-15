@@ -6,11 +6,11 @@
   "entriesUnjudged": 0,
   "entriesAgreeRefused": 28,
   "fixturesRegistered": 5309,
-  "pairs": 16964,
+  "pairs": 16965,
   "cases": {
     "file": "cases.jsonl.gz",
     "records": 5309,
-    "sha256": "3bda54f5c90986596777e6291f07aa07b3394c6ad1e761655899d89748ef4e90"
+    "sha256": "ca0eb64a49a58f67957865b8a1746a1c5c1b9883a8302d21f29cc1055f45fbf8"
   },
   "entries": [
     {
@@ -56,15 +56,16 @@
       "id": "D1",
       "finding": "D1",
       "remediation": "1.6 (refusal), 3.2 (per-use savings)",
-      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers.",
+      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab's printed line parts show it: for some use, the parts on its items do not add up to that use's saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.",
       "status": "expected-failure",
-      "fixtures": 118,
-      "pairs": 1388,
+      "fixtures": 112,
+      "pairs": 1349,
       "invariants": {
-        "line:amount": 11,
-        "line:net": 490,
-        "line:part": 490,
-        "offer:use-saving": 20,
+        "entry:tie-count": 1,
+        "line:amount": 6,
+        "line:net": 477,
+        "line:part": 477,
+        "offer:use-saving": 11,
         "share:inadmissible": 292,
         "share:order": 15,
         "variant:append:failing-entry": 36,
