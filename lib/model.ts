@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
+import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
@@ -667,6 +668,11 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         if (old?.adjustments?.length && expense.adjustments === undefined) {
           throw new LedgerValidationError('This entry has discounts that this version of TripTab cannot edit. Refresh TripTab and try again.');
         }
+        // D1 containment (package 1.6): a new or financially changed multi-use offer that pools
+        // its savings is refused on every path, including import and offline sync. An unchanged
+        // historical offer, with the same record and result, keeps its stored calculation.
+        const containment = offerContainmentError(expense, old);
+        if (containment) throw new LedgerValidationError(`${containment} Nothing was saved.`);
         if (expense.adjustmentAllocation === EXACT_FX_RULE && old?.adjustmentAllocation !== EXACT_FX_RULE
           && !options.preserveCalculationRules) {
           // An ordinary ledger write can opt in only for a saved expense, as

@@ -1,0 +1,203 @@
+TAP version 13
+# Subtest: the policy names exactly the shapes whose per-use savings are not proportional to price
+ok 1 - the policy names exactly the shapes whose per-use savings are not proportional to price
+  ---
+  duration_ms: 2.364598
+  type: 'test'
+  ...
+# Subtest: one policy for every writer: the same refusal text, and the previous entry decides
+ok 2 - one policy for every writer: the same refusal text, and the previous entry decides
+  ---
+  duration_ms: 4.060217
+  type: 'test'
+  ...
+# Subtest: the save checklist blocks a changed affected offer, but not an unchanged historical one
+ok 3 - the save checklist blocks a changed affected offer, but not an unchanged historical one
+  ---
+  duration_ms: 42.245167
+  type: 'test'
+  ...
+# Subtest: D2: with a named credit and a 50/50 whole bill, the named credit applies first and the note matches the shares
+ok 4 - D2: with a named credit and a 50/50 whole bill, the named credit applies first and the note matches the shares
+  ---
+  duration_ms: 2.811326
+  type: 'test'
+  ...
+# [33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProxy environment variables detected. We'll use your proxy for fetch requests.[0m
+# Subtest: containment: /api/ledger refuses a new affected offer and persists nothing
+ok 5 - containment: /api/ledger refuses a new affected offer and persists nothing
+  ---
+  duration_ms: 2298.513218
+  type: 'test'
+  ...
+# Subtest: containment: a bypass of the client, by direct API call with a changed historical offer, is refused
+ok 6 - containment: a bypass of the client, by direct API call with a changed historical offer, is refused
+  ---
+  duration_ms: 1883.321746
+  type: 'test'
+  ...
+# Subtest: containment: an unrelated edit of a stored affected entry keeps its allocation, shares and rule
+ok 7 - containment: an unrelated edit of a stored affected entry keeps its allocation, shares and rule
+  ---
+  duration_ms: 1825.283047
+  type: 'test'
+  ...
+# Subtest: containment: import and offline sync refuse an affected offer and create nothing
+ok 8 - containment: import and offline sync refuse an affected offer and create nothing
+  ---
+  duration_ms: 1742.637837
+  type: 'test'
+  ...
+# TripTab receipt MCP {
+#   event: 'draft-write',
+#   tripId: 'mcp-trip',
+#   draftId: 'mcp-ok',
+#   revision: 5
+# }
+# Subtest: containment: MCP refuses an affected offer in a draft with the reason and persists nothing
+ok 9 - containment: MCP refuses an affected offer in a draft with the reason and persists nothing
+  ---
+  duration_ms: 1911.567204
+  type: 'test'
+  ...
+# Subtest: D1 case A: the stored calculation is pinned per line, and differs from the expected vector
+ok 10 - D1 case A: the stored calculation is pinned per line, and differs from the expected vector
+  ---
+  duration_ms: 2.691522
+  type: 'test'
+  ...
+# Subtest: D1 case A: refused (web, new expense), with per-line vector retained for package 3.2
+ok 11 - D1 case A: refused (web, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 20.446952
+  type: 'test'
+  ...
+# Subtest: D1 case A: refused (mcp, new expense), with per-line vector retained for package 3.2
+ok 12 - D1 case A: refused (mcp, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 2.003629
+  type: 'test'
+  ...
+# Subtest: D1 case A: refused (import, new trip), with per-line vector retained for package 3.2
+ok 13 - D1 case A: refused (import, new trip), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 1.187229
+  type: 'test'
+  ...
+# Subtest: D1 case A: a new draft carrying it is refused
+ok 14 - D1 case A: a new draft carrying it is refused
+  ---
+  duration_ms: 0.86718
+  type: 'test'
+  ...
+# Subtest: D1 case B: the stored calculation is pinned per line, and differs from the expected vector
+ok 15 - D1 case B: the stored calculation is pinned per line, and differs from the expected vector
+  ---
+  duration_ms: 0.235093
+  type: 'test'
+  ...
+# Subtest: D1 case B: refused (web, new expense), with per-line vector retained for package 3.2
+ok 16 - D1 case B: refused (web, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 1.161476
+  type: 'test'
+  ...
+# Subtest: D1 case B: refused (mcp, new expense), with per-line vector retained for package 3.2
+ok 17 - D1 case B: refused (mcp, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 1.005619
+  type: 'test'
+  ...
+# Subtest: D1 case B: refused (import, new trip), with per-line vector retained for package 3.2
+ok 18 - D1 case B: refused (import, new trip), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 1.409926
+  type: 'test'
+  ...
+# Subtest: D1 case B: a new draft carrying it is refused
+ok 19 - D1 case B: a new draft carrying it is refused
+  ---
+  duration_ms: 3.657872
+  type: 'test'
+  ...
+# Subtest: D1 case C: the stored calculation is pinned per line, and differs from the expected vector
+ok 20 - D1 case C: the stored calculation is pinned per line, and differs from the expected vector
+  ---
+  duration_ms: 1.128089
+  type: 'test'
+  ...
+# Subtest: D1 case C: refused (web, new expense), with per-line vector retained for package 3.2
+ok 21 - D1 case C: refused (web, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 24.960804
+  type: 'test'
+  ...
+# Subtest: D1 case C: refused (mcp, new expense), with per-line vector retained for package 3.2
+ok 22 - D1 case C: refused (mcp, new expense), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 0.623811
+  type: 'test'
+  ...
+# Subtest: D1 case C: refused (import, new trip), with per-line vector retained for package 3.2
+ok 23 - D1 case C: refused (import, new trip), with per-line vector retained for package 3.2
+  ---
+  duration_ms: 0.397405
+  type: 'test'
+  ...
+# Subtest: D1 case C: a new draft carrying it is refused
+ok 24 - D1 case C: a new draft carrying it is refused
+  ---
+  duration_ms: 4.478006
+  type: 'test'
+  ...
+# Subtest: existing affected entries stay readable, and unrelated edits keep the stored outcome
+ok 25 - existing affected entries stay readable, and unrelated edits keep the stored outcome
+  ---
+  duration_ms: 15.282366
+  type: 'test'
+  ...
+# Subtest: a financial change cannot slip through by keeping the adjustment id
+ok 26 - a financial change cannot slip through by keeping the adjustment id
+  ---
+  duration_ms: 2.911974
+  type: 'test'
+  ...
+# Subtest: a copy of a historical affected offer is a new entry and is refused
+ok 27 - a copy of a historical affected offer is a new entry and is refused
+  ---
+  duration_ms: 2.579091
+  type: 'test'
+  ...
+# Subtest: uses are counted from the receipt, not from whether repetition is allowed
+ok 28 - uses are counted from the receipt, not from whether repetition is allowed
+  ---
+  duration_ms: 13.391041
+  type: 'test'
+  ...
+# Subtest: turning a single-use offer into a multi-use one is a financial change that is refused
+ok 29 - turning a single-use offer into a multi-use one is a financial change that is refused
+  ---
+  duration_ms: 10.463616
+  type: 'test'
+  ...
+# Subtest: supported promotions keep working, per line
+ok 30 - supported promotions keep working, per line
+  ---
+  duration_ms: 24.329799
+  type: 'test'
+  ...
+# Subtest: receipt chat refuses an affected custom offer, and a scan leaves its printed line unmapped
+ok 31 - receipt chat refuses an affected custom offer, and a scan leaves its printed line unmapped
+  ---
+  duration_ms: 53.354732
+  type: 'test'
+  ...
+1..31
+# tests 31
+# suites 0
+# pass 31
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11902.813937

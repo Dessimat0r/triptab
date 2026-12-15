@@ -1,0 +1,247 @@
+TAP version 13
+# Subtest: tagged pooled allocation is refused on every path: £1 off each pair, saving followed item shares
+not ok 1 - tagged pooled allocation is refused on every path: £1 off each pair, saving followed item shares
+  ---
+  duration_ms: 22.596969
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2165'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:42:58)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: tagged pooled allocation already stored stays readable and editable: £1 off each pair, saving followed item shares
+not ok 2 - tagged pooled allocation already stored stays readable and editable: £1 off each pair, saving followed item shares
+  ---
+  duration_ms: 3.069177
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2634'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception: a financial edit that keeps the id and the tag'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:53:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: tagged pooled allocation is refused on every path: second item for £1, saving followed item shares
+not ok 3 - tagged pooled allocation is refused on every path: second item for £1, saving followed item shares
+  ---
+  duration_ms: 0.876829
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2165'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:42:58)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation already stored stays readable and editable: second item for £1, saving followed item shares
+not ok 4 - tagged pooled allocation already stored stays readable and editable: second item for £1, saving followed item shares
+  ---
+  duration_ms: 1.706998
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2634'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception: a financial edit that keeps the id and the tag'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:53:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation is refused on every path: second-for-a-set-price preset customised to £3
+not ok 5 - tagged pooled allocation is refused on every path: second-for-a-set-price preset customised to £3
+  ---
+  duration_ms: 0.691104
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2165'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:42:58)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation already stored stays readable and editable: second-for-a-set-price preset customised to £3
+not ok 6 - tagged pooled allocation already stored stays readable and editable: second-for-a-set-price preset customised to £3
+  ---
+  duration_ms: 1.60125
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2634'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception: a financial edit that keeps the id and the tag'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:53:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation is refused on every path: £1 off each pair with a printed saving that differs
+not ok 7 - tagged pooled allocation is refused on every path: £1 off each pair with a printed saving that differs
+  ---
+  duration_ms: 0.860751
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2165'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:42:58)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation already stored stays readable and editable: £1 off each pair with a printed saving that differs
+not ok 8 - tagged pooled allocation already stored stays readable and editable: £1 off each pair with a printed saving that differs
+  ---
+  duration_ms: 1.398651
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2634'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception: a financial edit that keeps the id and the tag'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:53:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation is refused on every path: £1.50 off each pair under a binding £1 cap
+not ok 9 - tagged pooled allocation is refused on every path: £1.50 off each pair under a binding £1 cap
+  ---
+  duration_ms: 0.878905
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2165'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:42:58)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: tagged pooled allocation already stored stays readable and editable: £1.50 off each pair under a binding £1 cap
+not ok 10 - tagged pooled allocation already stored stays readable and editable: £1.50 off each pair under a binding £1 cap
+  ---
+  duration_ms: 1.597454
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:2634'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected exception: a financial edit that keeps the id and the tag'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'throws'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:53:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: exact per-pair allocation is still accepted, and each pair keeps its own saving
+not ok 11 - exact per-pair allocation is still accepted, and each pair keeps its own saving
+  ---
+  duration_ms: 1.504761
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-pairing.test.ts:1:3258'
+  failureType: 'testCodeFailure'
+  error: |-
+    the calculator reports that it allocated per use
+    + actual - expected
+    
+    + undefined
+    - true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-pairing.test.ts:62:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: supported presets remain available, including a customised free item
+ok 12 - supported presets remain available, including a customised free item
+  ---
+  duration_ms: 2.327587
+  type: 'test'
+  ...
+# Subtest: D1 case C per line: redistribution between two items of the same person is visible
+ok 13 - D1 case C per line: redistribution between two items of the same person is visible
+  ---
+  duration_ms: 1.007176
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 2
+# fail 11
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 304.233444
