@@ -4,7 +4,7 @@ import BillView from "@/components/bill-view";
 import BillPeople from "@/components/bill-people";
 import BillStart, { type BillStartValues } from "@/components/bill-start";
 import { firstBillExpense, isFirstBillReceipt, type BillDefaults } from "@/lib/bills";
-import { billParticipantIds, defaultParticipantIds, defaultSplit, equalItem, followParticipants, knownPurchaseDate, updateDefaultParticipants } from "@/lib/default-split";
+import { billParticipantIds, defaultParticipantIds, defaultSplit, equalItem, followParticipants, knownPurchaseDate, updateDefaultParticipants, wholeBillParticipantIds } from "@/lib/default-split";
 import InterfaceLanguage from "@/components/interface-language";
 
 import { canonicalJson, sha256Hex } from "@/lib/data-utils";
@@ -3758,11 +3758,16 @@ export default function Home({ children }: { children: ReactNode }) {
                         <button type="button" aria-pressed={editing.percentages === undefined} className={editing.percentages === undefined ? "chosen" : ""}
                           onClick={() => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: undefined }))}>{uiText("By item")}</button>
                         <button type="button" aria-pressed={editing.percentages !== undefined} className={editing.percentages !== undefined ? "chosen" : ""}
-                          onClick={() => setEditing(prev => prev && prev.percentages === undefined ? carryReviewAcknowledgements(prev, { ...prev, percentages: equalPercentages(trip.members.map(member => member.id)) }) : prev)}>{uiText("Whole bill")}</button>
+                          onClick={() => setEditing(prev => {
+                            if (!prev || prev.percentages !== undefined) return prev;
+                            // Only travellers present on the purchase date; nobody when none were, so the editor asks.
+                            const ids = wholeBillParticipantIds(trip, knownPurchaseDate(prev));
+                            return carryReviewAcknowledgements(prev, { ...prev, percentages: ids.length ? equalPercentages(ids) : {} });
+                          })}>{uiText("Whole bill")}</button>
                       </div></details>}
                     </div>
                     {!quickMode && editing.items.length > 1 && editing.percentages === undefined && <div className="bill-default-split">
-                      <ShareSplit legend="Split equally between" scope="bill defaults" keepOne members={trip.members} selected={editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing))} showMethods={false}
+                      <ShareSplit legend="Split equally between" scope="bill defaults" keepOne members={trip.members} selected={editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing))} showMethods={false} date={knownPurchaseDate(editing)}
                         onChange={ids => setEditing(previous => previous && carryReviewAcknowledgements(previous, defaultSplit({ ...previous, splitMembers: ids }, ids, true)))} />
                       <p className="footnote">{uiText("Items split equally automatically. Open an item only to change its share.")}</p>
                     </div>}
@@ -3780,7 +3785,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         setEditing(previous => previous && assignUnassignedItems(previous, ids));
                       }} />
                     {quickMode ? <ShareSplit id={EXPENSE_TARGETS.shared} legend="Shared with" keepOne={quickMode === "manual"} members={trip.members}
-                      selected={editing.items[0].members} percentages={editing.items[0].percentages} units={editing.items[0].units} quantity={editing.items[0].quantity} scope="the expense"
+                      selected={editing.items[0].members} percentages={editing.items[0].percentages} units={editing.items[0].units} quantity={editing.items[0].quantity} scope="the expense" date={knownPurchaseDate(editing)}
                       methods={<button type="button" onClick={itemiseEditor}>{uiText("By item")}</button>}
                       onChange={(members, percentages, units) => setEditing(previous => previous && carryReviewAcknowledgements(previous, {
                         ...previous, splitMembers: !percentages && !units ? members : previous.splitMembers, items: previous.items.map((current, index) => index === 0 ? { ...current, members, percentages, units, splitMode: !percentages && !units ? 'default' as const : 'custom' as const } : current),
@@ -3788,7 +3793,8 @@ export default function Home({ children }: { children: ReactNode }) {
                     : <>
                       {editing.percentages !== undefined && <div className="split-scope" id={EXPENSE_TARGETS.split}>
                         <p className="footnote">{uiText("These shares apply to the whole receipt, including tax, tip, discounts and any bank charge.")}</p>
-                        <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
+                        {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
+                        <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
                       </div>}
                       <div className="items-list" id={EXPENSE_TARGETS.items}>
                         {languageSettings.error && <p className="error" role="alert">{languageSettings.error}</p>}
@@ -3806,7 +3812,7 @@ export default function Home({ children }: { children: ReactNode }) {
                               price={item.amount === null ? "Price missing" : receiptMoney(item.amount, editing.currency)}
                               flag={item.amount === null ? "Price" : warnings.length || item.scanSource?.confidence === "low" ? "Check" : undefined}
                               unassigned={editing.percentages === undefined && !item.members.length} open={blocked}
-                              sharing={editing.percentages === undefined ? open => open ? <ShareSplit members={trip.members} selected={item.members} percentages={item.percentages} units={item.units} quantity={item.quantity} scope={`item ${i + 1}`} showMethods={open} onChange={(members, percentages, units) => setEditing(prev => prev && carryReviewAcknowledgements(prev, {
+                              sharing={editing.percentages === undefined ? open => open ? <ShareSplit members={trip.members} selected={item.members} percentages={item.percentages} units={item.units} quantity={item.quantity} scope={`item ${i + 1}`} showMethods={open} date={knownPurchaseDate(editing)} onChange={(members, percentages, units) => setEditing(prev => prev && carryReviewAcknowledgements(prev, {
                                 ...prev,
                                 items: prev.items.map(current => current.id === item.id ? { ...current, members, percentages, units, splitMode: 'custom' as const } : current),
                               }))} /> : <p className="item-share-summary">{item.splitMode === 'default' ? uiText("Equal split") : item.members.map(id => name(id)).join(", ")}</p> : undefined}>

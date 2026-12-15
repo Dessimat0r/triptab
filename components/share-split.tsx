@@ -5,6 +5,9 @@ import { t as uiText } from "@/lib/ui-language";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { allocate, itemSplitError, receiptSplitError, unitsScale, UNIT_SCALE, MAX_UNITS, type Item, type Trip } from "@/lib/model";
+import { absenceNote } from "@/lib/default-split";
+import { formatCalendarDate } from "@/lib/dates";
+import { memberPresent } from "@/lib/model";
 import "./share-split-units.css";
 
 export function equalPercentages(ids: string[]): Record<string, number> {
@@ -113,7 +116,7 @@ const methodSummary: Record<SplitMode, string> = { equal: "Split equally", custo
  * beneath them. Nothing reports an error while nobody is chosen yet; the
  * line, the bulk share and the Save checklist already say so once each.
  */
-export default function ShareSplit({ id, members, selected, percentages, units, quantity, scope, alwaysPercent = false, legend, keepOne = false, methods, showMethods = true, onChange }: {
+export default function ShareSplit({ id, members, selected, percentages, units, quantity, scope, alwaysPercent = false, legend, keepOne = false, methods, showMethods = true, date, onChange }: {
   id?: string;
   members: Trip["members"];
   selected: string[];
@@ -130,6 +133,8 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
   methods?: ReactNode;
   /** A collapsed receipt line shows only its people; the method opens with the line. */
   showMethods?: boolean;
+  /** The purchase date, when reliable. Travellers absent on it are marked; they stay selectable. */
+  date?: string;
   onChange: (selected: string[], percentages?: Record<string, number>, units?: Item["units"]) => void;
 }) {
   const [mode, setMode] = useState<SplitMode>(() => {
@@ -156,7 +161,8 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
     ? scaledAllocations.reduce<number>((sum, value) => sum + value!, 0) : null;
   function chooseMode(next: SplitMode) {
     setMode(next);
-    const ids = selected.length ? selected : next === "units" ? [] : members.map(member => member.id);
+    // With nothing chosen, a whole-bill split starts from those present on its date, never from everyone.
+    const ids = selected.length ? selected : next === "units" ? [] : members.filter(member => !alwaysPercent || memberPresent(member, date)).map(member => member.id);
     if (next === "equal") {
       onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined);
     } else if (next === "units") {
@@ -185,6 +191,11 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
       {members.map((member, i) => <button type="button" key={member.id} className={selected.includes(member.id) ? "chosen" : ""} aria-pressed={selected.includes(member.id)} onClick={() => toggle(member.id)}>
         <span aria-hidden="true" className={`chipavatar color${i % 5}`}>{member.name.slice(0, 1).toUpperCase()}</span>
         {member.name}
+        {(() => {
+          const note = absenceNote(member, date);
+          if (!note) return null;
+          return <small className="absence-note">{note.kind === "retired" ? uiText("retired") : note.kind === "joins" ? uiText("joins {value0}", { value0: formatCalendarDate(note.on, { year: false }) }) : uiText("left {value0}", { value0: formatCalendarDate(note.on, { year: false }) })}</small>;
+        })()}
         {selected.includes(member.id) && <Check size={13} aria-hidden="true" />}
       </button>)}
     </div>

@@ -1583,3 +1583,11 @@
 .purchase-details-summary > button { flex-shrink: 0; white-space: nowrap; }
 .editor .modalheading > .expense-icon-trigger, .editor .modalheading > .iconbutton { flex-shrink: 0; min-width: 44px; min-height: 44px; }
 .payment-row-actions .row-actions { align-self: center; }
+
+/* Beside a traveller who was away on the purchase date: "left 2 Aug", "joins 9 Aug", "retired". */
+.personchips .absence-note {
+  color: var(--muted);
+  font-size: var(--text-xs, 0.75rem);
+  font-weight: 500;
+  white-space: nowrap;
+}

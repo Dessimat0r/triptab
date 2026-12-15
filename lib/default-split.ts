@@ -9,6 +9,22 @@ export const billParticipantIds = (trip: Pick<Trip, 'members'>) => trip.members.
  * or on a bill, that is everyone not retired. */
 export const defaultParticipantIds = (trip: Pick<Trip, 'members'>, date?: string) => defaultParticipants(trip.members, date);
 
+/** Who "Whole bill" selects: travellers present on the purchase date, and nobody when none were.
+ * Unlike defaultParticipants() there is no fallback to everyone, so a bill nobody attended
+ * asks who shared it. Without a reliable date, everyone not retired (attendance is unknown). */
+export const wholeBillParticipantIds = (trip: Pick<Trip, 'members'>, date?: string) =>
+  trip.members.filter(member => memberPresent(member, date)).map(member => member.id);
+
+/** Why a traveller is not automatically included on a date, for a marker beside their name. */
+export function absenceNote(member: { joinedOn?: string; leftOn?: string; retired?: boolean }, date?: string):
+  { kind: 'retired' } | { kind: 'joins' | 'left'; on: string } | null {
+  if (member.retired) return { kind: 'retired' };
+  if (!date) return null;
+  if (member.joinedOn && date < member.joinedOn) return { kind: 'joins', on: member.joinedOn };
+  if (member.leftOn && date > member.leftOn) return { kind: 'left', on: member.leftOn };
+  return null;
+}
+
 /** The purchase date only when it is real: a date the app filled in as a default says nothing about who was there. */
 export const knownPurchaseDate = (entry: { date?: string; fieldSources?: { date?: string } }) => entry.fieldSources?.date === 'default' ? undefined : entry.date;
 
