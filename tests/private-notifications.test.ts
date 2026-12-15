@@ -15,10 +15,12 @@ async function setup(t: TestContext, configuration: string | undefined) {
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), contents: `
       import { GET } from './app/api/notifications/route';
-      import { flushNotificationDigests } from './lib/notifications';
+      import { flushNotificationDigests, notifyReceiptReady } from './lib/notifications';
       export default { async fetch(request, env) {
         if (new URL(request.url).pathname === '/__test/flush')
           return Response.json(await flushNotificationDigests(env.DB));
+        if (new URL(request.url).pathname === '/__test/ready')
+          return Response.json(await notifyReceiptReady({ userId: 'excluded', tripId: 'excluded-0', operationKey: 'saved' }));
         return GET(request);
       } };` },
     bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'],
@@ -66,7 +68,13 @@ async function setup(t: TestContext, configuration: string | undefined) {
     headers: { 'oai-authenticated-user-id': subject },
   });
   const rows = async (query: string) => (await db.prepare(query).all()).results;
-  return { seed, flush, inbox, rows, pushes };
+  const excludedReceipt = async () => {
+    await db.prepare("UPDATE notification_preferences SET receipt_ready=1,delivery='immediate' WHERE user_id='excluded'").run();
+    await db.prepare(`INSERT INTO receipt_operations(operation_key,user_id,trip_id,draft_id,kind,status,attempt_id,lease_until,created_at,updated_at)
+      VALUES('saved','excluded','excluded-0','draft','scan','stored','attempt',0,1,1)`).run();
+    return (await worker.dispatchFetch('https://private.test/__test/ready')).json();
+  };
+  return { seed, flush, inbox, rows, pushes, excludedReceipt };
 }
 const endpoint = (user: string) => 'https://fcm.googleapis.com/fcm/send/' + user;
 
@@ -121,3 +129,11 @@ for (const configuration of [undefined, 'malformed', '[["subject-a","alice"]]'])
     assert.deepEqual(f.pushes, []);
   });
 }
+
+test('a stored reading cannot notify an excluded account that opted into receipt alerts', async t => {
+  const f = await setup(t, pair);
+  await f.seed('excluded', 1);
+  assert.equal(await f.excludedReceipt(), false);
+  assert.deepEqual(await f.rows('SELECT * FROM notifications'), []);
+  assert.deepEqual(f.pushes, []);
+});

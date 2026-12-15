@@ -557,6 +557,7 @@ export async function notifyReceiptReply(tripId: string, caller: string, authorM
  * result never depends on this.
  */
 export async function notifyReceiptReady(input: { userId: string; tripId: string; operationKey: string }) {
+  if (!privateAccountAllowed(input.userId)) return false;
   // Any delivery preference: the inbox row is the logical notice. Only the immediate push below depends on delivery.
   const recipient = notificationRecipient(input.tripId, input.userId, undefined, 'any', { receiptReady: true });
   const now = new Date().toISOString();

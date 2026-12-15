@@ -87,6 +87,7 @@ async function reminder(database: SQLiteD1, actorId: string) {
               { status: error.status || 400 },
             ),
         };
+      if (name === '@/lib/site-access') return { privateAccountAllowed: () => true };
       if (name === '@/lib/model') return model;
       if (name === '@/lib/money-format') return money;
       if (name === '@/lib/auth')

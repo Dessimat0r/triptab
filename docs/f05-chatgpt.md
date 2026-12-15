@@ -25,6 +25,12 @@ Official OpenAI Sites plugin references read 2026-12-14 (installed Sites skill, 
 * Trip membership and receipt permissions still apply after identity resolution. Existing shared settings stay pinned to their canonical owner. Email-based first setup is unavailable. If the pin is missing, stop and investigate. Receipt plan authorization is a separate permission. Review outstanding execution grants and old sessions before release. The queue filters canonical users before LIMIT and preserves grant, membership and commit checks.
 * No D1 migration, R2 rewrite, account merge, owner transfer or credential setup. tests/f05.test.ts exercises local Miniflare D1/R2 with a linked and a same-ID profile, a control, read isolation, a shared photo, logout marker and resume, immutable account/trip/settings snapshots, denied actions and a completed background reading behind three excluded jobs. Other multi-user suites substitute fixture policy. No test proves real ChatGPT authentication or actual account continuity.
 
+## Targeted review correction · 2026-12-15
+
+After integrating #104 at `22a88141`, the reproduction commit `baf581cc` failed two checks in `npx tsx --test tests/private-notifications.test.ts`. Twenty older excluded rows left both eligible summaries pending (0 delivered, expected 2). A mixed batch delivered 13 instead of 20. At `958ddf4`, the same cases delivered both summaries and drained the mixed queue in batches of 20, 5 and 0. Excluded history stayed intact. See [notification operations](operations.md#signout-and-notification-delivery) for configuration behaviour.
+
+The private route tests use synthetic subjects and isolated storage. They cover invitation creation and acceptance, recipient isolation, and account deletion including loss of the provider link before commit. Local tests cannot establish the hosted identity boundary. Both gates remain blocked.
+
 ## Alternative assessed 2026-12-14
 
 OpenAI's [website OIDC guide](https://developers.openai.com/siwc/website) and [client registration guide](https://developers.openai.com/siwc/request-client-id) describe a limited commercial partner trial. TripTab entitlement and registration are unverified. An enabled Platform organisation owner or OAuth apps manager must register exact HTTPS callbacks and submit for review. Separate clients isolate staging and production. Before publication testers must belong to that Platform organisation. Workspace membership alone is insufficient. No client requested or published.

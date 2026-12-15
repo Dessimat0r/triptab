@@ -202,6 +202,8 @@ First run the following procedure on isolated resources. Record the recovery poi
 
 ## Signout and notification delivery
 
+The private Site requires two valid subject and profile pairs in `TRIPTAB_PRIVATE_ACCOUNTS`. A missing or malformed value blocks authentication and notification delivery, including inbox writes, daily summaries and push. Check the binding before investigating a stalled queue. The scheduler selects only permitted canonical recipients before taking the oldest 20 due digests. It leaves excluded digests and preferences intact. Do not clear the queue to unblock delivery.
+
 Signout revokes the exact browser token even if its profile cannot be resolved. The normal trusted signout and account audit commit together. If audit storage fails, TripTab independently revokes the token and retries the trusted audit once; an ongoing audit outage returns a generic failure with cleared browser cookies. This narrow security exception prevents a copied token from remaining usable and does not claim that unavailable audit storage recorded the event.
 
 Push delivery is best effort. Every intended traveller receives their stored inbox entry; at most 40 device sends are attempted per event with bounded concurrency and a 24-second dispatch budget. Selection rotates travellers and devices rather than repeatedly starving older subscriptions. The legacy `push_subscriptions.created_at` field now tracks registration or dispatch recency, while immutable account audit events retain the actual preference-change history. Re-enabling an unchanged subscription refreshes recency without manufacturing a new preference-change event.
