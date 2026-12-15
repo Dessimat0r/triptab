@@ -1,0 +1,121 @@
+{
+  "mode": "exact-fx-v1",
+  "description": "Read path for stored entries under the opt-in exact-fx-v1 rule.",
+  "fixturesJudged": 13350,
+  "fixturesPassing": 8041,
+  "entriesUnjudged": 0,
+  "entriesAgreeRefused": 28,
+  "fixturesRegistered": 5309,
+  "pairs": 16965,
+  "cases": {
+    "file": "cases.jsonl.gz",
+    "records": 5309,
+    "sha256": "ca0eb64a49a58f67957865b8a1746a1c5c1b9883a8302d21f29cc1055f45fbf8"
+  },
+  "entries": [
+    {
+      "id": "F1",
+      "finding": "F1",
+      "remediation": "3.1 (equal intent stored as membership)",
+      "summary": "Whole-bill \"Split equally\" is stored as two-decimal percentages, so shares differ from equal membership (first-listed people pay more).",
+      "status": "expected-failure",
+      "fixtures": 177,
+      "pairs": 879,
+      "invariants": {
+        "intent:share:inadmissible": 872,
+        "settled:policy-residual": 7
+      }
+    },
+    {
+      "id": "F3",
+      "finding": "F3",
+      "remediation": "2.2 (stored allocations, history) and 3.1 (new entries)",
+      "summary": "Exact-tie winners follow input order: percentage key order, the order people are listed on items and adjustments, or trip-member order. Reordering equivalent inputs moves a tied unit between people. Only tie winners move: both results meet the policy.",
+      "status": "expected-failure",
+      "fixtures": 1802,
+      "pairs": 4316,
+      "invariants": {
+        "variant:keys": 892,
+        "variant:lists": 3402,
+        "variant:members": 22
+      }
+    },
+    {
+      "id": "F4",
+      "finding": "F4",
+      "remediation": "2.2 (stored allocations; the guard change) and 3.1 (new entries)",
+      "summary": "Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit; the roster guard then refuses the traveller.",
+      "status": "expected-failure",
+      "fixtures": 1058,
+      "pairs": 2454,
+      "invariants": {
+        "variant:append": 2454
+      }
+    },
+    {
+      "id": "D1",
+      "finding": "D1",
+      "remediation": "1.6 (refusal), 3.2 (per-use savings)",
+      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab's printed line parts show it: for some use, the parts on its items do not add up to that use's saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.",
+      "status": "expected-failure",
+      "fixtures": 112,
+      "pairs": 1349,
+      "invariants": {
+        "entry:tie-count": 1,
+        "line:amount": 6,
+        "line:net": 477,
+        "line:part": 477,
+        "offer:use-saving": 11,
+        "share:inadmissible": 292,
+        "share:order": 15,
+        "variant:append:failing-entry": 36,
+        "variant:lists:failing-entry": 32,
+        "variant:lists:untied": 2
+      }
+    },
+    {
+      "id": "OPUS-01",
+      "finding": "OPUS-01",
+      "remediation": "2.4 (currency-aware limits)",
+      "summary": "The single 1,000,000-unit cap refuses ordinary amounts: the converted total of a receipt exceeds it.",
+      "status": "expected-failure",
+      "fixtures": 443,
+      "pairs": 465,
+      "invariants": {
+        "entry:refused": 465
+      }
+    },
+    {
+      "id": "OBS-2.1-1",
+      "finding": "New observation (unreviewed)",
+      "remediation": "Triage: product decision on printed amounts in whole-unit receipt currencies",
+      "summary": "On a whole-unit receipt (JPY, KRW, VND), TripTab computes printed adjustment amounts in hundredths: a percentage gives a sub-yen amount and the entry is refused (\"receipt totals must be whole currency units\"), and a fixed item discount is divided into sub-yen line parts. The oracle reads the printed-line policy as whole receipt units (ISO 4217); a reviewer may decide otherwise.",
+      "status": "expected-failure",
+      "fixtures": 362,
+      "pairs": 2568,
+      "invariants": {
+        "entry:refused": 153,
+        "entry:tie-count": 2,
+        "line:amount": 164,
+        "line:net": 1050,
+        "line:part": 1040,
+        "line:part-inadmissible": 10,
+        "offer:use-saving": 39,
+        "share:inadmissible": 61,
+        "share:order": 49
+      }
+    },
+    {
+      "id": "HIST-NOT-APPLICABLE",
+      "finding": "Rule scope",
+      "remediation": "None: TripTab never stamps this rule on such an entry",
+      "summary": "The rule refuses entries outside its scope (exact-fx-v1 accepts only eligible foreign receipts).",
+      "status": "expected-failure",
+      "fixtures": 2695,
+      "pairs": 5257,
+      "invariants": {
+        "entry:refused": 5257
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "description": "Frozen observed TripTab results, mode \"scoped-adjustments\" (tests/oracle/triptab.ts). sha256 is of the uncompressed JSON Lines.",
+  "files": {
+    "equal.jsonl.gz": {
+      "records": 1000,
+      "sha256": "a05f46bbfc446328cce6375820496300bc4e567947ef377a87fcfa2b0aa49457"
+    },
+    "weighted.jsonl.gz": {
+      "records": 1000,
+      "sha256": "27fc1eb15953004f81fe6ead875498082a17e3800d12763efd49433dde18669c"
+    },
+    "item_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "eb448159fe9aa64fc9d6e75ccf0b18d8991fa64209155a3a491ee4eb4aa1115b"
+    },
+    "receipt_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "99b4b395082b8d162eda6dd0edd0b64b0ca7f1f4bfc8dcf55c589fa969815dce"
+    },
+    "units.jsonl.gz": {
+      "records": 1000,
+      "sha256": "a205b1b222e23ec6c24573973b658ddb50f5e2730f1efc7c3c63749e2ad05203"
+    },
+    "scalars.jsonl.gz": {
+      "records": 1000,
+      "sha256": "f1f46eb7f3f63d816ce356ddd0f7f60420def7c95e9d7aa4c4cd2c8a317d336e"
+    },
+    "fx.jsonl.gz": {
+      "records": 1000,
+      "sha256": "51d925d0821ed4fd2bf905b68bfafc14f5a9b96994bc43246bcc194f967d8da7"
+    },
+    "discounts.jsonl.gz": {
+      "records": 1000,
+      "sha256": "b4a1f8790180e343b668bb13f8e92fbe8575ba94642b1e59015843c16fa440c1"
+    },
+    "named.jsonl.gz": {
+      "records": 1000,
+      "sha256": "d37dea22a85e0a6eeff714b2f99bf269de6debbb6d947a2e30d50528b7a3c23c"
+    },
+    "offers.jsonl.gz": {
+      "records": 1000,
+      "sha256": "0a1ec90d5d1e098da76d58eff4d6751859c612914e8645a2ad0d97fec5989117"
+    },
+    "trips.jsonl.gz": {
+      "records": 1000,
+      "sha256": "e519a38a2389f5d80b56a75838bffe9beec770380b6d311c0eee89e518af8a48"
+    },
+    "cancel.jsonl.gz": {
+      "records": 1000,
+      "sha256": "41004671efe04e61ebb16b31a86485d4573ac1f707aa58f4f6f1eb8a09495eb3"
+    },
+    "review-f2.jsonl.gz": {
+      "records": 1350,
+      "sha256": "53c69036235d029d9408523b0fe6a73cab39ac0d6e724cc6457f6b44ce5a0846"
+    }
+  }
+}
