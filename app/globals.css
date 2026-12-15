@@ -2784,3 +2784,29 @@ footer {
 /* F-11: reading status on a receipt-draft row. */
 .draft small.reading { color: var(--primary); }
 .draft small.warning { color: #8a5a00; }
+/* An amount above the recording limit: the text stays, and the reason is shown
+   in full width so it stays readable on a narrow phone. */
+.amount-limit-error,
+.settlement-limit {
+  display: block;
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 6px 0 0;
+  color: #a03443;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settlement-limit {
+  margin: 0;
+  color: var(--muted);
+}
+input.amount-invalid {
+  border-color: #a03443;
+  outline-color: #a03443;
+}
+.moneyinput:has(.amount-limit-error) {
+  flex: 1 1 100%;
+  width: 100%;
+}

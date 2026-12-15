@@ -1,0 +1,8 @@
+typed 1        -> field shows "1"        stored amount 100 hundredths
+typed 15       -> field shows "15"       stored amount 1500 hundredths
+typed 150      -> field shows "150"      stored amount 15000 hundredths
+typed 1500     -> field shows "1500"     stored amount 150000 hundredths
+typed 15000    -> field shows "15000"    stored amount 1500000 hundredths
+typed 150000   -> field shows "150000"   stored amount 15000000 hundredths
+typed 1500000  -> field shows "1500000"  stored amount 15000000 hundredths
+after blur -> field shows "1500000", stored amount 15000000 hundredths (₫150000)

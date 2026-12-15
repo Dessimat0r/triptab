@@ -1,0 +1,183 @@
+
+Running 7 tests using 2 workers
+
+  ✘  1 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:88:1 › 2. returning to a single amount keeps the same protection (6.0s)
+  ✘  2 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:78:1 › 1. over-limit text survives switching to By item and cannot be saved as the earlier amount (6.0s)
+  ✘  4 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:110:1 › 3b. recovering an edit to a saved expense keeps the invalid text (6.2s)
+  ✘  3 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:98:1 › 3. a refresh does not turn the invalid amount into the earlier one: the text is recovered and still blocks Save (6.6s)
+  ✓  5 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:126:1 › 4. correcting the amount restores normal saving and sends only the corrected amount (796ms)
+  ✘  6 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:139:1 › 5. explicitly discarding an invalid edit asks first, then closes cleanly with nothing written or recovered (5.8s)
+  ✘  7 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:160:1 › 6. the message still names the maximum after a mode switch (5.6s)
+
+
+  1) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:78:1 › 1. over-limit text survives switching to By item and cannot be saved as the earlier amount 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Item 1 total', exact: true })
+    Expected: "1500000"
+    Received: "150000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Item 1 total', exact: true })
+        14 × locator resolved to <input id="amount-_r_f_" value="150000.00" autocomplete="off" inputmode="decimal" aria-invalid="false" aria-label="Item 1 total" placeholder="Unreadable / missing"/>
+           - unexpected value "150000.00"
+
+
+      71 | const neverInvalid = (posted: Posted[]) => expect(JSON.stringify(posted)).not.toContain('150000000');
+      72 | const invalidAndBlocked = async (page: Page, field: ReturnType<typeof quickAmount>) => {
+    > 73 |   await expect(field).toHaveValue(OVER);
+         |                       ^
+      74 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+      75 |   await expect(save(page)).toBeDisabled();
+      76 | };
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:73:23)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:82:9
+
+    Error Context: test-results/amount-limit-lifecycle-1-o-3fc27-saved-as-the-earlier-amount-chromium/error-context.md
+
+  2) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:88:1 › 2. returning to a single amount keeps the same protection 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Item 1 total', exact: true })
+    Expected: "1500000"
+    Received: "150000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Item 1 total', exact: true })
+        14 × locator resolved to <input id="amount-_r_f_" value="150000.00" autocomplete="off" inputmode="decimal" aria-invalid="false" aria-label="Item 1 total" placeholder="Unreadable / missing"/>
+           - unexpected value "150000.00"
+
+
+      71 | const neverInvalid = (posted: Posted[]) => expect(JSON.stringify(posted)).not.toContain('150000000');
+      72 | const invalidAndBlocked = async (page: Page, field: ReturnType<typeof quickAmount>) => {
+    > 73 |   await expect(field).toHaveValue(OVER);
+         |                       ^
+      74 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+      75 |   await expect(save(page)).toBeDisabled();
+      76 | };
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:73:23)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:92:9
+
+    Error Context: test-results/amount-limit-lifecycle-2-r-8dd61-t-keeps-the-same-protection-chromium/error-context.md
+
+  3) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:98:1 › 3. a refresh does not turn the invalid amount into the earlier one: the text is recovered and still blocks Save 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Amount', exact: true })
+    Expected: "1500000"
+    Received: "150000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Amount', exact: true })
+        14 × locator resolved to <input value="150000.00" placeholder="0.00" autocomplete="off" aria-label="Amount" inputmode="decimal" aria-invalid="false" id="expense-quick-amount"/>
+           - unexpected value "150000.00"
+
+
+      71 | const neverInvalid = (posted: Posted[]) => expect(JSON.stringify(posted)).not.toContain('150000000');
+      72 | const invalidAndBlocked = async (page: Page, field: ReturnType<typeof quickAmount>) => {
+    > 73 |   await expect(field).toHaveValue(OVER);
+         |                       ^
+      74 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+      75 |   await expect(save(page)).toBeDisabled();
+      76 | };
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:73:23)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:106:9
+
+    Error Context: test-results/amount-limit-lifecycle-3-a-e194d-vered-and-still-blocks-Save-chromium/error-context.md
+
+  4) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:110:1 › 3b. recovering an edit to a saved expense keeps the invalid text 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Amount', exact: true })
+    Expected: "2500000"
+    Received: "250000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Amount', exact: true })
+        14 × locator resolved to <input value="250000.00" placeholder="0.00" autocomplete="off" aria-label="Amount" inputmode="decimal" aria-invalid="false" id="expense-quick-amount"/>
+           - unexpected value "250000.00"
+
+
+      118 |   await page.reload();
+      119 |   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+    > 120 |   await expect(quickAmount(page)).toHaveValue('2500000');
+          |                                   ^
+      121 |   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+      122 |   await expect(save(page)).toBeDisabled();
+      123 |   expect(posted).toEqual([]);
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:120:35
+
+    Error Context: test-results/amount-limit-lifecycle-3b--dbbff-ense-keeps-the-invalid-text-chromium/error-context.md
+
+  5) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:139:1 › 5. explicitly discarding an invalid edit asks first, then closes cleanly with nothing written or recovered 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Item 1 total', exact: true })
+    Expected: "1500000"
+    Received: "150000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Item 1 total', exact: true })
+        14 × locator resolved to <input id="amount-_r_f_" value="150000.00" autocomplete="off" inputmode="decimal" aria-invalid="false" aria-label="Item 1 total" placeholder="Unreadable / missing"/>
+           - unexpected value "150000.00"
+
+
+      71 | const neverInvalid = (posted: Posted[]) => expect(JSON.stringify(posted)).not.toContain('150000000');
+      72 | const invalidAndBlocked = async (page: Page, field: ReturnType<typeof quickAmount>) => {
+    > 73 |   await expect(field).toHaveValue(OVER);
+         |                       ^
+      74 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+      75 |   await expect(save(page)).toBeDisabled();
+      76 | };
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:73:23)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:147:9
+
+    Error Context: test-results/amount-limit-lifecycle-5-e-4b306-othing-written-or-recovered-chromium/error-context.md
+
+  6) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:160:1 › 6. the message still names the maximum after a mode switch 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('.editor .amount-limit-error').first()
+    Expected substring: "₫1,000,000"
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" with timeout 5000ms
+      - waiting for locator('.editor .amount-limit-error').first()
+
+
+      162 |   await newExpense(page);
+      163 |   await byItem(page);
+    > 164 |   await expect(page.locator('.editor .amount-limit-error').first()).toContainText(MAX_TEXT);
+          |                                                                     ^
+      165 | });
+      166 |
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:164:69
+
+    Error Context: test-results/amount-limit-lifecycle-6-t-7bf7d-maximum-after-a-mode-switch-chromium/error-context.md
+
+  6 failed
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:78:1 › 1. over-limit text survives switching to By item and cannot be saved as the earlier amount 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:88:1 › 2. returning to a single amount keeps the same protection 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:98:1 › 3. a refresh does not turn the invalid amount into the earlier one: the text is recovered and still blocks Save 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:110:1 › 3b. recovering an edit to a saved expense keeps the invalid text 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:139:1 › 5. explicitly discarding an invalid edit asks first, then closes cleanly with nothing written or recovered 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:160:1 › 6. the message still names the maximum after a mode switch 
+  1 passed (20.8s)

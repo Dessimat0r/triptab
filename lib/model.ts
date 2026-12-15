@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { adjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
@@ -82,7 +83,7 @@ const currencySchema = z.enum(CURRENCIES.map(currency => currency.code) as [Curr
 const id = z.string().min(1).max(100);
 const accountId = accountIdSchema;
 // Amounts stored in hundredths of a major currency unit for consistent receipt entry.
-export const MAX_AMOUNT = 100000000;
+export const MAX_AMOUNT = MAX_AMOUNT_HUNDREDTHS;
 const cents = z.number().int().min(0).max(MAX_AMOUNT);
 const bankAmountSchema = cents.positive('The actual bank charge must be greater than zero');
 const dateSchema = z.string().refine(validCalendarDate, 'Enter a valid calendar date');

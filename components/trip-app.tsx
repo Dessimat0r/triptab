@@ -11,7 +11,7 @@ import { canonicalJson, sha256Hex } from "@/lib/data-utils";
 import { TripTabLink as Link } from "@/components/trip-routing";
 import { TripTabRouteProvider, TripTabNavigation, useTripTabNavigation, useTripTabEntryQuery } from "@/components/trip-routing";
 import type { TripSection } from "@/lib/trip-routes";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type FocusEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type FocusEvent } from "react";
 import PagedList, { useListPaging } from "@/components/paged-list";
 import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
@@ -30,14 +30,15 @@ import ReceiptUploadDialog, { type ReceiptUploadContext } from "@/components/rec
 import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-location-fields";
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
-import { parseAmountText } from "@/lib/amount-text";
+import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
+import { amountLimitMessage, amountUnfinishedMessage, settlementLimitMessage } from "@/lib/amount-limit";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
 import PersonalActivity from "@/components/personal-activity";
 import { findLikelyDuplicates } from "@/lib/duplicates";
 import { calculationHealth } from "@/lib/calculation-health";
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, clearUnsavedEntry,
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, cleanAmountDrafts, clearUnsavedEntry,
   purgeUnavailableExpenseEdits, readSavedExpenseEdit, readUnsavedEntry, savedExpenseDraftSessionIsCurrent, savedExpenseEdits,
   savedExpenseStillNeedsRecovery, supportsSavedExpenseEdit, writeSavedExpenseEdit, writeUnsavedEntry,
   type SavedExpenseDraftSession, type SavedExpenseEdit, type SavedExpenseEditOwnership } from "@/lib/unsaved-entry";
@@ -173,41 +174,82 @@ function conversionPreview(e: ReceiptEditor, t: Trip): { amount: number } | { un
 function rateText(rate: number) {
   return String(Number(rate.toPrecision(6)));
 }
+/**
+ * Amount text above the limit, held for the whole editor rather than by the
+ * field. The stored amount is still the earlier valid one, so the text must
+ * outlive the field itself (switching between the quick form and By item
+ * unmounts and remounts it) and keeps Save refused until it is corrected or
+ * the edit is explicitly discarded. Keys: `item:<id>`, `tax`, `tip`,
+ * `discount`, `bank`.
+ */
+const AmountDrafts = createContext<{ drafts: Record<string, string>; set: (key: string, text: string | null) => void } | null>(null);
+/** The drafts that still have a field to correct them in. */
+function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>) {
+  if (!entry) return {};
+  return Object.fromEntries(Object.entries(fields).filter(([key]) => key.startsWith("item:") ? entry.items.some(item => `item:${item.id}` === key)
+    : key === "bank" ? entry.bankAmount !== undefined : ["tax", "tip", "discount"].includes(key)));
+}
 function Amount({
   value,
   onChange,
   label,
   nullable = false,
   id,
+  currency,
+  draftKey,
 }: {
   value: number | null;
   onChange: (n: number | null) => void;
   nullable?: boolean;
   label: string;
   id?: string;
+  /** The currency this amount is written in, so the limit is named in it. */
+  currency?: string | null;
+  /** Where the editor keeps this field's over-limit text. */
+  draftKey?: string;
 }) {
   // A required amount of zero shows as an empty field, so typing starts a
   // new number instead of having to delete "0.00" first.
   const shown = (amount: number | null) => amount === null || (!nullable && amount === 0) ? "" : (amount / 100).toFixed(2);
-  const [v, set] = useState(shown(value));
+  const drafts = useContext(AmountDrafts);
+  const held = draftKey ? drafts?.drafts[draftKey] : undefined;
+  // Held text means an earlier entry here was above the limit and is still unresolved, whatever the field shows now.
+  const unresolved = held !== undefined;
+  const [v, set] = useState(held !== undefined ? held : shown(value));
+  const generated = useId();
+  const fieldId = id ?? `amount-${generated}`;
+  // Over the limit: the text stays exactly as typed and the field says why.
+  const overLimit = amountTextProblem(v) === "limit";
+  const limitMessage = overLimit ? amountLimitMessage(currency ?? "") : unresolved ? amountUnfinishedMessage() : "";
+  const seen = useRef(value);
   useEffect(() => {
+    // Only a change made elsewhere replaces what is shown. Mounting again with
+    // held text (a different editor view) must not.
+    if (seen.current === value) return;
+    seen.current = value;
+    // A newer value from elsewhere (a merge, a scan) never silently resolves unresolved input.
+    if (draftKey && drafts?.drafts[draftKey] !== undefined) return;
     let active = true;
     Promise.resolve().then(() => {
       if (active) set(previous => {
         const parsed = parseAmountText(previous);
-        return (previous === "" && (value === null || (!nullable && value === 0))) || (parsed?.hundredths !== undefined && parsed.hundredths === value) ? previous : shown(value);
+        const next = (previous === "" && (value === null || (!nullable && value === 0))) || (parsed?.hundredths !== undefined && parsed.hundredths === value) ? previous : shown(value);
+        if (next !== previous && draftKey) drafts?.set(draftKey, null);
+        return next;
       });
     });
     return () => { active = false; };
     // `shown` only depends on `nullable`, which is fixed for a field.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
-  return (
+  return (<>
     <input
-      id={id}
+      id={fieldId}
       aria-label={label}
       placeholder={nullable ? uiText("Unreadable / missing") : "0.00"}
-      aria-invalid={nullable && value === null}
+      aria-invalid={overLimit || unresolved || (nullable && value === null)}
+      aria-describedby={overLimit || unresolved ? `${fieldId}-limit` : undefined}
+      className={overLimit || unresolved ? "amount-invalid" : undefined}
       inputMode="decimal"
       autoComplete="off"
       value={v}
@@ -216,6 +258,14 @@ function Amount({
       onChange={(e) => {
         const parsed = parseAmountText(e.target.value);
         if (!parsed) {
+          if (amountTextProblem(e.target.value) === "limit") {
+            // Keep every digit typed or pasted. The stored amount is not
+            // touched, and Save is refused while the text is over the limit.
+            e.target.setCustomValidity?.("");
+            set(e.target.value.trim());
+            if (draftKey) drafts?.set(draftKey, e.target.value.trim());
+            return;
+          }
           // Tell the person why the keystroke or paste was not accepted.
           e.target.setCustomValidity?.("Use digits with one decimal point or comma, such as 12.50 or 12,50.");
           e.target.reportValidity?.();
@@ -223,6 +273,9 @@ function Amount({
         }
         e.target.setCustomValidity?.("");
         set(e.target.value.trim());
+        // A bare decimal separator is not a replacement: the unresolved state stays until a complete amount or an empty field.
+        if (unresolved && parsed.hundredths === undefined && parsed.text) { if (draftKey) drafts?.set(draftKey, e.target.value.trim()); return; }
+        if (draftKey) drafts?.set(draftKey, null);
         if (parsed.hundredths === undefined) {
           if (nullable) { if (value !== null) onChange(null); }
           else if (!parsed.text && value !== 0) onChange(0);
@@ -230,7 +283,10 @@ function Amount({
       }}
       onBlur={(e) => {
         e?.target?.setCustomValidity?.("");
+        // Leaving the field never swaps an over-limit entry for another amount.
+        if (amountTextProblem(v) === "limit") return;
         const parsed = parseAmountText(v);
+        if (unresolved && parsed?.hundredths === undefined && v !== "") return;
         if (!parsed || parsed.hundredths === undefined) {
           if (nullable) { if (value !== null) onChange(null); set(""); }
           else set(shown(parsed && !parsed.text ? 0 : value ?? 0));
@@ -240,7 +296,8 @@ function Amount({
         set(shown(parsed.hundredths));
       }}
     />
-  );
+    {(overLimit || unresolved) && <span id={`${fieldId}-limit`} className="amount-limit-error" role="alert">{limitMessage}</span>}
+  </>);
 }
 /**
  * What a person has entered or confirmed in the editor, for "unsaved
@@ -338,6 +395,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [receiptItemized, setReceiptItemized] = useState(false),
     [receiptProcessing, setReceiptProcessing] = useState(false),
     [saveAttempted, setSaveAttempted] = useState(false),
+    [amountDraftState, setAmountDraftState] = useState<{ id: string; fields: Record<string, string> }>({ id: "", fields: {} }),
     [saveAnnouncement, setSaveAnnouncement] = useState<{ id: number; message: string } | null>(null),
     [receiptAI, setReceiptAI] = useState<ReceiptAIState | null>(null),
     [receiptAIConnecting, setReceiptAIConnecting] = useState(false),
@@ -1163,6 +1221,7 @@ export default function Home({ children }: { children: ReactNode }) {
     // editor currency/item fields on the projection must never be saved here.
     editorBaseline.current = { tripId: draft.tripId, expense: base as Expense };
     setEditing(activeReceiptEditor.current);
+    setAmountDraftState({ id: latest.id, fields: cleanAmountDrafts(stored.amountDrafts) });
     savedExpenseWrite.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId, generation: stored.generation };
     resumedExpense.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId };
     reportEditorConflict(latest);
@@ -1208,7 +1267,10 @@ export default function Home({ children }: { children: ReactNode }) {
       if (resumedExpense.current) return false;
       editorBaseline.current = { tripId: trip.id };
       resetReceiptReview(); setRestoration(null);
-      setEditing({ ...editing, id: uid(), expenseId: undefined, draftId: undefined, sourceDraftId: undefined });
+      const identity = uid(), previous = editing.id;
+      // The unresolved amounts belong to this editor, not to the identifier it has just replaced.
+      setAmountDraftState(held => ({ id: identity, fields: held.id === previous ? held.fields : {} }));
+      setEditing({ ...editing, id: identity, expenseId: undefined, draftId: undefined, sourceDraftId: undefined });
     }
     setEditorConflict(null); setMergeChoices({}); setError("");
     return true;
@@ -1348,7 +1410,7 @@ export default function Home({ children }: { children: ReactNode }) {
     // A rate lookup belongs to the editor that asked for it; never let a
     // pending one keep the next expense busy.
     fxRequest.current++; setFxLoading(false);
-    resetReceiptReview(); setEditing(null);
+    resetReceiptReview(); setEditing(null); setAmountDraftState({ id: "", fields: {} });
   }
   async function requestCloseEditor() {
     if (uploading || saving) return;
@@ -1516,7 +1578,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!trip || !editing) return;
     const entry = editing, tripId = trip.id, accountId = profile?.id || "";
     // F-07: a name typed before the photo leaves the receipt blank for reading.
-    const blank = blankReceiptEditor.current?.editorId === entry.id && blankReceiptEditor.current.tripId === tripId
+    const blank = !hasAmountDrafts && blankReceiptEditor.current?.editorId === entry.id && blankReceiptEditor.current.tripId === tripId
       && isBlankApartFromPersonalDetails(entry, blankReceiptEditor.current.financial);
     const notes = captureNotes.trim();
     if (notes && (entry.conversation?.length || 0) >= 100) { setError("This receipt conversation has reached its message limit."); return; }
@@ -1793,7 +1855,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (receiptHistoryOpen) return;
     if (!trip || !editing || saving || expenseSubmitInFlight.current) return;
     const blockers = visibleExpenseBlockers(expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending,
+      uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending, amountLimits: amountLimitProblems,
     }), quickMode);
     if (blockers.length) {
       setSaveAttempted(true);
@@ -1976,6 +2038,9 @@ export default function Home({ children }: { children: ReactNode }) {
     if (updatedSuggestion && updatedSuggestion.amount % currencyQuantum(current.currency)) {
       setError("This historical balance includes a fraction of a whole currency unit and cannot be recorded as suggested."); return;
     }
+    if (updatedSuggestion && updatedSuggestion.amount > MAX_AMOUNT_HUNDREDTHS) {
+      setError(settlementLimitMessage(current.currency)); return;
+    }
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
@@ -2090,15 +2155,32 @@ export default function Home({ children }: { children: ReactNode }) {
       .catch(() => { /* The line is informational; History still names the author. */ });
     return () => controller.abort();
   }, [profile?.id, trip?.id, editingSavedId]);
+  // Over-limit amount text belongs to the entry being edited; opening another
+  // entry (or closing this one) leaves it behind.
+  const amountDrafts = useMemo(() => liveAmountDrafts(editing, editing && amountDraftState.id === editing.id ? amountDraftState.fields : {}), [editing, amountDraftState]);
+  const editingAmountId = editing?.id;
+  const setAmountDraft = useCallback((key: string, text: string | null) => setAmountDraftState(previous => {
+    const fields = previous.id === editingAmountId ? previous.fields : {};
+    if (text === null) { if (!(key in fields)) return previous.id === editingAmountId ? previous : { id: editingAmountId ?? "", fields }; const rest = { ...fields }; delete rest[key]; return { id: editingAmountId ?? "", fields: rest }; }
+    return fields[key] === text && previous.id === editingAmountId ? previous : { id: editingAmountId ?? "", fields: { ...fields, [key]: text } };
+  }), [editingAmountId]);
+  const amountDraftContext = useMemo(() => ({ drafts: amountDrafts, set: setAmountDraft }), [amountDrafts, setAmountDraft]);
+  const hasAmountDrafts = Object.keys(amountDrafts).length > 0;
+  // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
+  useEffect(() => {
+    if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
+  }, [editing, amountDraftState, setAmountDraft]);
   // F-18: keep a new manual expense in this browser until it is saved or
   // closed, so a killed app or tab can offer to resume it. Receipt entries
   // already have a saved draft; existing expenses are on the server.
   useEffect(() => {
     if (!editing || !trip || !profile?.id || editing.receiptId || editing.draftId || editing.receiptScan || trip.expenses.some(value => value.id === editing.id)) return;
-    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length) return;
-    const timer = setTimeout(() => writeUnsavedEntry(safeStorage(), profile.id, trip.id, editing), 400);
+    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts) return;
+    // Unresolved amounts are written at once: the earlier valid number alone must never be what a refresh recovers.
+    if (hasAmountDrafts) { writeUnsavedEntry(safeStorage(), profile.id, trip.id, editing, new Date(), amountDrafts); return; }
+    const timer = setTimeout(() => writeUnsavedEntry(safeStorage(), profile.id, trip.id, editing, new Date(), amountDrafts), 400);
     return () => clearTimeout(timer);
-  }, [editing, trip, profile?.id]);
+  }, [editing, trip, profile?.id, amountDrafts, hasAmountDrafts]);
   const unsavedEntry = useMemo(() => {
     void unsavedVersion;
     if (editing || !trip || !profile?.id) return null;
@@ -2119,12 +2201,16 @@ export default function Home({ children }: { children: ReactNode }) {
     const anotherDraft = !!existing && existing.generation !== owned?.generation;
     setSavedExpenseRecoveryUnavailable(anotherDraft);
     if (anotherDraft) return;
-    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation);
+    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts);
     if (next) savedExpenseWrite.current = next;
-    else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation)) {
+    else if (hasAmountDrafts) {
+      // Could not store the unresolved amounts: drop the older copy rather than let it be recovered in their place.
+      if (existing) clearSavedExpenseEditIfCurrent(storage, { accountId: profile.id, tripId: trip.id, expenseId: editing.id, generation: existing.generation });
+    }
+    else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
       savedExpenseWrite.current = null;
     }
-  }, [auth, editing, profile?.id, revision, trip, unsavedVersion]);
+  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts]);
   useEffect(() => {
     function updateRecovery(event: StorageEvent) {
       if (event.key === null || event.key.startsWith("triptab:expense-edit")) setUnsavedVersion(value => value + 1);
@@ -2209,7 +2295,9 @@ export default function Home({ children }: { children: ReactNode }) {
     return editorWorkValue({ ...stored, date: stored.date ?? editing.date, time: stored.time ?? editing.time, timezone: stored.timezone ?? editing.timezone,
       fieldSources: filled.length ? { ...stored.fieldSources, ...Object.fromEntries(filled.map(field => [field, "default" as const])) } : stored.fieldSources }) !== value;
   }, [editing, editorIdentity, captureNotes, trip]);
-  const hasUnsavedExpenseWork = editorDirty || (!!editing && !!pendingAdjustment);
+  // An unresolved over-limit amount is the person's work too: closing or
+  // leaving the page asks first, like any other unsaved change.
+  const hasUnsavedExpenseWork = editorDirty || hasAmountDrafts || (!!editing && !!pendingAdjustment);
   useEffect(() => {
     if (!hasUnsavedExpenseWork) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -2277,7 +2365,8 @@ export default function Home({ children }: { children: ReactNode }) {
   // Once shown (asked for, or holding a value), adjustments stay open for this
   // entry, so clearing a tip to retype it never hides the field being edited.
   if (editing && adjustmentsFor !== editing.id && (!!editing.tax || !!editing.tip || !!editing.discount)) setAdjustmentsFor(editing.id);
-  const adjustmentsShown = !!editing && (adjustmentsFor === editing.id || !!editing.tax || !!editing.tip || !!editing.discount);
+  const adjustmentsShown = !!editing && (adjustmentsFor === editing.id || !!editing.tax || !!editing.tip || !!editing.discount
+    || ["tax", "tip", "discount"].some(key => key in amountDrafts));
   function itemiseEditor() {
     if (!editing) return;
     const itemId = editing.items[0]?.id;
@@ -2315,11 +2404,20 @@ export default function Home({ children }: { children: ReactNode }) {
   const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip, false) : null, [billEditorExpense, billEditorTrip]);
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
+  const amountLimitProblems = useMemo(() => Object.entries(amountDrafts).map(([key, text]) => {
+    const itemId = key.startsWith("item:") ? key.slice(5) : "";
+    const first = !!editing && editing.items[0]?.id === itemId;
+    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
+      target: itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
+      focus: itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
+  }), [amountDrafts, editing, trip?.currency, quickMode]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
-    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment,
-  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading, pendingAdjustment]);
-  // Save stays available to explain and focus blockers. Only an active save request disables it.
-  const saveDisabled = saving;
+    uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment, amountLimits: amountLimitProblems,
+  }) : [], [editing, trip, billEditorExpense, billEditorTrip, uploading, receiptProcessing, editorConflict, offline, fxLoading, pendingAdjustment, amountLimitProblems]);
+  // Save stays available to explain and focus other blockers. An amount above
+  // the limit is different: the stored value is the earlier one, so Save is
+  // disabled rather than allowed to submit it.
+  const saveDisabled = saving || amountLimitProblems.length > 0;
   const manualFxWarning = editing && trip ? manualFxReview(editing, trip.currency, referenceRate) : undefined;
   const reviewRequired = !!editing && (pendingReviewActions({ ...editing, receiptScan: editing.receiptScan && { ...editing.receiptScan, acknowledgement: undefined, missingTotalAcknowledgement: undefined } }) > 0 || !!manualFxWarning);
   const visibleBlockers = visibleExpenseBlockers(editorBlockers, quickMode);
@@ -2752,10 +2850,12 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0}
+                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0 || d.amount > MAX_AMOUNT_HUNDREDTHS}
+                                aria-describedby={d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{uiText(" Record paid")}</button>
+                              {d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementLimitMessage(trip.currency)}</p>}
                               {d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
                               {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
                             </div>
@@ -2882,7 +2982,7 @@ export default function Home({ children }: { children: ReactNode }) {
   // Fields and panels placed differently in the quick form and the itemised
   // editor; each is defined once here.
   const editorShareSummary = editing && trip ? (<p className="expense-shares" role="status" aria-live="polite">
-                      {editorShares && editorTotal
+                      {editorShares && editorTotal && !amountLimitProblems.length
                         ? trip.members.flatMap((member, index) => editorShares[index] ? [<span key={member.id}>{member.name} <b>{money(editorShares[index], trip.currency)}</b></span>] : [])
                           .flatMap((node, index) => index ? [" · ", node] : [node])
                         : <span className="muted">{quickMode
@@ -3057,6 +3157,9 @@ export default function Home({ children }: { children: ReactNode }) {
           <label>{uiText("Amount charged in ")}{current.currency}
             <Amount
               label="Actual bank charge"
+              id="expense-bank-amount"
+              currency={current.currency}
+              draftKey="bank"
               value={entry.bankAmount}
               onChange={(bankAmount) =>
                 setEditing(
@@ -3217,7 +3320,7 @@ export default function Home({ children }: { children: ReactNode }) {
           <SharedPhoto trips={ledger.trips} selected={trip?.id} accountId={profile?.id} busy={loading || saving || uploading} onSelect={setSelected} onReceive={file => upload(file)} />
           {unsavedEntry && trip && <p className="saved-banner unsaved-entry" role="status">
             <span>{uiText("Unsaved expense “{value0}” from {value1}.", { value0: unsavedEntry.entry.title || uiText("Untitled"), value1: formatClockTime(new Date(unsavedEntry.savedAt)) })}</span>
-            <button type="button" className="quiet" onClick={() => { const stored = unsavedEntry.entry; newExpense(undefined, trip); setEditing({ ...stored }); }}>{uiText("Resume")}</button>
+            <button type="button" className="quiet" onClick={() => { const stored = unsavedEntry.entry; newExpense(undefined, trip); setEditing({ ...stored }); setAmountDraftState({ id: stored.id, fields: unsavedEntry.amountDrafts ?? {} }); }}>{uiText("Resume")}</button>
             <button type="button" className="quiet" onClick={() => { clearUnsavedEntry(safeStorage(), profile?.id, trip.id); setUnsavedVersion(value => value + 1); }}>{uiText("Discard")}</button>
           </p>}
           {savedExpenseRecoveries.map(({ draft, expense }) => <p key={expense.id} className="saved-banner unsaved-entry saved-expense-recovery" role="status">
@@ -3596,6 +3699,7 @@ export default function Home({ children }: { children: ReactNode }) {
             aria-modal="true"
             aria-labelledby="expense-title"
           >
+            <AmountDrafts.Provider value={amountDraftContext}>
             <form noValidate onSubmit={async event => {
               const title = editing.title.trim();
               if (await submitExpense(event, pendingAdjustment)) setSavedNotice({ title, at: Date.now() });
@@ -3665,7 +3769,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       </ReceiptScanReview>
                     </div>
                     {quickMode ? <div className="fieldpair quick-amount">
-                      <label>{uiText("Amount")}<Amount id={EXPENSE_TARGETS.amount} label="Amount" value={editing.items[0].amount} nullable={quickMode === "receipt"}
+                      <label>{uiText("Amount")}<Amount id={EXPENSE_TARGETS.amount} label="Amount" currency={editing.currency} draftKey={`item:${editing.items[0].id}`} value={editing.items[0].amount} nullable={quickMode === "receipt"}
                           onChange={amount => setEditing(previous => previous && { ...previous, items: previous.items.map((item, index) => index === 0 && item.amount !== amount
                             ? { ...item, amount, fieldSources: { ...item.fieldSources, amount: "user" as const } } : item) })} />
                       </label>
@@ -3823,6 +3927,8 @@ export default function Home({ children }: { children: ReactNode }) {
                                 <div className="moneyinput">
                                   <Amount
                                     label={"Item " + (i + 1) + " total"}
+                                    currency={editing.currency}
+                                    draftKey={`item:${item.id}`}
                                     value={item.amount}
                                     nullable
                                     onChange={(amount) =>
@@ -3916,6 +4022,9 @@ export default function Home({ children }: { children: ReactNode }) {
                               : uiText("Discount")}
                           <Amount
                             label={k}
+                            id={`expense-${k}-amount`}
+                            currency={editing.currency}
+                            draftKey={k}
                             value={editing[k]}
                             onChange={(v) =>
                               setEditing((prev) => prev && userReceiptField(prev, k, v ?? 0))
@@ -4054,9 +4163,9 @@ export default function Home({ children }: { children: ReactNode }) {
                   hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
-                  <strong>{editorOriginalTotal === null ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
-                  {pendingAdjustmentTotal !== null && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
-                  {convertedTotal && "amount" in convertedTotal && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
+                  <strong>{editorOriginalTotal === null || amountLimitProblems.length ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
+                  {pendingAdjustmentTotal !== null && !amountLimitProblems.length && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
+                  {convertedTotal && "amount" in convertedTotal && !amountLimitProblems.length && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
                 </div>
                 <div className="footer-actions">
                   {trip.expenses.some((e) => e.id === editing.id) && (
@@ -4105,6 +4214,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 />
               </div>}
             </form>
+            </AmountDrafts.Provider>
           </section>
         </ModalA11y>
       )}
