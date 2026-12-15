@@ -465,6 +465,11 @@ export default function Home({ children }: { children: ReactNode }) {
   }, []);
   const trip = ledger.trips.find((t) => t.id === selected) || ledger.trips[0];
   const participantKey = trip ? JSON.stringify(billParticipantIds(trip)) : "";
+  // U1: the sharing panel asks this at the moment it dispatches a write, so a
+  // panel left over from another trip or account can never act for the current one.
+  const displayedTripId = useRef(trip?.id ?? "");
+  useLayoutEffect(() => { displayedTripId.current = trip?.id ?? ""; }, [trip?.id]);
+  const currentSharingScope = useCallback(() => ({ tripId: displayedTripId.current, accountId: activeProfile.current?.id ?? "" }), []);
   const previousParticipants = useRef({ tripId: trip?.id, ids: participantKey });
   useEffect(() => {
     const previous = previousParticipants.current;
@@ -2839,9 +2844,9 @@ export default function Home({ children }: { children: ReactNode }) {
                         </form>
                       </div>
                       <TravellerOptions trip={trip} busy={saving || loading} paging={page("traveller-options", 10)} onSave={updateTrip} confirm={confirm} />
-                      <TripSharing key={`${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} onChanged={() => load({ background: true })} />
+                      <TripSharing key={`sharing:${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} currentScope={currentSharingScope} onChanged={() => load({ background: true })} />
                       <PaymentDetailsPanel key={`pay:${trip.id}:${profile?.id || ""}`} paging={page("payment-details", 10)} trip={trip} accountId={profile?.id} busy={saving || loading} onSave={updateTrip} />
-                      <TripDetails paging={page("names", 10)} key={`${trip.id}:${profile?.id || ""}`} trip={trip} accountId={profile?.id} busy={saving || loading} error={error} onSave={updateTrip} />
+                      <TripDetails paging={page("names", 10)} key={`details:${trip.id}:${profile?.id || ""}`} trip={trip} accountId={profile?.id} busy={saving || loading} error={error} onSave={updateTrip} />
                       <PersonalLanguageSettings settings={languageSettings} />
                       <TripControls trip={trip} accountId={profile?.id} busy={saving || loading} onChanged={async () => { await load({ fresh: true }); }} />
                       <DataExport key={`${profile?.id || "anonymous"}:${trip.id}`} tripId={trip.id} compact />
@@ -3382,7 +3387,7 @@ export default function Home({ children }: { children: ReactNode }) {
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}
         onClose={() => setRepeatOpen("")} onRepeat={copies => updateTrip({ ...trip, expenses: [...trip.expenses, ...copies] })} />}
-      {billOptions && trip && isBill(trip) && <ModalA11y className="overlay" onClose={() => setBillOptions(false)}><section className="modal bill-options" role="dialog" aria-modal="true" aria-label={uiText("Bill options")}><div className="modalheading"><h2>{uiText("Bill options")}</h2><button type="button" className="iconbutton" aria-label={uiText("Close")} onClick={() => setBillOptions(false)}>×</button></div><button type="button" className="quiet" onClick={() => { setBillOptions(false); setBillPeople(true); }}>{uiText("People")}</button><TripDetails trip={trip} showPeople={false} busy={saving || loading} accountId={profile?.id} paging={page("names", 20)} onSave={updateTrip} /><TripSharing key={`${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} onChanged={() => load({ background: true })} /><TripControls trip={trip} accountId={profile?.id} busy={saving || loading} onBillDeleted={bill => setDeletedBill({ tripId: bill.id, name: bill.name, at: Date.now(), accountId: profile?.id || "" })} onChanged={async () => { setBillOptions(false); await load({ fresh: true }); }} /></section></ModalA11y>}
+      {billOptions && trip && isBill(trip) && <ModalA11y className="overlay" onClose={() => setBillOptions(false)}><section className="modal bill-options" role="dialog" aria-modal="true" aria-label={uiText("Bill options")}><div className="modalheading"><h2>{uiText("Bill options")}</h2><button type="button" className="iconbutton" aria-label={uiText("Close")} onClick={() => setBillOptions(false)}>×</button></div><button type="button" className="quiet" onClick={() => { setBillOptions(false); setBillPeople(true); }}>{uiText("People")}</button><TripDetails trip={trip} showPeople={false} busy={saving || loading} accountId={profile?.id} paging={page("names", 20)} onSave={updateTrip} /><TripSharing key={`sharing:${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} currentScope={currentSharingScope} onChanged={() => load({ background: true })} /><TripControls trip={trip} accountId={profile?.id} busy={saving || loading} onBillDeleted={bill => setDeletedBill({ tripId: bill.id, name: bill.name, at: Date.now(), accountId: profile?.id || "" })} onChanged={async () => { setBillOptions(false); await load({ fresh: true }); }} /></section></ModalA11y>}
       {billPeople && trip && isBill(trip) && <BillPeople trip={trip} accountId={profile?.id} busy={saving || loading} onSave={updateTrip} onClose={() => setBillPeople(false)} confirm={confirm} onLinked={() => load({ fresh: true })} />}
       {archivedReview && profile && archivedReview.accountId === profile.id && <ArchivedReceiptReview key={`${profile.id}:${archivedReview.tripId}:${archivedReview.expenseId}`}
         accountId={profile.id} tripId={archivedReview.tripId} expenseId={archivedReview.expenseId} onClose={() => setArchivedReview(null)} onRestore={restoreAndReview} />}
