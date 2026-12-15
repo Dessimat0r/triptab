@@ -2,7 +2,9 @@
 
 Findings: **OPUS-06** (P1), **OPUS-07** (P1) and **C01** (P3), from the [final remediation plan](../audit/independent-review-2026-12-13/FINAL_REMEDIATION_PLAN.md#18--payment-destinations-and-invitation-binding--opus-06-c01-opus-07--m). Server lane, first package. Built on `main` at `22a8814` (package 1.2 merged). It does not touch PR #106 or the F-05 hosting question.
 
-Evidence in this folder: [`package-1.8-evidence/`](package-1.8-evidence/): the reproduction script, its output before and after, and screenshots.
+Evidence in this folder: [`package-1.8-evidence/`](package-1.8-evidence/): the reproduction scripts, their output before and after, the mutation run and screenshots.
+
+**Independent review (REQUEST CHANGES on `3e54db6`).** The corrections for its seven findings are described in place below and reported finding by finding, with before-and-after evidence, in [package-1.8-review-corrections.md](package-1.8-review-corrections.md).
 
 ## 1. Root causes
 
@@ -25,43 +27,50 @@ Evidence in this folder: [`package-1.8-evidence/`](package-1.8-evidence/): the r
 |---|---|---|
 | Linked to an account | Only that account | Only that account. **The organiser has no override** (unchanged linked-account protection). |
 | No account, never linked | Any current member | **Organiser only** |
-| No account, departed, details saved or confirmed with their own account | Any current member (none exist) | **No one.** They stay as the traveller left them; the traveller can change them after joining again. |
+| No account, departed, details supplied or confirmed by their own account (`payToEndorsement`) | Any current member (none exist) | **No one.** They stay as the traveller left them; the traveller can change them after joining again. |
 | No account, departed, details saved before provenance existed | Any current member | **No one** (append-only history and used invitations show the traveller was once linked; nothing is guessed). |
 | Any traveller, details someone else entered, later linked | n/a | The linked account only. It is asked to keep them (`confirm-payment-details`) or remove them. |
+| A different account is connected to a traveller whose details another account endorsed | n/a | The details and their attribution stay; the endorsement is reset in the same write, and the new account must keep or remove them. |
 
 "Current member" means the trip owner or an account with a membership row, as before. The decision is taken on the baseline snapshot the save is diffed against, and holds through commit because the commit statement already requires the same global or per-trip revision, the same owner, and the writer's current access. Any membership change, departure, join, ownership transfer or payment-detail change in between makes the save conflict. The tests pause real commits to show this.
 
 ### Provenance (server-controlled)
 
-Each traveller with details gets `payToSource: { by, name, at, role }`:
+Two separate server-stamped records sit beside `payTo` (review findings 2 and 5):
 
-* `by`: the supplier's traveller ID on this trip, `name`: their traveller name at the time, `at`: server time, `role`: `self`, `confirmed`, `owner` or `member`.
-* No account ID or email is stored.
-* The server keeps the stored value while details are unchanged and stamps a new one when they change. Any value a client sends is discarded.
+* **Historical attribution, `payToSource: { by, name, at, role }`.** `by` is the supplier's traveller ID on this trip, `name` their traveller name at that moment, `at` server time, `role` `self`, `owner` or `member` (`confirmed` was written only by the reviewed draft and is still read). It is shown **as recorded**: a later rename, removal or membership change never rewrites it. The exception is account deletion, which erases the deleted person's name everywhere, including attributions.
+* **Current endorsement, `payToEndorsement: { account, name, at }`.** It records the account that supplied or confirmed exactly these details. It counts only while that same account is linked to the traveller, and is removed when the details change or when a different account is connected.
+* No email is stored. The account ID already sits on the linked member (`userId`); the endorsement repeats it so that it can be compared after the traveller leaves.
+* The server keeps both while details are unchanged and stamps them when details change. Any value a client sends is discarded.
 
-It is shown wherever destinations are: the payment-details panel ("Added for Carol by Mallory on 14 Dec 2026, 18:05"), Settle up for holidays and bills (with the handle each link opens), the join screen, and History ("Payment details added by"). Details saved before this release have no `payToSource` and read "Added before TripTab recorded who sets payment details". No author or date is inferred.
+They are shown wherever destinations are: the payment-details panel ("Added for Carol by Mallory on 14 Dec 2026, 18:05 · Not yet confirmed by Carol"), Settle up for holidays and bills (with the handle each link opens), the join screen, and History. Details saved before this release have no `payToSource` and read "Added before TripTab recorded who sets payment details". No author or date is inferred.
 
-### Validation (C01)
+### Validation (C01, review finding 4)
 
-`lib/payment-links.ts` now has an explicit per-provider policy:
+`lib/payment-links.ts` parses each provider's links with an explicit grammar, from the raw text and before any URL normalisation:
 
-* A field accepts a bare handle, `@handle`, or an `http(s)` link on that provider's own host (`paypal.me/` or `paypal.com/paypalme/`, `monzo.me/`, `revolut.me/`, `wise.com/pay/me/`). Any other scheme, host or path is refused, never reinterpreted.
-* A handle may not be a web address (ending in a common top-level domain) or contain a payment provider's address.
+* A field accepts a bare handle, `@handle`, or an `http(s)` link whose host is exactly that provider's (optionally `www.`): `paypal.me/<name>[/<amount>]` or `paypal.com/paypalme/<name>[/<amount>]`, `monzo.me/<name>[/<amount>]`, `revolut.me/<name>`, `wise.com/pay/me/<name>`. A trailing slash, query string or fragment is allowed and discarded, because none of them names the recipient. An amount segment is accepted only where the provider documents one, and is discarded too.
+* The following are refused, never reinterpreted: another host or provider; credentials or a port; a trailing-dot host or a look-alike host; any non-ASCII or invisible character; any `%` encoding or backslash; `.` or `..` segments; empty segments; and any other path shape.
+* A handle may not be `.` or `..`, or a payment provider's own address (such as `revolut.me` in the Monzo field). The reviewed draft also refused handles that merely ended in `.com`, `.me` and so on. That heuristic is gone: such names are legitimate usernames, and their link stays on the provider's host.
+* Stored handle, displayed recipient and generated link agree. `paymentLinks` builds the URL, parses it back, and offers it only if the URL's own normalised path still names the stored handle.
 * Bank text may not contain bidirectional overrides, zero-width or other invisible control characters (new lines are allowed).
 * `payToProblem` runs on the server for every new or changed destination. `paymentLinks` applies the same handle check, so an older stored value that fails it is shown but not linked.
 * The stored schema is unchanged, so every existing record still parses. Existing valid handles produce the same links as before.
 
 ### Inherited details
 
-* **Invitations.** The preview returns the traveller's saved details with their provenance. Acceptance requires `paymentDetails: "keep" | "clear"` when details exist. "Keep" stamps `role: "confirmed"`. "Clear" removes them in the same write. The acceptance `UPDATE` already requires the stored trip to equal the previewed snapshot (`t.data = ?`), so details substituted between review and commit refuse the join (tested with a paused commit).
-* **Bills (`addConnectedMember`) and people who joined before this release.** The linked person sees "Someone else entered these payment details for you…" with **Keep as mine** and **Remove them**. Keep is `POST /api/trip {action: "confirm-payment-details", payTo}`. It commits only while the stored trip, including exactly those details, and the caller's link to that traveller are unchanged.
+* **Invitations.** The preview returns the traveller's saved details exactly as stored, their attribution as recorded, and any reason they can't be used. Acceptance requires `paymentDetails: "keep" | "clear"` when details exist:
+  * "Keep" endorses them for the joining account and leaves the attribution untouched. It is refused for details that can't be used as shown (review finding 6).
+  * "Clear" removes the details, attribution and endorsement in the same write.
+  * The acceptance `UPDATE` requires the stored trip to equal the previewed snapshot (`t.data = ?`), so details substituted between review and commit refuse the join. A test now shows this even when the global revision does not change (review finding 8).
+* **Bills (`addConnectedMember`) and people who joined before this release.** Connecting an account keeps the details and attribution, and drops any endorsement given by a different account, in the same compare-and-swap as the link (review finding 2). The linked person then sees every destination in full (each handle with the address its link opens, and the complete bank text) inside the same group as **Keep as mine** and **Remove them** (review finding 3). Keep is `POST /api/trip {action: "confirm-payment-details", payTo}` with exactly the displayed object. It commits only while the stored trip, including exactly those details, and the caller's link to that traveller are unchanged.
 * Expenses, payments, drafts, balances and history are untouched by either path. A test compares them byte for byte across a join.
 
 ### Invitations (OPUS-07)
 
 * Expiry is checked first, for used and unused links alike (`410`).
 * A used link returns `409 "already been used"` with no trip data to anyone except the current member it linked. For that member it returns only `alreadyMember` and the trip name (a way back in), never a financial preview.
-* An address-restricted link needs a **TripTab-confirmed** matching email: `auth_credentials.email_verified_at` set, for the profile's current address. This is checked in the preview, before the write, and again inside the acceptance `UPDATE`. Wrong, unconfirmed and gateway-only addresses get the same `403` text, which reveals nothing about the trip or the invited address.
+* An address-restricted link needs **independently confirmed ownership of the matching mailbox**: `auth_credentials.mailbox_verified_at` (migration 0021), for the profile's current address. It is set only when the holder opens a link TripTab emailed to that address. `email_verified_at` does not count, because `setPassword` also fills it from the ChatGPT gateway's claim, and older timestamps have no recorded provenance (review finding 1). This is checked in the preview, before the write, and again inside the acceptance `UPDATE`. Wrong, unconfirmed, provider-vouched and gateway-only addresses get the same `403` text, which reveals nothing about the trip or the invited address.
 * Revocation, replacement, expiry, membership, owner, open-list limit and trip-snapshot conditions in the acceptance `UPDATE` are unchanged. The tests revoke, remove the confirmation or link another account while a prepared acceptance is paused, and confirm nothing is written.
 * Package 1.2's panel-identity protections are unchanged. Its browser tests pass.
 
@@ -69,7 +78,9 @@ It is shown wherever destinations are: the payment-details panel ("Added for Car
 
 There is no change to sign-in, sessions, ChatGPT linking, passwords or account requirements.
 
-The ChatGPT gateway's `oai-authenticated-user-email` header is identity metadata, and F-05 (whether hosted requests are sanitised on every route) is unresolved. This package therefore **does not treat it as verified email ownership**. The verification flow that does exist requires a TripTab password. So an account that signs in only with ChatGPT (both current users) **cannot accept an address-restricted invitation**. That operation fails closed with a message suggesting a link without an address, and the invite form now says so. Unrestricted invitations, the normal flow, work exactly as before. If F-05 later yields dated platform evidence that the gateway email is verified, `VERIFIED_INVITE_EMAIL` in `app/api/invite/route.ts` is the single place to widen.
+The ChatGPT gateway's `oai-authenticated-user-email` header is identity metadata, and F-05 (whether hosted requests are sanitised on every route) is unresolved. This package therefore **does not treat it as verified email ownership**, either directly or through the `email_verified_at` that `setPassword` derives from it. A password alone proves nothing. The only mailbox proof TripTab has is an opened confirmation or reset link, and that needs a TripTab password account. So an account that signs in only with ChatGPT (both current users) **cannot accept an address-restricted invitation**. That operation fails closed with a message suggesting a link without an address, and the invite form says so. Unrestricted invitations, the normal flow, work exactly as before.
+
+A password account whose email a provider vouched for is now offered the confirmation link again ("To join with invitations sent to this address, open a confirmation link TripTab emails to it."). Opening it records `mailbox_verified_at`. Sign-in, recovery and the `emailVerified` flag are unchanged. If F-05 later yields dated platform evidence that the gateway email is mailbox-verified, `VERIFIED_INVITE_EMAIL` in `app/api/invite/route.ts` is the single place to widen.
 
 ## 3. Before and after
 
@@ -114,24 +125,35 @@ Route-level tests use the real route handlers on Miniflare D1 with every migrati
 
 ## 5. Financial and historical compatibility
 
-* **No change to money.** Allocation, rounding, balances, settlement suggestions, recorded payments and financial history are untouched. No financial module was edited. Joining and confirming change only the member's `payTo`/`payToSource`, which a test checks against the stored expenses, payments and drafts.
-* **Additive data only.** `payToSource` is a new optional member field inside the existing trip JSON. There is no migration, no backfill and no rewrite of existing rows. Existing details stay exactly as stored and are labelled as predating provenance.
-* **Readers.** The stored schema accepts records with and without the field. Older cached bundles ignore and drop it on save, and the server restores it from the stored copy, so a stale client cannot erase or forge provenance. The field is excluded from the content-size budget, from MCP output and from deleted accounts' members.
-* **History.** Member update events now include `payToSource` in their before/after snapshots. Older events are unchanged.
-* **Rollback.** Reverting the code is safe. Older code ignores and strips `payToSource` on its next save of that trip (losing only provenance, never details), and returns to the previous, weaker rules. There is no schema to roll back.
+* **No change to money.** Allocation, rounding, balances, settlement suggestions, recorded payments and financial history are untouched. No financial module was edited. Joining, connecting and confirming change only the member's `payTo`, `payToSource` and `payToEndorsement`, which tests check against the stored expenses, payments and drafts.
+* **Trip data: additive only.** `payToSource` and `payToEndorsement` are new optional member fields inside the existing trip JSON. There is no backfill and no rewrite of existing rows. Existing details stay exactly as stored, including unsafe legacy bank text, and are labelled as predating provenance.
+* **Schema: one additive column.** Migration `0021_mailbox_verification.sql` adds nullable `auth_credentials.mailbox_verified_at`, with no backfill (review finding 1). It must be applied before this code is deployed, as with every migration; `/healthz` checks for the column. Older code ignores it.
+* **Readers, imports, exports and backups.**
+  * The stored schema accepts records with and without the new fields. Older cached bundles ignore and drop them on save, and the server restores both from the stored copy, so a stale client can't erase or forge them.
+  * Imports go through the same stamping: a client's values are discarded, and only the importer's own traveller is endorsed (by the importer's account).
+  * Both fields are excluded from the content-size budget and from MCP output, and are removed with a deleted account's details.
+  * The data export and backups carry the trip JSON and tables unchanged, so the fields and the column are included and need no special handling.
+* **History.** Member update events include both fields in their before/after snapshots. Older events are unchanged.
+* **Rollback.** Reverting the code is safe. Older code ignores and strips the two fields on its next save of that trip (losing only provenance and endorsement, never details), and returns to the previous, weaker rules. The column can stay; nothing older reads it. Dropping it is not required.
 * **Behaviour that intentionally changes for existing data:**
   * Saved details of an unlinked traveller can no longer be changed by non-owners.
   * Details saved before this release on a traveller who has since left are frozen.
-  * A handle that fails the new policy (for example `revolut.me` in the Monzo field, which was always a dead link) is no longer turned into a link, and must be corrected before that traveller's details can be saved again.
-  * Address-restricted invitations cannot be accepted by ChatGPT-only accounts.
-  * People whose own details predate provenance are offered "Keep as mine" once.
+  * A handle that fails the new policy (for example `revolut.me` in the Monzo field, which was always a dead link, or `..`) is no longer turned into a link, and must be corrected before that traveller's details can be saved again.
+  * Bank text containing hidden or direction-changing characters stays stored but is neither shown nor copied in Settle up, and can't be kept or confirmed until someone allowed replaces it.
+  * Address-restricted invitations need a mailbox confirmed by an opened TripTab link. Existing `email_verified_at` timestamps don't qualify, so a password holder must open a fresh confirmation link, and ChatGPT-only accounts can't accept them.
+  * People whose own details predate provenance, and people connected to details another account endorsed, are offered "Keep as mine" once.
 
 ## 6. Assumptions and product decisions for review
 
-1. **Departed travellers' own details are frozen, even for the organiser.** This is the strictest reading of "retain their protection". The alternative is to let the organiser remove (not replace) them. Removal cannot redirect money, but it is still a change made on someone else's behalf.
-2. **Removing a traveller with saved details** follows the replacement rule (organiser only). Without this, a member could delete and re-add a namesake.
-3. **Bills: `addConnectedMember`** links an existing person without asking them, so their details are flagged as unconfirmed until they keep or remove them, rather than blocking the link or clearing the details.
-4. **Restricted invitations and ChatGPT-only accounts** fail closed, as required, until F-05 provides evidence or ChatGPT users gain a verification path that needs no password. The form says so.
-5. **Notifying payers when a destination changes** (recommended by OPUS-06) is not included. Settle up and History show the change and its author.
-6. **Handle policy.** A handle ending in a common top-level domain (`.me`, `.com`, `.co`, `.uk`, `.io` …) is treated as a web address. A genuine username of that shape would need to be entered differently; none of the four providers documents such usernames.
-7. **Existing confirmation prompt.** Linked travellers whose own details predate provenance (including the two current users) see "Keep as mine" once. This is the price of not attributing older details to anyone.
+The independent review accepted decisions 1 to 4 and 7, and decision 8 from the PR. Their current form:
+
+1. **Departed travellers' personally supplied or confirmed details are frozen, even for the organiser.** The traveller can change them after joining again. Unsafe legacy bank text on such a traveller is frozen the same way, but it is never shown, copied or endorsed.
+2. **Removing a traveller with saved details** follows the replacement rule (organiser only), as a protected destination change.
+3. **Bills: `addConnectedMember`** still links without asking. Endorsement now follows the account (review finding 2), so the connected person keeps or removes the details themselves.
+4. **Restricted invitations fail closed** without independently confirmed mailbox ownership. Unrestricted invitations stay available to ChatGPT-only accounts.
+5. **Payer notifications** about destination changes (recommended by OPUS-06) remain deferred for this private deployment. This needs the owner's explicit approval; Settle up and History show the author and the change.
+6. **Handle policy, revised (review finding 4).** Domain-like usernames are accepted. Only the providers' own addresses, dot segments and the explicitly listed link shapes are policed.
+7. **One-time review of older details.** Linked travellers whose own details predate provenance (including the two current users) see "Keep as mine" once, now with every destination shown in full.
+8. **Cached invitation clients** from before this release get `409` with refresh guidance when accepting a link for a traveller with saved details.
+
+**Outstanding address-restricted invitations.** After deployment, a restricted invitation whose recipient has no mailbox confirmed by an opened TripTab link can't be accepted. For ChatGPT-only recipients (both current users) that means it can't be accepted at all. **Replace link** keeps the address (it re-creates the invitation with the same `email`). To give such a recipient a link they can use, the organiser creates a new invitation for that traveller with the email field left blank. That also replaces the earlier unused link. An operator can count such invitations, read-only, with `SELECT COUNT(*) FROM invites WHERE email IS NOT NULL AND used_by IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')`. This has not been run against production.

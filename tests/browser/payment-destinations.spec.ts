@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Trip } from '../../lib/model';
 
 /**
- * Package 1.8 (OPUS-06, C01, OPUS-07) in the browser. API responses are
- * fixtures; the server-side rules are covered by tests/payment-destinations.test.ts.
+ * Package 1.8 (OPUS-06, C01, OPUS-07) and its independent review corrections
+ * (findings 3, 5, 6 and 7) in the browser. API responses are fixtures; the
+ * server-side rules are covered by tests/payment-destinations.test.ts.
  * Set TRIPTAB_SCREENSHOTS to a directory to save the screens used in the PR.
  */
 const at = '2026-12-14T18:05:00.000Z';
@@ -25,7 +26,7 @@ function holiday(): Trip {
   };
 }
 
-async function fixtures(page: Page, viewer: { id: string; name: string }, trip: Trip = holiday()) {
+async function fixtures(page: Page, viewer: { id: string; name: string }, trip: Trip = holiday(), ledgerRefusal = 'Payment details for Carol are already saved. Only the organiser can replace or remove them.') {
   const posts: { path: string; body: Record<string, unknown> }[] = [];
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -33,7 +34,7 @@ async function fixtures(page: Page, viewer: { id: string; name: string }, trip: 
       const body = request.postDataJSON();
       posts.push({ path, body });
       if (path === '/api/trip') return route.fulfill({ json: { confirmed: true } });
-      if (path === '/api/ledger') return route.fulfill({ status: 403, json: { error: 'Payment details for Carol are already saved. Only the organiser can replace or remove them.' } });
+      if (path === '/api/ledger') return route.fulfill({ status: 403, json: { error: ledgerRefusal } });
       return route.fulfill({ json: {} });
     }
     if (path === '/api/ledger') return route.fulfill({ headers: { 'X-TripTab-Account': viewer.id }, json: { data: { trips: [trip] }, revision: 1 } });
@@ -90,19 +91,82 @@ test('the organiser can replace them, and a pasted link for another provider is 
   await shot(page, 'cross-provider-refused');
 });
 
-test('a linked traveller keeps details someone else entered only by choosing to', async ({ page }) => {
+test('review finding 3: a linked traveller sees every destination in full beside Keep as mine, and confirms exactly those', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const trip = holiday();
   // Carol has joined; the details Mallory entered for her are not yet her own choice.
-  trip.members[3] = { ...trip.members[3], userId: 'carol' };
+  const payTo = { monzo: 'carolm', revolut: 'carol.example.com', bank: 'Carol Example\nIBAN GB00 TEST 0000 1111 22\nSort code 00-00-00' };
+  trip.members[3] = { ...trip.members[3], userId: 'carol', payTo };
   const posts = await fixtures(page, { id: 'carol', name: 'Carol' }, trip);
   await page.goto('/travellers');
   const own = page.locator('#payment-details [data-entry-id="c"]');
-  await expect(own.getByRole('group', { name: 'Review payment details entered for you' })).toContainText(/Someone else entered these payment details for you/);
-  await own.scrollIntoViewIfNeeded();
+  const review = own.getByRole('group', { name: 'Review payment details entered for you' });
+  await expect(review).toContainText(/You haven’t confirmed these payment details/);
+  // Every destination, with the address each link opens and the complete bank text, inside the same group as the buttons.
+  const list = review.locator('.payment-destination-list');
+  await expect(list).toContainText('Monzo'); await expect(list).toContainText('monzo.me/carolm');
+  await expect(list).toContainText('Revolut'); await expect(list).toContainText('revolut.me/carol.example.com');
+  await expect(list.locator('.payment-destination-bank')).toHaveText(payTo.bank);
+  await expect(own).toContainText(/Added for Carol by Mallory on .* · Not yet confirmed by Carol/);
+  await expect(review.getByRole('button', { name: 'Keep as mine' })).toBeVisible();
+  await review.scrollIntoViewIfNeeded();
   await shot(page, 'unconfirmed-own-details');
-  await own.getByRole('button', { name: 'Keep as mine' }).click();
-  await expect.poll(() => posts.find(post => post.path === '/api/trip')?.body).toEqual({ action: 'confirm-payment-details', tripId: 'pay-trip', payTo: { monzo: 'carolm', bank: 'Carol Example GB00 TEST 0000' } });
+  await review.getByRole('button', { name: 'Keep as mine' }).click();
+  await expect.poll(() => posts.find(post => post.path === '/api/trip')?.body).toEqual({ action: 'confirm-payment-details', tripId: 'pay-trip', payTo });
+});
+
+test('review finding 6: unsafe legacy bank text is shown with its hidden characters visible and cannot be copied or kept', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const unsafe = 'Sort code 12\u202e34 Account 5678';
+  const trip = holiday();
+  trip.members[3] = { ...trip.members[3], payTo: { bank: unsafe } };
+  await fixtures(page, { id: 'bob', name: 'Bob' }, trip);
+  await page.goto('/balances');
+  const pay = page.getByRole('group', { name: 'Ways to pay Carol' });
+  await expect(pay).toContainText(/hidden or direction-changing characters/);
+  await expect(pay.getByRole('button', { name: 'Copy bank details' })).toHaveCount(0);
+  await expect(pay).not.toContainText('Sort code');
+  await pay.scrollIntoViewIfNeeded();
+  await shot(page, 'unsafe-bank-settle-up');
+  // The same stored details on Carol's own unconfirmed row: visible code points, Remove only.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  trip.members[3] = { ...trip.members[3], userId: 'carol' };
+  await fixtures(page, { id: 'carol', name: 'Carol' }, trip);
+  await page.goto('/travellers');
+  const review = page.locator('#payment-details [data-entry-id="c"]').getByRole('group', { name: 'Review payment details entered for you' });
+  await expect(review.locator('.payment-destination-bank')).toHaveText('Sort code 12[U+202E]34 Account 5678');
+  await expect(review.getByRole('button', { name: 'Keep as mine' })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Remove them' })).toBeVisible();
+  await review.scrollIntoViewIfNeeded();
+  await shot(page, 'unsafe-bank-review');
+});
+
+test('review finding 5: attribution keeps the supplier’s recorded name after they are renamed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trip = holiday();
+  trip.members[2] = { ...trip.members[2], name: 'Mallory Renamed' };
+  await fixtures(page, { id: 'bob', name: 'Bob' }, trip);
+  await page.goto('/travellers');
+  const carol = page.locator('#payment-details [data-entry-id="c"]');
+  await expect(carol).toContainText(/Added for Carol by Mallory on/);
+  await expect(carol).not.toContainText('Mallory Renamed');
+});
+
+test('review finding 7: when the server refuses the organiser, its reason appears beside the details', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trip = holiday();
+  // Rae has details from before provenance; only the server knows she was once linked.
+  trip.members[4] = { ...trip.members[4], payTo: { monzo: 'raem' } };
+  const reason = 'Rae saved these payment details with their own account before leaving, so they stay as Rae left them. Rae can change them after joining again.';
+  await fixtures(page, { id: 'alice', name: 'Alice' }, trip, reason);
+  await page.goto('/travellers');
+  const rae = page.locator('#payment-details [data-entry-id="r"]');
+  await rae.getByRole('button', { name: 'Edit payment details for Rae' }).click();
+  await rae.getByLabel('Monzo username').fill('aliceswap');
+  await rae.getByRole('button', { name: 'Save payment details' }).click();
+  await expect(rae.getByRole('alert')).toHaveText(reason);
+  await rae.scrollIntoViewIfNeeded();
+  await shot(page, 'server-refusal-shown');
 });
 
 test('joining as a traveller with saved details requires keeping or removing them', async ({ page }) => {
@@ -115,7 +179,7 @@ test('joining as a traveller with saved details requires keeping or removing the
     if (path === '/api/invite') return route.fulfill({ json: {
       tripId: 'pay-trip', tripName: 'Lisbon', memberName: 'Carol', expiresAt: '2026-12-21T00:00:00.000Z', historySnapshot: 'snapshot-1',
       history: { available: true, currency: 'GBP', expenseCount: 1, paymentCount: 0, costShare: 1500, paidUpfront: 3000, paymentsSent: 0, paymentsReceived: 0, netBalance: 1500 },
-      paymentDetails: { payTo: { monzo: 'mallorym' }, source: { by: 'm', name: 'Mallory', at, role: 'member' } },
+      paymentDetails: { payTo: { monzo: 'mallorym', bank: 'Mallory M\nGB00 TEST 9999' }, source: { by: 'm', name: 'Mallory', at, role: 'member' }, problem: null },
     } });
     if (path === '/api/profile') return route.fulfill({ json: { id: 'carol', displayName: 'Carol', email: 'carol@example.test', authMethod: 'chatgpt' } });
     if (path === '/api/ledger') return route.fulfill({ headers: { 'X-TripTab-Account': 'carol' }, json: { data: { trips: [] }, revision: 1 } });
@@ -123,7 +187,9 @@ test('joining as a traveller with saved details requires keeping or removing the
   });
   await page.goto('/?invite=' + token);
   const details = page.getByRole('group', { name: 'Payment details already saved for Carol' });
-  await expect(details).toContainText('Monzo: mallorym');
+  // Review finding 3: the same full disclosure as Keep as mine.
+  await expect(details.locator('.payment-destination-list')).toContainText('monzo.me/mallorym');
+  await expect(details.locator('.payment-destination-bank')).toHaveText('Mallory M\nGB00 TEST 9999');
   await expect(details).toContainText(/Added for Carol by Mallory on/);
   await page.getByRole('checkbox', { name: /reviewed this history/ }).check();
   const join = page.getByRole('button', { name: 'Confirm history & join holiday' });

@@ -128,9 +128,9 @@ async function preview(invitation: Created, user: keyof typeof users = 'bob') {
 function accept(invitation: Created, info: Preview, user: keyof typeof users = 'bob') {
   return post({ mode: 'accept', token: token(invitation), acceptHistory: true, historySnapshot: info.historySnapshot }, user);
 }
-/** OPUS-07: a TripTab-confirmed address (password account with email_verified_at), the only proof an address-restricted link accepts. */
+/** OPUS-07: a mailbox confirmed through a link TripTab emailed (mailbox_verified_at), the only proof an address-restricted link accepts. */
 function confirmEmail(database: SQLiteD1, user: keyof typeof users) {
-  database.sqlite.prepare("INSERT INTO auth_credentials (user_id,email,password_hash,password_salt,iterations,created_at,email_verified_at) VALUES (?,?,'synthetic-hash','synthetic-salt',1,'2026-10-04T00:00:00Z','2026-10-04T00:00:00Z')")
+  database.sqlite.prepare("INSERT INTO auth_credentials (user_id,email,password_hash,password_salt,iterations,created_at,email_verified_at,mailbox_verified_at) VALUES (?,?,'synthetic-hash','synthetic-salt',1,'2026-10-04T00:00:00Z','2026-10-04T00:00:00Z','2026-10-04T00:00:00Z')")
     .run(users[user], `${user}@example.com`);
   // A provider account that also holds a password keeps its explicit ChatGPT link.
   database.sqlite.prepare('INSERT OR IGNORE INTO auth_links (oai_user_id,user_id,created_at) VALUES (?,?,?)').run(users[user], users[user], '2026-10-04T00:00:00Z');
@@ -745,29 +745,71 @@ test('expired invitations are excluded from active list and cannot preview or jo
   assert.deepEqual((await json<{ invitations: unknown[] }>(await get('mode=list&tripId=trip-1', 'owner'))).invitations, []);
 });
 
-test('standalone email/password accounts join an address-restricted link only after confirming that address, without any ChatGPT identity', async () => {
+test('standalone email/password accounts join an address-restricted link only after opening the confirmation link, without any ChatGPT identity', async () => {
   const database = await storage(true);
+  const sent: string[] = [];
+  const mailer = async (message: { text: string }) => { sent.push(message.text); };
   const authRequest = new Request('https://triptab.test/api/auth', { headers: { 'cf-connecting-ip': '203.0.113.2' } });
-  const account = await performAuthAction(authRequest, { action: 'register', email: 'native@example.com', password: 'native suitcase 2026', displayName: 'My own profile' }, database.asD1());
+  const account = await performAuthAction(authRequest, { action: 'register', email: 'native@example.com', password: 'native suitcase 2026', displayName: 'My own profile' }, database.asD1(), { mailer });
   const cookie = account.cookie!.split(';')[0]; const invitation = await create('b', 'native@example.com');
   const nativeGet = () => route.GET(new Request('https://triptab.test/api/invite?token=' + token(invitation), { headers: { ...declared, cookie } }));
   const nativeAccept = (historySnapshot: string) => route.POST(new Request('https://triptab.test/api/invite', { method: 'POST', headers: { ...declared, cookie, origin: 'https://triptab.test', 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'accept', token: token(invitation), acceptHistory: true, historySnapshot }) }));
+  const state = () => ({ trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) });
+  const refusedBoth = async () => {
+    const refused = await nativeGet();
+    assert.equal(refused.status, 403);
+    assert.doesNotMatch(JSON.stringify(await refused.json()), /Lisbon|historySnapshot|costShare/);
+    const before = state();
+    assert.equal((await nativeAccept('0'.repeat(64))).status, 403);
+    assert.deepEqual(state(), before);
+  };
   // OPUS-07: a registered but unconfirmed address is only a claim. Nothing is revealed or written.
   assert.equal(account.state.emailVerified, false);
-  const refused = await nativeGet();
-  assert.equal(refused.status, 403);
-  assert.doesNotMatch(JSON.stringify(await refused.json()), /Lisbon|historySnapshot|costShare/);
-  const before = { trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) };
-  assert.equal((await nativeAccept('0'.repeat(64))).status, 403);
-  assert.deepEqual({ trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) }, before);
-  // Confirming the address through TripTab's own email flow is what makes it count.
+  await refusedBoth();
+  // Review finding 1: an email_verified_at of uncertain provenance (an older
+  // record, or one a provider's claim set) does not prove the mailbox.
   database.sqlite.prepare('UPDATE auth_credentials SET email_verified_at=? WHERE user_id=?').run('2026-10-05T00:00:00Z', account.state.profile!.id);
+  await refusedBoth();
+  // Opening the link TripTab emailed to that address is what makes it count.
+  const link = /verify-email=([A-Za-z0-9_-]{43})/.exec(sent.join('\n'))?.[1];
+  assert.ok(link, 'the registration sent a confirmation link');
+  await performAuthAction(authRequest, { action: 'verify_email', token: link }, database.asD1());
+  assert.ok(database.sqlite.prepare('SELECT mailbox_verified_at FROM auth_credentials WHERE user_id=?').get(account.state.profile!.id)?.mailbox_verified_at);
   const confirmed = await nativeGet();
   assert.equal(confirmed.status, 200); const info = await json<Preview>(confirmed);
   const accepted = await nativeAccept(info.historySnapshot);
   assert.equal(accepted.status, 200);
   assert.equal(database.sqlite.prepare("SELECT user_id FROM memberships WHERE member_id='b'").get()?.user_id, account.state.profile!.id);
   assert.equal(database.sqlite.prepare('SELECT display_name FROM profiles WHERE id=?').get(account.state.profile!.id)?.display_name, 'My own profile');
+});
+
+test('review finding 1: a ChatGPT-vouched address with a password is not mailbox ownership until a TripTab link is opened', async () => {
+  const database = await storage(true);
+  const sent: string[] = [];
+  const mailer = async (message: { text: string }) => { sent.push(message.text); };
+  const invitation = await create('b', 'bob@example.com');
+  // Bob signs in through ChatGPT (gateway headers carry bob@example.com) and adds
+  // a password. setPassword records email_verified_at from the provider's claim.
+  const chatgpt = new Request('https://triptab.test/api/auth', { headers: { ...provider('bob'), 'cf-connecting-ip': '203.0.113.3' } });
+  const saved = await performAuthAction(chatgpt, { action: 'set_password', password: 'provider suitcase 2026' }, database.asD1());
+  assert.equal(saved.state.emailVerified, true);
+  assert.equal(saved.state.profile?.mailboxConfirmed, false);
+  const credential = () => database.sqlite.prepare('SELECT email_verified_at, mailbox_verified_at FROM auth_credentials WHERE user_id=?').get(users.bob) as { email_verified_at: string | null; mailbox_verified_at: string | null };
+  assert.ok(credential().email_verified_at);
+  assert.equal(credential().mailbox_verified_at, null);
+  const before = { trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) };
+  assert.equal((await get('token=' + token(invitation))).status, 403);
+  assert.equal((await accept(invitation, { historySnapshot: '0'.repeat(64) } as Preview)).status, 403);
+  assert.deepEqual({ trips: database.sqlite.prepare('SELECT * FROM trips').all(), members: database.sqlite.prepare('SELECT * FROM memberships').all(), invites: database.sqlite.prepare('SELECT * FROM invites').all(), events: activityCount(database) }, before);
+  // The confirmation link is still offered, because only the mailbox proves the mailbox.
+  const requested = await performAuthAction(chatgpt, { action: 'request_verification' }, database.asD1(), { mailer });
+  assert.match(requested.notice ?? '', /sent a confirmation link/);
+  const link = /verify-email=([A-Za-z0-9_-]{43})/.exec(sent.join('\n'))?.[1];
+  await performAuthAction(chatgpt, { action: 'verify_email', token: link }, database.asD1());
+  assert.ok(credential().mailbox_verified_at);
+  const info = await json<Preview>(await get('token=' + token(invitation)));
+  assert.equal((await accept(invitation, info)).status, 200);
+  assert.equal(database.sqlite.prepare("SELECT user_id FROM memberships WHERE member_id='b'").get()?.user_id, users.bob);
 });
 
 test('invitation routes reject ambiguous queries, invalid bodies and cross-origin mutations', async () => {

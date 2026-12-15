@@ -27,6 +27,10 @@ export const authCredentials = sqliteTable('auth_credentials', {
   // Null until the holder opens a link sent to this exact address. An
   // unverified address does not permanently reserve the email (see S-06).
   emailVerifiedAt: text('email_verified_at'),
+  // Package 1.8: set only when the holder opened a link TripTab emailed to this
+  // exact address (confirmation or password reset). email_verified_at can also
+  // come from a provider's claim, so it never proves mailbox ownership alone.
+  mailboxVerifiedAt: text('mailbox_verified_at'),
 }, table => [uniqueIndex('auth_credentials_email_idx').on(table.email)]);
 
 // One-use email links. Only a hash is stored; the raw token exists only in the

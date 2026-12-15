@@ -4260,12 +4260,6 @@
     "Für dich eingetragene Zahlungsdaten prüfen"
   ],
   [
-    "Someone else entered these payment details for you, or they were saved before TripTab recorded who added them. Others will pay you using them, so keep them only if they are yours.",
-    "Otra persona introdujo estos datos de pago por ti, o se guardaron antes de que TripTab registrara quién los añadió. Los demás te pagarán con ellos, así que consérvalos solo si son tuyos.",
-    "Quelqu’un d’autre a saisi ces coordonnées de paiement pour vous, ou elles ont été enregistrées avant que TripTab n’indique qui les ajoute. Les autres vous paieront avec : gardez-les seulement si elles sont à vous.",
-    "Jemand anderes hat diese Zahlungsdaten für dich eingetragen, oder sie wurden gespeichert, bevor TripTab festhielt, wer sie hinzufügt. Andere bezahlen dich darüber, also behalte sie nur, wenn sie dir gehören."
-  ],
-  [
     "Keep as mine",
     "Conservar como míos",
     "Garder comme les miennes",
@@ -4308,12 +4302,6 @@
     "Für {value2} von {value0} am {value1} hinzugefügt"
   ],
   [
-    "Bank: {value0}",
-    "Banco: {value0}",
-    "Banque : {value0}",
-    "Bank: {value0}"
-  ],
-  [
     "Payment details already saved for {value0}",
     "Datos de pago ya guardados para {value0}",
     "Coordonnées de paiement déjà enregistrées pour {value0}",
@@ -4348,5 +4336,59 @@
     "Tus datos de pago han cambiado. Revísalos de nuevo antes de conservarlos.",
     "Vos coordonnées de paiement ont changé. Vérifiez-les à nouveau avant de les garder.",
     "Deine Zahlungsdaten haben sich geändert. Prüfe sie erneut, bevor du sie behältst."
+  ],
+  [
+    "Confirmed by {value0} on {value1}",
+    "Confirmado por {value0} el {value1}",
+    "Confirmé par {value0} le {value1}",
+    "Bestätigt von {value0} am {value1}"
+  ],
+  [
+    "Not yet confirmed by {value0}",
+    "Aún no confirmado por {value0}",
+    "Pas encore confirmé par {value0}",
+    "Noch nicht von {value0} bestätigt"
+  ],
+  [
+    "Bank details",
+    "Datos bancarios",
+    "Coordonnées bancaires",
+    "Bankverbindung"
+  ],
+  [
+    "These details can’t be used as they are: {value0} Ask someone allowed to change them to replace them.",
+    "Estos datos no se pueden usar tal como están: {value0} Pide a alguien autorizado a cambiarlos que los sustituya.",
+    "Ces coordonnées ne peuvent pas être utilisées telles quelles : {value0} Demandez à une personne autorisée à les modifier de les remplacer.",
+    "Diese Angaben können so nicht verwendet werden: {value0} Bitte jemanden, der sie ändern darf, sie zu ersetzen."
+  ],
+  [
+    "You haven’t confirmed these payment details. Others will pay you using them, so check every one and keep them only if they are yours.",
+    "No has confirmado estos datos de pago. Los demás te pagarán con ellos, así que revisa cada uno y consérvalos solo si son tuyos.",
+    "Vous n’avez pas confirmé ces coordonnées de paiement. Les autres vous paieront avec elles : vérifiez chacune et ne les gardez que si elles sont à vous.",
+    "Du hast diese Zahlungsdaten nicht bestätigt. Andere bezahlen dich darüber, also prüfe jede Angabe und behalte sie nur, wenn sie dir gehören."
+  ],
+  [
+    "They can’t be kept as they are. Remove them, then add your own.",
+    "No se pueden conservar tal como están. Elimínalos y luego añade los tuyos.",
+    "Elles ne peuvent pas être gardées telles quelles. Supprimez-les, puis ajoutez les vôtres.",
+    "Sie können so nicht behalten werden. Entferne sie und füge dann deine eigenen hinzu."
+  ],
+  [
+    "{value0}’s bank details contain hidden or direction-changing characters, so what you see could differ from what you copy. TripTab won’t show or copy them until they are replaced.",
+    "Los datos bancarios de {value0} contienen caracteres ocultos o que cambian la dirección del texto, así que lo que ves podría no coincidir con lo que copias. TripTab no los mostrará ni copiará hasta que se sustituyan.",
+    "Les coordonnées bancaires de {value0} contiennent des caractères invisibles ou qui changent le sens du texte : ce que vous voyez pourrait différer de ce que vous copiez. TripTab ne les affichera ni ne les copiera tant qu’elles ne seront pas remplacées.",
+    "Die Bankverbindung von {value0} enthält versteckte oder richtungsändernde Zeichen, daher könnte das Angezeigte vom Kopierten abweichen. TripTab zeigt oder kopiert sie erst, wenn sie ersetzt wurde."
+  ],
+  [
+    "These can’t be kept as they are. Remove them now and add your own after joining.",
+    "No se pueden conservar tal como están. Elimínalos ahora y añade los tuyos después de unirte.",
+    "Elles ne peuvent pas être gardées telles quelles. Supprimez-les maintenant et ajoutez les vôtres après avoir rejoint.",
+    "Sie können so nicht behalten werden. Entferne sie jetzt und füge nach dem Beitritt deine eigenen hinzu."
+  ],
+  [
+    "Bank details can’t contain hidden or direction-changing characters. Type them again without copying formatting.",
+    "Los datos bancarios no pueden contener caracteres ocultos ni que cambien la dirección del texto. Escríbelos de nuevo sin copiar el formato.",
+    "Les coordonnées bancaires ne peuvent pas contenir de caractères invisibles ou qui changent le sens du texte. Saisissez-les à nouveau sans copier la mise en forme.",
+    "Bankverbindungen dürfen keine versteckten oder richtungsändernden Zeichen enthalten. Gib sie erneut ein, ohne Formatierung zu kopieren."
   ]
 ]

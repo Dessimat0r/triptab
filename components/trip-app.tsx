@@ -2870,7 +2870,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       </div>
                       <TravellerOptions trip={trip} busy={saving || loading} paging={page("traveller-options", 10)} onSave={updateTrip} confirm={confirm} />
                       <TripSharing key={`sharing:${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} currentScope={currentSharingScope} onChanged={() => load({ background: true })} />
-                      <PaymentDetailsPanel key={`pay:${trip.id}:${profile?.id || ""}`} paging={page("payment-details", 10)} trip={trip} accountId={profile?.id} busy={saving || loading} onSave={updateTrip} />
+                      <PaymentDetailsPanel key={`pay:${trip.id}:${profile?.id || ""}`} paging={page("payment-details", 10)} trip={trip} accountId={profile?.id} busy={saving || loading} error={error} onSave={updateTrip} />
                       <TripDetails paging={page("names", 10)} key={`details:${trip.id}:${profile?.id || ""}`} trip={trip} accountId={profile?.id} busy={saving || loading} error={error} onSave={updateTrip} />
                       <PersonalLanguageSettings settings={languageSettings} />
                       <TripControls trip={trip} accountId={profile?.id} busy={saving || loading} onChanged={async () => { await load({ fresh: true }); }} />

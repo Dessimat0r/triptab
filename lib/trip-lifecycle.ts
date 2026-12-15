@@ -2,7 +2,7 @@ import { accountAuditStatement, activityStatements, type ActivityChange } from '
 import { isBill, MAX_OPEN_BILLS, MAX_OPEN_HOLIDAYS, type Trip } from './model';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
 import { canonicalJson } from './data-utils';
-import { hasPaymentDetails, paymentDetailsOwnChoice, payToSchema } from './payment-links';
+import { hasPaymentDetails, payToProblem, payToSchema } from './payment-links';
 
 /** Holiday archive, leave, ownership transfer and deletion (audit F-23). */
 export class TripLifecycleError extends Error {
@@ -211,6 +211,9 @@ export async function leaveTrip(database: D1Database, actor: Actor, rawTripId: u
  * write commits only while the stored trip, including those details, and the
  * caller's link to that traveller are unchanged. Removing them is an ordinary
  * save of their own details, which only their account may make.
+ * Review finding 2: the endorsement records this account, and the supplier
+ * attribution (payToSource) is left exactly as recorded. Review finding 6:
+ * details that can't be shown faithfully can't be endorsed until replaced.
  */
 export async function confirmPaymentDetails(database: D1Database, actor: Actor, rawTripId: unknown, rawPayTo: unknown) {
   const id = tripId(rawTripId);
@@ -224,8 +227,10 @@ export async function confirmPaymentDetails(database: D1Database, actor: Actor, 
   if (!member || !hasPaymentDetails(member.payTo) || canonicalJson(member.payTo) !== canonicalJson(shown.data)) {
     throw new TripLifecycleError('Your payment details changed. Review them again before keeping them.', 409);
   }
-  if (paymentDetailsOwnChoice(member)) return { confirmed: true };
-  const confirmed = { ...member, payToSource: { by: member.id, name: member.name, at: new Date().toISOString(), role: 'confirmed' as const } };
+  if (member.payToEndorsement?.account === actor.id) return { confirmed: true };
+  const problem = payToProblem(member.payTo);
+  if (problem) throw new TripLifecycleError(`These payment details can’t be kept as they are. ${problem} Replace or remove them instead.`, 409);
+  const confirmed = { ...member, payToEndorsement: { account: actor.id, name: member.name.slice(0, 80), at: new Date().toISOString() } };
   const next = { ...trip, members: trip.members.map(value => value.id === member.id ? confirmed : value) };
   await ensureSyncState(database);
   const marker = crypto.randomUUID();
@@ -439,6 +444,10 @@ export async function addConnectedMember(database: D1Database, actor: Actor, raw
   if (!profile) throw new TripLifecycleError('That account is no longer available.', 404);
   const linked = { ...member, userId: rawAccountId };
   delete linked.email;
+  // Review finding 2: the details and who supplied them stay; an endorsement
+  // given by any other account does not pass to this one, which must confirm
+  // or remove them itself. Same compare-and-swap as the link below.
+  if (linked.payToEndorsement?.account !== rawAccountId) delete linked.payToEndorsement;
   const next = { ...trip, members: trip.members.map(value => value.id === member.id ? linked : value) };
   await ensureSyncState(database);
   const marker = crypto.randomUUID();

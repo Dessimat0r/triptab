@@ -10,7 +10,8 @@ import type { Profile } from "./account-panel";
 import { useConfirmation } from "./confirmation-dialog";
 import { financialFormatHeaders } from "@/lib/financial-format";
 import { formatInstant as formatSourceTime } from "@/lib/dates";
-import { PAYMENT_METHODS, paymentSourceText, type PayTo, type PayToSource } from "@/lib/payment-links";
+import { paymentSourceText, type PayTo, type PayToSource } from "@/lib/payment-links";
+import { PaymentDestinationList } from "./payment-details";
 
 type Invitation = {
   id: string; memberId: string; memberName: string; email: string | null; expiresAt: string;
@@ -191,7 +192,7 @@ type JoinInfo = {
   tripId: string; tripName: string; kind?: Trip["kind"]; memberName: string; alreadyMember?: boolean;
   history: TravellerFinancialPreview; historySnapshot: string; error?: string;
   /** OPUS-06: details already saved for this traveller; the joiner keeps or removes them. */
-  paymentDetails?: { payTo: PayTo; source: PayToSource | null };
+  paymentDetails?: { payTo: PayTo; source: PayToSource | null; problem?: string | null };
 };
 type PaymentChoice = { snapshot: string; value: "keep" | "clear" };
 
@@ -199,15 +200,15 @@ type PaymentChoice = { snapshot: string; value: "keep" | "clear" };
 function InheritedPaymentDetails({ info, choice, busy, onChoose }: {
   info: JoinInfo & { paymentDetails: NonNullable<JoinInfo["paymentDetails"]> }; choice: PaymentChoice["value"] | null; busy: boolean; onChoose: (value: PaymentChoice["value"]) => void;
 }) {
-  const { payTo, source } = info.paymentDetails;
-  const lines = [...PAYMENT_METHODS.filter(method => payTo[method.key]).map(method => `${method.label}: ${payTo[method.key]}`), ...(payTo.bank ? [uiText("Bank: {value0}", { value0: payTo.bank })] : [])];
-  const provenance = paymentSourceText({ id: "", name: info.memberName, payTo, payToSource: source ?? undefined }, [], iso => formatSourceTime(iso), (text, values) => uiText(text, values));
+  const { payTo, source, problem } = info.paymentDetails;
+  // Attribution as recorded (review finding 5); no account is linked yet, so no endorsement line.
+  const provenance = paymentSourceText({ id: "", name: info.memberName, payTo, payToSource: source ?? undefined }, iso => formatSourceTime(iso), (text, values) => uiText(text, values));
   return <fieldset className="join-payment-details">
     <legend>{uiText("Payment details already saved for {value0}", { value0: info.memberName })}</legend>
-    <ul className="join-payment-lines">{lines.map(line => <li key={line}>{line}</li>)}</ul>
+    <PaymentDestinationList payTo={payTo} className="payment-destination-list join-payment-lines" />
     <p className="footnote">{provenance}</p>
-    <p className="footnote">{uiText("Others will pay you using these. Keep them only if they are yours.")}</p>
-    <label className="join-profile-option"><input type="radio" name="join-payment-details" value="keep" required checked={choice === "keep"} disabled={busy} onChange={() => onChoose("keep")} /><span>{uiText("These are mine. Keep them.")}</span></label>
+    <p className="footnote">{problem ? uiText("These can’t be kept as they are. Remove them now and add your own after joining.") : uiText("Others will pay you using these. Keep them only if they are yours.")}</p>
+    {!problem && <label className="join-profile-option"><input type="radio" name="join-payment-details" value="keep" required checked={choice === "keep"} disabled={busy} onChange={() => onChoose("keep")} /><span>{uiText("These are mine. Keep them.")}</span></label>}
     <label className="join-profile-option"><input type="radio" name="join-payment-details" value="clear" required checked={choice === "clear"} disabled={busy} onChange={() => onChoose("clear")} /><span>{uiText("These aren’t mine. Remove them.")}</span></label>
   </fieldset>;
 }

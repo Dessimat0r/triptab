@@ -6,7 +6,7 @@ import { joinedNotification, notifyMembers } from '@/lib/notifications';
 import { isBill, parseStoredTrip, travellerFinancialPreview, type Trip } from '@/lib/model';
 import { openListGate } from '@/lib/trip-lifecycle';
 import { financialFormatRefusal } from '@/lib/financial-format';
-import { hasPaymentDetails, type PayTo, type PayToSource } from '@/lib/payment-links';
+import { hasPaymentDetails, payToProblem, type PayTo, type PayToSource } from '@/lib/payment-links';
 
 export const dynamic = 'force-dynamic';
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
@@ -59,19 +59,22 @@ async function getInvite(hash: string): Promise<Invite> {
   return invite;
 }
 
-const RESTRICTED_INVITE_MESSAGE = 'This invitation is for a specific email address. Join from a TripTab account that has confirmed that address, or ask the organiser for a new link without an email address.';
+const RESTRICTED_INVITE_MESSAGE = 'This invitation is for a specific email address. Join from a TripTab account that has confirmed that address by opening a link TripTab emailed to it, or ask the organiser for a new link without an email address.';
 
 /**
- * OPUS-07: the SQL that proves the account holds a confirmed email equal to an
- * invitation's address. Only TripTab's own confirmation (auth_credentials.
- * email_verified_at, for the profile's current address) counts. The address in
- * the ChatGPT gateway headers is identity metadata, not independently verified
- * ownership (F-05 is unresolved), so it never satisfies a restricted invitation:
- * such accounts fail closed and need an unrestricted link instead.
+ * OPUS-07 / package 1.8 review finding 1: the SQL that proves the account owns
+ * the mailbox an invitation names. Only auth_credentials.mailbox_verified_at
+ * counts: it is set solely when the holder opens a link TripTab emailed to that
+ * exact address (confirmation or password reset), for the profile's current
+ * address. email_verified_at does not count, because setPassword also fills it
+ * from the ChatGPT gateway's claim, and older timestamps have no recorded
+ * provenance. A password alone proves nothing either. The gateway address is
+ * identity metadata, not mailbox ownership (F-05 is unresolved), so accounts
+ * without a confirmed mailbox fail closed and need an unrestricted link.
  */
 const VERIFIED_INVITE_EMAIL = `EXISTS (SELECT 1 FROM auth_credentials verified JOIN profiles verified_profile
   ON verified_profile.id = verified.user_id AND verified_profile.email = verified.email
-  WHERE verified.user_id = ? AND verified.email_verified_at IS NOT NULL AND lower(verified.email) = lower(?))`;
+  WHERE verified.user_id = ? AND verified.mailbox_verified_at IS NOT NULL AND lower(verified.email) = lower(?))`;
 async function verifiedInviteEmail(email: string, userId: string) {
   return !!await db().prepare(`SELECT ${VERIFIED_INVITE_EMAIL} AS ok`).bind(userId, email).first<{ ok: number }>().then(row => row?.ok);
 }
@@ -107,10 +110,13 @@ function inviteMember(invite: Invite): { trip: Trip; member: Member } {
   return { trip, member };
 }
 
-function inheritedPaymentDetails(trip: Trip, member: Member): { payTo: PayTo; source: PayToSource | null } {
-  const source = member.payToSource;
-  return { payTo: member.payTo!, source: source ? { ...source,
-    name: (source.by && trip.members.find(value => value.id === source.by)?.name) || source.name } : null };
+/**
+ * What the joiner reviews: every saved destination, exactly as stored, with the
+ * supplier attribution as recorded (review finding 5: never the supplier's
+ * current name) and any reason the details can't be kept as they are (finding 6).
+ */
+function inheritedPaymentDetails(member: Member): { payTo: PayTo; source: PayToSource | null; problem: string | null } {
+  return { payTo: member.payTo!, source: member.payToSource ?? null, problem: payToProblem(member.payTo) };
 }
 
 async function managementId(hash: string) {
@@ -214,7 +220,7 @@ export async function GET(request: Request) {
       history: travellerFinancialPreview(trip, member.id), historySnapshot: await historySnapshot(invite),
       // OPUS-06: details already recorded for this traveller, and who entered them,
       // so the joiner keeps or removes them knowingly. The history snapshot pins them.
-      ...(hasPaymentDetails(member.payTo) ? { paymentDetails: inheritedPaymentDetails(trip, member) } : {}),
+      ...(hasPaymentDetails(member.payTo) ? { paymentDetails: inheritedPaymentDetails(member) } : {}),
     }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     return failure(error);
@@ -361,6 +367,10 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
   if (inherited && body.paymentDetails !== 'keep' && body.paymentDetails !== 'clear') {
     throw new RequestError(`Choose whether to keep or remove the payment details already saved for ${member.name} before joining.`, 409);
   }
+  const unsafe = inherited ? payToProblem(member.payTo) : null;
+  if (unsafe && body.paymentDetails === 'keep') {
+    throw new RequestError(`The payment details saved for ${member.name} can’t be kept as they are. ${unsafe} Remove them now and add your own after joining.`, 409);
+  }
 
   const accountEmail = profile.email.trim().toLowerCase();
   // Preserve the stored financial representation; parsing for validation may
@@ -371,9 +381,11 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
   nextTrip.members = nextTrip.members.map(value => {
     if (value.id !== invite.member_id) return value;
     const next: Member = { ...value, userId: profile.id, email: accountEmail };
-    if (inherited && body.paymentDetails === 'clear') { delete next.payTo; delete next.payToSource; }
-    else if (inherited) next.payToSource = { by: value.id, name: value.name, at: joinedAt, role: 'confirmed' };
-    else delete next.payToSource;
+    // Review finding 2: endorsement belongs to the joining account; who supplied
+    // the details stays exactly as recorded. Clearing removes both.
+    if (inherited && body.paymentDetails === 'clear') { delete next.payTo; delete next.payToSource; delete next.payToEndorsement; }
+    else if (inherited) next.payToEndorsement = { account: profile.id, name: value.name.slice(0, 80), at: joinedAt };
+    else { delete next.payToSource; delete next.payToEndorsement; }
     return joined = next;
   });
   if (!joined) throw new RequestError('This traveller is no longer on the trip. Ask for a new invitation.', 409);
