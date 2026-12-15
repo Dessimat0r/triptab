@@ -1,3 +1,4 @@
+import { sitePolicy } from '@/lib/site-access';
 import { z } from 'zod';
 import { adjustmentSchema, personControlled, type Adjustment } from '@/lib/adjustments';
 import { offerContainmentError } from '@/lib/offer-containment';
@@ -561,7 +562,7 @@ export async function POST(request: Request) {
     let providerId: string;
     let authorization: RequestWriteAuthorization;
     try {
-      const identity = await resolveIdentity(request, { allowSession: false }, db());
+      const identity = await resolveIdentity(request, { ...sitePolicy, allowSession: false }, db());
       user = identity.id;
       providerId = identity.chatgptId ?? identity.id;
       authorization = identityWriteAuthorization(identity);

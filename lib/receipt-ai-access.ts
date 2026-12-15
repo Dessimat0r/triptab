@@ -1,3 +1,4 @@
+import { privatePolicy } from './private-accounts';
 import { encodeBase64url as encode, decodeBase64url, sha256Base64url } from './data-utils';
 import { DEFAULT_RECEIPT_MODEL } from './receipt-ai-config';
 import { hashToken, resolveIdentity, trustedChatGPTIdentity, type AuthIdentity } from './auth';
@@ -5,6 +6,7 @@ import { accountAuditStatement } from './audit';
 import { chatGPTPlanAccessToken, chatGPTPlanStatus, ChatGPTPlanError, type ChatGPTPlanEnvironment } from './chatgpt-plan';
 
 export type ReceiptAIEnvironment = ChatGPTPlanEnvironment & {
+  TRIPTAB_PRIVATE_ACCOUNTS?: string;
   RECEIPT_AI_TOKEN_KEY?: string;
   RECEIPT_AI_OWNER_EMAIL?: string;
   OPENAI_RECEIPT_MODEL?: string;
@@ -123,6 +125,9 @@ async function settings(database: D1Database) {
   return database.prepare("SELECT user_id,api_key_encrypted,provider,version FROM receipt_ai_settings WHERE id='shared'").first<SettingsRow>();
 }
 async function verifiedOwner(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment): Promise<boolean> {
+  // Private deployments retain the stored owner. Never bootstrap from
+  // a matching address when the private account policy is configured.
+  if ('TRIPTAB_PRIVATE_ACCOUNTS' in environment) return false;
   const OWNER_EMAIL = receiptAIOwnerEmail(environment);
   if (profile.email.toLowerCase() !== OWNER_EMAIL) return false;
   const provider = trustedChatGPTIdentity(request);
@@ -142,11 +147,12 @@ async function accessState(request: Request, profile: Account, database: D1Datab
   // First setup pins the verified canonical owner. Later password login can
   // manage that same binding; another account with the same email cannot claim it.
   const manageable = row ? row.user_id === profile.id : ownerEmail && await verifiedOwner(request, profile, database, environment);
-  const managementReason = manageable ? undefined : ownerEmail && !row ? 'verification_required' as const : 'account_restricted' as const;
+  const managementReason = manageable ? undefined : ownerEmail && !row && !('TRIPTAB_PRIVATE_ACCOUNTS' in environment) ? 'verification_required' as const : 'account_restricted' as const;
   return { secret, row, manageable, managementReason };
 }
-async function assertCurrentAccount(request: Request, profile: Account, database: D1Database) {
-  const current = await resolveIdentity(request, { allowSession: true }, database);
+async function assertCurrentAccount(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment) {
+  const policy = 'TRIPTAB_PRIVATE_ACCOUNTS' in environment ? privatePolicy(environment.TRIPTAB_PRIVATE_ACCOUNTS) : {};
+  const current = await resolveIdentity(request, policy, database);
   if (current.id !== profile.id || current.email !== profile.email.toLowerCase()) throw new ReceiptAIAccessError('Your account changed. Sign in again before changing receipt processing.', 401, 'account_changed');
   return current;
 }
@@ -161,7 +167,7 @@ async function settingsAuthorization(request: Request, profile: Account, princip
     parts.push(`EXISTS (SELECT 1 FROM auth_sessions s JOIN profiles p ON p.id=s.user_id
       WHERE s.token_hash=? AND s.user_id=? AND lower(p.email)=? AND ${liveSession})`);
     bindings.push(sessionHash, profile.id, profile.email.toLowerCase());
-  } else if (sessionHash) {
+  } else if (sessionHash && !('TRIPTAB_PRIVATE_ACCOUNTS' in environment)) {
     // A newly active foreign cookie would win resolveIdentity's precedence.
     parts.push(`NOT EXISTS (SELECT 1 FROM auth_sessions s JOIN profiles p ON p.id=s.user_id
       WHERE s.token_hash=? AND ${liveSession} AND (p.id<>? OR lower(p.email)<>?))`);
@@ -203,7 +209,7 @@ export async function migrateReceiptAIOwner(database: D1Database, environment: R
 }
 
 export async function receiptAIStatus(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment) {
-  await assertCurrentAccount(request, profile, database);
+  await assertCurrentAccount(request, profile, database, environment);
   const state = await accessState(request, profile, database, environment);
   const base = { configured: !!state.secret, connected: false, eligible: true, manageable: state.manageable,
     ...(state.managementReason ? { managementReason: state.managementReason } : {}),
@@ -221,7 +227,7 @@ export async function receiptAIStatus(request: Request, profile: Account, databa
     ...(!connected ? { reason: provider === 'siwc' ? (siwcAvailable ? plan?.reason || 'not_connected' : 'siwc_disabled') : 'not_connected' } : {}) };
 }
 export async function getReceiptAIAccess(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment) {
-  await assertCurrentAccount(request, profile, database);
+  await assertCurrentAccount(request, profile, database, environment);
   return receiptAICredential(database, environment, profile.id, { signal: request.signal });
 }
 /**
@@ -261,7 +267,7 @@ async function setupBudget(database: D1Database, userId: string) {
   if (!row || row.attempts > 6) throw new ReceiptAIAccessError('Wait a minute before trying another API key.', 429, 'rate_limited');
 }
 export async function saveReceiptAISettings(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment, body: unknown, fetcher: typeof fetch = fetch) {
-  const principal = await assertCurrentAccount(request, profile, database);
+  const principal = await assertCurrentAccount(request, profile, database, environment);
   const state = await accessState(request, profile, database, environment);
   if (!state.row) receiptAIOwnerEmail(environment);
   if (!state.manageable) throw new ReceiptAIAccessError('Only the verified site owner can configure the shared receipt-processing key.', 403, state.managementReason);
@@ -282,7 +288,7 @@ export async function saveReceiptAISettings(request: Request, profile: Account, 
   const provider = input.provider === 'siwc' ? 'siwc' : input.provider === 'api' || input.apiKey !== undefined ? 'api' : state.row?.provider || 'api';
   if (provider === 'siwc' && (environment.CHATGPT_PLAN_ENABLED !== 'true' || !(await chatGPTPlanStatus(database, profile.id, environment)).configured)) throw new ReceiptAIAccessError('SIWC is disabled until an approved hosted plan-usage client is configured.', 503, 'siwc_disabled');
   const before = state.row ? { keyConfigured: !!state.row.api_key_encrypted, provider: state.row.provider } : null;
-  await assertCurrentAccount(request, profile, database);
+  await assertCurrentAccount(request, profile, database, environment);
   if (!state.row && !await verifiedOwner(request, profile, database, environment)) throw new ReceiptAIAccessError('The verified account link changed. Reconnect before saving a key.', 401, 'account_changed');
   const authorization = await settingsAuthorization(request, profile, principal, !state.row, environment);
   const previousVersion = state.row?.version || 0;
@@ -299,12 +305,12 @@ export async function saveReceiptAISettings(request: Request, profile: Account, 
   return receiptAIStatus(request, profile, database, environment);
 }
 export async function removeReceiptAIKey(request: Request, profile: Account, database: D1Database, environment: ReceiptAIEnvironment) {
-  const principal = await assertCurrentAccount(request, profile, database);
+  const principal = await assertCurrentAccount(request, profile, database, environment);
   const state = await accessState(request, profile, database, environment);
   if (!state.row) receiptAIOwnerEmail(environment);
   if (!state.manageable) throw new ReceiptAIAccessError('Only the verified site owner can configure the shared receipt-processing key.', 403, state.managementReason);
   if (!state.secret) throw new ReceiptAIAccessError('Encrypted receipt-key storage is not configured.', 503, 'not_configured');
-  await assertCurrentAccount(request, profile, database);
+  await assertCurrentAccount(request, profile, database, environment);
   const authorization = await settingsAuthorization(request, profile, principal, !state.row, environment);
   // Even a no-key removal fences setup requests currently validating a key.
   const previousVersion = state.row?.version || 0, provider = state.row?.provider || 'api';

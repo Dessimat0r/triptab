@@ -17,11 +17,9 @@ import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
-import AuthRecovery from "@/components/auth-recovery";
 import TripControls, { ArchivedHolidays, runTripAction, type TripAction } from "@/components/trip-controls";
 import OfflineCapture from "@/components/offline-capture";
 import SharedPhoto from "@/components/shared-photo";
-import AuthPanel from "@/components/auth-panel";
 import { TripSharing, JoinTrip } from "@/components/trip-sharing";
 import ShareSplit, { equalPercentages } from "@/components/share-split";
 import ReceiptCapture, { prepareReceiptImage } from "@/components/receipt-capture";
@@ -357,9 +355,6 @@ export default function Home({ children }: { children: ReactNode }) {
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
     [auth, setAuth] = useState(false),
-    [authMode, setAuthMode] = useState<"register" | "login">("register"),
-    [linkRequested, setLinkRequested] = useState(false),
-    [linkBusy, setLinkBusy] = useState(false),
     [archivesOpen, setArchivesOpen] = useState(false),
     [uiLanguage,setLanguage]=useState<UiLanguage>("en"),
     [importOpen,setImportOpen]=useState(false),
@@ -710,8 +705,6 @@ export default function Home({ children }: { children: ReactNode }) {
       if (!active) return;
       const params = new URLSearchParams(entryQuery);
       setInvite(params.get("invite") || "");
-      if (params.get("account") === "login") setAuthMode("login");
-      setLinkRequested(params.get("connect") === "chatgpt");
     });
     return () => { active = false; };
   }, [entryQuery]);
@@ -803,7 +796,6 @@ export default function Home({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ledger, trip, editing, processedReceipt, profile?.id, saving, uploading]);
   function requestAccount() {
-    setAuthMode("login");
     requestAnimationFrame(() => {
       document.querySelector(".auth-panel")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
     });
@@ -871,31 +863,14 @@ export default function Home({ children }: { children: ReactNode }) {
     try {
       const response = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "chatgpt_login" }) });
       if (!response.ok) throw Error("Unable to open your existing account. Try again.");
-      location.assign("/signin-with-chatgpt?return_to=" + encodeURIComponent(invite ? "/?invite=" + invite : "/"));
+      const body = await response.json() as AuthResponse;
+      const existing = profileFromAuth(body);
+      if (existing) return await accountAuthenticated(existing);
+      if (body.chatgptAvailable) throw Error("This ChatGPT account does not have access to this private Site.");
+      const returnTo = invite ? "/?invite=" + encodeURIComponent(invite) : "/";
+      window.open("/signin-with-chatgpt?return_to=" + encodeURIComponent(returnTo), "_top");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to open your existing account.");
-    }
-  }
-  function dismissChatGPTLink() {
-    setLinkRequested(false);
-    const url = new URL(location.href);
-    url.searchParams.delete("connect");
-    replaceEntryUrl(url.pathname + url.search);
-  }
-  async function confirmChatGPTLink() {
-    setLinkBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "link_chatgpt" }) });
-      const body = await response.json() as AuthResponse;
-      if (!response.ok) throw Error(body.error || "Unable to connect ChatGPT.");
-      const next = profileFromAuth(body);
-      if (next) setProfile(next);
-      dismissChatGPTLink();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to connect ChatGPT.");
-    } finally {
-      setLinkBusy(false);
     }
   }
   /**
@@ -3398,8 +3373,11 @@ export default function Home({ children }: { children: ReactNode }) {
             </div>
           ) : auth ? (
             <div className="panel standalone-account">
-              <AuthPanel key={authMode} initialMode={authMode} onAuthenticated={accountAuthenticated} />
-              <p className="footnote">{uiText("Already have trips under ChatGPT sign-in? ")}<button className="textbutton" onClick={openExistingChatGPTAccount}>{uiText("Open my existing ChatGPT account")}</button>{uiText(", then add a TripTab password in your profile to keep using those trips without ChatGPT.")}</p>
+              <section className="auth-panel">
+                <h2>{uiText("Sign in to TripTab")}</h2>
+                <p>{uiText("Use the ChatGPT account you already use for this private Site.")}</p>
+                <button className="primary wide" onClick={openExistingChatGPTAccount}>{uiText("Sign in with ChatGPT")}</button>
+              </section>
             </div>
           ) : !trip ? (
             <div className="onboarding panel">
@@ -3672,7 +3650,6 @@ export default function Home({ children }: { children: ReactNode }) {
           </section>
         </ModalA11y>
       )}
-      <AuthRecovery onChanged={async body => { const next = profileFromAuth(body); if (next) await accountAuthenticated(next); else await load({ fresh: true }); }} />
       {holidayToolsOpen&&<ModalA11y className="overlay" onClose={()=>setHolidayToolsOpen(false)}><section className="modal small" role="dialog" aria-modal="true" aria-labelledby="holiday-tools-title"><div className="modalheading"><h2 id="holiday-tools-title">{uiText("Holiday options")}</h2><button className="quiet" onClick={()=>setHolidayToolsOpen(false)}>{uiText("Close")}</button></div>
         {profile&&<div className="button-row"><button className="quiet" disabled={loading||saving} onClick={()=>{setHolidayToolsOpen(false);setImportOpen(true);}}>{uiText("Import holiday")}</button><button className="quiet" disabled={loading||saving} onClick={()=>{setHolidayToolsOpen(false);setArchivesOpen(true);}}>{uiText("Archived holidays")}</button></div>}
         <InterfaceLanguage key={profile?.id || "device"} accountId={profile?.id} value={uiLanguage} onSaved={async()=>{
@@ -4224,17 +4201,6 @@ export default function Home({ children }: { children: ReactNode }) {
               </div>}
             </form>
             </AmountDrafts.Provider>
-          </section>
-        </ModalA11y>
-      )}
-      {linkRequested && (
-        <ModalA11y className="overlay" onClose={() => { if (!linkBusy) dismissChatGPTLink(); }}>
-          <section className="modal small" role="dialog" aria-modal="true" aria-labelledby="chatgpt-link-title">
-            <div className="modalheading"><h2 id="chatgpt-link-title">{uiText("Connect ChatGPT for AI assistance")}</h2><button className="iconbutton" aria-label={uiText("Cancel ChatGPT connection")} disabled={linkBusy} onClick={dismissChatGPTLink}><X /></button></div>
-            <p className="footnote">{uiText("Connect the ChatGPT account you just signed in with to your current TripTab account. Account linking identifies you. Receipt assistance in ChatGPT or Codex also requires the TripTab tools to be enabled in that conversation; TripTab cannot verify their availability there. All other TripTab features work without this connection.")}</p>
-            {error && <p className="error" role="alert">{uiText(error)}</p>}
-            <button className="primary wide" disabled={linkBusy || auth || !profile?.hasPassword} onClick={confirmChatGPTLink}>{linkBusy ? uiText("Connecting…") : uiText("Connect this ChatGPT account")}</button>
-            {(auth || !profile?.hasPassword) && <p className="footnote">{uiText("Sign in with your TripTab email and password before connecting ChatGPT.")}</p>}
           </section>
         </ModalA11y>
       )}

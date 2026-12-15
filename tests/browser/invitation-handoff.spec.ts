@@ -9,10 +9,10 @@ const invitation = {
 };
 
 for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
-  for (const action of ['login', 'register']) {
-    test(`TT-04: ${action} returns to the pending invitation at ${width}×${height}`, async ({ page }) => {
+  for (const motion of ['standard', 'reduced']) {
+    test(`TT-04: ${motion} motion sign-in returns to the pending invitation at ${width}×${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      if (action === 'register') await page.emulateMedia({ reducedMotion: 'reduce' });
+      if (motion === 'reduced') await page.emulateMedia({ reducedMotion: 'reduce' });
       let authenticated = false;
       let inviteWrites = 0;
       let tripName = invitation.tripName;
@@ -20,7 +20,7 @@ for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
         const request = route.request();
         const url = new URL(request.url());
         if (url.pathname === '/api/auth' && request.method() === 'POST') {
-          expect(request.postDataJSON().action).toBe(action);
+          expect(request.postDataJSON().action).toBe('chatgpt_login');
           authenticated = true;
           return route.fulfill({ json: { profile } });
         }
@@ -37,15 +37,9 @@ for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
       });
 
       await page.goto('/?invite=' + token);
-      await page.getByRole('button', { name: 'Create an account or sign in' }).click();
+      await page.getByRole('button', { name: 'Sign in to join' }).click();
       const auth = page.locator('.auth-panel');
-      if (action === 'register') {
-        await auth.getByRole('button', { name: 'Create an account', exact: true }).click();
-        await auth.getByLabel('Display name').fill('Guest');
-      }
-      await auth.getByLabel('Email').fill(profile.email);
-      await auth.getByLabel('Password', { exact: true }).fill('test-password-123');
-      await auth.getByRole('button', { name: action === 'login' ? 'Sign in' : 'Create account', exact: true }).click();
+      await auth.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
 
       const heading = page.getByRole('heading', { name: 'Join Test holiday' });
       await expect(heading).toBeFocused();

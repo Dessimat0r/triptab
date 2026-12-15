@@ -280,8 +280,8 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
     <h2 ref={headingRef} tabIndex={-1}>{info ? uiText("Join {value0}", { value0: info.tripName }) : uiText("Your holiday invitation")}</h2>
     <p>{info ? uiText(info.kind === "bill" ? "You’ve been invited as {value0}. Your account will take over this person’s recorded history and share access to this bill." : "You’ve been invited as {value0}. Your account will take over this traveller’s recorded history and share access to this holiday.", { value0: info.memberName }) : uiText("Sign in to view your invitation and join the holiday.")}</p>
     {error && <p className="error" role="alert">{uiText(error)}</p>}
-    {auth ? onAuthenticate ? <button className="primary" type="button" onClick={onAuthenticate}>{uiText("Create an account or sign in")}</button>
-      : <a className="primary" href={"/?account=login&invite=" + encodeURIComponent(token)}>{uiText("Create an account or sign in")}</a>
+    {auth ? onAuthenticate ? <button className="primary" type="button" onClick={onAuthenticate}>{uiText("Sign in to join")}</button>
+      : <a className="primary" href={"/?account=login&invite=" + encodeURIComponent(token)}>{uiText("Sign in to join")}</a>
       : info?.alreadyMember ? <button className="primary" onClick={() => onJoined(info.tripId)}>{uiText(info?.kind === "bill" ? "Open bill" : "Open holiday")}</button>
       : info && history && <form onSubmit={async event => {
         event.preventDefault(); if (busy || !acceptedHistory || !paymentReady) return;

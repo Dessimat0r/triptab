@@ -4,6 +4,9 @@ import {
   consumeAuthRateLimit,
   hashToken,
   resolveIdentity,
+  type IdentityOptions,
+  identityWriteAuthorization,
+  requestWriteAuthorizationSql,
   verifyPassword,
 } from './auth';
 import { parseStoredTrip } from './model';
@@ -82,10 +85,11 @@ export async function deleteAccount(
   request: Request,
   actor: { id: string; email: string; displayName: string },
   body: { confirmation?: unknown; password?: unknown },
+  policy: IdentityOptions = {},
 ) {
   if (body.confirmation !== actor.email)
     throw new AuthError('Type your email address to confirm account deletion.');
-  const identity = await resolveIdentity(request, {}, database);
+  const identity = await resolveIdentity(request, policy, database);
   if (identity.id !== actor.id)
     throw new AuthError('Sign in again before deleting your account.', 401);
   await consumeAuthRateLimit(request, actor.email, database, 'delete_account');
@@ -106,7 +110,7 @@ export async function deleteAccount(
           salt: credential.password_salt,
           iterations: credential.iterations,
         }))
-      : identity.kind !== 'chatgpt' || !identity.emailVerified
+      : identity.kind !== 'chatgpt' || (!policy.existingProvider && !identity.emailVerified)
   )
     throw new AuthError(
       'Confirm your current password or use your verified ChatGPT sign-in.',
@@ -140,6 +144,11 @@ export async function deleteAccount(
     throw new AuthError(
       'The shared receipt AI account must be transferred by the app owner before deleting this account.',
     );
+  // The typed address confirms intent. The pinned provider must still
+  // resolve to this account at the destructive commit.
+  const pin = policy.existingProvider
+    ? requestWriteAuthorizationSql(identityWriteAuthorization(identity), actor.id)
+    : null;
   const baseline = await database.batch([
     database
       .prepare(
@@ -167,6 +176,7 @@ export async function deleteAccount(
       AND EXISTS(SELECT 1 FROM profiles WHERE id=? AND email=? AND deleted_at='')
       AND NOT EXISTS(SELECT 1 FROM trips WHERE owner=?) AND NOT EXISTS(SELECT 1 FROM trips WHERE owner='deleted:'||?) AND NOT EXISTS(SELECT 1 FROM receipt_ai_settings WHERE user_id=?)
       AND NOT EXISTS(SELECT 1 FROM auth_links WHERE oai_user_id=? AND user_id<>?)
+      ${pin ? 'AND ' + pin.condition : ''}
       ${credential ? 'AND EXISTS(SELECT 1 FROM auth_credentials WHERE user_id=? AND password_hash=?)' : ''}`,
       )
       .bind(
@@ -179,6 +189,7 @@ export async function deleteAccount(
         actor.id,
         actor.id,
         actor.id,
+        ...(pin?.bindings ?? []),
         ...(credential ? [actor.id, credential.password_hash] : []),
       ),
   ];

@@ -156,7 +156,7 @@ test('shared API receipt AI does not imply a ChatGPT connection', async ({ page 
   await expect(page.locator('.assistant-status')).toHaveCount(0);
 });
 
-test('profile refresh and account unlink update the sidebar without navigation', async ({ page }) => {
+test('profile refresh updates the sidebar and keeps the provider association without navigation', async ({ page }) => {
   const state = await fixtures(page);
   await openSidebar(page);
   await expect(page.locator('.account-note')).toBeVisible();
@@ -166,10 +166,8 @@ test('profile refresh and account unlink update the sidebar without navigation',
   await page.evaluate(accountId => window.dispatchEvent(new CustomEvent('triptab:live-refresh', { detail: { accountId } })), profile.id);
   await expect(page.locator('.assistant-status')).toBeVisible();
   await page.locator('.personal').click();
-  await page.getByRole('button', { name: 'Unlink ChatGPT', exact: true }).click();
-  await expect(page.locator('.account-note')).toBeVisible();
-  await expect(page.locator('.assistant-status')).toHaveCount(0);
-  await opensHelp(page, false);
+  await expect(page.getByRole('button', { name: 'Unlink ChatGPT' })).toHaveCount(0);
+  await expect(page.locator('.account-connection-status')).toBeVisible();
   expect(navigations).toEqual([]);
 });
 

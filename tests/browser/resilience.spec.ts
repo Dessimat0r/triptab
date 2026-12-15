@@ -18,7 +18,7 @@ async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean 
   const profile = { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' };
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
-    if (pathname === '/api/auth' && request.method() === 'POST' && request.postDataJSON().action === 'login') {
+    if (pathname === '/api/auth' && request.method() === 'POST' && request.postDataJSON().action === 'chatgpt_login') {
       session = true;
       return route.fulfill({ json: { profile } });
     }
@@ -174,11 +174,7 @@ test('TT-07: an expired session keeps the saved manual edit for same-account sig
   const panel = page.locator('.auth-panel');
   await expect(panel).toBeVisible();
   await expect(page.locator('.saved-expense-recovery')).toHaveCount(0);
-  const switchMode = panel.getByRole('button', { name: 'Sign in', exact: true }).filter({ hasText: 'Sign in' });
-  if (await panel.getByRole('heading', { name: 'Create your TripTab account' }).isVisible()) await switchMode.click();
-  await panel.getByRole('textbox', { name: 'Email' }).fill('gary@example.invalid');
-  await panel.getByLabel('Password', { exact: true }).fill('synthetic-only-credential');
-  await panel.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await panel.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Name kept after sign-in');
   expect(state.posts).toBe(0);

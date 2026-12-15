@@ -1,3 +1,4 @@
+import { privateAccountAllowed, privateAccountIds } from './site-access';
 import type { Trip } from './model';
 import { canonicalJson, encodeBase64url as base64url, sha256Hex } from './data-utils';
 import { env, waitUntil } from 'cloudflare:workers';
@@ -384,6 +385,7 @@ async function vapidAuthorization(endpoint: string) {
 
 async function sendPush(subscription: Subscription, timeoutMs = sendTimeoutMs, authorize?: () => Promise<boolean>) {
   try {
+    if (!privateAccountAllowed(subscription.user_id)) return;
     const endpoint = validatePushEndpoint(subscription.endpoint);
     const authorization = await vapidAuthorization(endpoint);
     // Signing can yield. Permission is checked after it, at dispatch.
@@ -450,7 +452,7 @@ async function deliverNotifications(tripId: string, actor: string, title: string
       LEFT JOIN notification_preferences p ON p.user_id=recipient.id
       WHERE recipient.deleted_at='' AND recipient.id IN (${candidates.map(() => '?').join(',')}) AND (t.owner=recipient.id OR m.user_id IS NOT NULL)`)
       .bind(tripId,...candidates).all<{user_id:string;member_id:string|null;scope:string|null;delivery:string|null}>();
-    const allowed = candidates.filter(user => { const preference=preferences.results.find(row=>row.user_id===user); return !!preference && preference.scope!=='none' && (preference.scope!=='involved' || involvedMembers===undefined || preference.member_id !== null && involvedMembers.includes(preference.member_id)); });
+    const allowed = candidates.filter(privateAccountAllowed).filter(user => { const preference=preferences.results.find(row=>row.user_id===user); return !!preference && preference.scope!=='none' && (preference.scope!=='involved' || involvedMembers===undefined || preference.member_id !== null && involvedMembers.includes(preference.member_id)); });
     const daily = allowed.filter(user=>preferences.results.find(row=>row.user_id===user)?.delivery==='daily');
     const users = allowed.filter(user=>!daily.includes(user));
     if (daily.length) await db().batch(daily.map(user=>{
@@ -555,6 +557,7 @@ export async function notifyReceiptReply(tripId: string, caller: string, authorM
  * result never depends on this.
  */
 export async function notifyReceiptReady(input: { userId: string; tripId: string; operationKey: string }) {
+  if (!privateAccountAllowed(input.userId)) return false;
   // Any delivery preference: the inbox row is the logical notice. Only the immediate push below depends on delivery.
   const recipient = notificationRecipient(input.tripId, input.userId, undefined, 'any', { receiptReady: true });
   const now = new Date().toISOString();
@@ -586,16 +589,20 @@ export async function notifyAccountPush(userId:string, authorize?:()=>Promise<bo
   await Promise.allSettled(subscriptions.results.map(subscription=>sendPush(subscription,sendTimeoutMs,authorize??currentAccount)));
 }
 export async function flushNotificationDigests(database:D1Database,now=Date.now()) {
+  // Keep excluded history intact without letting it occupy this batch.
+  const ids = privateAccountIds();
+  if (!ids) return 0;
   const cutoff=new Date(now-86400000).toISOString();
   const pending=await database.prepare(`SELECT d.user_id,d.trip_id,d.updates,d.created_at,t.data FROM notification_digests d
     JOIN trips t ON t.id=d.trip_id AND t.owner NOT LIKE 'deleted:%'
     JOIN profiles recipient ON recipient.id=d.user_id AND recipient.deleted_at=''
     LEFT JOIN memberships m ON m.trip_id=d.trip_id AND m.user_id=d.user_id
     JOIN notification_preferences p ON p.user_id=d.user_id
-    WHERE d.created_at<=? AND (t.owner=d.user_id OR m.user_id IS NOT NULL) AND p.scope<>'none' AND p.delivery='daily'
-    ORDER BY d.created_at LIMIT 20`).bind(cutoff).all<{user_id:string;trip_id:string;updates:number;created_at:string;data:string}>();
+    WHERE d.user_id IN (?, ?) AND d.created_at<=? AND (t.owner=d.user_id OR m.user_id IS NOT NULL) AND p.scope<>'none' AND p.delivery='daily'
+    ORDER BY d.created_at, d.user_id, d.trip_id LIMIT 20`).bind(...ids, cutoff).all<{user_id:string;trip_id:string;updates:number;created_at:string;data:string}>();
   let delivered=0;
   for(const digest of pending.results) {
+    if (!privateAccountAllowed(digest.user_id)) continue;
     const id=crypto.randomUUID(),date=new Date(now).toISOString(),tripName=(JSON.parse(digest.data) as {name:string}).name;
     const body=compactText(`${digest.updates} updates to ${tripName}. Open TripTab to review the activity.`,160);
     const recipient=notificationRecipient(digest.trip_id,digest.user_id,undefined,'daily');
