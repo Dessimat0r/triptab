@@ -11,18 +11,41 @@ import type { ReceiptEditor } from './receipt-processing';
  * writing never throws, and a saved entry is never resumed as a second copy.
  */
 const PREFIX = 'triptab:unsaved-entry:v1:';
-type Stored<T> = { savedAt: string; entry: T };
+/**
+ * `amountDrafts` holds amount text that is above the limit, keyed by field. It
+ * exists only so recovery can show what was typed instead of the earlier valid
+ * number; it is never part of the entry, the ledger or the offline queue.
+ */
+export type AmountDrafts = Record<string, string>;
+type Stored<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts };
+// Bounds cover every field an editor can hold (200 items of up to 105-character keys, plus tax, tip, discount and bank charge).
+// A longer pasted text is kept as its first 400 characters, never dropped: the field stays unresolved and Save stays refused.
+const DRAFT_KEY_MAX = 120, DRAFT_TEXT_MAX = 400, DRAFT_FIELDS_MAX = 210;
+export function cleanAmountDrafts(value: unknown): AmountDrafts {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([field, text]) => field.length <= DRAFT_KEY_MAX && typeof text === 'string')
+    .map(([field, text]) => [field, (text as string).slice(0, DRAFT_TEXT_MAX)]).slice(0, DRAFT_FIELDS_MAX)) as AmountDrafts;
+}
 const key = (accountId: string, tripId: string) => `${PREFIX}${accountId}:${tripId}`;
 
+function withDrafts<T>({ amountDrafts, ...rest }: Stored<T>): Stored<T> {
+  const drafts = cleanAmountDrafts(amountDrafts);
+  return Object.keys(drafts).length ? { ...rest, amountDrafts: drafts } : rest;
+}
 export function readUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId?: string, tripId?: string): Stored<T> | null {
   if (!storage || !accountId || !tripId) return null;
   try {
     const value = JSON.parse(storage.getItem(key(accountId, tripId)) ?? 'null') as Stored<T> | null;
-    return value && typeof value.savedAt === 'string' && value.entry && typeof value.entry.id === 'string' ? value : null;
+    return value && typeof value.savedAt === 'string' && value.entry && typeof value.entry.id === 'string' ? withDrafts(value) : null;
   } catch { return null; }
 }
-export function writeUnsavedEntry<T>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date()) {
-  try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry })); } catch { /* Private mode or full storage: recovery is a convenience. */ }
+export function writeUnsavedEntry<T>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date(), amountDrafts: AmountDrafts = {}) {
+  try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry, ...(Object.keys(amountDrafts).length ? { amountDrafts: cleanAmountDrafts(amountDrafts) } : {}) })); } catch {
+    // Private mode or full storage: recovery is a convenience. But an older stored copy holds the earlier valid amount, so with unresolved
+    // amounts it must not stay behind to be recovered in their place.
+    if (Object.keys(amountDrafts).length) { try { storage?.removeItem(key(accountId, tripId)); } catch { /* Ignore unavailable storage. */ } }
+  }
 }
 export function clearUnsavedEntry(storage: Storage | undefined, accountId?: string, tripId?: string) {
   if (!accountId || !tripId) return;
@@ -76,6 +99,7 @@ type ExpenseEdit = z.infer<typeof expenseEdit>;
 const storedEdit = z.object({
   accountId: z.string().min(1).max(512), tripId: id, expenseId: id, savedAt: z.string().datetime(),
   generation: z.string().uuid(), revision: z.number().int().nonnegative(), base: expenseEdit, changes: expenseEdit,
+  amountDrafts: z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)).optional(),
 });
 export type SavedExpenseEdit = z.infer<typeof storedEdit>;
 export type SavedExpenseEditOwnership = Pick<SavedExpenseEdit, 'accountId' | 'tripId' | 'expenseId' | 'generation'>;
@@ -120,7 +144,7 @@ export function readSavedExpenseEdit(storage: Storage | undefined, accountId: st
   return null;
 }
 export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
-  original: Expense, edited: ReceiptEditor, revision: number, now = new Date(), expectedGeneration?: string): SavedExpenseEditOwnership | null {
+  original: Expense, edited: ReceiptEditor, revision: number, now = new Date(), expectedGeneration?: string, amountDrafts: AmountDrafts = {}): SavedExpenseEditOwnership | null {
   if (!storage || edited.id !== original.id || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return null;
   const key = editKey(accountId, tripId, original.id);
   try {
@@ -129,9 +153,11 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
     // must not overwrite a generation written by another tab.
     if (current?.generation !== expectedGeneration) return null;
     const ownership = { accountId, tripId, expenseId: original.id, generation: crypto.randomUUID() };
-    const parsed = storedEdit.safeParse({ ...ownership, revision, savedAt: now.toISOString(), base: original, changes: edited });
-    if (!parsed.success || equalSavedValue(parsed.data.base, parsed.data.changes)) return null;
-    if (current && equalSavedValue(current.base, parsed.data.base) && equalSavedValue(current.changes, parsed.data.changes)) {
+    const drafts = Object.keys(amountDrafts).length ? cleanAmountDrafts(amountDrafts) : undefined;
+    const parsed = storedEdit.safeParse({ ...ownership, revision, savedAt: now.toISOString(), base: original, changes: edited, ...(drafts ? { amountDrafts: drafts } : {}) });
+    if (!parsed.success || (!drafts && equalSavedValue(parsed.data.base, parsed.data.changes))) return null;
+    if (current && equalSavedValue(current.base, parsed.data.base) && equalSavedValue(current.changes, parsed.data.changes)
+      && JSON.stringify(current.amountDrafts ?? {}) === JSON.stringify(drafts ?? {})) {
       return { ...ownership, generation: current.generation };
     }
     const raw = JSON.stringify(parsed.data);
@@ -143,7 +169,8 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
 
 /** Only discard a reverted edit if this editor still owns the stored write. */
 export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
-  original: Expense, edited: ReceiptEditor, generation: string): boolean {
+  original: Expense, edited: ReceiptEditor, generation: string, amountDrafts: AmountDrafts = {}): boolean {
+  if (Object.keys(amountDrafts).length) return false;
   if (!supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
   const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
   if (!base.success || !changes.success || !equalSavedValue(base.data, changes.data)) return false;
@@ -154,7 +181,7 @@ export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, acco
 export function savedExpenseStillNeedsRecovery(draft: SavedExpenseEdit, latest: Expense) {
   const current = expenseEdit.safeParse(latest);
   return latest.id === draft.expenseId && supportsSavedExpenseEdit(latest)
-    && current.success && !equalSavedValue(current.data, draft.changes);
+    && current.success && (!equalSavedValue(current.data, draft.changes) || Object.keys(draft.amountDrafts ?? {}).length > 0);
 }
 
 /** Only the generation displayed, adopted or committed by this editor can be removed. */

@@ -6,6 +6,8 @@ import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
 import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { localDate } from "@/lib/dates";
+import { amountTextProblem } from "@/lib/amount-text";
+import { amountLimitMessage } from "@/lib/amount-limit";
 import { useStickyFooterReveal } from "./editor-footer-reveal";
 import ModalA11y from "./modal-accessibility";
 import { useConfirmation } from "./confirmation-dialog";
@@ -22,7 +24,8 @@ export type PaymentEditorProps = {
   onSave: (payment: Payment) => Promise<boolean>;
 };
 
-function amountInMinorUnits(value: string): number {
+function amountInMinorUnits(value: string, currency: string): number {
+  if (amountTextProblem(value) === "limit") throw new Error(amountLimitMessage(currency));
   const normalized = value.trim().replace(",", ".");
   if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalized)) {
     throw new Error("Enter a positive amount with at most two decimal places.");
@@ -59,6 +62,8 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const [localError, setLocalError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const locked = busy || submitting;
+  // The typed text stays as typed; Review is refused while it is above the limit.
+  const amountOverLimit = amountTextProblem(amount) === "limit";
   const existing = trip.payments.some(payment => payment.id === paymentId);
   const name = (memberId: string) => trip.members.find(member => member.id === memberId)?.name || "Traveller";
   const money = (value: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: trip.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
@@ -136,7 +141,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
           try {
             if (!review) {
               setReview(validate({
-                id: paymentId, from, to, amount: amountInMinorUnits(amount), date,
+                id: paymentId, from, to, amount: amountInMinorUnits(amount, trip.currency), date,
                 ...(time ? { time } : {}),
                 ...(timezone.trim() ? { timezone: timezone.trim() } : {}),
                 ...(method.trim() ? { method: method.trim() } : {}),
@@ -185,8 +190,9 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
                 </label>
               </div>
               <label htmlFor={`${id}-amount`}>{uiText("Amount (")}{trip.currency})
-                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" maxLength={16} placeholder="0.00" onChange={event => setAmount(event.target.value)} />
+                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder="0.00" aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => setAmount(event.target.value)} />
               </label>
+              {amountOverLimit && <span id={`${id}-amount-limit`} className="amount-limit-error" role="alert">{amountLimitMessage(trip.currency)}</span>}
               <div className="fieldpair fieldpair--keep">
                 <label htmlFor={`${id}-date`}>{uiText("Date")}<input id={`${id}-date`} type="date" value={date} disabled={locked} required onChange={event => setDate(event.target.value)} />
                 </label>
@@ -204,7 +210,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
           {(localError || error) && <p className="error" role="alert">{localError || error}</p>}
           <div className="payment-actions" ref={footerRef}>
             {review && <button type="button" className="quiet" disabled={locked} onClick={() => { setReview(null); setLocalError(""); }}>{uiText("Edit details")}</button>}
-            <button className="primary" disabled={locked}>{locked ? uiText("Saving…") : review ? uiText("Confirm payment") : uiText("Review payment")}</button>
+            <button className="primary" disabled={locked || (!review && amountOverLimit)}>{locked ? uiText("Saving…") : review ? uiText("Confirm payment") : uiText("Review payment")}</button>
           </div>
         </form>
       </section>

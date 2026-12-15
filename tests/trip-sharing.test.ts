@@ -77,6 +77,7 @@ function controller(initialInvitations: Invitation[] = []) {
     if (name === 'react') return hooks;
     if (name === 'lucide-react') return Object.fromEntries(['Link', 'Copy', 'Users', 'Check'].map(icon => [icon, () => React.createElement('svg')]));
     if (name === './use-live-refresh') return { useLiveRefresh: (callback: () => unknown) => { liveRefresh = callback; } };
+    if (name === './payment-details') return { PaymentDestinationList: () => null };
     if (name === './confirmation-dialog') return { useConfirmation: () => ({ confirm: async (options: { message: string }) => { confirmations.push(options); return acceptConfirmation; }, dialog: null, confirming: false }) };
     return nodeRequire(name);
   }, loaded, loaded.exports, async (url: string, options?: RequestInit) => {
@@ -332,6 +333,7 @@ function joinController(accountId?: string) {
     if (name === 'react') return hooks;
     if (name === './use-live-refresh') return { useLiveRefresh: (callback: typeof liveRefresh) => { liveRefresh = callback; } };
     if (name === 'lucide-react') return Object.fromEntries(['Link', 'Copy', 'Users', 'Check'].map(icon => [icon, () => React.createElement('svg')]));
+    if (name === './payment-details') return { PaymentDestinationList: () => null };
     if (name === './confirmation-dialog') return {};
     return nodeRequire(name);
   }, loaded, loaded.exports, async () => status === 200 ? Response.json(info) : Response.json({ error: 'Invitation revoked' }, { status }),

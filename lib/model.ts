@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
+import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
 import { expenseIconSchema } from './expense-icons';
-import { payToSchema } from './payment-links';
+import { accountIdSchema, payToEndorsementSchema, payToSchema, payToSourceSchema } from './payment-links';
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema } from './receipt-languages';
 import { fieldSourcesSchema, itemFieldSourcesSchema, scanSourceSchema, receiptScanSchema,
   reconcileReceiptScan, receiptScanSaveError, receiptScanHumanReviewChanged } from './receipt-scan';
@@ -80,9 +82,9 @@ export const REFERENCE_RATE_CURRENCIES: ReadonlySet<string> = new Set([
 export type Currency = typeof CURRENCIES[number]['code'];
 const currencySchema = z.enum(CURRENCIES.map(currency => currency.code) as [Currency, ...Currency[]]);
 const id = z.string().min(1).max(100);
-const accountId = z.string().min(1).max(512);
+const accountId = accountIdSchema;
 // Amounts stored in hundredths of a major currency unit for consistent receipt entry.
-export const MAX_AMOUNT = 100000000;
+export const MAX_AMOUNT = MAX_AMOUNT_HUNDREDTHS;
 const cents = z.number().int().min(0).max(MAX_AMOUNT);
 const bankAmountSchema = cents.positive('The actual bank charge must be greater than zero');
 const dateSchema = z.string().refine(validCalendarDate, 'Enter a valid calendar date');
@@ -398,6 +400,10 @@ export const paymentSchema = z.object({
 });
 const memberSchema = z.object({ id, name: z.string().trim().min(1).max(50), userId: accountId.optional(), email: z.string().email().optional(),
   payTo: payToSchema.optional(), retired: z.boolean().optional(),
+  // Server-stamped provenance of payTo (OPUS-06). Clients cannot set it; see lib/store.ts.
+  payToSource: payToSourceSchema.optional(),
+  // The account that supplied or confirmed exactly these details (package 1.8 review finding 2). Server-stamped too.
+  payToEndorsement: payToEndorsementSchema.optional(),
   // How many people this traveller stands for in equal splits (a couple or family). Absent means 1.
   weight: z.number().int().min(1).max(MAX_MEMBER_WEIGHT).optional(),
   // Days this traveller was on the holiday. They only guide new-expense defaults; existing splits are unchanged.
@@ -662,6 +668,11 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         if (old?.adjustments?.length && expense.adjustments === undefined) {
           throw new LedgerValidationError('This entry has discounts that this version of TripTab cannot edit. Refresh TripTab and try again.');
         }
+        // D1 containment (package 1.6): a new or financially changed multi-use offer that pools
+        // its savings is refused on every path, including import and offline sync. An unchanged
+        // historical offer, with the same record and result, keeps its stored calculation.
+        const containment = offerContainmentError(expense, old);
+        if (containment) throw new LedgerValidationError(`${containment} Nothing was saved.`);
         if (expense.adjustmentAllocation === EXACT_FX_RULE && old?.adjustmentAllocation !== EXACT_FX_RULE
           && !options.preserveCalculationRules) {
           // An ordinary ledger write can opt in only for a saved expense, as

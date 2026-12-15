@@ -55,7 +55,7 @@ const storeUrl = dataUrl(compile(await readFile(new URL('../lib/store.ts', impor
   .replace("'./activity-scope'", JSON.stringify(new URL('../lib/activity-scope.ts', import.meta.url).href))
   .replace("'./receipt-lifecycle'", JSON.stringify(new URL('../lib/receipt-lifecycle.ts', import.meta.url).href))
   .replace("'./receipt-context'", JSON.stringify(new URL('../lib/receipt-context.ts', import.meta.url).href))
-  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href))
+  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href)).replace("'./payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'./notifications'", JSON.stringify(notificationUrl)));
 const store = await import(storeUrl) as typeof import('../lib/store');
 const route = await import(dataUrl(compile(await readFile(new URL('../app/api/activity/route.ts', import.meta.url), 'utf8'))
@@ -309,6 +309,8 @@ test('index migration bootstraps populated immutable history without rewriting o
   database.sqlite.exec(await readFile(new URL('../drizzle/0009_receipt_link_projections.sql', import.meta.url), 'utf8'));
   database.sqlite.exec(await readFile(new URL('../drizzle/0012_trip_lifecycle_email_recovery.sql', import.meta.url), 'utf8'));
   database.sqlite.exec(await readFile(new URL('../drizzle/0013_account_preferences.sql', import.meta.url), 'utf8'));
+  // Authentication reads the mailbox confirmation column (package 1.8), as it reads 0012's.
+  database.sqlite.exec(await readFile(new URL('../drizzle/0021_mailbox_verification.sql', import.meta.url), 'utf8'));
   assert.deepEqual(database.sqlite.prepare('SELECT * FROM activity_events ORDER BY sequence').all(), before);
   assert.equal(database.sqlite.prepare('SELECT data FROM trips WHERE id=?').get('trip')!.data, rawTrip);
   assert.deepEqual(ids(await page('tripId=trip&draftId=historic-draft&limit=50')), dinnerIds);

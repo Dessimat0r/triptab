@@ -4,9 +4,11 @@ import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Minus, Pencil, Plus } from "lucide-react";
 import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type Adjustment } from "@/lib/adjustments";
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
-import { parseAmountText } from "@/lib/amount-text";
+import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
+import { amountLimitMessage } from "@/lib/amount-limit";
 import { formatMoney } from "@/lib/money-format";
 import { previewAdjustment } from "@/lib/adjustment-preview";
+import { offerContainmentError } from "@/lib/offer-containment";
 import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import type { Currency, Draft, Expense } from "@/lib/model";
@@ -104,7 +106,8 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const [kind, setKind] = useState<Adjustment["kind"]>(draft.kind ?? "discount");
   const [label, setLabel] = useState(draft.label ?? "");
   const [mode, setMode] = useState<"amount" | "percent" | "rule">(draft.rule ? "rule" : draft.percent !== undefined ? "percent" : "amount");
-  const [ruleMode, setRuleMode] = useState<keyof typeof builtInOffers | "custom">("custom");
+  // Never default to a rule: the person chooses one. An existing custom rule being edited opens as custom.
+  const [ruleMode, setRuleMode] = useState<keyof typeof builtInOffers | "custom" | "">(draft.rule ? "custom" : "");
   const [benefit, setBenefit] = useState<OfferRule["benefit"]>(draft.rule?.benefit ?? "percent");
   const [ruleValue, setRuleValue] = useState(draft.rule ? String(draft.rule.benefit === "percent" ? draft.rule.value : draft.rule.value / 100) : "");
   const [buy, setBuy] = useState(draft.rule?.buy?.toString() ?? "");
@@ -212,10 +215,16 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   // preview, its validation and Save. Shares use the rule Save stamps.
   const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
-  const problem = invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
+  const overLimit = mode === "amount" && (amountTextProblem(amountText) === "limit" || (manual && chosen.some(itemId => amountTextProblem(parts[itemId] ?? "") === "limit")));
+  const ruleUnchosen = mode === "rule" && kind === "discount" && !ruleMode;
+  // D1 containment (package 1.6): the same policy the server and the other writers enforce.
+  const containment = candidate && list ? offerContainmentError({ items, adjustments: list, currency: entry.currency }, previous) : undefined;
+  const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
+    : ruleUnchosen ? uiText("Choose an offer to continue")
+    : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
     : candidate && !list ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
     : !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
-    : after?.errors[0] ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
+    : after?.errors[0] ?? containment ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
   const preview = !problem && outcome ? { total: outcome.total,
     changes: outcome.changes.map(value => ({ id: value.id, name: members.find(member => member.id === value.id)?.name ?? "", change: value.change })) } : null;
   const previewedAdjustment = after?.applied.find(value => value.id === candidate?.id);
@@ -241,35 +250,38 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
     </div>
     {mode === "amount" ? <label>{uiText("Amount")}<input aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
-      onChange={event => { if (parseAmountText(event.target.value)) setAmountText(event.target.value); }} /></label>
+      onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
       : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
         <label>Offer rule<select value={ruleMode} onChange={event => {
           const key = event.target.value;
-          if (key === "custom") setRuleMode("custom");
+          if (key === "custom" || key === "") setRuleMode(key);
           else if (key.startsWith("saved:")) {
             const selected = savedOffers.find(offer => offer.name === key.slice(6));
             if (selected) { selectRule(selected, "custom"); setSavedName(selected.name); }
           } else selectRule(builtInOffers[key as keyof typeof builtInOffers], key as keyof typeof builtInOffers);
         }}>
-          <option value="custom">Custom rule…</option>
+          <option value="">Choose an offer…</option>
           {Object.entries(builtInOffers).map(([key, offer]) => <option value={key} key={key}>{offer.name}</option>)}
           {savedOffers.filter(offer => !offer.rule.currency || offer.rule.currency === entry.currency).map(offer => <option key={offer.name} value={`saved:${offer.name}`}>{offer.name}</option>)}
+          <option value="custom">Custom rule…</option>
         </select></label>
+        {ruleMode === "" && <p className="footnote offer-rule-hint">Start with a preset such as Buy one, get one free. Choose Custom rule for your own terms.</p>}
         {ruleMode === "custom" && <div className="offer-fields-row">
           <label>Portions per offer<input type="number" min={1} max={200} placeholder="All selected" value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
           <label>Cheapest portions discounted<input type="number" min={1} max={200} placeholder="All qualifying" value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
           <label>Saving type<select value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">Percentage off</option><option value="amount">Amount off</option><option value="price">Set price</option></select></label>
         </div>}
-        {ruleMode !== "bogof" && <label>{benefit === "percent" ? "Percentage off" : benefit === "amount" ? "Amount off" : "Offer price"}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
+        {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? "Percentage off" : benefit === "amount" ? "Amount off" : "Offer price"}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
         {ruleMode === "custom" && <div className="offer-fields-row">
           <label>Maximum saving (optional)<input inputMode="decimal" value={cap} onChange={event => setCap(event.target.value)} /></label>
         </div>}
+        {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">Custom rules that repeat a set price or amount off, such as “2 for £5” on several pairs, aren’t available yet. Use a preset, a percentage, or split an amount between items yourself.</p>}
         {buy && <details>
           <summary>{limit ? `Offer limit · up to ${limit}` : "Offer limit · all complete groups"}</summary>
           <label>Maximum uses (optional)<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
         </details>}
-        <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>
+        {ruleMode !== "" && <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
         {rule && <details><summary>Save this rule for future receipts</summary>
           <label>Rule name<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
           <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>Save rule</button>
@@ -327,7 +339,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       }} />{uiText("Split between items manually")}</label>
       {manual ? chosen.map(itemId => <label key={itemId}>{entry.items.find(item => item.id === itemId)?.name || uiText("Item")}
         <input inputMode="decimal" autoComplete="off" aria-label={uiText("Part for {value0}", { value0: entry.items.find(item => item.id === itemId)?.name || uiText("item") })}
-          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value)) setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
+          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
     {problem ? <p id={`${formId}-error`} className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">

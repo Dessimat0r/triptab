@@ -2,6 +2,8 @@
 import { useMemo, useRef, useSyncExternalStore, useState, type ReactNode } from 'react';
 import { travellerFinancialPreview, type Trip } from '@/lib/model';
 import { formatMoney as money } from '@/lib/money-format';
+import { MAX_AMOUNT_HUNDREDTHS } from '@/lib/amount-text';
+import { settlementLimitMessage } from '@/lib/amount-limit';
 import { t as uiText } from '@/lib/ui-language';
 import { billSummaryText } from './trip-summary';
 import { SettlementPayActions } from './payment-details';
@@ -65,8 +67,9 @@ export default function BillView({ trip, receipts, payments, calculationError, d
         </button>;
       })}</div>}
       {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || trip.members.length < 2} onClick={event => onPayment(undefined, event.currentTarget)}>{uiText('Record payment')}</button></div><div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
-        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy} onClick={event => onPayment(transfer, event.currentTarget)}>{uiText('Mark paid')}</button>
-        <SettlementPayActions payee={trip.members.find(member => member.id === transfer.to)!} amount={transfer.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} />
+        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy || transfer.amount > MAX_AMOUNT_HUNDREDTHS} aria-describedby={transfer.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${transfer.from}-${transfer.to}` : undefined} onClick={event => onPayment(transfer, event.currentTarget)}>{uiText('Mark paid')}</button>
+        {transfer.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${transfer.from}-${transfer.to}`} className="settlement-limit" role="note">{settlementLimitMessage(trip.currency)}</p>}
+        <SettlementPayActions payee={trip.members.find(member => member.id === transfer.to)!} amount={transfer.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />
       </div>) : !trip.expenses.length && !trip.payments.length ? <div className="empty"><h3>{uiText('Add a receipt to see who owes what.')}</h3></div> : <div className="empty"><h3>{uiText('Everyone’s settled')}</h3>{trip.expenses.length > 0 && <button type="button" className="quiet" disabled={busy || trip.drafts.length > 0} onClick={() => void onArchive()}>{uiText('Archive bill')}</button>}</div>}</div></>}
       {!failed && trip.expenses.length > 0 && <div className="bill-share-actions"><button type="button" className="quiet" onClick={() => void share(true)}>{uiText('Copy summary')}</button>{canShare && <button type="button" className="quiet" onClick={() => void share(false)}>{uiText('Share')}</button>}</div>}
       {status && <p role="status">{uiText(status)}</p>}{fallback && <textarea readOnly aria-label={uiText('Bill summary')} value={fallback} />}

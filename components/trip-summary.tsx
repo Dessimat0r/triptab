@@ -7,6 +7,8 @@ import { Printer, Share2, X } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import { formatCalendarDate, localDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money-format";
+import { MAX_AMOUNT_HUNDREDTHS } from "@/lib/amount-text";
+import { settlementLimitMessage } from "@/lib/amount-limit";
 import { spendingSummary, tripSummary } from "@/lib/trip-insights";
 import { expenseTotal, settlements, type Trip } from "@/lib/model";
 import "./trip-summary.css";
@@ -118,6 +120,7 @@ export default function TripSummary({ trip, onClose }: { trip: Trip; onClose: ()
           {summary.transfers.length ? <ul className="trip-summary-transfers">{summary.transfers.map(transfer => <li key={`${transfer.from}:${transfer.to}`}>
             <span><strong>{name(transfer.from)}</strong>{uiText(" pays ")}{name(transfer.to)}</span><b>{money(transfer.amount)}</b>
           </li>)}</ul> : <p>{uiText("Everyone is settled up.")}</p>}
+          {summary.transfers.some(transfer => transfer.amount > MAX_AMOUNT_HUNDREDTHS) && <p className="footnote" role="note">{settlementLimitMessage(trip.currency)}</p>}
         </section>
         {summary.spending.byGroup.length > 0 && <section aria-labelledby={`${id}-groups`}>
           <h3 id={`${id}-groups`}>{uiText("Where the money went")}</h3>

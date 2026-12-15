@@ -10,6 +10,36 @@
     people = document.getElementById('capture-people'),
     currency = document.getElementById('capture-currency');
   let context, shared, trip;
+  // Same limit as lib/amount-text.ts, in hundredths: 1,000,000 whole units.
+  const MAX_AMOUNT = 100000000;
+  const amountField = document.getElementById('capture-amount'),
+    amountError = document.getElementById('capture-amount-error'),
+    submitButton = form.querySelector('button');
+  // Exact on the typed digits, so a very long paste cannot wrap to a small number.
+  function amountOverLimit(text) {
+    const match = /^(\d*)(?:\.(\d{0,2}))?$/.exec(text.trim().replace(',', '.'));
+    if (!match || !(match[1] || match[2])) return false;
+    return BigInt(match[1] || '0') * BigInt(100) + BigInt((match[2] || '').padEnd(2, '0') || '0') > BigInt(MAX_AMOUNT);
+  }
+  function limitMessage() {
+    const code = currency.value || (trip && trip.currency) || 'GBP';
+    const whole = quantum(code) > 1;
+    let max;
+    try {
+      max = new Intl.NumberFormat(globalThis.TripTabUi.locale, { style: 'currency', currency: code, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(MAX_AMOUNT / 100);
+    } catch { max = `${(MAX_AMOUNT / 100).toLocaleString('en-GB')} ${code}`; }
+    return t('Too large to record. The most TripTab can record in one amount is {max}. Your entry has not been changed.', { max });
+  }
+  // The typed text is never altered. The field says why, and saving is off
+  // until the amount is corrected.
+  function checkAmount() {
+    const over = amountOverLimit(amountField.value);
+    amountField.setAttribute('aria-invalid', over ? 'true' : 'false');
+    amountError.hidden = !over;
+    amountError.textContent = over ? limitMessage() : '';
+    submitButton.disabled = over;
+    return over;
+  }
   const quantum = (code) => ['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(code) ? 100 : 1;
   // Same decimal rational as convertAmount on the server. Never divide the
   // floating-point rate by the settlement quantum before rounding a tie.
@@ -87,6 +117,7 @@
     previewAmount();
   }
   function previewAmount() {
+    checkAmount();
     document.getElementById('capture-rate-checked').checked = false;
     const amount = Number(
         document.getElementById('capture-amount').value.replace(',', '.'),
@@ -151,6 +182,8 @@
     );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    // Enter in a field or any other route to submit meets the same refusal.
+    if (checkAmount()) { notice(limitMessage()); amountField.focus(); return; }
     const button = form.querySelector('button');
     button.disabled = true;
     try {
@@ -250,6 +283,7 @@
       );
     } finally {
       button.disabled = false;
+      checkAmount();
     }
   });
 })();

@@ -34,10 +34,10 @@ function worker(cacheAssets: () => Promise<void> = async () => {}) {
         calls.push('cache'); cached(); await cacheAssets();
       } };
     },
-    async keys() { return ['triptab-public-v4', 'triptab-public-v7', 'triptab-public-v8', 'triptab-public-v8-offline-navigation', 'triptab-public-v9-offline-revisions', 'unrelated-cache']; },
+    async keys() { return ['triptab-public-v4', 'triptab-public-v7', 'triptab-public-v8', 'triptab-public-v8-offline-navigation', 'triptab-public-v9-offline-revisions', 'triptab-public-v10-amount-limit', 'unrelated-cache']; },
     async delete(key: string) { calls.push(`delete:${key}`); return true; },
     async match(_path: string, options: { cacheName: string }) {
-      assert.equal(options.cacheName, 'triptab-public-v9-offline-revisions');
+      assert.equal(options.cacheName, 'triptab-public-v10-amount-limit');
       return offline;
     },
   };
@@ -66,7 +66,7 @@ test('worker activates only after offline assets are cached and retains unrelate
   assert.deepEqual(fixture.calls, ['cache']); finish(); await installing;
   assert.deepEqual(fixture.calls, ['cache', 'activate']);
   await fixture.lifecycle('activate');
-  assert.deepEqual(fixture.calls, ['cache', 'activate', 'delete:triptab-public-v4', 'delete:triptab-public-v7', 'delete:triptab-public-v8', 'delete:triptab-public-v8-offline-navigation', 'claim']);
+  assert.deepEqual(fixture.calls, ['cache', 'activate', 'delete:triptab-public-v4', 'delete:triptab-public-v7', 'delete:triptab-public-v8', 'delete:triptab-public-v8-offline-navigation', 'delete:triptab-public-v9-offline-revisions', 'claim']);
 });
 
 test('failed offline asset caching leaves the current worker active', async () => {

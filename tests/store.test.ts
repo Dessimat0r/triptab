@@ -78,7 +78,7 @@ const compiled = transpileWithSharedImports(source, { compilerOptions: { module:
   .replace("'./activity-scope'", JSON.stringify(new URL('../lib/activity-scope.ts', import.meta.url).href))
   .replace("'./receipt-lifecycle'", JSON.stringify(new URL('../lib/receipt-lifecycle.ts', import.meta.url).href))
   .replace("'./receipt-context'", JSON.stringify(new URL('../lib/receipt-context.ts', import.meta.url).href))
-  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href))
+  .replace("'./receipt-memory-ownership'", JSON.stringify(new URL('../lib/receipt-memory-ownership.ts', import.meta.url).href)).replace("'./payment-links'", JSON.stringify(new URL('../lib/payment-links.ts', import.meta.url).href))
   .replace("'./notifications'", JSON.stringify(notificationUrl));
 const storeUrl = 'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64');
 const store = await import(storeUrl) as typeof import('../lib/store');
@@ -2148,7 +2148,7 @@ test('native D1 scoped receipt saves accept legacy display repairs and preserve 
   } finally { binding.DB = undefined; await worker.dispose(); }
 });
 
-test('only a linked traveller can change their own payment details; unlinked travellers stay shared', async () => {
+test('only a linked traveller can change their own payment details; anyone may add details for an unlinked traveller who has none', async () => {
   const database = await storage();
   await create(database);
   database.sqlite.prepare('INSERT INTO memberships (trip_id,user_id,member_id) VALUES (?,?,?)').run('trip-1', member, 'b');
@@ -2179,14 +2179,21 @@ test('only a linked traveller can change their own payment details; unlinked tra
   state = await store.writeLedger(actor, state.data, state.revision);
   assert.deepEqual(state.data.trips[0].members[1].payTo?.monzo, 'bob');
 
-  // Anyone on the holiday may fill in a traveller with no account.
+  // Anyone on the holiday may fill in a traveller with no account who has no details yet.
   state.data.trips[0].members.push({ id: 'c', name: 'Carol', payTo: { revolut: 'carol' } });
   state = await store.writeLedger(member, state.data, state.revision);
   assert.deepEqual(state.data.trips[0].members[2].payTo, { revolut: 'carol' });
 
+  // OPUS-06: once saved, only the organiser may replace them (the full matrix is in payment-destinations.test.ts).
+  state.data.trips[0].members[2].payTo = { revolut: 'bobs.own' };
+  await assert.rejects(store.writeLedger(member, state.data, state.revision), /Only the organiser can replace or remove them/);
+
   // Handles are usernames, never arbitrary links.
+  state = await store.readLedger(actor);
   state.data.trips[0].members[2].payTo = { revolut: 'evil.example/path' };
-  await assert.rejects(store.writeLedger(member, state.data, state.revision));
+  await assert.rejects(store.writeLedger(actor, state.data, state.revision));
+  state.data.trips[0].members[2].payTo = { revolut: 'revolut.me' };
+  await assert.rejects(store.writeLedger(actor, state.data, state.revision), /another site or payment service/);
 });
 
 test('stored kind is immutable in both directions, including legacy holidays', async () => {

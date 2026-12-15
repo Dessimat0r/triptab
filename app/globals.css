@@ -2583,6 +2583,29 @@ footer {
   font-size: var(--text-s);
   line-height: 1.6;
 }
+/* OPUS-06: inherited payment details need an explicit keep-or-remove choice. */
+.join-payment-details {
+  min-width: 0;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.join-payment-details legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-weight: 650;
+}
+.join-payment-details legend + * {
+  clear: both;
+}
+.join-payment-lines {
+  margin: var(--space-2) 0;
+  font-size: var(--text-s);
+}
 .join-history-confirm,
 .join-profile-option {
   display: flex;
@@ -2761,3 +2784,29 @@ footer {
 /* F-11: reading status on a receipt-draft row. */
 .draft small.reading { color: var(--primary); }
 .draft small.warning { color: #8a5a00; }
+/* An amount above the recording limit: the text stays, and the reason is shown
+   in full width so it stays readable on a narrow phone. */
+.amount-limit-error,
+.settlement-limit {
+  display: block;
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 6px 0 0;
+  color: #a03443;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settlement-limit {
+  margin: 0;
+  color: var(--muted);
+}
+input.amount-invalid {
+  border-color: #a03443;
+  outline-color: #a03443;
+}
+.moneyinput:has(.amount-limit-error) {
+  flex: 1 1 100%;
+  width: 100%;
+}

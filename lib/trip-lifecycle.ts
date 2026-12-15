@@ -1,6 +1,8 @@
 import { accountAuditStatement, activityStatements, type ActivityChange } from './audit';
 import { isBill, MAX_OPEN_BILLS, MAX_OPEN_HOLIDAYS, type Trip } from './model';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
+import { canonicalJson } from './data-utils';
+import { hasPaymentDetails, payToProblem, payToSchema } from './payment-links';
 
 /** Holiday archive, leave, ownership transfer and deletion (audit F-23). */
 export class TripLifecycleError extends Error {
@@ -203,6 +205,49 @@ export async function leaveTrip(database: D1Database, actor: Actor, rawTripId: u
   return { tripName: trip.name, kind: trip.kind, memberName: member.name };
 }
 
+/**
+ * OPUS-06: a linked traveller keeps details someone else entered for them as
+ * their own choice. They confirm exactly the details they were shown: the
+ * write commits only while the stored trip, including those details, and the
+ * caller's link to that traveller are unchanged. Removing them is an ordinary
+ * save of their own details, which only their account may make.
+ * Review finding 2: the endorsement records this account, and the supplier
+ * attribution (payToSource) is left exactly as recorded. Review finding 6:
+ * details that can't be shown faithfully can't be endorsed until replaced.
+ */
+export async function confirmPaymentDetails(database: D1Database, actor: Actor, rawTripId: unknown, rawPayTo: unknown) {
+  const id = tripId(rawTripId);
+  const shown = payToSchema.safeParse(rawPayTo);
+  if (!shown.success || !hasPaymentDetails(shown.data)) throw new TripLifecycleError('Choose the payment details to keep.');
+  const row = await database.prepare(`SELECT t.data, m.member_id FROM trips t JOIN memberships m ON m.trip_id = t.id AND m.user_id = ? WHERE t.id = ?`)
+    .bind(actor.id, id).first<{ data: string; member_id: string }>();
+  if (!row) throw new TripLifecycleError('Only the traveller these details are for can keep them.', 403);
+  const trip = JSON.parse(row.data) as Trip;
+  const member = trip.members.find(value => value.id === row.member_id);
+  if (!member || !hasPaymentDetails(member.payTo) || canonicalJson(member.payTo) !== canonicalJson(shown.data)) {
+    throw new TripLifecycleError('Your payment details changed. Review them again before keeping them.', 409);
+  }
+  if (member.payToEndorsement?.account === actor.id) return { confirmed: true };
+  const problem = payToProblem(member.payTo);
+  if (problem) throw new TripLifecycleError(`These payment details can’t be kept as they are. ${problem} Replace or remove them instead.`, 409);
+  const confirmed = { ...member, payToEndorsement: { account: actor.id, name: member.name.slice(0, 80), at: new Date().toISOString() } };
+  const next = { ...trip, members: trip.members.map(value => value.id === member.id ? confirmed : value) };
+  await ensureSyncState(database);
+  const marker = crypto.randomUUID();
+  const results = await database.batch([
+    advanceRevision(database, actor, marker, `EXISTS (SELECT 1 FROM trips t JOIN memberships m ON m.trip_id = t.id
+      WHERE t.id = ? AND t.data = ? AND m.user_id = ? AND m.member_id = ?)`, [id, row.data, actor.id, member.id]),
+    database.prepare(`UPDATE trips SET data = ? WHERE id = ? AND ${marked}`).bind(JSON.stringify(next), id, marker),
+    ...activityStatements(database, [{ tripId: id, entityType: 'member', entityId: member.id, action: 'update',
+      before: { ...member, userId: actor.id }, after: { ...confirmed, userId: actor.id } }], actor, marker, 'current'),
+  ]);
+  if (!results[0].meta.changes) {
+    await explainActorRefusal(database, actor);
+    throw new TripLifecycleError('Your payment details changed. Review them again before keeping them.', 409);
+  }
+  return { confirmed: true };
+}
+
 /** The new owner must already have joined with their own account. */
 export async function transferTripOwnership(database: D1Database, actor: Actor, rawTripId: unknown, rawMemberId: unknown) {
   const id = tripId(rawTripId);
@@ -399,6 +444,10 @@ export async function addConnectedMember(database: D1Database, actor: Actor, raw
   if (!profile) throw new TripLifecycleError('That account is no longer available.', 404);
   const linked = { ...member, userId: rawAccountId };
   delete linked.email;
+  // Review finding 2: the details and who supplied them stay; an endorsement
+  // given by any other account does not pass to this one, which must confirm
+  // or remove them itself. Same compare-and-swap as the link below.
+  if (linked.payToEndorsement?.account !== rawAccountId) delete linked.payToEndorsement;
   const next = { ...trip, members: trip.members.map(value => value.id === member.id ? linked : value) };
   await ensureSyncState(database);
   const marker = crypto.randomUUID();
