@@ -1,0 +1,350 @@
+/**
+ * Layer B mutation tests: the expected-failure register is exact per
+ * fixture, expense, member, item and adjustment, and it does not move when
+ * the observed vectors are refreshed.
+ *
+ * Each test takes a real fixture and TripTab's fresh result, then mutates
+ * that result the way a changed calculation would: consistently, so the
+ * mutated record is what the changed app would store (balances and
+ * transfers recomputed where liabilities change; re-serialised variants
+ * left agreeing with the changed result). It then:
+ *  1. refreshes the observed vector from the mutated record (what
+ *     `oracle:freeze --phase observed` would write), so Layer A passes, and
+ *     checks that the committed frozen vector would have caught it;
+ *  2. runs Layer B with the committed register, unrefreshed, and asserts the
+ *     exact unexpected and resolved issue keys.
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { identity, judge } from './compare';
+import { loadClass } from './corpus';
+import { describeChange } from './mode-check';
+import { expectedEntry } from './policy';
+import { forStorage, fromStorage, type LineRecord, type ObservedRecord, type StoredRecord } from './records';
+import { layerB, loadRegister, registeredIssues } from './register';
+import { OBSERVED_DIR, readJsonlGz } from './store';
+import { observe } from './triptab';
+import type { Fixture } from './types';
+
+const MODE = 'stamped' as const;
+const { cases } = loadRegister(MODE);
+const registered = registeredIssues(cases);
+const byId = new Map(cases.map(c => [c.f, c.i]));
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+type Shares = Record<string, number>;
+const shares = (r: ObservedRecord, k: number) => (r.e![k] as [string | null, number, Shares])[2];
+const unitOf = (f: Fixture) => (['JPY', 'KRW', 'VND', 'ISK', 'CLP'].includes(f.trip.currency) ? 100 : 1);
+
+const frozenCache = new Map<string, StoredRecord[]>();
+function committed(fixture: Fixture): StoredRecord {
+  const cls = fixture.id.split('/')[0];
+  if (!frozenCache.has(cls)) frozenCache.set(cls, readJsonlGz<StoredRecord>(path.join(OBSERVED_DIR, MODE, `${cls}.jsonl.gz`)).records);
+  const record = frozenCache.get(cls)!.find(r => r.id === fixture.id);
+  assert.ok(record, fixture.id);
+  return record;
+}
+
+/** The changed app agrees with itself under re-serialisation: drop the touched entries from the variant results. */
+function settleVariants(r: ObservedRecord, touched: number[]) {
+  for (const [kind, value] of Object.entries(r.v ?? {})) {
+    if (typeof value === 'string') continue;
+    (r.v as Record<string, number[]>)[kind] = value.filter(k => !touched.includes(k));
+    const vs = r.vs?.[kind as keyof typeof r.vs];
+    if (vs) for (const k of touched) delete vs[String(k)];
+  }
+}
+
+/** Shares moved by `delta` (member → units): restate balances and suggest fresh transfers that clear them. */
+function restateLedger(r: ObservedRecord, delta: Shares) {
+  assert.ok(r.b && typeof r.b === 'object' && !r.p, 'restateLedger needs computed balances and no recorded settlement');
+  const balances = { ...r.b };
+  for (const [id, d] of Object.entries(delta)) balances[id] = (balances[id] ?? 0) - d;
+  r.b = balances;
+  const debtors = Object.entries(balances).filter(([, v]) => v < 0).map(([id, v]) => [id, -v] as [string, number]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const creditors = Object.entries(balances).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const x: [string, string, number][] = [];
+  let i = 0;
+  let j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const amount = Math.min(debtors[i][1], creditors[j][1]);
+    x.push([debtors[i][0], creditors[j][0], amount]);
+    debtors[i][1] -= amount;
+    creditors[j][1] -= amount;
+    if (!debtors[i][1]) i++;
+    if (!creditors[j][1]) j++;
+  }
+  r.x = x;
+}
+
+/**
+ * Refresh the observed vector from the mutated record and run Layer B with
+ * the committed (unrefreshed) register.
+ */
+function afterRefresh(fixture: Fixture, original: ObservedRecord, mutated: ObservedRecord) {
+  const frozen = committed(fixture);
+  // The committed vector is TripTab today; the mutation is a change to it that Layer A reports...
+  assert.equal(JSON.stringify(forStorage(original)), JSON.stringify(frozen), `${fixture.id}: the fresh record must match the committed vector`);
+  assert.notEqual(JSON.stringify(forStorage(mutated)), JSON.stringify(frozen), 'the mutation must change the observed vector');
+  assert.ok(describeChange(fixture, fromStorage(frozen), mutated).length > 0);
+  // ...until the vector is refreshed: then Layer A passes.
+  const refreshed = forStorage(mutated);
+  assert.equal(JSON.stringify(forStorage(mutated)), JSON.stringify(refreshed));
+  // Layer B with the committed register: today's record matches it exactly.
+  const before = layerB(fixture, original, MODE, registered);
+  assert.deepEqual([before.unexpected, before.resolved], [[], []], `${fixture.id}: today's record must match the register`);
+  // The oracle job judges the fresh record; the register is not refreshed.
+  return layerB(fixture, mutated, MODE, registered);
+}
+
+const fixturesOf = (...classes: string[]) => classes.flatMap(cls => loadClass(cls));
+
+/** A fixture's registered keys grouped by the expense they name; keys naming no expense are under ''. */
+function byExpense(f: Fixture, keys: Record<string, string[]>) {
+  const ids = new Set(f.trip.expenses.map(e => e.id));
+  const out = new Map<string, string[]>();
+  for (const key of Object.keys(keys).sort()) {
+    const e = ids.has(key.split('|')[1]) ? key.split('|')[1] : '';
+    out.set(e, [...(out.get(e) ?? []), key]);
+  }
+  return out;
+}
+const SHARE = /^share:(inadmissible|order)\|/;
+const shareOrVariant = (key: string) => SHARE.test(key) || key.startsWith('variant:');
+const computed = (r: ObservedRecord) => !r.p && !!r.b && typeof r.b === 'object' && !!r.e?.every(e => e.length === 3);
+
+
+/** Entry index → policy pinned shares, for untied, defined entries. */
+function pinned(f: Fixture, r: ObservedRecord, k: number): Shares | undefined {
+  const line = r.l?.[k];
+  const printed = line && typeof line === 'object' ? Object.fromEntries(Object.entries(line.a).map(([id, a]) => [id, a[1] ?? undefined])) : undefined;
+  let value;
+  try { value = expectedEntry(f.trip.expenses[k], f.trip, f, printed); } catch { return undefined; }
+  if (value.tie) return undefined;
+  return Object.fromEntries([...value.pinned].map(([id, v]) => [id, Number(v)]));
+}
+
+describe('Layer B detects changes the observed-vector refresh cannot hide', () => {
+  test('a failure moving to another expense of the same fixture, with every aggregate balance unchanged', () => {
+    // Entry A breaks the policy; entry B is correct and untied. Move A's error onto B: each member's total share is unchanged.
+    let found = false;
+    for (const f of fixturesOf('cancel', 'trips')) {
+      const keys = byId.get(f.id);
+      if (!keys || f.trip.expenses.length < 2) continue;
+      const grouped = byExpense(f, keys);
+      const a = f.trip.expenses.findIndex(e => grouped.get(e.id)?.some(k => SHARE.test(k)) && grouped.get(e.id)!.every(shareOrVariant));
+      if (a < 0) continue;
+      const r = observe(f, MODE);
+      if (!computed(r)) continue;
+      const policyA = pinned(f, r, a);
+      if (!policyA) continue;
+      const delta: Shares = Object.fromEntries(Object.entries(shares(r, a)).map(([id, v]) => [id, v - (policyA[id] ?? 0)] as [string, number]).filter(([, d]) => d));
+      const b = f.trip.expenses.findIndex((e, k) => k !== a && !grouped.has(e.id) && pinned(f, r, k)
+        && Object.entries(delta).every(([id, d]) => id in shares(r, k) && shares(r, k)[id] + d >= 0));
+      if (b < 0) continue;
+      const m = clone(r);
+      for (const [id, d] of Object.entries(delta)) { shares(m, a)[id] -= d; shares(m, b)[id] += d; }
+      settleVariants(m, [a, b]);
+      const result = afterRefresh(f, r, m);
+      assert.deepEqual(m.b, r.b, 'aggregate balances are unchanged');
+      const ea = f.trip.expenses[a].id;
+      const eb = f.trip.expenses[b].id;
+      assert.deepEqual(result.resolved, grouped.get(ea), 'every registered failure on expense A is reported resolved');
+      assert.deepEqual(result.unexpected.map(k => k.replace(SHARE, 'share:*|')), Object.keys(delta).map(id => `share:*|${eb}|${id}`).sort(),
+        'the same members now fail on expense B');
+      assert.match(identity(MODE, f.id, result.unexpected[0]), new RegExp(`^stamped › ${f.id} › share:\\w+\\|${eb}\\|`));
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('a failure moving to another member of the same expense', () => {
+    let found = false;
+    for (const f of fixturesOf('review-f2', 'named')) {
+      const keys = byId.get(f.id);
+      if (!keys || f.trip.expenses.length !== 1 || f.trip.members.length < 3) continue;
+      const e = f.trip.expenses[0].id;
+      const grouped = byExpense(f, keys);
+      if (grouped.size !== 1 || !grouped.get(e)?.every(shareOrVariant)) continue;
+      const r = observe(f, MODE);
+      if (!computed(r)) continue;
+      const policy = pinned(f, r, 0);
+      if (!policy) continue;
+      const delta = Object.entries(shares(r, 0)).map(([id, v]) => [id, v - (policy[id] ?? 0)] as [string, number]).filter(([, d]) => d);
+      // Exactly one unit moved, from `loser` to `gainer`; the changed app gives it to a third member instead.
+      if (delta.length !== 2 || Math.abs(delta[0][1]) !== unitOf(f)) continue;
+      const [gainer, loser] = delta[0][1] > 0 ? [delta[0][0], delta[1][0]] : [delta[1][0], delta[0][0]];
+      const third = Object.keys(policy).find(id => id !== gainer && id !== loser && policy[id] > 0);
+      if (!third) continue;
+      const m = clone(r);
+      shares(m, 0)[gainer] -= unitOf(f);
+      shares(m, 0)[third] += unitOf(f);
+      settleVariants(m, [0]);
+      restateLedger(m, { [gainer]: -unitOf(f), [third]: unitOf(f) });
+      const result = afterRefresh(f, r, m);
+      const registeredShares = grouped.get(e)!.filter(k => SHARE.test(k));
+      assert.deepEqual(registeredShares.map(k => k.split('|')[2]).sort(), [gainer, loser].sort());
+      assert.deepEqual(result.resolved, grouped.get(e)!.filter(k => !k.endsWith(`|${loser}`) || k.startsWith('variant:')),
+        'the gainer no longer fails (its re-serialised variants agree with the changed app); the loser still does');
+      assert.deepEqual(result.unexpected.map(k => k.replace(SHARE, 'share:*|')), [`share:*|${e}|${third}`]);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('a line allocation moved between items: receipt total, member shares and balances unchanged', () => {
+    let found = false;
+    for (const f of fixturesOf('discounts')) {
+      if (byId.has(f.id) || f.trip.expenses.length !== 1) continue;
+      const r = observe(f, MODE);
+      const line = r.l?.[0];
+      if (!line || typeof line !== 'object') continue;
+      const value = expectedEntry(f.trip.expenses[0], f.trip, f);
+      const q = Number(value.lines.minor);
+      const entry = Object.entries(line.a).find(([id, a]) => a[1] && Object.keys(a[1]).length >= 2
+        && !value.lines.adjustments.get(id)?.ties.length && Object.values(a[1]).filter(v => v >= q).length >= 1);
+      if (!entry) continue;
+      const [adjustmentId, [, parts]] = entry;
+      const items = Object.keys(parts!);
+      const from = items.find(i => parts![i] >= q)!;
+      const to = items.find(i => i !== from)!;
+      const m = clone(r);
+      const ml = m.l![0] as LineRecord;
+      ml.a[adjustmentId][1]![from] -= q;
+      ml.a[adjustmentId][1]![to] += q;
+      ml.n[from] += q;
+      ml.n[to] -= q;
+      const result = afterRefresh(f, r, m);
+      assert.deepEqual(m.e, r.e, 'receipt total and member shares are unchanged');
+      assert.deepEqual(m.b, r.b, 'balances are unchanged');
+      const e = f.trip.expenses[0].id;
+      assert.deepEqual(result.unexpected, [
+        `line:net|${e}|${from}`, `line:net|${e}|${to}`,
+        `line:part|${e}|${adjustmentId}|${from}`, `line:part|${e}|${adjustmentId}|${to}`,
+      ].sort());
+      assert.deepEqual(result.resolved, []);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('an offer\'s use grouping and per-use saving are checked, with shares unchanged', () => {
+    let found = false;
+    for (const f of fixturesOf('offers')) {
+      if (byId.has(f.id)) continue;
+      const r = observe(f, MODE);
+      const line = r.l?.find(l => l && typeof l === 'object' && Object.values(l.a).some(a => a.length === 3 && a[2].length >= 2 && a[2][0][1] > 0));
+      if (!line || typeof line !== 'object') continue;
+      const k = r.l!.indexOf(line);
+      const [adjustmentId] = Object.entries(line.a).find(([, a]) => a.length === 3 && a[2].length >= 2 && a[2][0][1] > 0)!;
+      const usesOf = (record: ObservedRecord) => ((record.l![k] as LineRecord).a[adjustmentId] as [number, Record<string, number> | null, [string[], number][]])[2];
+      const e = f.trip.expenses[k].id;
+      // 1. Swap one item between the first two uses; the amount, line parts and shares are unchanged.
+      const m = clone(r);
+      const [u0, u1] = usesOf(m);
+      [u0[0][0], u1[0][0]] = [u1[0][0], u0[0][0]];
+      u0[0].sort(); u1[0].sort();
+      const grouping = afterRefresh(f, r, m);
+      assert.deepEqual(grouping.unexpected, [`offer:grouping|${e}|${adjustmentId}`]);
+      assert.deepEqual(grouping.resolved, []);
+      // 2. Same uses, one unit of saving moved from the first to the second; the offer's total saving is unchanged.
+      const s = clone(r);
+      const [v0, v1] = usesOf(s);
+      v0[1] -= 1; v1[1] += 1;
+      const saving = afterRefresh(f, r, s);
+      assert.deepEqual(saving.unexpected, [v0, v1].map(u => `offer:use-saving|${e}|${adjustmentId}|${u[0].join('+')}`).sort());
+      assert.deepEqual(saving.resolved, []);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('an additional failure beside a registered one is reported, and the registered one is not', () => {
+    let found = false;
+    for (const f of fixturesOf('trips')) {
+      const keys = byId.get(f.id);
+      if (!keys || f.trip.expenses.length < 2) continue;
+      const r = observe(f, MODE);
+      if (!computed(r)) continue;
+      const clean = f.trip.expenses.findIndex((e, k) => !Object.keys(keys).some(key => key.split('|')[1] === e.id) && pinned(f, r, k));
+      if (clean < 0) continue;
+      const [a, b] = Object.keys(shares(r, clean)).filter(id => shares(r, clean)[id] >= unitOf(f));
+      if (!b) continue;
+      const m = clone(r);
+      shares(m, clean)[a] -= unitOf(f);
+      shares(m, clean)[b] += unitOf(f);
+      settleVariants(m, [clean]);
+      restateLedger(m, { [a]: -unitOf(f), [b]: unitOf(f) });
+      const result = afterRefresh(f, r, m);
+      const e = f.trip.expenses[clean].id;
+      assert.deepEqual(result.unexpected.map(k => k.replace(SHARE, 'share:*|')), [`share:*|${e}|${a}`, `share:*|${e}|${b}`].sort(),
+        'exactly the new failure, by expense and member');
+      assert.deepEqual(result.resolved, [], 'the registered failures still reproduce and stay silent');
+      assert.ok(Object.keys(keys).length > 0);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('one registered failure resolving while another remains', () => {
+    let found = false;
+    for (const f of fixturesOf('cancel', 'trips')) {
+      const keys = byId.get(f.id);
+      if (!keys) continue;
+      const grouped = byExpense(f, keys);
+      const failing = f.trip.expenses.map((e, k) => [e.id, k] as const).filter(([id]) => grouped.get(id)?.some(k => SHARE.test(k)));
+      if (failing.length < 2) continue;
+      const [ea, a] = failing[0];
+      if (!grouped.get(ea)!.every(shareOrVariant)) continue;
+      const r = observe(f, MODE);
+      if (!computed(r)) continue;
+      const policy = pinned(f, r, a);
+      if (!policy) continue;
+      const delta: Shares = Object.fromEntries(Object.entries(shares(r, a)).map(([id, v]) => [id, (policy[id] ?? 0) - v] as [string, number]).filter(([, d]) => d));
+      const m = clone(r);
+      for (const [id, d] of Object.entries(delta)) shares(m, a)[id] += d;
+      settleVariants(m, [a]);
+      restateLedger(m, delta);
+      const result = afterRefresh(f, r, m);
+      assert.deepEqual(result.resolved, grouped.get(ea), 'expense A\'s registered failures are reported resolved');
+      assert.deepEqual(result.unexpected, []);
+      const still = judge(f, m, { stamped: true }).issues;
+      for (const key of grouped.get(failing[1][0])!) assert.ok(still.includes(key), `${key} still reproduces`);
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+
+  test('opposite errors in two entries: every member\'s balance agrees, yet both entries are flagged', () => {
+    let found = false;
+    for (const f of fixturesOf('cancel')) {
+      if (byId.has(f.id) || f.trip.expenses.length < 2) continue;
+      const r = observe(f, MODE);
+      if (!r.e?.every(e => e.length === 3) || !pinned(f, r, 0) || !pinned(f, r, 1)) continue;
+      const q = unitOf(f);
+      const [x, y] = Object.keys(shares(r, 0)).filter(id => shares(r, 0)[id] >= q && shares(r, 1)[id] >= q);
+      if (!y) continue;
+      const m = clone(r);
+      shares(m, 0)[x] += q; shares(m, 0)[y] -= q;
+      shares(m, 1)[x] -= q; shares(m, 1)[y] += q;
+      settleVariants(m, [0, 1]);
+      const result = afterRefresh(f, r, m);
+      assert.deepEqual(m.b, r.b, 'every member\'s balance is unchanged');
+      const [e0, e1] = f.trip.expenses.map(e => e.id);
+      const shareKeys = result.unexpected.filter(k => k.startsWith('share:'));
+      assert.deepEqual(shareKeys, [x, y].flatMap(id => [`share:inadmissible|${e0}|${id}`, `share:inadmissible|${e1}|${id}`]).sort());
+      assert.ok(result.unexpected.includes('cancelling-errors'));
+      assert.ok(!result.unexpected.some(k => k.startsWith('ledger:')));
+      found = true;
+      break;
+    }
+    assert.ok(found, 'no candidate fixture');
+  });
+});

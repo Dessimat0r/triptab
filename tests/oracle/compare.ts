@@ -1,18 +1,28 @@
 /**
  * Judges observed TripTab results against the independent expectation.
  *
- * Everything is compared per entry and per member ID, never by list position
- * or name, and never only through balances: two wrong shares can net to a
- * right balance (cancelling errors). No TripTab imports.
+ * Everything is compared per entry, per member ID, per item ID and per
+ * adjustment ID, never by list position or name, and never only through
+ * balances: two wrong shares can net to a right balance (cancelling errors),
+ * and two wrong line parts can net to a right share.
  *
- * The result for a fixture is a sorted list of issue keys. A passing fixture
- * has none. The expected-failure register lists, for each known defect, the
- * fixtures that carry its issue keys.
+ * Every violation is reported, not only the first. Each one is an issue key:
+ *
+ *   <invariant>|<expense ID>|<subject>      for an entry: subject is a member
+ *                                           ID, an item ID, an adjustment ID
+ *                                           or "<adjustment ID>|<item ID>"
+ *   <invariant>|<subject>                   for the trip: subject is a member
+ *                                           ID or "<from>><to>" for a transfer
+ *
+ * The register stores these keys per fixture and per calculation mode, so a
+ * failure that moves to another expense, member, item or adjustment, or a new
+ * failure beside a known one, is a different key. `identity()` prints the
+ * full identity: mode, fixture and key. No TripTab imports.
  */
-import { PolicyUndefined, expectedEntry, ledgerBalances, quantumOf, type ExpectedEntry } from './policy';
+import { PolicyUndefined, expectedEntry, ledgerBalances, quantumOf, type ExpectedEntry, type PrintedChoice } from './policy';
 import { Q } from './rational';
 import { UNRELATED_MEMBER } from './permute';
-import { entryFailed, settlementPayments, type ObservedEntry, type ObservedRecord } from './records';
+import { entryFailed, settlementPayments, type LineRecord, type ObservedEntry, type ObservedRecord } from './records';
 import type { Fixture, Trip } from './types';
 
 /** TripTab's documented single-amount limit (1,000,000 major units, in hundredths), used only to judge recordability. */
@@ -30,55 +40,131 @@ export type EntryVerdict =
   | 'order'           // admissible, but an untied unit went to the wrong member (not by descending remainder)
   | 'tie-count';      // tied members received the wrong number of extra units
 
+/** The full identity of one issue: calculation mode, fixture ID and issue key. */
+export const identity = (mode: string, fixtureId: string, key: string) => `${mode} › ${fixtureId} › ${key}`;
+
 export type Expectation = { ok: true; value: ExpectedEntry } | { ok: false; reason: string };
 
+/** TripTab's printed line parts for one entry, used only to pick among admissible resolutions of an exact line tie. */
+export function printedChoice(lines: LineRecord | string | null | undefined): PrintedChoice | undefined {
+  if (!lines || typeof lines === 'string') return undefined;
+  return Object.fromEntries(Object.entries(lines.a).map(([id, value]) => [id, value[1] ?? undefined]));
+}
+
 /** The policy's expectation for one entry. `useIntent: false` judges stored percentages as stored (not the F1 intent). */
-export function expectation(expense: Trip['expenses'][number], trip: Trip, intent: Fixture['intent'], useIntent = true): Expectation {
+export function expectation(expense: Trip['expenses'][number], trip: Trip, intent: Fixture['intent'], useIntent = true, printed?: PrintedChoice): Expectation {
   try {
-    return { ok: true, value: expectedEntry(expense, trip, { intent: useIntent ? intent : { offerUses: intent.offerUses } }) };
+    return { ok: true, value: expectedEntry(expense, trip, { intent: useIntent ? intent : { offerUses: intent.offerUses } }, printed) };
   } catch (error) {
     if (error instanceof PolicyUndefined) return { ok: false, reason: error.message };
     throw error;
   }
 }
 
-export function judgeEntry(expected: Expectation, observed: ObservedEntry): { verdict: EntryVerdict; detail?: string } {
-  if (!expected.ok) return { verdict: entryFailed(observed) ? 'agree-refused' : 'unjudged', detail: expected.reason };
-  if (entryFailed(observed)) return { verdict: 'refused', detail: observed[1].slice(1) };
+export const normalise = (text: string) => text.replace(/\|/g, '/').replace(/\b[A-Z]{3}\b/g, 'XXX').replace(/“[^”]*”/g, '“…”').replace(/\d[\d,]*/g, 'N').slice(0, 120);
+
+const PRIORITY: EntryVerdict[] = ['total', 'conservation', 'quantum', 'inadmissible', 'order', 'tie-count'];
+
+export type EntryJudgement = { verdict: EntryVerdict; detail?: string; issues: string[] };
+
+/**
+ * Every violation in one entry's shares. `prefix` marks a judgement against
+ * stated intent (`intent:`) rather than the stored inputs.
+ */
+export function judgeEntry(expected: Expectation, observed: ObservedEntry, expenseId = '-', prefix = ''): EntryJudgement {
+  if (!expected.ok) return { verdict: entryFailed(observed) ? 'agree-refused' : 'unjudged', detail: expected.reason, issues: [] };
+  if (entryFailed(observed)) return { verdict: 'refused', detail: observed[1].slice(1), issues: [`${prefix}entry:refused|${expenseId}|${normalise(observed[1].slice(1))}`] };
   const want = expected.value;
   const [, total, shares] = observed;
-  if (total !== want.total) return { verdict: 'total', detail: `${total} != ${want.total}` };
-  const ids = new Set([...want.exact.keys(), ...Object.keys(shares)]);
+  const found: { verdict: EntryVerdict; key: string; detail: string }[] = [];
+  const add = (verdict: EntryVerdict, subject: string, detail: string) => found.push({ verdict, key: `${prefix}${verdict === 'total' || verdict === 'conservation' || verdict === 'tie-count' ? 'entry' : 'share'}:${verdict}|${expenseId}${subject ? `|${subject}` : ''}`, detail });
+  if (total !== want.total) add('total', '', `${total} != ${want.total}`);
+  const ids = [...new Set([...want.exact.keys(), ...Object.keys(shares)])].sort();
   let sum = 0;
   for (const id of ids) {
-    if (!want.exact.has(id)) return { verdict: 'conservation', detail: `share for unknown member ${id}` };
+    if (!want.exact.has(id)) { if ((shares[id] ?? 0) !== 0) add('conservation', id, `share for unknown member ${id}`); continue; }
     sum += shares[id] ?? 0;
   }
-  if (sum !== total) return { verdict: 'conservation', detail: `sum ${sum} != total ${total}` };
+  if (sum !== total) add('conservation', '', `sum ${sum} != total ${total}`);
   const q = want.quantum;
-  for (const id of ids) if ((shares[id] ?? 0) % q !== 0) return { verdict: 'quantum', detail: `${id}: ${shares[id]}` };
+  let tieJudgeable = true;
   for (const id of ids) {
+    if (!want.exact.has(id)) continue;
     const share = shares[id] ?? 0;
+    if (share % q !== 0) { add('quantum', id, `${id}: ${share}`); tieJudgeable = false; continue; }
     const units = want.exact.get(id)!.div(Q.of(q));
     const low = Number(units.floor()) * q;
     const high = Number(units.ceil()) * q;
-    if (share !== low && share !== high) return { verdict: 'inadmissible', detail: `${id}: ${share} vs exact ${want.exact.get(id)!.toString()}` };
+    if (share !== low && share !== high) { add('inadmissible', id, `${id}: ${share} vs exact ${want.exact.get(id)!.toString()}`); tieJudgeable = false; continue; }
+    const pinned = want.pinned.get(id);
+    if (pinned !== undefined && share !== pinned) add('order', id, `${id}: ${share} != ${pinned}`);
   }
-  for (const [id, pinned] of want.pinned) {
-    if ((shares[id] ?? 0) !== pinned) return { verdict: 'order', detail: `${id}: ${shares[id] ?? 0} != ${pinned}` };
-  }
-  if (want.tie) {
+  if (want.tie && tieJudgeable) {
     const extra = want.tie.members.filter(id => (shares[id] ?? 0) === want.tie!.floor.get(id)! + q).length;
-    if (extra !== want.tie.extraUnits) return { verdict: 'tie-count', detail: `${extra} != ${want.tie.extraUnits}` };
+    if (extra !== want.tie.extraUnits) add('tie-count', '', `${extra} != ${want.tie.extraUnits}`);
   }
-  return { verdict: 'pass' };
+  if (!found.length) return { verdict: 'pass', issues: [] };
+  const first = PRIORITY.find(verdict => found.some(f => f.verdict === verdict))!;
+  return { verdict: first, detail: found.find(f => f.verdict === first)!.detail, issues: found.map(f => f.key) };
 }
 
-const normalise = (text: string) => text.replace(/\b[A-Z]{3}\b/g, 'XXX').replace(/“[^”]*”/g, '“…”').replace(/\d[\d,]*/g, 'N').slice(0, 120);
+/**
+ * Every violation in one entry's receipt lines, by adjustment ID and item ID:
+ * each adjustment's amount, each item-scoped part (exact where untied; floor
+ * or ceiling with the right count where the printed split is an exact tie),
+ * each item's net price and, for an offer with stated uses, TripTab's
+ * grouping and each use's saving.
+ */
+export function judgeLines(expected: ExpectedEntry, observed: LineRecord | string | null | undefined, expenseId: string): string[] {
+  const issues: string[] = [];
+  if (!expected.lines.adjustments.size) return issues;
+  if (observed === null || observed === undefined) return [`line:missing|${expenseId}`];
+  if (typeof observed === 'string') return [`line:refused|${expenseId}|${normalise(observed.slice(1))}`];
+  const step = expected.lines.minor;
+  for (const [adjustmentId, want] of expected.lines.adjustments) {
+    const got = observed.a[adjustmentId];
+    if (!got) { issues.push(`line:adjustment-missing|${expenseId}|${adjustmentId}`); continue; }
+    if (BigInt(got[0]) !== want.amount) issues.push(`line:amount|${expenseId}|${adjustmentId}`);
+    if (want.parts) {
+      const parts = got[1] ?? {};
+      for (const [itemId, part] of want.parts) {
+        const value = parts[itemId];
+        const tie = want.ties.find(t => t.items.includes(itemId));
+        if (value === undefined) { issues.push(`line:part-missing|${expenseId}|${adjustmentId}|${itemId}`); continue; }
+        if (!tie) { if (BigInt(value) !== part) issues.push(`line:part|${expenseId}|${adjustmentId}|${itemId}`); continue; }
+        const floor = tie.floor.get(itemId)!;
+        if (BigInt(value) !== floor && BigInt(value) !== floor + step) issues.push(`line:part-inadmissible|${expenseId}|${adjustmentId}|${itemId}`);
+      }
+      for (const itemId of Object.keys(parts)) if (!want.parts.has(itemId) && parts[itemId] !== 0) issues.push(`line:part-unexpected|${expenseId}|${adjustmentId}|${itemId}`);
+      for (const tie of want.ties) {
+        const admissible = tie.items.every(id => parts[id] !== undefined && (BigInt(parts[id]) === tie.floor.get(id)! || BigInt(parts[id]) === tie.floor.get(id)! + step));
+        const extra = tie.items.filter(id => parts[id] !== undefined && BigInt(parts[id]) === tie.floor.get(id)! + step).length;
+        if (admissible && extra !== tie.extra) issues.push(`line:part-tie-count|${expenseId}|${adjustmentId}`);
+      }
+    }
+    if (want.uses) {
+      const formed = got[2];
+      if (!formed) { issues.push(`offer:uses-missing|${expenseId}|${adjustmentId}`); continue; }
+      const key = (items: string[]) => items.join('+');
+      const stated = new Map(want.uses.map(use => [key(use.items), use.saving]));
+      const made = new Map(formed.map(([items, saving]) => [key(items), saving]));
+      if (stated.size !== made.size || [...stated.keys()].some(k => !made.has(k))) issues.push(`offer:grouping|${expenseId}|${adjustmentId}`);
+      for (const [k, saving] of stated) {
+        const theirs = made.get(k);
+        if (theirs !== undefined && BigInt(theirs) !== saving) issues.push(`offer:use-saving|${expenseId}|${adjustmentId}|${k}`);
+      }
+    }
+  }
+  for (const [itemId, net] of expected.lines.net) {
+    const value = observed.n[itemId];
+    if (value === undefined || BigInt(value) !== net) issues.push(`line:net|${expenseId}|${itemId}`);
+  }
+  return issues;
+}
 
 export type TripJudgement = {
   issues: string[];
-  entries: { verdict: EntryVerdict; detail?: string; intent?: EntryVerdict }[];
+  entries: { verdict: EntryVerdict; detail?: string; intent?: EntryVerdict; issues: string[] }[];
   /** Per-entry, per-member differences from pinned policy shares, when every entry is fully pinned. */
   cancelling: boolean;
   /** Under the policy, with the same recorded payments: what each member would owe (negative) or be owed. */
@@ -87,8 +173,8 @@ export type TripJudgement = {
 
 /**
  * Judge one fixture's observed record. `trip` is the fixture trip; the
- * observed record supplies the shares, totals, balances, transfers and any
- * payments recorded to settle the trip.
+ * observed record supplies the shares, totals, receipt lines, balances,
+ * transfers and any payments recorded to settle the trip.
  */
 export function judge(fixture: Fixture, record: ObservedRecord, options: { stamped: boolean }): TripJudgement {
   const issues = new Set<string>();
@@ -96,22 +182,29 @@ export function judge(fixture: Fixture, record: ObservedRecord, options: { stamp
   if (record.refused) {
     // The whole trip was refused: judge each entry the policy can calculate as refused.
     // A trip is validated as a whole: refusing it is right when the policy also rejects one of its entries.
-    const entries = trip.expenses.map(expense => judgeEntry(expectation(expense, trip, fixture.intent), [null, `!${record.refused}`]));
-    if (!entries.some(entry => entry.verdict === 'agree-refused')) issues.add(`trip-refused:${normalise(record.refused)}`);
+    const entries = trip.expenses.map(expense => {
+      const judged = judgeEntry(expectation(expense, trip, fixture.intent), [null, `!${record.refused}`], expense.id);
+      return { ...judged, issues: [] as string[] };
+    });
+    if (!entries.some(entry => entry.verdict === 'agree-refused')) issues.add(`trip-refused|${normalise(record.refused)}`);
     return { issues: [...issues].sort(), entries, cancelling: false };
   }
   const observed = record.e!;
-  const expectations = trip.expenses.map(expense => expectation(expense, trip, fixture.intent, false));
+  const printed = trip.expenses.map((_, index) => printedChoice(record.l?.[index]));
+  const expectations = trip.expenses.map((expense, index) => expectation(expense, trip, fixture.intent, false, printed[index]));
+  const intentExpectations = trip.expenses.map((expense, index) => expectation(expense, trip, fixture.intent, true, printed[index]));
   const entries = trip.expenses.map((expense, index) => {
-    const result: TripJudgement['entries'][number] = judgeEntry(expectations[index], observed[index]);
-    if (fixture.intent.equalAmong?.[expense.id]) result.intent = judgeEntry(expectation(expense, trip, fixture.intent, true), observed[index]).verdict;
+    const judged = judgeEntry(expectations[index], observed[index], expense.id);
+    const result: TripJudgement['entries'][number] = { ...judged, issues: [...judged.issues] };
+    if (fixture.intent.equalAmong?.[expense.id]) {
+      const byIntent = judgeEntry(intentExpectations[index], observed[index], expense.id, 'intent:');
+      result.intent = byIntent.verdict;
+      if (byIntent.verdict !== 'refused') result.issues.push(...byIntent.issues);
+    }
+    if (expectations[index].ok) result.issues.push(...judgeLines((expectations[index] as { ok: true; value: ExpectedEntry }).value, record.l?.[index], expense.id));
     return result;
   });
-  entries.forEach(entry => {
-    if (entry.verdict === 'refused') issues.add(`entry-refused:${normalise(entry.detail ?? '')}`);
-    else if (entry.verdict !== 'pass' && entry.verdict !== 'agree-refused') issues.add(`entry:${entry.verdict}`);
-    if (entry.intent && entry.intent !== 'pass' && entry.intent !== 'agree-refused') issues.add(`intent:${entry.intent}`);
-  });
+  for (const entry of entries) entry.issues.forEach(issue => issues.add(issue));
 
   // Ledger: TripTab's balances must equal payer credits minus shares plus payments, by member ID.
   const allComputed = observed.every(entry => !entryFailed(entry));
@@ -119,11 +212,12 @@ export function judge(fixture: Fixture, record: ObservedRecord, options: { stamp
     const fromShares = (shares: Record<string, number>[], payments: Trip['payments']) => ledgerBalances({ ...trip, payments },
       trip.expenses.map((expense, index) => ({ payer: expense.payer, total: (observed[index] as [string | null, number, Record<string, number>])[1], shares: new Map(Object.entries(shares[index])) })));
     const observedShares = observed.map(entry => (entry as [string | null, number, Record<string, number>])[2]);
-    if (typeof record.b === 'string') issues.add(`ledger-refused:${normalise(record.b.slice(1))}`);
+    if (typeof record.b === 'string') issues.add(`ledger:refused|${normalise(record.b.slice(1))}`);
     else if (record.b) {
+      const stated = record.b;
       const mine = fromShares(observedShares, trip.payments);
-      if ([...mine].some(([id, value]) => BigInt(record.b && typeof record.b === 'object' ? record.b[id] ?? 0 : 0) !== value)
-        || Object.keys(record.b).some(id => !mine.has(id))) issues.add('ledger:balance-mismatch');
+      for (const [id, value] of mine) if (BigInt(stated[id] ?? 0) !== value) issues.add(`ledger:balance|${id}`);
+      for (const id of Object.keys(stated)) if (!mine.has(id)) issues.add(`ledger:balance|${id}`);
       if ([...mine.values()].reduce((s, v) => s + v, BigInt(0)) !== BigInt(0)) issues.add('ledger:not-zero-sum');
       // Suggested transfers must clear the trip, in whole units, within n-1 transfers, each recordable.
       const remaining = new Map(mine);
@@ -131,15 +225,18 @@ export function judge(fixture: Fixture, record: ObservedRecord, options: { stamp
       for (const [from, to, amount] of record.x ?? []) {
         remaining.set(from, (remaining.get(from) ?? BigInt(0)) + BigInt(amount));
         remaining.set(to, (remaining.get(to) ?? BigInt(0)) - BigInt(amount));
-        if (amount <= 0 || amount % q !== 0) issues.add('settlement:not-whole-units');
-        if (amount > RECORDABLE_LIMIT) issues.add('settlement:unrecordable');
+        if (amount <= 0 || amount % q !== 0) issues.add(`settlement:not-whole-units|${from}>${to}`);
+        if (amount > RECORDABLE_LIMIT) issues.add(`settlement:unrecordable|${from}>${to}`);
       }
-      if ([...remaining.values()].some(v => v !== BigInt(0))) issues.add('settlement:does-not-clear');
+      for (const [id, value] of remaining) if (value !== BigInt(0)) issues.add(`settlement:does-not-clear|${id}`);
       if ((record.x ?? []).length > Math.max(trip.members.length - 1, 0)) issues.add('settlement:too-many-transfers');
       if (record.p) {
         const settledBalances = fromShares(observedShares, [...trip.payments, ...settlementPayments(record)]);
-        if (typeof record.sb === 'string') issues.add(`settled-refused:${normalise(record.sb.slice(1))}`);
-        else if ([...settledBalances.values()].some(v => v !== BigInt(0)) || Object.values(record.sb ?? {}).some(v => v !== 0)) issues.add('settled:not-zero');
+        if (typeof record.sb === 'string') issues.add(`settled:refused|${normalise(record.sb.slice(1))}`);
+        else {
+          for (const [id, value] of settledBalances) if (value !== BigInt(0)) issues.add(`settled:not-zero|${id}`);
+          for (const [id, value] of Object.entries(record.sb ?? {})) if (value !== 0) issues.add(`settled:not-zero|${id}`);
+        }
       }
     }
   }
@@ -147,7 +244,6 @@ export function judge(fixture: Fixture, record: ObservedRecord, options: { stamp
   // Cancelling errors and the policy residual need every entry fully pinned.
   let cancelling = false;
   let policyResidual: Record<string, number> | undefined;
-  const intentExpectations = trip.expenses.map(expense => expectation(expense, trip, fixture.intent, true));
   const pinnedAll = allComputed && intentExpectations.every(e => e.ok && !e.value.tie);
   if (pinnedAll) {
     const policyEntries = trip.expenses.map((expense, index) => {
@@ -167,33 +263,37 @@ export function judge(fixture: Fixture, record: ObservedRecord, options: { stamp
     if (record.p) {
       const settledPolicy = ledgerBalances({ ...trip, payments: [...trip.payments, ...settlementPayments(record)] }, policyEntries);
       policyResidual = Object.fromEntries([...settledPolicy].map(([id, v]) => [id, Number(v)]));
-      if (Object.values(policyResidual).some(Boolean)) issues.add('settled:policy-residual');
+      for (const [id, value] of Object.entries(policyResidual)) if (value) issues.add(`settled:policy-residual|${id}`);
     }
   }
 
   // Invariance: no financially equivalent re-serialisation may move a share (by member ID).
-  //   variant:<kind>                 only exact-tie winners moved: both results meet the policy;
-  //   variant:<kind>:untied          the entry met the policy, the re-serialised one does not;
-  //   variant:<kind>:failing-entry   the entry already fails the policy and its error moved.
+  //   variant:<kind>|e|m                 only exact-tie winners moved: both results meet the policy;
+  //   variant:<kind>:untied|e|m          the entry met the policy, the re-serialised one does not;
+  //   variant:<kind>:failing-entry|e|m   the entry already fails the policy and its error moved.
   const ok = (verdict: EntryVerdict) => verdict === 'pass' || verdict === 'agree-refused';
   for (const [kind, value] of Object.entries(record.v ?? {})) {
-    if (typeof value === 'string') { issues.add(`variant-refused:${kind}`); continue; }
-    let label = '';
+    if (typeof value === 'string') { issues.add(`variant:${kind}:refused|${normalise(value.slice(1))}`); continue; }
     for (const index of value) {
+      const expenseId = trip.expenses[index]?.id ?? String(index);
       let entry = record.vs?.[kind as keyof typeof record.vs]?.[String(index)];
-      if (!entry) { label = ':untied'; continue; }
-      if (kind === 'append' && !entryFailed(entry)) {
+      if (!entry) { issues.add(`variant:${kind}:unresolved|${expenseId}`); continue; }
+      if (entryFailed(entry) || entryFailed(observed[index])) { issues.add(`variant:${kind}:refused|${expenseId}`); continue; }
+      if (kind === 'append') {
         const { [UNRELATED_MEMBER.id]: unrelated = 0, ...rest } = entry[2];
-        if (unrelated !== 0) issues.add('variant:append:charges-unrelated');
+        if (unrelated !== 0) issues.add(`variant:append:charges-unrelated|${expenseId}`);
         entry = [entry[0], entry[1], rest];
       }
       const base = judgeEntry(expectations[index], observed[index]).verdict;
       const moved = judgeEntry(expectations[index], entry).verdict;
-      if (ok(base) && !ok(moved)) label = ':untied';
-      else if (!ok(base) && label !== ':untied') label = ':failing-entry';
+      const label = ok(base) && !ok(moved) ? ':untied' : !ok(base) ? ':failing-entry' : '';
+      const before = (observed[index] as [string | null, number, Record<string, number>])[2];
+      const after = entry[2];
+      const members = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(id => (before[id] ?? 0) !== (after[id] ?? 0));
+      if (entry[1] !== (observed[index] as [string | null, number, Record<string, number>])[1]) issues.add(`variant:${kind}${label}:total|${expenseId}`);
+      for (const id of members.sort()) issues.add(`variant:${kind}${label}|${expenseId}|${id}`);
     }
-    issues.add(`variant:${kind}${label}`);
   }
-  if (options.stamped && record.ar && record.ar !== 'accepted') issues.add(`append-refused:${normalise(record.ar)}`);
+  if (options.stamped && record.ar && record.ar !== 'accepted') issues.add(`append-refused|${normalise(record.ar)}`);
   return { issues: [...issues].sort(), entries, cancelling, policyResidual };
 }

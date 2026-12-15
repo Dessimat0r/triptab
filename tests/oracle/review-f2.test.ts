@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import type { Register } from './attribution';
 import { judge } from './compare';
 import { loadClass } from './corpus';
 import { fromStorage, type Mode, type StoredRecord } from './records';
+import { loadRegister } from './register';
 import { reviewScope } from './review-corpus';
 import { EXPECTED_DIR, OBSERVED_DIR, readJson, readJsonlGz } from './store';
 
@@ -50,10 +50,17 @@ describe('review F2 corpus', () => {
     assert.equal(scope('foreign'), 191);
   });
 
-  test('every F2 exception is an explicit expected failure in the stamped register', () => {
-    const register = readJson<Register>(path.join(EXPECTED_DIR, 'stamped', 'register.json'));
-    const f2 = new Set(register.entries.find(e => e.id === 'F2')!.cases.flatMap(c => c.fixtures));
-    for (const id of python.inadmissible) assert.ok(f2.has(id), id);
+  test('every F2 exception is an explicit expected failure in the stamped register, by expense and member', () => {
+    const { cases } = loadRegister('stamped');
+    const byFixture = new Map(cases.map(c => [c.f, c.i]));
+    for (const { f, entry } of stamped) {
+      if (entry.verdict !== 'inadmissible') continue;
+      const registered = byFixture.get(f.id);
+      assert.ok(registered, f.id);
+      const shares = entry.issues.filter(k => k.startsWith('share:inadmissible|'));
+      assert.ok(shares.length >= 1, f.id);
+      for (const key of shares) assert.ok(registered[key]?.includes('F2'), `${f.id} ${key}`);
+    }
   });
 
   test('every scored share is a whole settlement unit and conserves the total', () => {

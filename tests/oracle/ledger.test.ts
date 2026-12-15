@@ -18,7 +18,8 @@ const frozen = (cls: string) => {
   return loadClass(cls).map((f, k) => ({ f, record: records[k] }));
 };
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-const LEDGER = /^(ledger|settlement|settled-refused|settled:not-zero)/;
+const LEDGER = /^(ledger|settlement|settled:refused|settled:not-zero)[:|]/;
+const has = (issues: string[], invariant: string) => issues.some(issue => issue === invariant || issue.startsWith(`${invariant}|`));
 
 describe('ledger, payments and settlement (today\'s write path)', () => {
   const cases = ['trips', 'cancel'].flatMap(frozen);
@@ -40,11 +41,14 @@ describe('ledger, payments and settlement (today\'s write path)', () => {
   });
 
   test('settled trips still carry per-member policy residuals where entries differ from the policy', () => {
-    const residual = cases.filter(({ f, record }) => judge(f, record, { stamped: true }).issues.includes('settled:policy-residual'));
+    const residual = cases.filter(({ f, record }) => has(judge(f, record, { stamped: true }).issues, 'settled:policy-residual'));
     assert.ok(residual.length > 0);
     for (const { f, record } of residual) {
       const j = judge(f, record, { stamped: true });
       assert.ok(Object.values(j.policyResidual!).some(Boolean), f.id);
+      for (const [id, value] of Object.entries(j.policyResidual!)) {
+        assert.equal(j.issues.includes(`settled:policy-residual|${id}`), value !== 0, `${f.id}: residual keyed by member ${id}`);
+      }
       assert.equal(Object.values(j.policyResidual!).reduce((s, v) => s + v, 0), 0, `${f.id}: residuals net to zero`);
     }
   });
@@ -55,7 +59,7 @@ describe('ledger, payments and settlement (today\'s write path)', () => {
     for (const { f, record } of cancelling) {
       const j = judge(f, record, { stamped: true });
       assert.ok(j.entries.some(e => e.verdict !== 'pass'), f.id);
-      assert.ok(!j.issues.includes('ledger:balance-mismatch'), f.id);
+      assert.ok(!has(j.issues, 'ledger:balance'), f.id);
     }
   });
 });
@@ -87,14 +91,18 @@ describe('comparator mutation tests', () => {
     assert.ok(j.issues.includes('cancelling-errors'));
     assert.notEqual(j.entries[0].verdict, 'pass');
     assert.notEqual(j.entries[1].verdict, 'pass');
-    assert.ok(!j.issues.includes('ledger:balance-mismatch'));
+    assert.ok(!has(j.issues, 'ledger:balance'));
+    // Each wrong share is its own issue, by expense and member.
+    const [e0, e1] = base.f.trip.expenses.map(e => e.id);
+    for (const e of [e0, e1]) for (const m of [a, b]) assert.ok(j.issues.some(k => k.endsWith(`|${e}|${m}`) && k.startsWith('share:')), `${e} ${m}: ${j.issues.join(', ')}`);
   });
 
   test('a moved share with unchanged stored balances is a balance mismatch', () => {
     const r = clone(base.record);
     const [a, b] = ids();
     share(r, 0)[a] += unit(base.f); share(r, 0)[b] -= unit(base.f);
-    assert.ok(judge(base.f, r, { stamped: true }).issues.includes('ledger:balance-mismatch'));
+    const issues = judge(base.f, r, { stamped: true }).issues;
+    assert.ok(issues.includes(`ledger:balance|${a}`) && issues.includes(`ledger:balance|${b}`), issues.join(', '));
   });
 
   test('shares are compared by member ID, not position or name', () => {
@@ -126,7 +134,9 @@ describe('comparator mutation tests', () => {
     const r = clone(base.record);
     if (r.x?.length) {
       r.x[0][2] += unit(base.f);
-      assert.ok(judge(base.f, r, { stamped: true }).issues.includes('settlement:does-not-clear'));
+      const issues = judge(base.f, r, { stamped: true }).issues;
+      assert.ok(has(issues, 'settlement:does-not-clear'), issues.join(', '));
+      assert.ok(issues.includes(`settlement:does-not-clear|${r.x[0][0]}`) || issues.includes(`settlement:does-not-clear|${r.x[0][1]}`), issues.join(', '));
     }
   });
 });

@@ -15,6 +15,17 @@ export const RULE_MODES = [
 export const MODES = ['stamped', ...RULE_MODES] as const;
 export type Mode = typeof MODES[number];
 
+/**
+ * TripTab's receipt lines for one entry with adjustments, in receipt-currency
+ * hundredths: `n` each item's net price by item ID; `a` each adjustment by ID
+ * as [amount, part by item ID (item-scoped only) or null, and for an item
+ * offer the uses TripTab formed as [sorted item IDs, saving]].
+ */
+export type LineRecord = {
+  n: Record<string, number>;
+  a: Record<string, [number, Record<string, number> | null] | [number, Record<string, number> | null, [string[], number][]]>;
+};
+
 /** One entry: [rule, total, shares by member ID] or [rule, "!message"]. */
 export type ObservedEntry = [string | null, number, Record<string, number>] | [string | null, string];
 export type ObservedRecord = {
@@ -22,6 +33,8 @@ export type ObservedRecord = {
   /** The trip was refused as a whole (validation or structure). */
   refused?: string;
   e?: ObservedEntry[];
+  /** Receipt lines per entry (null: no adjustments; "!message": TripTab could not resolve them). */
+  l?: (LineRecord | string | null)[];
   /** Balances by member ID, or "!message" when the trip cannot be balanced. */
   b?: Record<string, number> | string;
   /** Suggested transfers [from, to, amount]. */
@@ -53,6 +66,7 @@ export type StoredRecord = {
   m?: string[];
   refused?: string;
   e?: ([string | null, number, number[]] | [string | null, string])[];
+  l?: ObservedRecord['l'];
   b?: number[] | string;
   x?: [number, number, number][];
   p?: [number, number, number][];
@@ -78,6 +92,7 @@ export function forStorage(record: ObservedRecord): StoredRecord {
   };
   if (ids) out.m = ids;
   if (record.e) out.e = record.e.map(entry => (entry.length === 3 ? [entry[0], entry[1], vector(entry[2])] : entry));
+  if (record.l) out.l = record.l;
   if (record.b !== undefined) out.b = typeof record.b === 'string' ? record.b : vector(record.b);
   if (record.x) out.x = record.x.map(([from, to, amount]) => [index(from), index(to), amount]);
   if (record.p) out.p = record.p.map(([from, to, amount]) => [index(from), index(to), amount]);
@@ -95,6 +110,7 @@ export function fromStorage(stored: StoredRecord): ObservedRecord {
   const out: ObservedRecord = { id: stored.id };
   if (stored.refused !== undefined) out.refused = stored.refused;
   if (stored.e) out.e = stored.e.map(entry => (entry.length === 3 ? [entry[0], entry[1], map(entry[2])] : entry));
+  if (stored.l) out.l = stored.l;
   if (stored.b !== undefined) out.b = typeof stored.b === 'string' ? stored.b : map(stored.b);
   if (stored.x) out.x = stored.x.map(([from, to, amount]) => [ids[from], ids[to], amount]);
   if (stored.p) out.p = stored.p.map(([from, to, amount]) => [ids[from], ids[to], amount]);

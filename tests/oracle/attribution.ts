@@ -12,9 +12,10 @@
  * receipt with printed adjustment amounts (OBS-2.1-1), a historical rule's
  * documented behaviour (HIST-*), and so on. No TripTab imports.
  */
-import { expectation, judge, type TripJudgement } from './compare';
+import { expectation, identity, judge, type TripJudgement } from './compare';
+import { summarise, type Register, type RegisterCase } from './register';
 import { CLASSES, loadClass } from './corpus';
-import { quantumOf } from './policy';
+import { quantumOf, type ExpectedEntry } from './policy';
 import { MODES, type Mode, type ObservedRecord } from './records';
 import type { Expense, Fixture } from './types';
 
@@ -94,37 +95,52 @@ function refusalMechanisms(text: string, f: Fixture, mode: Mode): string[] {
   return [];
 }
 
-/** For every issue of a judged fixture, the mechanisms that explain it (empty: unattributed). */
+/** Mechanisms that can make a receipt line differ: the offer pooling defect and whole-unit printed amounts. */
+function lineMechanisms(e: Expense, f: Fixture): string[] {
+  const out: string[] = [];
+  if (customMultiUse(e, f)) out.push('D1');
+  if (wholeUnitPrinted(e)) out.push('OBS-2.1-1');
+  return out;
+}
+
+const SHARE_VERDICT = /^(?:entry|share):(total|conservation|quantum|inadmissible|order|tie-count)$/;
+
+/**
+ * For every issue key of a judged fixture, the mechanisms that explain it
+ * (empty: unattributed). A key names its expense, so it is attributed from
+ * that expense's own inputs, never from another entry in the same trip.
+ */
 export function attribute(f: Fixture, j: TripJudgement, record: ObservedRecord, mode: Mode): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const failing = (indexes: number[]) => [...new Set(indexes.flatMap(i => entryMechanisms(f.trip.expenses[i], f, mode, j.entries[i]?.verdict ?? '')))];
-  const failingEntries = j.entries.map((entry, i) => (entry.verdict !== 'pass' && entry.verdict !== 'agree-refused' ? i : -1)).filter(i => i >= 0);
+  const index = (expenseId: string) => f.trip.expenses.findIndex(e => e.id === expenseId);
+  const forEntry = (k: number, verdict: string) => (k < 0 ? [] : entryMechanisms(f.trip.expenses[k], f, mode, verdict));
+  const failingEntries = j.entries.map((entry, k) => (entry.verdict !== 'pass' && entry.verdict !== 'agree-refused' ? k : -1)).filter(k => k >= 0);
+  const failing = () => [...new Set(failingEntries.flatMap(k => forEntry(k, j.entries[k].verdict)))];
   for (const issue of j.issues) {
+    const [invariant, ...subject] = issue.split('|');
     let mechanisms: string[] = [];
-    const [head, ...rest] = issue.split(':');
-    const tail = rest.join(':');
-    if (head === 'intent') mechanisms = ['F1'];
-    else if (head === 'entry') mechanisms = failing(failingEntries);
-    else if (head === 'entry-refused') {
-      const indexes = j.entries.map((entry, i) => (entry.verdict === 'refused' ? i : -1)).filter(i => i >= 0);
-      mechanisms = [...new Set(indexes.flatMap(i => refusalMechanisms(j.entries[i].detail ?? '', f, mode)))];
-    } else if (head === 'trip-refused') mechanisms = refusalMechanisms(tail, f, mode);
-    else if (head === 'append-refused') mechanisms = ['F4'];
-    else if (head === 'variant') {
-      const [kind, qualifier] = rest;
-      const indexes = (record.v?.[kind as keyof NonNullable<ObservedRecord['v']>] as number[] | undefined) ?? [];
+    const k = subject.length ? index(subject[0]) : -1;
+    const share = SHARE_VERDICT.exec(invariant);
+    if (invariant.startsWith('intent:')) mechanisms = ['F1'];
+    else if (invariant === 'entry:refused') mechanisms = k < 0 ? [] : refusalMechanisms(j.entries[k].detail ?? '', f, mode);
+    else if (share) mechanisms = forEntry(k, share[1]);
+    else if (invariant.startsWith('line:') || invariant.startsWith('offer:')) mechanisms = k < 0 ? [] : lineMechanisms(f.trip.expenses[k], f);
+    else if (invariant === 'trip-refused') mechanisms = refusalMechanisms(subject.join('|'), f, mode);
+    else if (invariant === 'append-refused') mechanisms = ['F4'];
+    else if (invariant.startsWith('variant:')) {
+      const [, kind, ...rest] = invariant.split(':');
+      const qualifier = rest.filter(part => part !== 'total')[0];
       if (!qualifier) mechanisms = kind === 'append' ? ['F4'] : ['F3'];
       else if (qualifier === 'charges-unrelated') mechanisms = mode === 'legacy' ? ['HIST-ALL-MEMBERS'] : [];
-      else mechanisms = failing(indexes);
-    } else if (head === 'cancelling-errors') mechanisms = failing(failingEntries);
-    else if (issue === 'settled:policy-residual') {
+      else if (qualifier === 'untied' || qualifier === 'failing-entry') mechanisms = forEntry(k, j.entries[k]?.verdict ?? '');
+    } else if (invariant === 'cancelling-errors') mechanisms = failing();
+    else if (invariant === 'settled:policy-residual') {
       // Settling observed transfers leaves each person's policy difference;
       // it comes from failing entries or from equal intent stored as percentages.
-      mechanisms = [...new Set([...failing(failingEntries), ...(j.issues.some(i => i.startsWith('intent:')) ? ['F1'] : [])])];
-    }
-    else if (issue === 'settlement:unrecordable' || head === 'settled-refused' || head === 'ledger-refused') {
-      mechanisms = head === 'ledger-refused' ? refusalMechanisms(tail, f, mode) : ['F5'];
-    } else if (issue === 'settlement:not-whole-units' || issue === 'settled:not-zero') {
+      mechanisms = [...new Set([...failing(), ...(j.issues.some(i => i.startsWith('intent:')) ? ['F1'] : [])])];
+    } else if (invariant === 'settlement:unrecordable' || invariant === 'settled:refused') mechanisms = ['F5'];
+    else if (invariant === 'ledger:refused') mechanisms = refusalMechanisms(subject.join('|'), f, mode);
+    else if (invariant === 'settlement:not-whole-units' || invariant === 'settled:not-zero') {
       mechanisms = !wholeUnitSettlement(f) ? []
         : PRE_NATIVE.has(mode) ? ['HIST-SUBUNIT']
           : NAMED_HUNDREDTHS.has(mode) && f.trip.expenses.some(named) ? ['HIST-NAMED-SUBUNIT'] : [];
@@ -134,22 +150,8 @@ export function attribute(f: Fixture, j: TripJudgement, record: ObservedRecord, 
   return out;
 }
 
-export type RegisterEntry = Mechanism & {
-  status: 'expected-failure';
-  count: number;
-  /** Each fixture belongs to exactly one group of exact issue keys for this finding. */
-  cases: { issues: string[]; fixtures: string[] }[];
-};
-export type Register = {
-  mode: Mode;
-  description: string;
-  fixturesJudged: number;
-  fixturesPassing: number;
-  entries: RegisterEntry[];
-};
-
 const MODE_TEXT: Record<Mode, string> = {
-  stamped: 'Today\'s write path for a new entry (validateLedger stamps the current rule). Entries here are known defects in what TripTab does now; each turns into a blocking assertion when its remediation lands: remove the entry and the fixtures must pass.',
+  stamped: 'Today\'s write path for a new entry (validateLedger stamps the current rule). Entries here are known defects in what TripTab does now; each pair turns into a blocking assertion when its remediation lands: remove the resolved pairs and the fixtures must pass.',
   legacy: 'Read path for a stored entry saved with no calculation rule.',
   'selected-participants': 'Read path for stored entries under the selected-participants rule.',
   'receipt-total': 'Read path for stored entries under the receipt-total rule.',
@@ -161,63 +163,66 @@ const MODE_TEXT: Record<Mode, string> = {
   'exact-fx-v1': 'Read path for stored entries under the opt-in exact-fx-v1 rule.',
 };
 
-const byId = (a: string, b: string) => {
+export const byFixtureId = (a: string, b: string) => {
   const [ca, sa, ia] = a.split('/');
   const [cb, sb, ib] = b.split('/');
   return ca < cb ? -1 : ca > cb ? 1 : Number(sa) - Number(sb) || Number(ia) - Number(ib);
 };
 
 /**
- * Build every mode's register from fresh observations. Historical modes'
- * entries are permanent (older rules keep their behaviour); the stamped
- * register is the list to flip as remediation lands.
+ * Build every mode's register from fresh observations: for each failing
+ * fixture, every issue key with the mechanisms that explain it. Historical
+ * modes' registers are permanent (older rules keep their behaviour); the
+ * stamped register is the list to flip as remediation lands.
  */
-export function buildRegisters(observeFn: (fixture: Fixture, mode: Mode) => ObservedRecord, modes: readonly Mode[] = MODES): { registers: Record<string, Register>; unattributed: string[] } {
-  const registers: Record<string, Register> = {};
+export function buildRegisters(observeFn: (fixture: Fixture, mode: Mode) => ObservedRecord, modes: readonly Mode[] = MODES): { registers: Record<string, { register: Register; cases: RegisterCase[] }>; unattributed: string[] } {
+  const registers: Record<string, { register: Register; cases: RegisterCase[] }> = {};
   const unattributed: string[] = [];
   for (const mode of modes) {
-    const lists = new Map<string, Map<string, Set<string>>>();
-    let judged = 0;
-    let passing = 0;
+    const cases: RegisterCase[] = [];
+    const counts = { judged: 0, passing: 0, unjudged: 0, agreeRefused: 0 };
     for (const cls of CLASSES) {
       for (const fixture of loadClass(cls)) {
         const record = observeFn(fixture, mode);
         const j = judge(fixture, record, { stamped: mode === 'stamped' });
-        judged++;
-        if (!j.issues.length) passing++;
+        counts.judged++;
+        if (!j.issues.length) counts.passing++;
+        counts.unjudged += j.entries.filter(e => e.verdict === 'unjudged').length;
+        counts.agreeRefused += j.entries.filter(e => e.verdict === 'agree-refused').length;
+        const issues: Record<string, string[]> = {};
         for (const [issue, mechanisms] of attribute(fixture, j, record, mode)) {
-          if (!mechanisms.length) { unattributed.push(`${mode} ${fixture.id} ${issue}`); continue; }
-          for (const id of mechanisms) {
-            const list = lists.get(id) ?? new Map<string, Set<string>>();
-            const issues = list.get(fixture.id) ?? new Set<string>();
-            issues.add(issue);
-            list.set(fixture.id, issues);
-            lists.set(id, list);
-          }
+          if (!mechanisms.length) { unattributed.push(identity(mode, fixture.id, issue)); continue; }
+          issues[issue] = [...mechanisms].sort((a, b) => Object.keys(MECHANISMS).indexOf(a) - Object.keys(MECHANISMS).indexOf(b));
         }
+        if (Object.keys(issues).length) cases.push({ f: fixture.id, i: issues });
       }
     }
+    cases.sort((a, b) => byFixtureId(a.f, b.f));
     registers[mode] = {
-      mode, description: MODE_TEXT[mode], fixturesJudged: judged, fixturesPassing: passing,
-      entries: Object.keys(MECHANISMS).filter(id => lists.has(id)).map(id => {
-        const list = lists.get(id)!;
-        const groups = new Map<string, RegisterEntry['cases'][number]>();
-        for (const fixture of [...list.keys()].sort(byId)) {
-          const issues = [...list.get(fixture)!].sort();
-          const key = JSON.stringify(issues);
-          const group = groups.get(key) ?? { issues, fixtures: [] };
-          group.fixtures.push(fixture);
-          groups.set(key, group);
-        }
-        const cases = [...groups.values()];
-        return { ...MECHANISMS[id], status: 'expected-failure' as const, count: list.size, cases };
-      }),
+      cases,
+      register: summarise(mode, MODE_TEXT[mode], counts, cases, MECHANISMS),
     };
   }
   return { registers, unattributed };
 }
 
-/** The oracle's expected vectors for each fixture and entry, for tests/fixtures/expected/policy. */
+const lineVector = (lines: ExpectedEntry['lines']) => ({
+  net: Object.fromEntries([...lines.net].map(([id, v]) => [id, Number(v)])),
+  adjustments: Object.fromEntries([...lines.adjustments].map(([id, a]) => [id, {
+    amount: Number(a.amount),
+    ...(a.parts ? { parts: Object.fromEntries([...a.parts].map(([item, v]) => [item, Number(v)])) } : {}),
+    ...(a.ties.length ? { ties: a.ties.map(t => ({ items: t.items, extra: t.extra, floor: Object.fromEntries([...t.floor].map(([item, v]) => [item, Number(v)])) })) } : {}),
+    ...(a.uses ? { uses: a.uses.map(u => ({ items: u.items, saving: Number(u.saving) })) } : {}),
+  }])),
+});
+
+/**
+ * The oracle's expected vectors for each fixture and entry, for
+ * tests/fixtures/expected/policy: settlement total, pinned shares, any member
+ * tie group and, for entries with adjustments, the expected receipt lines
+ * (exact line ties resolved by line order and listed as ties), or the reason
+ * the recorded policy does not define the entry.
+ */
 export function expectedVectors(fixtures: Fixture[]): unknown[] {
   return fixtures.map(fixture => ({
     id: fixture.id,
@@ -229,6 +234,7 @@ export function expectedVectors(fixtures: Fixture[]): unknown[] {
         total: v.total,
         pinned: Object.fromEntries(v.pinned),
         ...(v.tie ? { tie: { members: v.tie.members, extraUnits: v.tie.extraUnits, floor: Object.fromEntries(v.tie.floor) } } : {}),
+        ...(v.lines.adjustments.size ? { lines: lineVector(v.lines) } : {}),
       };
     }),
   }));

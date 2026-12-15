@@ -18,6 +18,7 @@ import { buildRegisters, expectedVectors } from './attribution';
 import { CLASSES, corpusFile, loadClass } from './corpus';
 import { GENERATED_CLASSES, generateClass } from './generate';
 import { MODES, forStorage } from './records';
+import type { RegisterCase } from './register';
 import { REVIEW_SEEDS, fromGenerator } from './review-corpus';
 import { CORPUS_DIR, EXPECTED_DIR, OBSERVED_DIR, readJson, readJsonlGz, writeJson, writeJsonlGz, type Manifest } from './store';
 import { observe } from './triptab';
@@ -88,8 +89,22 @@ function expected() {
 
 function register() {
   const { registers, unattributed } = buildRegisters(observe);
-  for (const [mode, register] of Object.entries(registers)) {
-    log(`register ${mode}: ${writeJson(path.join(EXPECTED_DIR, mode, 'register.json'), register) ? 'CHANGED' : 'unchanged'}`);
+  for (const [mode, { register: summary, cases }] of Object.entries(registers)) {
+    const dir = path.join(EXPECTED_DIR, mode);
+    let before: RegisterCase[] = [];
+    try { before = readJsonlGz<RegisterCase>(path.join(dir, 'cases.jsonl.gz')).records; } catch { before = []; }
+    const { digest } = writeJsonlGz(path.join(dir, 'cases.jsonl.gz'), cases);
+    summary.cases.sha256 = digest;
+    const changed = writeJson(path.join(dir, 'register.json'), summary);
+    // Show the reviewer exactly which fixture–key pairs joined or left the register.
+    const pairs = (list: RegisterCase[]) => new Set(list.flatMap(c => Object.keys(c.i).map(key => `${c.f} › ${key}`)));
+    const old = pairs(before);
+    const now = pairs(cases);
+    const added = [...now].filter(p => !old.has(p));
+    const removed = [...old].filter(p => !now.has(p));
+    log(`register ${mode}: ${changed ? 'CHANGED' : 'unchanged'} (${now.size} pairs; +${added.length} −${removed.length})`);
+    for (const p of added.slice(0, 20)) log(`  + ${p}`);
+    for (const p of removed.slice(0, 20)) log(`  − ${p}`);
   }
   if (unattributed.length) {
     log(`\n${unattributed.length} unattributed issue(s); the registers were written without them and the oracle job will fail:`);

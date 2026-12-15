@@ -16,13 +16,20 @@
  *    with `parseStoredTrip`, `expenseTotal`, `expenseShares`, `balances` and
  *    `settlements`, so each historical rule's behaviour is frozen on the whole
  *    corpus, whether or not that rule would be stamped on it today.
+ *
+ * Receipt lines: for every entry with adjustments the driver also records
+ * what `applyAdjustments` resolves, by ID: each adjustment's amount and its
+ * part on each item, and each item's net price. For an item offer it records
+ * the uses TripTab forms (`offerSaving`'s selection, in use order) and each
+ * use's saving, from TripTab's own `offerSaving` applied to that use.
  */
 import {
   balances, expenseShares, expenseTotal, parseStoredTrip, settlements, validateLedger, type Trip as AppTrip,
 } from '../../lib/model';
-import { applyAdjustments } from '../../lib/adjustments';
+import { applyAdjustments, percentOf } from '../../lib/adjustments';
+import { offerSaving } from '../../lib/offer-rules';
 import { UNRELATED_MEMBER, VARIANTS, variant, type Variant } from './permute';
-import { type Mode, type ObservedEntry, type ObservedRecord } from './records';
+import { type LineRecord, type Mode, type ObservedEntry, type ObservedRecord } from './records';
 import type { Fixture, Trip } from './types';
 
 export { MODES, RULE_MODES, type Mode, type ObservedRecord } from './records';
@@ -47,6 +54,56 @@ function entries(trip: AppTrip): ObservedEntry[] {
       return [rule, `!${message(error)}`];
     }
   });
+}
+
+type AppExpense = AppTrip['expenses'][number];
+
+/** The uses TripTab forms for an item offer, and each use's saving; null where portions or quantities make uses inexact. */
+function offerUses(expense: AppExpense, adjustmentIndex: number): [string[], number][] | null {
+  const adjustments = expense.adjustments ?? [];
+  const adjustment = adjustments[adjustmentIndex];
+  if (!adjustment.rule || adjustment.scope.type !== 'items' || adjustment.scope.portions) return null;
+  if (expense.items.some(item => (item as { quantity?: { total: number } }).quantity)) return null;
+  // Net prices just before this adjustment: item-scoped adjustments apply in list order.
+  const before = adjustments.slice(0, adjustmentIndex).filter(value => value.scope.type === 'items');
+  const { net, errors } = applyAdjustments(expense.items, before, expense.currency);
+  if (errors.length) return null;
+  const scope = adjustment.scope;
+  const portions = scope.itemIds.map(id => {
+    const line = expense.items.findIndex(item => item.id === id);
+    return { line, price: net[line] ?? 0 };
+  });
+  const rule = adjustment.rule;
+  const offer = offerSaving(rule, portions, percentOf);
+  const size = rule.pairing ? 2 : rule.buy ?? offer.selected.length;
+  if (!size) return [];
+  const uses: [string[], number][] = [];
+  for (let start = 0; start < offer.selected.length; start += size) {
+    const use = offer.selected.slice(start, start + size);
+    const saving = offerSaving({ ...rule, limit: undefined, cap: undefined }, use, percentOf).amount;
+    uses.push([use.map(portion => expense.items[portion.line].id!).sort(), saving]);
+  }
+  return uses;
+}
+
+/** Receipt lines as TripTab resolves them (see the module comment). */
+function lines(expense: AppExpense): LineRecord | string | null {
+  if (!expense.adjustments?.length) return null;
+  try {
+    const result = applyAdjustments(expense.items, expense.adjustments, expense.currency);
+    if (result.errors.length) return `!${result.errors[0]}`;
+    const record: LineRecord = { n: {}, a: {} };
+    expense.items.forEach((item, k) => { record.n[item.id!] = result.net[k] as number; });
+    expense.adjustments.forEach((adjustment, k) => {
+      const applied = result.applied.find(value => value.id === adjustment.id);
+      if (!applied) return;
+      const uses = offerUses(expense, k);
+      record.a[adjustment.id] = [applied.amount, applied.allocation ?? null, ...(uses ? [uses] : [])] as LineRecord['a'][string];
+    });
+    return record;
+  } catch (error) {
+    return `!${message(error)}`;
+  }
 }
 
 function ledger(trip: AppTrip): { b: Record<string, number> | string; x?: [string, string, number][] } {
@@ -115,6 +172,8 @@ export function observe(fixture: Fixture, mode: Mode): ObservedRecord {
   const { trip, refused } = prepared(fixture.trip, mode);
   if (!trip) { record.refused = refused; return record; }
   record.e = entries(trip);
+  const receiptLines = trip.expenses.map(lines);
+  if (receiptLines.some(value => value !== null)) record.l = receiptLines;
   const { b, x } = ledger(trip);
   record.b = b;
   if (x) record.x = x;

@@ -13,12 +13,11 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import type { Register } from './attribution';
-import { diffRegisteredIssues, registeredIssues } from './register';
-import { judge, type TripJudgement } from './compare';
+import { identity, type TripJudgement } from './compare';
+import { layerB, loadRegister, registeredIssues } from './register';
 import { CLASSES, loadClass } from './corpus';
 import { forStorage, fromStorage, type Mode, type ObservedRecord, type StoredRecord } from './records';
-import { EXPECTED_DIR, OBSERVED_DIR, readJson, readJsonlGz, type Manifest } from './store';
+import { OBSERVED_DIR, readJson, readJsonlGz, type Manifest } from './store';
 import { observe } from './triptab';
 import type { Fixture } from './types';
 
@@ -47,6 +46,20 @@ export function describeChange(fixture: Fixture, frozen: ObservedRecord, fresh: 
   else for (const id of new Set([...Object.keys(map(frozen.b)), ...Object.keys(map(fresh.b))])) {
     if (map(frozen.b)[id] !== map(fresh.b)[id]) out.push(`balances: member ${id} ${map(frozen.b)[id]} → ${map(fresh.b)[id]}`);
   }
+  const lineCount = Math.max(frozen.l?.length ?? 0, fresh.l?.length ?? 0);
+  for (let k = 0; k < lineCount; k++) {
+    const a = frozen.l?.[k] ?? null;
+    const b = fresh.l?.[k] ?? null;
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    const label = `lines ${fixture.trip.expenses[k]?.id ?? k}`;
+    if (!a || !b || typeof a === 'string' || typeof b === 'string') { out.push(`${label}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`); continue; }
+    for (const id of new Set([...Object.keys(a.n), ...Object.keys(b.n)])) {
+      if (a.n[id] !== b.n[id]) out.push(`${label}: item ${id} net ${a.n[id]} → ${b.n[id]}`);
+    }
+    for (const id of new Set([...Object.keys(a.a), ...Object.keys(b.a)])) {
+      if (JSON.stringify(a.a[id]) !== JSON.stringify(b.a[id])) out.push(`${label}: adjustment ${id} ${JSON.stringify(a.a[id])} → ${JSON.stringify(b.a[id])}`);
+    }
+  }
   for (const key of ['x', 'p', 'sb', 'v', 'ar'] as const) {
     if (JSON.stringify(frozen[key]) !== JSON.stringify(fresh[key])) out.push(`${key}: ${JSON.stringify(frozen[key])} → ${JSON.stringify(fresh[key])}`);
   }
@@ -54,9 +67,10 @@ export function describeChange(fixture: Fixture, frozen: ObservedRecord, fresh: 
 }
 
 export function checkMode(mode: Mode) {
-  const register = readJson<Register>(path.join(EXPECTED_DIR, mode, 'register.json'));
+  const { register, cases } = loadRegister(mode);
+  const registered = registeredIssues(cases);
   const manifest = readJson<Manifest>(path.join(OBSERVED_DIR, mode, 'MANIFEST.json'));
-  const judged = new Map<string, { fixture: Fixture; judgement: TripJudgement }>();
+  const judged = new Map<string, { fixture: Fixture; judgement: TripJudgement; unexpected: string[]; resolved: string[] }>();
 
   describe(`oracle mode "${mode}"`, () => {
     for (const cls of CLASSES) {
@@ -73,7 +87,7 @@ export function checkMode(mode: Mode) {
           if (JSON.stringify(forStorage(fresh)) !== JSON.stringify(records[k])) {
             changes.push(`${fixture.id}:\n    ${describeChange(fixture, fromStorage(records[k]), fresh).slice(0, 8).join('\n    ')}`);
           }
-          judged.set(fixture.id, { fixture, judgement: judge(fixture, fresh, { stamped: mode === 'stamped' }) });
+          judged.set(fixture.id, { fixture, ...layerB(fixture, fresh, mode, registered) });
         });
         assert.equal(changes.length, 0,
           `${changes.length} fixture(s) changed under "${mode}". An existing calculation's output moved; `
@@ -83,27 +97,26 @@ export function checkMode(mode: Mode) {
 
     test('every fixture shows exactly its registered policy differences', () => {
       assert.equal(judged.size, register.fixturesJudged, 'Run the whole mode file: the register covers every class');
-      const covered = registeredIssues(register);
       const unregistered: string[] = [];
       const landed: string[] = [];
       let passing = 0;
-      for (const [id, { judgement }] of judged) {
+      let unjudged = 0;
+      let agreeRefused = 0;
+      for (const [id, { judgement, unexpected, resolved }] of judged) {
         if (!judgement.issues.length) passing++;
-        const { unexpected, resolved } = diffRegisteredIssues(covered.get(id) ?? [], judgement.issues);
-        if (unexpected.length) {
-          const detail = judgement.entries.map((e, k) => (e.verdict === 'pass' ? '' : ` entry ${k}: ${e.verdict} ${e.detail ?? ''}`)).filter(Boolean).join(';');
-          unregistered.push(`${id}: ${unexpected.join(', ')}${detail ? ` (${detail.trim()})` : ''}`);
-        }
-        if (resolved.length) landed.push(`${id}: ${resolved.join(', ')}`);
+        unjudged += judgement.entries.filter(e => e.verdict === 'unjudged').length;
+        agreeRefused += judgement.entries.filter(e => e.verdict === 'agree-refused').length;
+        for (const key of unexpected) unregistered.push(identity(mode, id, key));
+        for (const key of resolved) landed.push(identity(mode, id, key));
       }
-      for (const id of covered.keys()) assert.ok(judged.has(id), `Unknown registered fixture ${id}`);
+      for (const id of registered.keys()) assert.ok(judged.has(id), `Unknown registered fixture ${id}`);
       assert.equal(unregistered.length, 0,
-        `${unregistered.length} unregistered difference(s) from the policy under "${mode}":
-  ${unregistered.slice(0, LIMIT).join('\n  ')}`);
+        `${unregistered.length} unregistered difference(s) from the policy (a new defect, or a known one that moved to another expense, member, item or adjustment):\n  ${unregistered.slice(0, LIMIT).join('\n  ')}`);
       assert.equal(landed.length, 0,
-        `${landed.length} fixture(s) no longer show every registered issue under "${mode}":
-  ${landed.slice(0, LIMIT).join('\n  ')}`);
+        `${landed.length} registered difference(s) no longer reproduce. If a remediation landed, remove exactly these pairs from tests/fixtures/expected/${mode}/cases.jsonl.gz (npm run oracle:freeze -- --phase register) so they become blocking assertions:\n  ${landed.slice(0, LIMIT).join('\n  ')}`);
       assert.equal(passing, register.fixturesPassing, 'Fixtures meeting the policy');
+      assert.equal(unjudged, register.entriesUnjudged, 'Entries the policy does not define');
+      assert.equal(agreeRefused, register.entriesAgreeRefused, 'Entries the policy does not define and TripTab refuses');
     });
   });
 }

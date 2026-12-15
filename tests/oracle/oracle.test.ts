@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { offerParts, printedParts, printedPercent, receiptOfferSaving, savingOfUse } from './offers';
+import { offerDetail, offerParts, printedParts, printedSplit, printedPercent, receiptOfferSaving, savingOfUse } from './offers';
 import { allocateUnits, expectedEntry, ledgerBalances, PolicyUndefined, quantumOf, settlementTotal } from './policy';
 import { Rng } from './prng';
 import { Q, sum } from './rational';
@@ -141,6 +141,39 @@ describe('printed receipt lines', () => {
     assert.deepEqual(printedParts(b(1), [{ position: 0, weight: b(1) }, { position: 1, weight: b(1) }]), [b(1), b(0)]);
     // ¥10 over ¥5 + ¥71 lines, whole yen: exact ¥0.66 and ¥9.34, so ¥1 and ¥9.
     assert.deepEqual(printedParts(b(1000), [{ position: 0, weight: b(500) }, { position: 1, weight: b(7100) }], b(100)), [b(100), b(900)]);
+  });
+  test('an exact tie between printed lines is reported with who may take how many units', () => {
+    // 1p over two equal lines: 0.5p each. Line order gives it to line 0; the tie says either may take it.
+    assert.deepEqual(printedSplit(b(1), [{ position: 0, weight: b(300) }, { position: 1, weight: b(300) }]),
+      { parts: [b(1), b(0)], tie: { indexes: [0, 1], extra: 1, floor: [b(0), b(0)] } });
+    // 2p over three equal lines: two of the three take a penny.
+    assert.deepEqual(printedSplit(b(2), [0, 1, 2].map(position => ({ position, weight: b(100) }))).tie,
+      { indexes: [0, 1, 2], extra: 2, floor: [b(0), b(0), b(0)] });
+    // 10p over 1:1:2: 2.5, 2.5, 5; the 5p line is untied and pinned.
+    assert.deepEqual(printedSplit(b(10), [{ position: 0, weight: b(1) }, { position: 1, weight: b(1) }, { position: 2, weight: b(2) }]),
+      { parts: [b(3), b(2), b(5)], tie: { indexes: [0, 1], extra: 1, floor: [b(2), b(2)] } });
+    // A tie that fits wholly in the remaining units, or distinct remainders, is no tie.
+    assert.equal(printedSplit(b(2), [{ position: 0, weight: b(1) }, { position: 1, weight: b(1) }]).tie, null);
+    assert.equal(printedSplit(b(3), [{ position: 0, weight: b(600) }, { position: 1, weight: b(300) }]).tie, null);
+    // Whole yen: ¥1 over two equal lines ties in units of 100 hundredths.
+    assert.deepEqual(printedSplit(b(100), [{ position: 0, weight: b(500) }, { position: 1, weight: b(500) }], b(100)),
+      { parts: [b(100), b(0)], tie: { indexes: [0, 1], extra: 1, floor: [b(0), b(0)] } });
+  });
+  test('offer detail: uses as stated, each use\'s printed saving, its parts and ties by item', () => {
+    const line = (id: string, position: number, price: number) => ({ id, position, price: b(price) });
+    const lines = new Map([['p', line('p', 0, 350)], ['q', line('q', 1, 300)], ['r', line('r', 2, 200)], ['s', line('s', 3, 200)]]);
+    // Any two for £5, applied to the whole use: £6.50 → £1.50 saved, split 81/69; £4 → no saving.
+    const twoForFive: Adjustment = { id: 'o', kind: 'discount', rule: { version: 1, buy: 2, benefit: 'price', value: 500 }, scope: { type: 'items', itemIds: ['p', 'q', 'r', 's'] } };
+    const detail = offerDetail(twoForFive, lines, [['p', 'q'], ['r', 's']]);
+    assert.deepEqual(detail.uses, [{ items: ['p', 'q'], saving: b(150) }, { items: ['r', 's'], saving: b(0) }]);
+    assert.deepEqual(Object.fromEntries(detail.parts), { p: b(81), q: b(69), r: b(0), s: b(0) });
+    assert.deepEqual(detail.ties, []);
+    // £1 off any two at £2 each: 50p each, an even split; £1.01 off ties on the last penny.
+    const off = (value: number): Adjustment => ({ id: 'o', kind: 'discount', rule: { version: 1, buy: 2, benefit: 'amount', value }, scope: { type: 'items', itemIds: ['r', 's'] } });
+    assert.deepEqual(offerDetail(off(100), lines, [['r', 's']]).ties, []);
+    const tied = offerDetail(off(101), lines, [['r', 's']]);
+    assert.deepEqual(tied.ties.map(t => ({ items: t.items, extra: t.extra, floor: Object.fromEntries(t.floor) })), [{ items: ['r', 's'], extra: 1, floor: { r: b(50), s: b(50) } }]);
+    assert.deepEqual(Object.fromEntries(tied.parts), { r: b(51), s: b(50) });
   });
   test('percentages print half-up in the receipt quantum', () => {
     assert.equal(printedPercent(b(1500), 10), b(150));

@@ -52,9 +52,10 @@ Committed data lives in `tests/fixtures/`:
 | Path | Contents |
 |---|---|
 | `corpus/` | 13 classes and `MANIFEST.json`. |
-| `observed/<mode>/` | Frozen TripTab results per mode and class, with a manifest. |
-| `expected/policy/` | The oracle's expected vectors per fixture and entry: total, pinned shares and any tie group. |
-| `expected/<mode>/register.json` | The expected-failure register for each mode. |
+| `observed/<mode>/` | Frozen TripTab results per mode and class, with a manifest: shares, totals, balances, transfers, settled balances, variant digests, and receipt lines (adjustment amounts and parts by item, item net prices, offer uses with their savings). |
+| `expected/policy/` | The oracle's expected vectors per fixture and entry: total, pinned shares, any tie group, and the expected receipt lines. |
+| `expected/<mode>/cases.jsonl.gz` | The expected-failure register for each mode: every failing fixture's exact issue keys and the findings that explain them. |
+| `expected/<mode>/register.json` | A readable summary of the register, with the cases file's digest. |
 | `expected/review-f2/python-oracle-verdicts.json` | The review's Python oracle verdicts: 1,102 scored and 227 inadmissible, by fixture ID. |
 
 ## Independence
@@ -71,7 +72,7 @@ The policy was written from the approved decisions (§2.5), D01 in [PROGRAMME.md
 Full text is in the header of `policy.ts`.
 
 * **Exact entitlements.** Each person's entitlement is computed exactly, as a rational number. Named adjustments are combined before any rounding (approved F2 policy).
-* **Printed amounts stay printed.** Item discounts, percentage amounts and offer line parts are whole minor units of the receipt currency, as printed on the receipt.
+* **Printed amounts stay printed.** Item discounts, percentage amounts and offer line parts are whole minor units of the receipt currency, as printed on the receipt. They are checked line by line, by adjustment ID and item ID, together with each item's net price and, where the fixture states its grouping, each offer use and its saving. Where line parts tie exactly for the last unit, no approved rule says which line carries it: any admissible resolution passes, and everything downstream is checked exactly against the one TripTab printed.
 * **Foreign receipts are converted once.** The total is converted, half up, to the settlement currency's ISO 4217 minor unit: whole yen, won, dong, króna and peso.
 * **Allocation.** Each person gets their floor in whole units. Remaining units go in descending order of exact fractional remainder.
 * **Exact ties are not decided.** Package 3.1 defines the ranking, so until then the oracle reports the tie group. For tied members the comparator checks only:
@@ -97,10 +98,11 @@ Inputs whose meaning the recorded policy does not settle are reported as "undefi
 
 | Test | Checks |
 |---|---|
-| `mode-<mode>.test.ts` (×10) | Every fixture's fresh TripTab result equals its frozen vector, by member ID (Layer A). Each fixture shows exactly its registered issue keys (Layer B), including when only one of multiple known issues is fixed. |
-| `pinned.test.ts` | 18 hand-derived cases, worked in comments, including:<ul><li>seed 1001 fixture 1193 (£286.70 each);</li><li>domestic and foreign rounding: GBP, JPY, VND and EUR→GBP/JPY;</li><li>remainders 2×10⁻¹² apart;</li><li>the §6 offer cases.</li></ul>Known defects assert TripTab's current wrong values. |
+| `mode-<mode>.test.ts` (×10) | Every fixture's fresh TripTab result, receipt lines included, equals its frozen vector (Layer A). Each fixture shows exactly its registered issue keys, by expense, member, adjustment and item (Layer B), including when only one of multiple known issues is fixed. |
+| `pinned.test.ts` | 19 hand-derived cases, worked in comments, including:<ul><li>seed 1001 fixture 1193 (£286.70 each);</li><li>domestic and foreign rounding: GBP, JPY, VND and EUR→GBP/JPY;</li><li>remainders 2×10⁻¹² apart;</li><li>the §6 offer cases, with hand-derived line parts, item net prices and offer uses;</li><li>an exact tie between line parts.</li></ul>Cases that meet the policy must show no issue at all, receipt lines included. Known defects assert TripTab's current wrong shares and line parts. |
 | `offer-lines.test.ts` | Hand-derived offer parts by receipt line, checked against the application; detects penny movement within one buyer’s unchanged total. |
-| `register.test.ts` | Rejects issue leakage across fixtures and detects partially resolved failures. |
+| `register.test.ts` | Register format: keys are exact per fixture, expense and member; partially resolved failures are detected; every committed register matches its digest and summary. |
+| `layer-b.test.ts` | Mutation tests on real fixtures: a failure moving between expenses, members or items; an extra failure beside a registered one; one of two failures resolving; offer grouping and per-use savings; discrepancies that leave every balance unchanged. Each still fails Layer B after the observed vectors are refreshed, with the register unrefreshed. |
 | `oracle.test.ts` | The oracle's arithmetic against hand-derived values. |
 | `review-f2.test.ts` | The inadmissible set equals the review's 227 exceptions exactly (36 same-currency, 191 foreign). Scored fixtures are 1,102 and refusals 248. `exact-fx-v1` makes all 652 scored foreign fixtures admissible and cannot reach the same-currency ones. |
 | `ledger.test.ts` | Balances are payer credits minus shares plus payments, per member. Transfers clear in whole units. Already-settled trips are at zero. Cancelling errors are caught. Mutation tests show the comparator catches moved, lost and sub-unit shares and transfers that do not clear. Results are deterministic. |
@@ -110,7 +112,7 @@ Inputs whose meaning the recorded policy does not settle are reported as "undefi
 ## When the oracle job fails
 
 * **"N fixture(s) changed under <mode>".** A calculation's output moved. For historical rules this must never happen: older rules keep their results, and only package 3.3 corrects accepted entries. For `stamped`, a change is expected only from a reviewed remediation. The message lists, for each fixture, which member's share moved and from what to what.
-* **"Unregistered difference from the policy".** TripTab now disagrees with the policy somewhere it did not before. Either a new defect, or a fix that moved a result elsewhere. Investigate before changing anything.
+* **"Unregistered difference from the policy".** TripTab now disagrees with the policy somewhere it did not before, listed as `mode › fixture › key` (key format in [the register document](../../docs/remediation/oracle-expected-failures.md#issue-identity)). Either a new defect, or a fix that moved a result to another expense, member, item or adjustment. Investigate before changing anything.
 * **"Fixture(s) no longer show every registered issue".** A remediation has resolved at least one issue. Remove the resolved fixture–issue pairs; keep any pairs that still reproduce.
 * **"Known defect … no longer reproduces"** in `pinned.test.ts`. The same thing for a pinned case. Remove its `known` field so it is a blocking assertion.
 * **"The oracle's expected vectors changed".** Someone changed the policy code. The policy must not drift silently.
@@ -125,7 +127,7 @@ npm run oracle:freeze -- --phase expected   # expected vectors and proposed regi
 npm run oracle:freeze -- --phase register   # proposed registers only; no frozen vectors are written
 ```
 
-`--phase expected` rebuilds every register from the attribution rules in `attribution.ts`. It exits non-zero if any difference cannot be attributed. Review the diff of `register.json`: every fixture that leaves a register is a newly blocking assertion, and every fixture that joins one needs a reason. `--phase corpus` regenerates the corpus. `--review-corpus <dir>` re-imports the review corpus from `gen_fixtures.py` output files `fx_<seed>.jsonl`.
+`--phase expected` rebuilds every register from the attribution rules in `attribution.ts`, attributing each key by its own expense. It exits non-zero if any difference cannot be attributed. It prints every fixture–issue pair added (`+`) or removed (`−`): every removed pair is a newly blocking assertion, and every added pair needs a reason. Refreshing observed vectors never changes the register; Layer B keeps failing until the register is deliberately rebuilt and reviewed. `--phase corpus` regenerates the corpus. `--review-corpus <dir>` re-imports the review corpus from `gen_fixtures.py` output files `fx_<seed>.jsonl`.
 
 ## Reproducing the review's F2 figures
 
@@ -137,7 +139,7 @@ node --import tsx f2-named-rounding.mts      # TripTab's shares for the named cl
 python3 oracle.py                             # 1,102 scored, 227 inadmissible (36 / 27 / 164 by kind)
 ```
 
-`review-f2.test.ts` checks the same 227 fixtures, by ID, with this oracle. The Python oracle's `lr_violation` count is 386. It counts every result where a rounded-up member has a smaller remainder than a rounded-down one, inadmissible results included. This oracle reports the 227 inadmissible results separately, plus 232 admissible results whose untied units are out of remainder order (`entry:order`).
+`review-f2.test.ts` checks the same 227 fixtures, by ID, with this oracle. The Python oracle's `lr_violation` count is 386. It counts every result where a rounded-up member has a smaller remainder than a rounded-down one, inadmissible results included. This oracle reports the 227 inadmissible results separately, plus 232 admissible results whose untied units are out of remainder order (`share:order`).
 
 ## Coverage evidence
 
@@ -147,9 +149,9 @@ Coverage was measured over `npm run test:oracle`, using Node 24's `--experimenta
 
 | File | Lines | Branches | Functions |
 |---|---|---|---|
-| `lib/model.ts` | 87.9% | 77.1% | 84.0% |
-| `lib/adjustments.ts` | 90.5% | 78.2% | 80.6% |
-| `lib/offer-rules.ts` | 98.5% | 77.1% | 85.7% |
+| `lib/model.ts` | 87.9% | 77.7% | 84.0% |
+| `lib/adjustments.ts` | 90.5% | 79.3% | 80.6% |
+| `lib/offer-rules.ts` | 98.5% | 76.5% | 85.7% |
 
 **Every calculation function is exercised:**
 
