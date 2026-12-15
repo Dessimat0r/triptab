@@ -9,6 +9,8 @@ import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
 import { acknowledgeReceiptDifference, canConfirmReceiptWarning, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
 import { formatMoney } from "@/lib/money-format";
+import { amountTextProblem } from "@/lib/amount-text";
+import { amountLimitMessage } from "@/lib/amount-limit";
 
 export function receiptMoney(amount: number, currency: string | null | undefined) {
   return currency ? formatMoney(amount, currency) : `${(amount / 100).toFixed(2)} · currency needed`;
@@ -29,7 +31,7 @@ const warningNames: Record<string, string> = {
   "unassigned-item": "Choose who owes this item's cost.",
 };
 
-function PrintedAmount({ label, value, onChange }: { label: string; value?: number | null; onChange: (value: number | null) => void }) {
+function PrintedAmount({ label, value, currency, onChange }: { label: string; value?: number | null; currency?: string | null; onChange: (value: number | null) => void }) {
   const [text, setText] = useState(value === null || value === undefined ? "" : (value / 100).toFixed(2));
   useEffect(() => {
     let active = true;
@@ -38,14 +40,15 @@ function PrintedAmount({ label, value, onChange }: { label: string; value?: numb
     });
     return () => { active = false; };
   }, [value]);
-  return <label>{label}<input aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={text} onChange={event => {
+  const overLimit = amountTextProblem(text) === "limit";
+  return <label>{label}<input aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={text} aria-invalid={overLimit || undefined} className={overLimit ? "amount-invalid" : undefined} onChange={event => {
     const next = event.target.value.replace(",", ".");
     if (!/^\d*(?:\.\d{0,2})?$/.test(next)) return;
     setText(next);
     const amount = Math.round(Number(next) * 100);
     const parsed = !next || next === "." || !Number.isSafeInteger(amount) || amount > 100000000 ? null : amount;
     if (parsed !== (value ?? null)) onChange(parsed);
-  }} /></label>;
+  }} />{overLimit && <span className="amount-limit-error" role="alert">{amountLimitMessage(currency ?? "")} {uiText("It is not used as the printed total.")}</span>}</label>;
 }
 
 /**
@@ -86,7 +89,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
       {scan && <details className="receipt-printed-evidence"><summary>{uiText("Check or correct printed totals")}</summary>
         <p>{uiText("Enter only amounts you can read on the receipt. These are evidence from the image, separate from the itemised calculation.")}</p>
         <label>{uiText("Printed currency")}<select aria-label={uiText("Printed currency")} value={scan.printedCurrency || ""} onChange={event => onChange({ ...entry, receiptScan: { ...scan, printedCurrency: event.target.value || null, fieldSources: { ...scan.fieldSources, printedCurrency: "user" }, acknowledgement: undefined } })}><option value="">{uiText("Not readable")}</option>{CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
-        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
+        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} currency={entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
           onChange({ ...entry, receiptScan: { ...scan, [field]: value, fieldSources: { ...scan.fieldSources, [field]: "user" }, acknowledgement: undefined } });
         }} />)}</div>
       </details>}

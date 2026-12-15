@@ -2286,10 +2286,10 @@
     "So bezahlst du jede Person"
   ],
   [
-    "Add a PayPal, Monzo, Revolut or Wise username, or bank details, so others can pay you from Settle up. Everyone on this holiday can see them and changes stay in its history. A traveller connected to an account can only be changed by that account.",
-    "Añade un usuario de PayPal, Monzo, Revolut o Wise, o datos bancarios, para recibir pagos desde Liquidar cuentas. Todos los viajeros pueden verlos y los cambios quedan en el historial. Solo la cuenta vinculada puede cambiar los datos de su viajero.",
-    "Ajoutez un nom d’utilisateur PayPal, Monzo, Revolut ou Wise, ou des coordonnées bancaires, pour recevoir les paiements depuis Régler les comptes. Tous les voyageurs peuvent les voir et les changements restent dans l’historique. Seul le compte lié peut modifier ses propres coordonnées.",
-    "Füge einen PayPal-, Monzo-, Revolut- oder Wise-Benutzernamen oder Bankdaten hinzu, um Zahlungen über Abrechnen zu erhalten. Alle Reisenden können sie sehen und Änderungen bleiben im Verlauf. Nur das verknüpfte Konto kann seine eigenen Angaben ändern."
+    "Add a PayPal, Monzo, Revolut or Wise username, or bank details, so others can pay you from Settle up. Everyone on this holiday can see them, who added them and when, and changes stay in its history. A traveller connected to an account can only be changed by that account. Anyone can add details for a traveller without an account; once saved, only the organiser can replace them.",
+    "Añade un usuario de PayPal, Monzo, Revolut o Wise, o datos bancarios, para recibir pagos desde Liquidar cuentas. Todos los viajeros pueden verlos, quién los añadió y cuándo, y los cambios quedan en el historial. Solo la cuenta vinculada puede cambiar los datos de su viajero. Cualquiera puede añadir datos para un viajero sin cuenta; una vez guardados, solo el organizador puede sustituirlos.",
+    "Ajoutez un nom d’utilisateur PayPal, Monzo, Revolut ou Wise, ou des coordonnées bancaires, pour recevoir les paiements depuis Régler les comptes. Tous les voyageurs peuvent les voir, savoir qui les a ajoutées et quand, et les changements restent dans l’historique. Seul le compte associé peut modifier les coordonnées de son voyageur. Tout le monde peut ajouter des coordonnées pour un voyageur sans compte ; une fois enregistrées, seul l’organisateur peut les remplacer.",
+    "Füge einen PayPal-, Monzo-, Revolut- oder Wise-Benutzernamen oder Bankdaten hinzu, um Zahlungen über Abrechnen zu erhalten. Alle Reisenden sehen sie sowie wer sie wann hinzugefügt hat, und Änderungen bleiben im Verlauf. Nur das verknüpfte Konto kann die Angaben seiner Person ändern. Jede Person kann Angaben für jemanden ohne Konto hinzufügen; danach kann nur die organisierende Person sie ersetzen."
   ],
   [
     "MONEY ALREADY TRANSFERRED",
@@ -4276,5 +4276,161 @@
     "Vista previa: {value0}",
     "Aperçu uniquement : {value0}",
     "Nur Vorschau: {value0}"
+  ],
+  [
+    "Only {value0} can change these.",
+    "Solo {value0} puede cambiarlos.",
+    "Seul·e {value0} peut les modifier.",
+    "Nur {value0} kann diese ändern."
+  ],
+  [
+    "{value0} saved these with their own account before leaving, so they stay as {value0} left them.",
+    "{value0} los guardó con su propia cuenta antes de irse, así que se quedan como {value0} los dejó.",
+    "{value0} les a enregistrées avec son propre compte avant de partir : elles restent telles que {value0} les a laissées.",
+    "{value0} hat sie vor dem Verlassen mit dem eigenen Konto gespeichert, daher bleiben sie so, wie {value0} sie hinterlassen hat."
+  ],
+  [
+    "Only the organiser can replace or remove saved payment details.",
+    "Solo el organizador puede sustituir o eliminar los datos de pago guardados.",
+    "Seul l’organisateur peut remplacer ou supprimer les coordonnées de paiement enregistrées.",
+    "Nur die organisierende Person kann gespeicherte Zahlungsdaten ersetzen oder entfernen."
+  ],
+  [
+    "Review payment details entered for you",
+    "Revisa los datos de pago introducidos por ti",
+    "Vérifiez les coordonnées de paiement saisies pour vous",
+    "Für dich eingetragene Zahlungsdaten prüfen"
+  ],
+  [
+    "Keep as mine",
+    "Conservar como míos",
+    "Garder comme les miennes",
+    "Als meine behalten"
+  ],
+  [
+    "Remove them",
+    "Eliminarlos",
+    "Les supprimer",
+    "Entfernen"
+  ],
+  [
+    "Added before TripTab recorded who sets payment details",
+    "Añadidos antes de que TripTab registrara quién introduce los datos de pago",
+    "Ajoutées avant que TripTab n’enregistre qui saisit les coordonnées de paiement",
+    "Hinzugefügt, bevor TripTab festhielt, wer Zahlungsdaten einträgt"
+  ],
+  [
+    "Added by {value0} on {value1}",
+    "Añadidos por {value0} el {value1}",
+    "Ajoutées par {value0} le {value1}",
+    "Hinzugefügt von {value0} am {value1}"
+  ],
+  [
+    "Confirmed by {value0} when joining on {value1}",
+    "Confirmados por {value0} al unirse el {value1}",
+    "Confirmées par {value0} en rejoignant le {value1}",
+    "Von {value0} beim Beitritt am {value1} bestätigt"
+  ],
+  [
+    "Added for {value2} by {value0} (organiser) on {value1}",
+    "Añadidos para {value2} por {value0} (organizador) el {value1}",
+    "Ajoutées pour {value2} par {value0} (organisateur) le {value1}",
+    "Für {value2} von {value0} (organisiert) am {value1} hinzugefügt"
+  ],
+  [
+    "Added for {value2} by {value0} on {value1}",
+    "Añadidos para {value2} por {value0} el {value1}",
+    "Ajoutées pour {value2} par {value0} le {value1}",
+    "Für {value2} von {value0} am {value1} hinzugefügt"
+  ],
+  [
+    "Payment details already saved for {value0}",
+    "Datos de pago ya guardados para {value0}",
+    "Coordonnées de paiement déjà enregistrées pour {value0}",
+    "Bereits gespeicherte Zahlungsdaten für {value0}"
+  ],
+  [
+    "Others will pay you using these. Keep them only if they are yours.",
+    "Los demás te pagarán con ellos. Consérvalos solo si son tuyos.",
+    "Les autres vous paieront avec. Gardez-les seulement si elles sont à vous.",
+    "Andere bezahlen dich darüber. Behalte sie nur, wenn sie dir gehören."
+  ],
+  [
+    "These are mine. Keep them.",
+    "Son míos. Conservarlos.",
+    "Elles sont à moi. Les garder.",
+    "Sie gehören mir. Behalten."
+  ],
+  [
+    "These aren’t mine. Remove them.",
+    "No son míos. Eliminarlos.",
+    "Elles ne sont pas à moi. Les supprimer.",
+    "Sie gehören mir nicht. Entfernen."
+  ],
+  [
+    "If supplied, only an account that has confirmed this exact address in TripTab can join. Accounts that sign in only with ChatGPT can’t confirm an address yet, so leave this blank for them and share the link only with the intended traveller.",
+    "Si lo indicas, solo podrá unirse una cuenta que haya confirmado esta dirección exacta en TripTab. Las cuentas que solo inician sesión con ChatGPT aún no pueden confirmar una dirección, así que déjalo en blanco para ellas y comparte el enlace solo con el viajero previsto.",
+    "Si vous l’indiquez, seul un compte ayant confirmé cette adresse exacte dans TripTab pourra rejoindre. Les comptes qui se connectent uniquement avec ChatGPT ne peuvent pas encore confirmer d’adresse : laissez ce champ vide pour eux et partagez le lien uniquement avec le voyageur concerné.",
+    "Wenn angegeben, kann nur ein Konto beitreten, das genau diese Adresse in TripTab bestätigt hat. Konten, die sich nur mit ChatGPT anmelden, können noch keine Adresse bestätigen. Lass das Feld für sie leer und teile den Link nur mit der vorgesehenen Person."
+  ],
+  [
+    "Your payment details changed. Review them again before keeping them.",
+    "Tus datos de pago han cambiado. Revísalos de nuevo antes de conservarlos.",
+    "Vos coordonnées de paiement ont changé. Vérifiez-les à nouveau avant de les garder.",
+    "Deine Zahlungsdaten haben sich geändert. Prüfe sie erneut, bevor du sie behältst."
+  ],
+  [
+    "Confirmed by {value0} on {value1}",
+    "Confirmado por {value0} el {value1}",
+    "Confirmé par {value0} le {value1}",
+    "Bestätigt von {value0} am {value1}"
+  ],
+  [
+    "Not yet confirmed by {value0}",
+    "Aún no confirmado por {value0}",
+    "Pas encore confirmé par {value0}",
+    "Noch nicht von {value0} bestätigt"
+  ],
+  [
+    "Bank details",
+    "Datos bancarios",
+    "Coordonnées bancaires",
+    "Bankverbindung"
+  ],
+  [
+    "These details can’t be used as they are: {value0} Ask someone allowed to change them to replace them.",
+    "Estos datos no se pueden usar tal como están: {value0} Pide a alguien autorizado a cambiarlos que los sustituya.",
+    "Ces coordonnées ne peuvent pas être utilisées telles quelles : {value0} Demandez à une personne autorisée à les modifier de les remplacer.",
+    "Diese Angaben können so nicht verwendet werden: {value0} Bitte jemanden, der sie ändern darf, sie zu ersetzen."
+  ],
+  [
+    "You haven’t confirmed these payment details. Others will pay you using them, so check every one and keep them only if they are yours.",
+    "No has confirmado estos datos de pago. Los demás te pagarán con ellos, así que revisa cada uno y consérvalos solo si son tuyos.",
+    "Vous n’avez pas confirmé ces coordonnées de paiement. Les autres vous paieront avec elles : vérifiez chacune et ne les gardez que si elles sont à vous.",
+    "Du hast diese Zahlungsdaten nicht bestätigt. Andere bezahlen dich darüber, also prüfe jede Angabe und behalte sie nur, wenn sie dir gehören."
+  ],
+  [
+    "They can’t be kept as they are. Remove them, then add your own.",
+    "No se pueden conservar tal como están. Elimínalos y luego añade los tuyos.",
+    "Elles ne peuvent pas être gardées telles quelles. Supprimez-les, puis ajoutez les vôtres.",
+    "Sie können so nicht behalten werden. Entferne sie und füge dann deine eigenen hinzu."
+  ],
+  [
+    "{value0}’s bank details contain hidden or direction-changing characters, so what you see could differ from what you copy. TripTab won’t show or copy them until they are replaced.",
+    "Los datos bancarios de {value0} contienen caracteres ocultos o que cambian la dirección del texto, así que lo que ves podría no coincidir con lo que copias. TripTab no los mostrará ni copiará hasta que se sustituyan.",
+    "Les coordonnées bancaires de {value0} contiennent des caractères invisibles ou qui changent le sens du texte : ce que vous voyez pourrait différer de ce que vous copiez. TripTab ne les affichera ni ne les copiera tant qu’elles ne seront pas remplacées.",
+    "Die Bankverbindung von {value0} enthält versteckte oder richtungsändernde Zeichen, daher könnte das Angezeigte vom Kopierten abweichen. TripTab zeigt oder kopiert sie erst, wenn sie ersetzt wurde."
+  ],
+  [
+    "These can’t be kept as they are. Remove them now and add your own after joining.",
+    "No se pueden conservar tal como están. Elimínalos ahora y añade los tuyos después de unirte.",
+    "Elles ne peuvent pas être gardées telles quelles. Supprimez-les maintenant et ajoutez les vôtres après avoir rejoint.",
+    "Sie können so nicht behalten werden. Entferne sie jetzt und füge nach dem Beitritt deine eigenen hinzu."
+  ],
+  [
+    "Bank details can’t contain hidden or direction-changing characters. Type them again without copying formatting.",
+    "Los datos bancarios no pueden contener caracteres ocultos ni que cambien la dirección del texto. Escríbelos de nuevo sin copiar el formato.",
+    "Les coordonnées bancaires ne peuvent pas contenir de caractères invisibles ou qui changent le sens du texte. Saisissez-les à nouveau sans copier la mise en forme.",
+    "Bankverbindungen dürfen keine versteckten oder richtungsändernden Zeichen enthalten. Gib sie erneut ein, ohne Formatierung zu kopieren."
   ]
 ]

@@ -84,11 +84,18 @@ export default function AccountSecurity({
   }
   return (
     <>
-      {profile.authMethod === 'password' && !profile.emailVerified && (
+      {/* F-05: the private Site accepts only ChatGPT sign-in and refuses request_verification,
+          so the link is offered only to a password session. Package 1.8 still applies there:
+          a provider-verified address needs an opened TripTab link before restricted invitations. */}
+      {profile.authMethod === 'password' && (!profile.emailVerified || (profile.hasPassword && profile.mailboxConfirmed === false)) && (
         <section className="account-section">
           <h3>{uiText('Verify your email')}</h3>
           <p className="footnote">
-            {uiText('Confirm your email address for account recovery.')}
+            {profile.emailVerified
+              // Package 1.8: a provider vouched for this address, but only an
+              // opened TripTab link proves the mailbox for restricted invitations.
+              ? uiText('To join with invitations sent to this address, open a confirmation link TripTab emails to it.')
+              : uiText('Confirm your email address for account recovery.')}
           </p>
           <button
             className="quiet"

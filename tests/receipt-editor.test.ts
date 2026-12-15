@@ -49,7 +49,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const navigator = {clipboard:{writeText:async value=>{if(clipboardFailure)throw Error('Blocked clipboard');clipboard.push(value)}}};
   const receiptSession={current:0}, receiptSessionScope={current:{accountId:'owner',tripId:trip.id}}, initialReceiptReview={current:null}, reviewedReceipt={current:null}, blankReceiptEditor={current:null};
   const editorDraftBinding={current:null};
-  let fxLoading=false;const fxRequest={current:0};const setFxLoading=next=>{fxLoading=next};
+  const amountLimitProblems=[],amountDrafts={},hasAmountDrafts=false,setAmountDraftState=()=>{};let fxLoading=false;const fxRequest={current:0};const setFxLoading=next=>{fxLoading=next};
   const activeReceiptEditor={current:null};
   const receiptProcessRequest={current:0},receiptProcessInFlight={current:false};
   const receiptAIStatusRequest={current:0},receiptAIStatusInFlight={current:null};

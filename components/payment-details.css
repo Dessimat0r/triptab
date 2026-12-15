@@ -97,3 +97,67 @@
 }
 
 .settlement-reminder { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* OPUS-06: the handle a link opens and who supplied the details are always visible. */
+.settlement-pay-handle {
+  margin-inline-start: var(--space-1);
+  font-weight: 400;
+  color: var(--muted);
+}
+.settlement-pay-source,
+.payment-details-source {
+  display: block;
+  color: var(--muted);
+}
+.payment-details-confirm {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.payment-details-confirm p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-s);
+}
+
+/* Review finding 3: every destination in full beside the confirmation. */
+.payment-destination-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  font-size: var(--text-s);
+}
+.payment-destination-list > div {
+  display: grid;
+  grid-template-columns: minmax(5.5em, max-content) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.payment-destination-list dt {
+  font-weight: 600;
+}
+.payment-destination-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.payment-destination-list dd small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.payment-destination-value {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.payment-destination-bank {
+  white-space: pre-wrap;
+}
+/* Review finding 6: unsafe legacy bank text is explained, never shown or copied. */
+.settlement-bank-unsafe {
+  display: block;
+  color: var(--red);
+}
+.payment-destination-list dd small.trip-details-error {
+  margin-top: 0;
+  color: var(--red);
+}

@@ -1,0 +1,27 @@
+F1 ChatGPT identity (gateway email dana@) adds a TripTab password                    200
+  credential: email_verified_at set / mailbox_verified_at set                        [true,false]
+F1 restricted invitation for dana@: preview by that account                          403
+  accept by that account                                                             403
+F2 organiser enters Pat's Monzo on a bill                                            200
+F2 organiser connects Mallory's account to Pat                                       200
+F2 Mallory keeps the details as hers                                                 200
+F2 Mallory leaves the bill                                                           200
+F2 organiser connects a different account (Carol) to Pat                             200
+  Pat now: userId / payTo                                                            ["acct-carol",{"monzo":"patm"}]
+  Pat now: supplier attribution (payToSource)                                        {"by":"b-alice","name":"Alice","at":"2026-12-15T12:00:19.939Z","role":"owner"}
+  Pat now: endorsement (payToEndorsement)                                            none
+  presented as the connected account's own choice?                                   false
+  provenance text shown                                                              Added for Pat by Alice (organiser) on 2026-12-15 · Not yet confirmed by Pat
+F4 normalisePaymentHandle(monzo, "monzo.me/..")                                      null
+F4 normalisePaymentHandle(monzo, "monzo.me/alice/extra")                             null
+F4 normalisePaymentHandle(wise, "wise.com/pay/me/alice/extra")                       null
+F4 normalisePaymentHandle(monzo, "monzo.me/./alice")                                 null
+F4 normalisePaymentHandle(revolut, "carol.example.com")                              carol.example.com
+F4 normalisePaymentHandle(monzo, "..")                                               null
+F4 server saves Bob's Monzo as ".." (passes the stored schema)                       400
+  link TripTab would build for it                                                    []
+F4 server saves Bob's Revolut as "carol.example.com" (domain-like username)          200
+F5 Mallory adds unlinked Erin's Monzo                                                200
+  attribution shown for Erin after the rename                                        Added for Erin by Mallory on 2026-12-15
+F6 Carol keeps legacy bank text containing U+202E                                    409
+  presented as Carol's own choice afterwards?                                        false

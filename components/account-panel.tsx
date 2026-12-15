@@ -22,6 +22,7 @@ export type Profile = {
   chatgptConnected?: boolean;
   chatgptAvailable?: boolean;
   emailVerified?: boolean;
+  mailboxConfirmed?: boolean;
   uiLanguage?: "en"|"es"|"fr"|"de";
 };
 export type AuthResponse = {

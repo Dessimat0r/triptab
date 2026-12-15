@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { adjustmentSchema, adjustmentsSchema, applyAdjustments, nextOfferLetter, personControlled, type Adjustment } from './adjustments';
 import { builtInOffers, offerRuleSchema, type SavedOffer } from './offer-rules';
 import { canonicalJson } from './data-utils';
+import { offerContainmentError } from './offer-containment';
 import type { Draft, Trip } from './model';
 
 const text = z.string().trim().min(1).max(100);
@@ -50,6 +51,7 @@ export const receiptOfferInstructions = `Use changes.offers for offers. Match th
 
 export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer<typeof receiptOfferProposalSchema>[], options: { scan?: boolean; scannedItemIds?: string[]; savedOffers?: SavedOffer[] }) {
   let adjustments: Adjustment[] = [...(draft.adjustments ?? [])];
+  const earlier = { items: draft.items, adjustments: [...adjustments], currency: draft.currency };
   for (const proposal of proposals) {
     const lines = proposal.sourceLineIndex === null ? [] : draft.receiptScan?.sourceLines?.filter(
       line => line.lineIndex === proposal.sourceLineIndex && line.kind === 'adjustment',
@@ -111,6 +113,7 @@ export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer
       stacking: proposal.stacking ?? previous?.stacking, memberSplit,
       rewardOnly: proposal.split ? proposal.split.mode === 'cheapest' : previous ? previous.rewardOnly : Boolean(rule?.pairing) || undefined,
     });
+    const beforeProposal = adjustments;
     adjustments = previous ? adjustments.map(value => {
       if (value.id === previous.id) return candidate;
       if (candidate.group && candidate.group === previous.group && candidate.group === value.group && canonicalJson(candidate.scope) !== canonicalJson(previous.scope)) {
@@ -121,6 +124,13 @@ export function applyOfferProposals(trip: Trip, draft: Draft, proposals: z.infer
     }) : [...adjustments, candidate];
     const calculated = applyAdjustments(draft.items, adjustments, draft.currency);
     if (calculated.errors.length) throw Error(calculated.errors[0]);
+    // D1 containment: a reading never proposes, and a person's chat never creates, an offer that
+    // would pool savings across uses. A scan leaves its printed line unmapped for a person instead.
+    const refused = offerContainmentError({ items: draft.items, adjustments, currency: draft.currency }, earlier);
+    if (refused) {
+      if (options.scan) { adjustments = beforeProposal; continue; }
+      throw Error(refused);
+    }
     if (draft.receiptScan && line) {
       const legacyLines = draft.receiptScan.sourceLines?.filter(value => value.mappedTo === 'discount');
       if (kind === 'discount' && draft.discount === Math.abs(line.amount!) && line.mappedTo === 'discount' && legacyLines?.length === 1

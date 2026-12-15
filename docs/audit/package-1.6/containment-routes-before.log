@@ -1,0 +1,116 @@
+TAP version 13
+# [33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProxy environment variables detected. We'll use your proxy for fetch requests.[0m
+# Subtest: containment: /api/ledger refuses a new affected offer and persists nothing
+not ok 1 - containment: /api/ledger refuses a new affected offer and persists nothing
+  ---
+  duration_ms: 2008.955802
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-routes.test.ts:1:1707'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    200 !== 400
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 400
+  actual: 200
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-routes.test.ts:41:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: containment: a bypass of the client, by direct API call with a changed historical offer, is refused
+not ok 2 - containment: a bypass of the client, by direct API call with a changed historical offer, is refused
+  ---
+  duration_ms: 1465.653198
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-routes.test.ts:1:2225'
+  failureType: 'testCodeFailure'
+  error: |-
+    {"data":{"trips":[{"id":"op-trip","ownerId":"op-owner","name":"Operations holiday","currency":"GBP","members":[{"id":"alice","name":"Alice","userId":"op-owner","email":"op-owner@example.test"},{"id":"bob","name":"Bob"}],"expenses":[{"id":"old","title":"Meal deal","date":"2026-10-01","time":"12:00","timezone":"Europe/London","currency":"GBP","payer":"alice","items":[{"id":"old-0","name":"Item 0","amount":350,"members":["alice"]},{"id":"old-1","name":"Item 1","amount":300,"members":["alice"]},{"id":"old-2","name":"Item 2","amount":280,"members":["bob"]},{"id":"old-3","name":"Item 3","amount":250,"members":["bob"]}],"adjustmentAllocation":"receipt-offers","tax":0,"tip":0,"discount":0,"adjustments":[{"id":"deal","kind":"discount","label":"2 for £5","rule":{"version":1,"buy":2,"benefit":"price","value":600},"scope":{"type":"items","itemIds":["old-0","old-1","old-2","old-3"]}}]}],"drafts":[{"id":"op-draft","title":"","receiptId":"f350743a-6f53-4388-9612-6e302ec1120f","currency":"GBP","adjustmentAllocation":"native-minor-units","items":[],"tax":0,"tip":0,"discount":0,"payer":"alice","status":"waiting"}],"payments":[]}]},"revision":3,"revisions":{"op-trip":4}}
+    
+    200 !== 400
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 400
+  actual: 200
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-routes.test.ts:60:14)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: containment: an unrelated edit of a stored affected entry keeps its allocation, shares and rule
+ok 3 - containment: an unrelated edit of a stored affected entry keeps its allocation, shares and rule
+  ---
+  duration_ms: 1379.221253
+  type: 'test'
+  ...
+# Subtest: containment: import and offline sync refuse an affected offer and create nothing
+not ok 4 - containment: import and offline sync refuse an affected offer and create nothing
+  ---
+  duration_ms: 1453.523942
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-routes.test.ts:1:4233'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /can’t yet share that saving/. Input:
+    
+    '{"error":"Discount records need the current calculation rule. Refresh TripTab and try again."}'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '{"error":"Discount records need the current calculation rule. Refresh TripTab and try again."}'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-routes.test.ts:93:48)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# TripTab receipt MCP {
+#   event: 'draft-write',
+#   tripId: 'mcp-trip',
+#   draftId: 'mcp-new',
+#   revision: 5
+# }
+# Subtest: containment: MCP refuses an affected offer in a draft with the reason and persists nothing
+not ok 5 - containment: MCP refuses an affected offer in a draft with the reason and persists nothing
+  ---
+  duration_ms: 1869.134471
+  type: 'test'
+  location: '/home/user/triptab/tests/offer-containment-routes.test.ts:1:5142'
+  failureType: 'testCodeFailure'
+  error: |-
+    {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"revision\":5,\"summary\":false,\"data\":{\"trips\":[{\"id\":\"mcp-trip\",\"ownerId\":\"mcp-user\",\"name\":\"Holiday mcp-trip\",\"currency\":\"GBP\",\"members\":[{\"id\":\"me\",\"name\":\"Mcp\",\"userId\":\"mcp-user\"},{\"id\":\"friend\",\"name\":\"Friend\"}],\"expenses\":[],\"drafts\":[{\"id\":\"mcp-trip-draft\",\"title\":\"\",\"receiptId\":\"04c512be-6747-4a46-a839-559a02305272\",\"currency\":\"GBP\",\"adjustmentAllocation\":\"native-minor-units\",\"items\":[],\"tax\":0,\"tip\":0,\"discount\":0,\"payer\":\"me\",\"status\":\"waiting\"},{\"id\":\"mcp-new\",\"title\":\"Meal deal\",\"languageViewId\":\"mcp-new\",\"currency\":\"GBP\",\"source\":\"ai\",\"fieldSources\":{\"title\":\"ai\",\"currency\":\"ai\",\"payer\":\"ai\"},\"items\":[{\"id\":\"m-0\",\"name\":\"Item 0\",\"amount\":350,\"members\":[\"me\"],\"fieldSources\":{\"name\":\"ai\",\"amount\":\"ai\"}},{\"id\":\"m-1\",\"name\":\"Item 1\",\"amount\":300,\"members\":[\"me\"],\"fieldSources\":{\"name\":\"ai\",\"amount\":\"ai\"}},{\"id\":\"m-2\",\"name\":\"Item 2\",\"amount\":280,\"members\":[\"friend\"],\"fieldSources\":{\"name\":\"ai\",\"amount\":\"ai\"}},{\"id\":\"m-3\",\"name\":\"Item 3\",\"amount\":250,\"members\":[\"friend\"],\"fieldSources\":{\"name\":\"ai\",\"amount\":\"ai\"}}],\"tax\":0,\"tip\":0,\"discount\":0,\"adjustments\":[{\"id\":\"deal\",\"kind\":\"discount\",\"rule\":{\"version\":1,\"buy\":2,\"benefit\":\"price\",\"value\":500},\"scope\":{\"type\":\"items\",\"itemIds\":[\"m-0\",\"m-1\",\"m-2\",\"m-3\"]},\"source\":\"receipt\"}],\"payer\":\"me\",\"status\":\"review\",\"adjustmentAllocation\":\"receipt-offers\"}],\"payments\":[],\"kind\":\"holiday\"}]}}"}]}}
+    + actual - expected
+    
+    + undefined
+    - true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/user/triptab/tests/offer-containment-routes.test.ts:115:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 1
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9730.648796

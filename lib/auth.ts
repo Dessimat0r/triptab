@@ -30,7 +30,9 @@ export class AuthError extends Error {
 
 export type AuthProfile = {
   id: string; email: string; displayName: string; createdAt: string;
-  authMethod?: 'password' | 'chatgpt'; hasPassword?: boolean; chatgptConnected?: boolean; emailVerified?: boolean; uiLanguage?: "en"|"es"|"fr"|"de";
+  authMethod?: 'password' | 'chatgpt'; hasPassword?: boolean; chatgptConnected?: boolean; emailVerified?: boolean;
+  /** Package 1.8: the holder opened a TripTab link sent to this address (never inferred from a provider). */
+  mailboxConfirmed?: boolean; uiLanguage?: "en"|"es"|"fr"|"de";
 };
 export type AuthIdentity = { id: string; email?: string; displayName?: string; kind: 'session' | 'chatgpt'; chatgptId?: string; emailVerified?: boolean };
 export type AuthState = {
@@ -99,7 +101,7 @@ function sessionToken(request: Request) {
   const token = matches[0].slice(SESSION_COOKIE.length + 1);
   return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
 }
-type ProfileStateRow = ProfileRow & { has_password: number; chatgpt_linked: number; email_verified: number };
+type ProfileStateRow = ProfileRow & { has_password: number; chatgpt_linked: number; email_verified: number; mailbox_verified?: number };
 type ProviderStateRow = { [Key in keyof ProfileStateRow]: ProfileStateRow[Key] | null } & { linked_user_id: string | null; legacy_disconnected: number };
 type AuthSnapshot = { identity: AuthIdentity; row: ProfileStateRow | null };
 
@@ -210,6 +212,7 @@ async function authSnapshot(request: Request, database: D1Database, provider: Au
     ${accountFlags ? 'EXISTS (SELECT 1 FROM auth_credentials c WHERE c.user_id=p.id)' : '0'} AS has_password,
     ${accountFlags ? 'EXISTS (SELECT 1 FROM auth_links linked WHERE linked.user_id=p.id)' : '0'} AS chatgpt_linked,
     ${accountFlags ? 'EXISTS (SELECT 1 FROM auth_credentials c WHERE c.user_id=p.id AND c.email=p.email AND c.email_verified_at IS NOT NULL)' : '0'} AS email_verified,
+    ${accountFlags ? 'EXISTS (SELECT 1 FROM auth_credentials c WHERE c.user_id=p.id AND c.email=p.email AND c.mailbox_verified_at IS NOT NULL)' : '0'} AS mailbox_verified,
     ${allowedProvider ? 'CASE WHEN s.user_id IS NULL THEN EXISTS (SELECT 1 FROM auth_credentials c WHERE c.user_id=identity.provider_id) ELSE 0 END' : '0'} AS legacy_disconnected
     FROM (SELECT ? AS token_hash, ? AS provider_id) identity
     LEFT JOIN auth_sessions s ON s.token_hash=identity.token_hash AND s.expires_at>?
@@ -299,7 +302,7 @@ export async function readAuthContext(request: Request, database: D1Database, op
   return { identity, state: {
     authenticated: true, profile: {
       id: row.id, email: row.email, displayName: row.display_name, createdAt: row.created_at,
-      authMethod: identity.kind === 'session' ? 'password' : 'chatgpt', hasPassword, chatgptConnected: chatgptLinked, emailVerified, uiLanguage:['en','es','fr','de'].includes(row.ui_language||'')?(row.ui_language as AuthProfile['uiLanguage']):'en',
+      authMethod: identity.kind === 'session' ? 'password' : 'chatgpt', hasPassword, chatgptConnected: chatgptLinked, emailVerified, mailboxConfirmed: !!row.mailbox_verified, uiLanguage:['en','es','fr','de'].includes(row.ui_language||'')?(row.ui_language as AuthProfile['uiLanguage']):'en',
     },
     hasPassword, chatgptLinked, chatgptAvailable: !!provider, emailVerified,
   } };
@@ -567,10 +570,12 @@ async function releaseUnverifiedEmail(database: D1Database, email: string, claim
 
 async function requestVerification(request: Request, database: D1Database, mailer?: Mailer | null) {
   const identity = await resolveIdentity(request, {}, database);
-  const credential = await database.prepare(`SELECT c.email, c.email_verified_at FROM auth_credentials c JOIN profiles p ON p.id = c.user_id AND p.email = c.email
-    WHERE c.user_id = ?`).bind(identity.id).first<{ email: string; email_verified_at: string | null }>();
+  // A provider's claim can set email_verified_at; only an opened link sets
+  // mailbox_verified_at, so the link stays available until that happens.
+  const credential = await database.prepare(`SELECT c.email, c.mailbox_verified_at FROM auth_credentials c JOIN profiles p ON p.id = c.user_id AND p.email = c.email
+    WHERE c.user_id = ?`).bind(identity.id).first<{ email: string; mailbox_verified_at: string | null }>();
   if (!credential) throw new AuthError('Add a TripTab password to your account before confirming its email.', 409);
-  if (credential.email_verified_at) return { state: await readAuthState(request, database), notice: 'Your email is already confirmed.' };
+  if (credential.mailbox_verified_at) return { state: await readAuthState(request, database), notice: 'Your email is already confirmed.' };
   if (!mailer) throw new AuthError('Confirmation emails are not set up on this TripTab server yet.', 503);
   await consumeAuthRateLimit(request, credential.email, database, 'verify_email');
   const verification = await prepareEmailToken(database, identity.id, credential.email, 'verify');
@@ -587,15 +592,21 @@ async function verifyEmail(request: Request, body: Record<string, unknown>, data
     JOIN auth_credentials c ON c.user_id = t.user_id AND c.email = t.email JOIN profiles p ON p.id = t.user_id AND p.email = t.email
     WHERE t.token_hash = ? AND t.purpose = 'verify' AND t.expires_at > ?`).bind(tokenHash, now)
     .first<{ user_id: string; email: string; email_verified_at: string | null; display_name: string }>();
+  const audit = row ? { sql: '? IS NULL', bindings: [row.email_verified_at] } : undefined;
   if (!row) throw invalidEmailLink('verify');
   // The link is single-use; confirming needs no session, so it works on any device.
   const results = await database.batch([
     database.prepare("DELETE FROM auth_email_tokens WHERE token_hash = ? AND purpose = 'verify' AND expires_at > ?").bind(tokenHash, now),
-    database.prepare('UPDATE auth_credentials SET email_verified_at = ? WHERE user_id = ? AND email = ? AND email_verified_at IS NULL AND changes() > 0')
-      .bind(now, row.user_id, row.email),
+    // Opening the link proves this mailbox (package 1.8). An address a provider
+    // already vouched for keeps its original email_verified_at.
+    database.prepare(`UPDATE auth_credentials SET email_verified_at = COALESCE(email_verified_at, ?), mailbox_verified_at = ?
+      WHERE user_id = ? AND email = ? AND mailbox_verified_at IS NULL AND changes() > 0`)
+      .bind(now, now, row.user_id, row.email),
     accountAuditStatement(database, { userId: row.user_id, actorName: row.display_name, entityType: 'email', entityId: 'account',
-      action: 'update', before: { verified: false }, after: { verified: true } }),
-    database.prepare("DELETE FROM auth_email_tokens WHERE user_id = ? AND purpose = 'verify' AND EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND email_verified_at IS NOT NULL)")
+      action: 'update', before: { verified: false }, after: { verified: true } }, { sql: `changes() > 0 AND ${audit!.sql}`, bindings: audit!.bindings }),
+    accountAuditStatement(database, { userId: row.user_id, actorName: row.display_name, entityType: 'email', entityId: 'account',
+      action: 'update', before: { mailboxConfirmed: false }, after: { mailboxConfirmed: true } }, { sql: `EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND mailbox_verified_at = ?)`, bindings: [row.user_id, now] }),
+    database.prepare("DELETE FROM auth_email_tokens WHERE user_id = ? AND purpose = 'verify' AND EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ? AND mailbox_verified_at IS NOT NULL)")
       .bind(row.user_id, row.user_id),
   ]);
   if (!results[0].meta.changes) throw invalidEmailLink('verify');
@@ -632,9 +643,10 @@ async function resetPassword(request: Request, body: Record<string, unknown>, da
   const statements = [
     database.prepare("DELETE FROM auth_email_tokens WHERE token_hash = ? AND purpose = 'reset' AND expires_at > ?").bind(tokenHash, now),
     // Opening the emailed link also proves the address, so it becomes verified.
-    database.prepare(`UPDATE auth_credentials SET password_hash = ?, password_salt = ?, iterations = ?, email_verified_at = COALESCE(email_verified_at, ?)
+    database.prepare(`UPDATE auth_credentials SET password_hash = ?, password_salt = ?, iterations = ?, email_verified_at = COALESCE(email_verified_at, ?),
+      mailbox_verified_at = COALESCE(mailbox_verified_at, ?)
       WHERE user_id = ? AND email = ? AND password_hash = ? AND changes() > 0`)
-      .bind(digest.hash, digest.salt, digest.iterations, now, row.user_id, row.email, row.password_hash),
+      .bind(digest.hash, digest.salt, digest.iterations, now, now, row.user_id, row.email, row.password_hash),
     accountAuditStatement(database, { userId: row.user_id, actorName: row.display_name, entityType: 'password', entityId: 'account',
       action: 'update', before: { hasPassword: true }, after: { hasPassword: true, method: 'email reset link' } }),
     accountAuditStatement(database, { userId: row.user_id, actorName: row.display_name, entityType: 'email', entityId: 'account',

@@ -8,6 +8,8 @@ import * as model from '../lib/model';
 import * as processing from '../lib/receipt-processing';
 import * as scan from '../lib/receipt-scan';
 import * as money from '../lib/money-format';
+import * as amountText from '../lib/amount-text';
+import * as amountLimit from '../lib/amount-limit';
 import * as uiLanguage from '../lib/ui-language';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 
@@ -39,6 +41,8 @@ new Function('require', 'module', 'exports', compiled)((name: string) => {
   if (name === '@/lib/receipt-processing') return processing;
   if (name === '@/lib/receipt-scan') return scan;
   if (name === '@/lib/money-format') return money;
+  if (name === '@/lib/amount-text') return amountText;
+  if (name === '@/lib/amount-limit') return amountLimit;
   throw Error(`Unexpected import ${name}`);
 }, exported, exported.exports);
 function entry(overrides: Partial<ReceiptEditor> = {}): ReceiptEditor {
