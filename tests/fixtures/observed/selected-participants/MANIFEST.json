@@ -1,0 +1,57 @@
+{
+  "description": "Frozen observed TripTab results, mode \"selected-participants\" (tests/oracle/triptab.ts). sha256 is of the uncompressed JSON Lines.",
+  "files": {
+    "equal.jsonl.gz": {
+      "records": 1000,
+      "sha256": "844ca095a3e83465c6805c3945a50d416f6cc3699ba73f2e57a2011fa8047017"
+    },
+    "weighted.jsonl.gz": {
+      "records": 1000,
+      "sha256": "271229a679e73377b296cc209a34fda43b7fc50dcba6d5b7ee52dbb12fb2eff6"
+    },
+    "item_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "7e06f6b971e45d628cbf609cfcd11e692361524f5d8e5c7c5e9786414b76101b"
+    },
+    "receipt_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "b8845fd61b43a89662cd207893202397704cb54ae2f7806c6ca3ed79a51f7dd4"
+    },
+    "units.jsonl.gz": {
+      "records": 1000,
+      "sha256": "af022a6e804a4c85ee2a3af9139f88021e13342fa675b8a8c1d4d5870c6a3a72"
+    },
+    "scalars.jsonl.gz": {
+      "records": 1000,
+      "sha256": "b3b0b2d1cc97d286fcaca26e49c0b0e3d045427a61457dea56a62e72ba0dd196"
+    },
+    "fx.jsonl.gz": {
+      "records": 1000,
+      "sha256": "d3bff4393eaf8a32c2977a5f71c8f8c328fda96c6d72578a8a0197d3b31efc70"
+    },
+    "discounts.jsonl.gz": {
+      "records": 1000,
+      "sha256": "0ba22e258fcd4478bf1bb9c306eacd54067cedec84ab6bab514cc5f2d32e02ae"
+    },
+    "named.jsonl.gz": {
+      "records": 1000,
+      "sha256": "79b4e99422dd67a4ed106472d8e3b264ee1dee8940f54029120e17dc942f7b49"
+    },
+    "offers.jsonl.gz": {
+      "records": 1000,
+      "sha256": "db1693cbe306fda4e918b3ecf795fcc2ec3451c7128ea6183b21409dcf9c061c"
+    },
+    "trips.jsonl.gz": {
+      "records": 1000,
+      "sha256": "a8eeedebfd71a81c6e541cf94ca33487a38078297ca97144fdaa5128456dc99f"
+    },
+    "cancel.jsonl.gz": {
+      "records": 1000,
+      "sha256": "3ff936ee6e9de289dae774784ca1fd32e1222b6cc4280fa9339f07510f3abbf5"
+    },
+    "review-f2.jsonl.gz": {
+      "records": 1350,
+      "sha256": "c9fc6e49a046c304c568a5e042e8887e54b3fdc0abd88aa0d4d7565300579a2d"
+    }
+  }
+}

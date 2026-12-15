@@ -1,0 +1,148 @@
+{
+  "mode": "native-minor-units",
+  "description": "Read path for stored entries under the native-minor-units rule.",
+  "fixturesJudged": 13350,
+  "fixturesPassing": 8070,
+  "entriesUnjudged": 0,
+  "entriesAgreeRefused": 28,
+  "fixturesRegistered": 5280,
+  "pairs": 29879,
+  "cases": {
+    "file": "cases.jsonl.gz",
+    "records": 5280,
+    "sha256": "bcd6a44e4df54bdd4139717ff101e48cd6ff6229683265d11f28380a0b8b4e75"
+  },
+  "entries": [
+    {
+      "id": "F1",
+      "finding": "F1",
+      "remediation": "3.1 (equal intent stored as membership)",
+      "summary": "Whole-bill \"Split equally\" is stored as two-decimal percentages, so shares differ from equal membership (first-listed people pay more).",
+      "status": "expected-failure",
+      "fixtures": 177,
+      "pairs": 879,
+      "invariants": {
+        "intent:share:inadmissible": 872,
+        "settled:policy-residual": 7
+      }
+    },
+    {
+      "id": "F2",
+      "finding": "F2",
+      "remediation": "3.1 (single rounding, both scopes)",
+      "summary": "Named adjustments are rounded per person before they are combined with item shares (and, on foreign receipts, rounded again on conversion), so a share can miss its exact entitlement or take an untied unit out of remainder order. Includes order-dependent cases where a reordering lines the two roundings up.",
+      "status": "expected-failure",
+      "fixtures": 2264,
+      "pairs": 14872,
+      "invariants": {
+        "cancelling-errors": 46,
+        "entry:tie-count": 90,
+        "settled:policy-residual": 313,
+        "share:inadmissible": 3096,
+        "share:order": 1841,
+        "share:quantum": 1710,
+        "variant:append:failing-entry": 1605,
+        "variant:append:untied": 862,
+        "variant:lists:failing-entry": 4865,
+        "variant:lists:untied": 430,
+        "variant:members:failing-entry": 14
+      }
+    },
+    {
+      "id": "F3",
+      "finding": "F3",
+      "remediation": "2.2 (stored allocations, history) and 3.1 (new entries)",
+      "summary": "Exact-tie winners follow input order: percentage key order, the order people are listed on items and adjustments, or trip-member order. Reordering equivalent inputs moves a tied unit between people. Only tie winners move: both results meet the policy.",
+      "status": "expected-failure",
+      "fixtures": 2507,
+      "pairs": 6444,
+      "invariants": {
+        "variant:keys": 892,
+        "variant:lists": 5548,
+        "variant:members": 4
+      }
+    },
+    {
+      "id": "F4",
+      "finding": "F4",
+      "remediation": "2.2 (stored allocations; the guard change) and 3.1 (new entries)",
+      "summary": "Tie rotation depends on roster length, so appending an unrelated traveller moves a tied unit; the roster guard then refuses the traveller.",
+      "status": "expected-failure",
+      "fixtures": 1237,
+      "pairs": 2876,
+      "invariants": {
+        "variant:append": 2876
+      }
+    },
+    {
+      "id": "D1",
+      "finding": "D1",
+      "remediation": "1.6 (refusal), 3.2 (per-use savings)",
+      "summary": "A custom multi-use offer pools its savings across uses and redistributes them by price, so savings move between buyers. Attributed only where TripTab's printed line parts show it: for some use, the parts on its items do not add up to that use's saving (a containment refusal: in the same receipt stored under receipt-offers). An offer whose saving TripTab credits per use (a percentage off the reward item of each use) is not D1.",
+      "status": "expected-failure",
+      "fixtures": 112,
+      "pairs": 1349,
+      "invariants": {
+        "entry:tie-count": 1,
+        "line:amount": 6,
+        "line:net": 477,
+        "line:part": 477,
+        "offer:use-saving": 11,
+        "share:inadmissible": 292,
+        "share:order": 15,
+        "variant:append:failing-entry": 36,
+        "variant:lists:failing-entry": 32,
+        "variant:lists:untied": 2
+      }
+    },
+    {
+      "id": "OPUS-01",
+      "finding": "OPUS-01",
+      "remediation": "2.4 (currency-aware limits)",
+      "summary": "The single 1,000,000-unit cap refuses ordinary amounts: the converted total of a receipt exceeds it.",
+      "status": "expected-failure",
+      "fixtures": 443,
+      "pairs": 465,
+      "invariants": {
+        "entry:refused": 465
+      }
+    },
+    {
+      "id": "OBS-2.1-1",
+      "finding": "New observation (unreviewed)",
+      "remediation": "Triage: product decision on printed amounts in whole-unit receipt currencies",
+      "summary": "On a whole-unit receipt (JPY, KRW, VND), TripTab computes printed adjustment amounts in hundredths: a percentage gives a sub-yen amount and the entry is refused (\"receipt totals must be whole currency units\"), and a fixed item discount is divided into sub-yen line parts. The oracle reads the printed-line policy as whole receipt units (ISO 4217); a reviewer may decide otherwise.",
+      "status": "expected-failure",
+      "fixtures": 362,
+      "pairs": 2569,
+      "invariants": {
+        "cancelling-errors": 1,
+        "entry:refused": 153,
+        "entry:tie-count": 2,
+        "line:amount": 164,
+        "line:net": 1050,
+        "line:part": 1040,
+        "line:part-inadmissible": 10,
+        "offer:use-saving": 39,
+        "share:inadmissible": 61,
+        "share:order": 49
+      }
+    },
+    {
+      "id": "HIST-NAMED-SUBUNIT",
+      "finding": "Historical rule property (F2 family)",
+      "remediation": "None (historical); native-settlement-v2 settles named splits in whole units",
+      "summary": "Rules native-minor-units to receipt-offers keep named per-person amounts in hundredths, so a named split on a whole-unit settlement currency (JPY, KRW, VND) can leave a sub-unit share (for example ¥59,416.50) and a sub-unit transfer.",
+      "status": "expected-failure",
+      "fixtures": 372,
+      "pairs": 2804,
+      "invariants": {
+        "settled:policy-residual": 48,
+        "settlement:not-whole-units": 749,
+        "share:quantum": 1710,
+        "variant:append:failing-entry": 80,
+        "variant:lists:failing-entry": 217
+      }
+    }
+  ]
+}

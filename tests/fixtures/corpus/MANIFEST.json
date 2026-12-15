@@ -1,0 +1,57 @@
+{
+  "description": "Oracle fixture corpus (package 2.1). Generated classes come from tests/oracle/generate.ts with the seeds in CLASS_SEEDS; review-f2 is the December review's named-adjustment corpus from gen_fixtures.py seeds 1001, 2002 and 3003. sha256 is of the uncompressed JSON Lines.",
+  "files": {
+    "equal.jsonl.gz": {
+      "records": 1000,
+      "sha256": "9bf15e39244dfa7454c279bd0bc3b94724e47579f33ff55cc54235df38469fe7"
+    },
+    "weighted.jsonl.gz": {
+      "records": 1000,
+      "sha256": "6eb3061c5798828b13d9a815d42a3bcd4d0006505bcd2716808de81424411664"
+    },
+    "item_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "02446f41a813590bf06edc3a9d11c7b7a8784e680f62e5aa8ea9938f1f4d7130"
+    },
+    "receipt_pct.jsonl.gz": {
+      "records": 1000,
+      "sha256": "38a0884bd64ca82b8a3c1a1ffd3726bc575adfe4d334e728cc73b83a69c4ae7b"
+    },
+    "units.jsonl.gz": {
+      "records": 1000,
+      "sha256": "f8f3382936c85671907c9b2f816c65dbb8206424f0a9f4dfb62fc3be94df5edc"
+    },
+    "scalars.jsonl.gz": {
+      "records": 1000,
+      "sha256": "039de65311eff3afbf66e3e859f290662dd87e17cb66b2c1acacd203e2bf2648"
+    },
+    "fx.jsonl.gz": {
+      "records": 1000,
+      "sha256": "7f28243e971f5594a54bfeecdea738a6124491e2a2a292f0da691b1dced85bb2"
+    },
+    "discounts.jsonl.gz": {
+      "records": 1000,
+      "sha256": "0e405f69e484516486339888329550fdfdc03c10c292887d00c69b234c4d6295"
+    },
+    "named.jsonl.gz": {
+      "records": 1000,
+      "sha256": "a6e1421490c905278e06c3ca56f337a200d21feb04fc74fa0f3e6b3716199a3a"
+    },
+    "offers.jsonl.gz": {
+      "records": 1000,
+      "sha256": "0241aa996b35b3666627815bee76600de20270aebf4af61f2382e39b44dcff74"
+    },
+    "trips.jsonl.gz": {
+      "records": 1000,
+      "sha256": "f9e4b36cbcd5c60c37bab38fa06b03cdb98f7ded997113af2f56dbb62731b354"
+    },
+    "cancel.jsonl.gz": {
+      "records": 1000,
+      "sha256": "c177e82e26c886c8a3d4ff1019b0c71332248f8baebeb1561d425213f51e6508"
+    },
+    "review-f2.jsonl.gz": {
+      "records": 1350,
+      "sha256": "a7f4190f0bf5754441f8ae355afa89c53224071fbdc6f26dd4de441bd11fe9d9"
+    }
+  }
+}

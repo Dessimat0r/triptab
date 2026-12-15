@@ -16,6 +16,8 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "test": "tsx --test tests/*.test.ts",
+    "test:oracle": "tsx --test tests/oracle/*.test.ts",
+    "oracle:freeze": "tsx tests/oracle/freeze.ts",
     "test:layout": "playwright test --config tests/browser/playwright.config.ts",
     "receipt-owner": "node --import ./scripts/sites-env.mjs --import tsx scripts/transfer-receipt-ai-owner.ts"
   },
