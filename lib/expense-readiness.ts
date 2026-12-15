@@ -55,6 +55,8 @@ const plural = (count: number, one: string, many = one + 's') => `${count} ${cou
 export type ExpenseSaveState = {
   uploading?: boolean; processing?: boolean; conflict?: boolean; offline?: boolean; fxLookupPending?: boolean;
   pendingAdjustment?: 'discount' | 'charge';
+  /** Amounts typed above the limit; the stored value is the earlier one and must not be saved. */
+  amountLimits?: { message: string; target: string; focus?: string }[];
 };
 
 export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'currency'>, state: ExpenseSaveState = {}): SaveBlocker[] {
@@ -73,6 +75,7 @@ export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'curr
   if (state.pendingAdjustment) add('adjustment', state.pendingAdjustment === 'discount'
     ? 'Apply or cancel the discount before saving'
     : 'Apply or cancel the charge before saving', EXPENSE_TARGETS.adjustment, '[data-apply-adjustment]:not(:disabled)');
+  state.amountLimits?.forEach((problem, index) => add(`amount-limit-${index}`, problem.message, problem.target, problem.focus));
   if (entry.bankAmount !== undefined && entry.currency === trip.currency) {
     add('bank-currency', 'Remove the conversion bank charge for an expense in the holiday currency', EXPENSE_TARGETS.fx);
   }

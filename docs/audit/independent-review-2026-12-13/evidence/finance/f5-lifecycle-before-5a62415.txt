@@ -1,0 +1,197 @@
+
+Running 15 tests using 2 workers
+
+  ✓   1 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:84:1 › 1. over-limit text survives switching to By item and cannot be saved as the earlier amount (804ms)
+  ✓   2 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:94:1 › 2. returning to a single amount keeps the same protection (897ms)
+  ✓   4 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:116:1 › 3b. recovering an edit to a saved expense keeps the invalid text (1.1s)
+  ✓   3 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:104:1 › 3. a refresh does not turn the invalid amount into the earlier one: the text is recovered and still blocks Save (1.7s)
+  ✓   5 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:132:1 › 4. correcting the amount restores normal saving and sends only the corrected amount (782ms)
+  ✓   7 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:166:1 › 6. the message still names the maximum after a mode switch (602ms)
+  ✓   6 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:145:1 › 5. explicitly discarding an invalid edit asks first, then closes cleanly with nothing written or recovered (1.7s)
+  ✓   8 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:173:1 › 7. over-limit tax text survives a mode switch and re-opens its section; the stored tax cannot be saved in its place (944ms)
+  ✘   9 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:203:1 › 8. a refresh straight after typing (before any delayed write) still recovers the unresolved text (30.0s)
+  ✘  10 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:212:1 › 9. a 401-digit paste is kept, not dropped, by both recovery stores (30.0s)
+  ✘  12 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:249:1 › 11. "Save as a new expense" after a remote delete cannot save the earlier amount (5.7s)
+  ✘  13 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:265:1 › 12. a remote price change never silently resolves unresolved input (5.9s)
+  ✘  14 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:277:1 › 13. attaching a receipt to a manual expense with an unresolved amount does not erase it (6.3s)
+  ✘  15 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:291:1 › 14. replacing over-limit text with a bare decimal point keeps Save refused (5.5s)
+  ✘  11 [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:235:1 › 10. a long item identifier does not stop an unresolved amount being recovered (30.0s)
+
+
+  1) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:203:1 › 8. a refresh straight after typing (before any delayed write) still recovers the unresolved text 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('.unsaved-entry').getByRole('button', { name: 'Resume' })
+
+
+      205 |   await newExpense(page);
+      206 |   await page.reload();
+    > 207 |   await page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+          |                                                                                ^
+      208 |   await invalidAndBlocked(page, quickAmount(page));
+      209 |   expect([...posted]).toEqual([]);
+      210 | });
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:207:80
+
+    Error Context: test-results/amount-limit-lifecycle-8-a-41fee-ecovers-the-unresolved-text-chromium/error-context.md
+
+  2) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:212:1 › 9. a 401-digit paste is kept, not dropped, by both recovery stores 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('.unsaved-entry').getByRole('button', { name: 'Resume' })
+
+
+      218 |   await quickAmount(page).fill('9'.repeat(401));
+      219 |   await page.reload();
+    > 220 |   await page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+          |                                                                                ^
+      221 |   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+      222 |   await expect(save(page)).toBeDisabled();
+      223 |   await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:220:80
+
+    Error Context: test-results/amount-limit-lifecycle-9-a-57a8e-ped-by-both-recovery-stores-chromium/error-context.md
+
+  3) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:235:1 › 10. a long item identifier does not stop an unresolved amount being recovered 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' })
+
+
+      241 |   await quickAmount(page).fill('2500000');
+      242 |   await page.reload();
+    > 243 |   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+          |                                                                                         ^
+      244 |   await expect(quickAmount(page)).toHaveValue('2500000');
+      245 |   await expect(save(page)).toBeDisabled();
+      246 |   expect([...posted]).toEqual([]);
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:243:89
+
+    Error Context: test-results/amount-limit-lifecycle-10--673c3-lved-amount-being-recovered-chromium/error-context.md
+
+  4) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:249:1 › 11. "Save as a new expense" after a remote delete cannot save the earlier amount 
+
+    Error: expect(locator).toBeDisabled() failed
+
+    Locator:  getByRole('button', { name: 'Save expense', exact: true })
+    Expected: disabled
+    Received: enabled
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeDisabled" with timeout 5000ms
+      - waiting for getByRole('button', { name: 'Save expense', exact: true })
+        14 × locator resolved to <button class="primary">Save expense</button>
+           - unexpected value "enabled"
+
+
+      79 |   await expect(field).toHaveValue(OVER);
+      80 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+    > 81 |   await expect(save(page)).toBeDisabled();
+         |                            ^
+      82 | };
+      83 |
+      84 | test('1. over-limit text survives switching to By item and cannot be saved as the earlier amount', async ({ page }) => {
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:81:28)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:258:3
+
+    Error Context: test-results/amount-limit-lifecycle-11--27426-not-save-the-earlier-amount-chromium/error-context.md
+
+  5) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:265:1 › 12. a remote price change never silently resolves unresolved input 
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Amount', exact: true })
+    Expected: "1500000"
+    Received: "300000.00"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Amount', exact: true })
+        14 × locator resolved to <input value="300000.00" placeholder="0.00" autocomplete="off" aria-label="Amount" inputmode="decimal" aria-invalid="false" id="expense-quick-amount"/>
+           - unexpected value "300000.00"
+
+
+      77 | const neverInvalid = (posted: Posted[]) => expect(JSON.stringify(posted)).not.toContain('150000000');
+      78 | const invalidAndBlocked = async (page: Page, field: ReturnType<typeof quickAmount>) => {
+    > 79 |   await expect(field).toHaveValue(OVER);
+         |                       ^
+      80 |   await expect(field).toHaveAttribute('aria-invalid', 'true');
+      81 |   await expect(save(page)).toBeDisabled();
+      82 | };
+        at invalidAndBlocked (/home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:79:23)
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:273:9
+
+    Error Context: test-results/amount-limit-lifecycle-12--f8432-y-resolves-unresolved-input-chromium/error-context.md
+
+  6) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:277:1 › 13. attaching a receipt to a manual expense with an unresolved amount does not erase it 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('.editor [aria-invalid="true"]').first()
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" with timeout 5000ms
+      - waiting for locator('.editor [aria-invalid="true"]').first()
+
+
+      283 |   await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+      284 |   await page.waitForTimeout(800);
+    > 285 |   await expect(page.locator('.editor [aria-invalid="true"]').first()).toBeVisible();
+          |                                                                       ^
+      286 |   await expect(save(page)).toBeDisabled();
+      287 |   await expect(page.locator('.editor .amount-limit-error').first()).toBeVisible();
+      288 |   neverInvalid(posted);
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:285:71
+
+    Error Context: test-results/amount-limit-lifecycle-13--3f3aa-ed-amount-does-not-erase-it-chromium/error-context.md
+
+  7) [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:291:1 › 14. replacing over-limit text with a bare decimal point keeps Save refused 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  getByRole('textbox', { name: 'Amount', exact: true })
+    Expected: "true"
+    Received: "false"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveAttribute" with timeout 5000ms
+      - waiting for getByRole('textbox', { name: 'Amount', exact: true })
+        14 × locator resolved to <input value="." placeholder="0.00" autocomplete="off" aria-label="Amount" inputmode="decimal" aria-invalid="false" id="expense-quick-amount"/>
+           - unexpected value "false"
+
+
+      296 |   await quickAmount(page).fill('.');
+      297 |   await expect(quickAmount(page)).toHaveValue('.');
+    > 298 |   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
+          |                                   ^
+      299 |   await expect(save(page)).toBeDisabled();
+      300 |   await quickAmount(page).blur();
+      301 |   await expect(quickAmount(page)).toHaveValue('.');
+        at /home/user/triptab/tests/browser/amount-limit-lifecycle.spec.ts:298:35
+
+    Error Context: test-results/amount-limit-lifecycle-14--f3e97-al-point-keeps-Save-refused-chromium/error-context.md
+
+  7 failed
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:203:1 › 8. a refresh straight after typing (before any delayed write) still recovers the unresolved text 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:212:1 › 9. a 401-digit paste is kept, not dropped, by both recovery stores 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:235:1 › 10. a long item identifier does not stop an unresolved amount being recovered 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:249:1 › 11. "Save as a new expense" after a remote delete cannot save the earlier amount 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:265:1 › 12. a remote price change never silently resolves unresolved input 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:277:1 › 13. attaching a receipt to a manual expense with an unresolved amount does not erase it 
+    [chromium] › tests/browser/amount-limit-lifecycle.spec.ts:291:1 › 14. replacing over-limit text with a bare decimal point keeps Save refused 
+  8 passed (1.1m)

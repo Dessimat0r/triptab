@@ -8,6 +8,8 @@
     <style>
       :root { color-scheme: light; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
       * { box-sizing: border-box; }
+      .field-error { display: block; margin-top: 6px; color: #a03443; font-size: 0.85rem; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+      input[aria-invalid="true"] { border-color: #a03443; outline-color: #a03443; }
       body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); background: #f7f7fc; color: #21213c; }
       main { width: min(100%, 560px); padding: 36px 28px; background: #fff; border: 1px solid #e8e7f1; border-radius: 24px; box-shadow: 0 12px 48px #21213c0a; }
       .mark { width: 64px; height: 64px; background: #635bff; color: #fff; border-radius: 18px; display: grid; place-items: center; font-size: 36px; font-weight: 800; margin-bottom: 24px; }
@@ -33,7 +35,7 @@
       <form id="offline-expense" hidden>
         <label><span data-ui="Holiday">Holiday</span><select id="capture-trip"></select></label>
         <label><span data-ui="Expense name">Expense name</span><input id="capture-title" required maxlength="200" autocomplete="off"></label>
-        <label><span data-ui="Amount">Amount</span><input id="capture-amount" required inputmode="decimal" placeholder="0.00"></label>
+        <label><span data-ui="Amount">Amount</span><input id="capture-amount" required inputmode="decimal" placeholder="0.00" aria-describedby="capture-amount-error"><span id="capture-amount-error" class="field-error" role="alert" hidden></span></label>
         <label><span data-ui="Currency">Currency</span><select id="capture-currency"></select></label>
         <label><span data-ui="Date">Date</span><input id="capture-date" type="date" required></label>
         <label><span data-ui="Paid by">Paid by</span><select id="capture-payer"></select></label>
