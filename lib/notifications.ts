@@ -1,4 +1,4 @@
-import { privateAccountAllowed } from './site-access';
+import { privateAccountAllowed, privateAccountIds } from './site-access';
 import type { Trip } from './model';
 import { canonicalJson, encodeBase64url as base64url, sha256Hex } from './data-utils';
 import { env, waitUntil } from 'cloudflare:workers';
@@ -588,14 +588,17 @@ export async function notifyAccountPush(userId:string, authorize?:()=>Promise<bo
   await Promise.allSettled(subscriptions.results.map(subscription=>sendPush(subscription,sendTimeoutMs,authorize??currentAccount)));
 }
 export async function flushNotificationDigests(database:D1Database,now=Date.now()) {
+  // Keep excluded history intact without letting it occupy this batch.
+  const ids = privateAccountIds();
+  if (!ids) return 0;
   const cutoff=new Date(now-86400000).toISOString();
   const pending=await database.prepare(`SELECT d.user_id,d.trip_id,d.updates,d.created_at,t.data FROM notification_digests d
     JOIN trips t ON t.id=d.trip_id AND t.owner NOT LIKE 'deleted:%'
     JOIN profiles recipient ON recipient.id=d.user_id AND recipient.deleted_at=''
     LEFT JOIN memberships m ON m.trip_id=d.trip_id AND m.user_id=d.user_id
     JOIN notification_preferences p ON p.user_id=d.user_id
-    WHERE d.created_at<=? AND (t.owner=d.user_id OR m.user_id IS NOT NULL) AND p.scope<>'none' AND p.delivery='daily'
-    ORDER BY d.created_at LIMIT 20`).bind(cutoff).all<{user_id:string;trip_id:string;updates:number;created_at:string;data:string}>();
+    WHERE d.user_id IN (?, ?) AND d.created_at<=? AND (t.owner=d.user_id OR m.user_id IS NOT NULL) AND p.scope<>'none' AND p.delivery='daily'
+    ORDER BY d.created_at, d.user_id, d.trip_id LIMIT 20`).bind(...ids, cutoff).all<{user_id:string;trip_id:string;updates:number;created_at:string;data:string}>();
   let delivered=0;
   for(const digest of pending.results) {
     if (!privateAccountAllowed(digest.user_id)) continue;

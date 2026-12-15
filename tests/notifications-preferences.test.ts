@@ -40,7 +40,7 @@ async function notifications(database: SQLiteD1) {
         };
       if (name === './store')
         return { db: () => database.asD1(), RequestError };
-      if (name === './site-access') return { privateAccountAllowed: () => true };
+      if (name === './site-access') return { privateAccountAllowed: () => true, privateAccountIds: () => ['alice', 'bob'] };
       if (name === './audit') return audit;
       if (name === './data-utils') return data;
       return require(name);

@@ -6,8 +6,13 @@ function configuration() {
   return (env as unknown as { TRIPTAB_PRIVATE_ACCOUNTS?: unknown }).TRIPTAB_PRIVATE_ACCOUNTS;
 }
 
+export function privateAccountIds(): readonly [string, string] | null {
+  const pair = parsePrivateAccounts(configuration());
+  return pair ? [pair[0][1], pair[1][1]] : null;
+}
+
 export function privateAccountAllowed(id: string) {
-  return parsePrivateAccounts(configuration())?.some(([, account]) => account === id) ?? false;
+  return privateAccountIds()?.includes(id) ?? false;
 }
 
 export const sitePolicy = {
@@ -17,6 +22,6 @@ export const sitePolicy = {
 };
 
 export async function privateReceiptCandidates(database: Parameters<typeof interruptedOperations>[0], now: number, limit: number) {
-  const pair = parsePrivateAccounts(configuration());
-  return pair ? interruptedOperations(database, now, limit, [pair[0][1], pair[1][1]]) : null;
+  const ids = privateAccountIds();
+  return ids ? interruptedOperations(database, now, limit, ids) : null;
 }
