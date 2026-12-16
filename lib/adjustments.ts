@@ -80,7 +80,9 @@ export const adjustmentSchema = z.object({
   if (value.rewardOnly && !value.rule?.cheapest) context.addIssue({ code: z.ZodIssueCode.custom, path: ['rewardOnly'], message: 'Choose an offer that discounts the cheapest portions' });
 });
 export type Adjustment = z.infer<typeof adjustmentSchema>;
-export const adjustmentsSchema = z.array(adjustmentSchema).max(20);
+/** Most adjustments one receipt can hold. */
+export const MAX_ADJUSTMENTS = 20;
+export const adjustmentsSchema = z.array(adjustmentSchema).max(MAX_ADJUSTMENTS);
 
 /** Whether a person controls this record, so processing must keep it exactly (R05). */
 export const personControlled = (adjustment: Pick<Adjustment, 'source'>) => adjustment.source !== 'receipt';
@@ -142,10 +144,18 @@ export function percentOf(base: number, percent: number): number {
   return Number((BigInt(base) * basisPoints + BigInt(5000)) / BigInt(10000));
 }
 
-/** One use of an item offer as the calculator formed it: line indexes and portion prices at that point. */
-export type OfferUseTrace = { portions: { line: number; price: number }[]; reward: { line: number; price: number }[]; saving: number };
-/** Optional observers. They receive copies and cannot change any result. */
-export type AdjustmentTrace = { offerUses?: (adjustmentId: string, uses: OfferUseTrace[]) => void };
+/** One portion of an offer use as the calculator formed it: its line index and its price at that point. */
+export type TracedPortion = { readonly line: number; readonly price: number };
+/**
+ * Optional, opt-in observer of an item offer's uses (package 1.6 follow-up: containment). For each
+ * item offer with a rule, `offerUses` is asked once; it returns a sink for the offers it wants and
+ * undefined for the rest, so nothing is traced, built or kept for an offer nobody asked about.
+ * `use` is called once per use, in order, with the calculator's own arrays: it must neither change
+ * nor keep them. `done` follows the last use with the offer's own calculated saving (after any
+ * maximum). Ordinary calculations pass no trace and do no extra work.
+ */
+export type OfferUseSink = { use(portions: readonly TracedPortion[], reward: readonly TracedPortion[], saving: number): void; done(calculated: number): void };
+export type AdjustmentTrace = { offerUses?: (adjustmentId: string) => OfferUseSink | undefined };
 
 export function applyAdjustments(items: readonly Line[], adjustments: readonly Adjustment[] | undefined, currency?: string | null, trace?: AdjustmentTrace): AdjustmentResult {
   const net = items.map(item => item.amount);
@@ -245,7 +255,9 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
         }
       }
       if (!portions.length || errors.length !== priorErrors) continue;
-      const offer = adjustment.rule ? offerSaving(adjustment.rule, portions, percentOf) : undefined;
+      const sink = adjustment.rule ? trace?.offerUses?.(adjustment.id) : undefined;
+      const offer = adjustment.rule ? offerSaving(adjustment.rule, portions, percentOf, sink && ((set, reward, saving) => sink.use(set, reward, saving))) : undefined;
+      if (offer && sink) sink.done(offer.amount);
       if (offer && !offer.uses) { errors.push(`${label(adjustment)} needs more qualifying portions`); continue; }
       if (offer && adjustment.rule?.buy && !adjustment.rule.pairing && (portions.length % adjustment.rule.buy !== 0 || adjustment.rule.limit && portions.length > adjustment.rule.limit * adjustment.rule.buy)) {
         errors.push(`${label(adjustment)} has extra portions. Choose only those used by the offer`); continue;
@@ -260,10 +272,6 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       }
       expected = offer?.amount;
       uses = offer?.uses;
-      if (offer && trace?.offerUses) {
-        const copy = ({ line, price }: { line: number; price: number }) => ({ line, price });
-        trace.offerUses(adjustment.id, offer.sets.map(set => ({ portions: set.portions.map(copy), reward: set.reward.map(copy), saving: set.saving })));
-      }
       const reward = adjustment.rewardOnly && offer ? offer.rewards : prices;
       const weights = indexes.map(index => reward.get(index) ?? 0);
       const amount = adjustment.printedAmount ?? expected ?? adjustment.amount ?? percentOf([...prices.values()].reduce((sum, price) => sum + price, 0), adjustment.percent!);

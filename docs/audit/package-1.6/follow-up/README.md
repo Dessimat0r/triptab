@@ -20,13 +20,13 @@ Hand-derived example (`tests/offer-containment.test.ts`, `tests/oracle/offer-lin
 
 Nothing is trusted from the rule's shape: not the benefit type, and not the pairing tag. For every item offer with a qualifying quantity used more than once on its receipt:
 
-1. The calculator reports each use as it formed it: portions, rewarded portions and saving. This is a reporting-only hook (`applyAdjustments(..., trace)`, `offerSaving().sets`), and no amount changes. All nine historical modes' frozen observed vectors are byte-identical.
+1. The calculator reports each use as it formed it: portions, rewarded portions and saving. This is an opt-in, reporting-only hook: `applyAdjustments(..., trace)` asks a sink per offer, and `offerSaving(..., onUse)` calls it once per use with its own arrays. Ordinary calculations pass nothing and build nothing. No amount changes, and all nine historical modes' frozen observed vectors are byte-identical. (Reworked for B2; see "Final implementation corrections" below.)
 2. The policy rebuilds the allocation the stored choice **means**:
    * **"Give saving to discounted portions"**: each use's saving goes on that use's rewarded portions, by price.
    * **Default**: each use's saving stays inside that use, by price.
    * **D01 sharing**: the total goes over all the promotion's items, by price. This applies only to an **uncustomised** "Buy one, get one free" or "Buy one, get one for a set price" preset: buy 2, cheapest 1, set price (its own price may be chosen), no maximum, no use limit, no other field. The tag alone is never enough. The editor now names this option "Share across all the offer’s items" and states its meaning under the select.
 3. TripTab's line parts must match that allocation (largest remainder in the calculator's minor units). An exact tie for the last unit may go either way within a use, but the parts must be **jointly admissible**: the exact sum of one admissible split per use, chosen together. Otherwise a new or financially changed offer is refused. (Corrected after review; see "Joint admissibility correction" below.)
-4. If the amount is not the sum of the uses' savings, the offer cannot be checked and is refused. That happens with a printed saving that differs from the calculation, or a binding maximum.
+4. Two further conditions are checked separately (B1): the offer's own saving after its maximum must equal the sum of its uses' savings (no binding maximum), and the saving applied must equal the offer's own saving (no differing printed amount). Either failure refuses the offer, and the message names every condition that failed.
 
 Unchanged from 1.6: one policy at every write boundary, single-use offers unaffected, and an offer whose record, qualifying lines and result are exactly as stored on the previous version of the same entry keeps its calculation.
 
@@ -38,7 +38,7 @@ Unchanged from 1.6: one policy at every write boundary, single-use offers unaffe
 | Saving allocated to discounted portions stays accurate | Checked per use on rewarded portions; the exact pair branch passes the same check |
 | Deliberate proportional sharing permitted where explicit and correct | Only the uncustomised pair presets, with the option named and explained in the editor, and the line parts verified |
 | Pairing metadata alone never establishes safety | A tagged rule with any other benefit, a limit or a maximum is checked per use and refused when pooled (`offer-containment-pairing.test.ts`) |
-| Ambiguous or unsupported allocations refused with a useful alternative | The message names the reason (split, printed saving, maximum) and suggests only alternatives that work. "Give saving to discounted portions" is suggested only when the policy, run on that variant, accepts it. Adding each use as its own offer always works. |
+| Ambiguous or unsupported allocations refused with a useful alternative | The message names the reason (split, printed saving, maximum, or both). It suggests only alternatives shown to work by calculating the changed receipt (B3). Where none works, it says so. |
 
 ### Refusal message
 
@@ -121,6 +121,91 @@ This branch now includes PR #115 (`58cda8e`, joint per-use admissibility above) 
 * **Parallel merge `c4c461c`** (884e7bd merged into `fdf4e62` by another session, before #115) is merged too, so no pushed history is lost. Its registers and fixtures are byte-identical to this branch's.
 * **Vectors:** no observed, expected-policy or corpus file differs from `58cda8e`; every observed file of the nine historical modes is identical to `main`.
 
+## Final implementation corrections (review of `6795505`)
+
+The review requested changes for B1–B3. The joint-allocation mathematics, oracle reconciliation and historical preservation passed review and are unchanged. No calculation-rule version, stored liability or schema changed.
+
+### B1: a printed saving no longer hides a binding maximum
+
+**Before.** `misallocation()` compared the applied saving with the uses' *uncapped* total, and nothing else. A printed saving equal to that total therefore passed while a maximum bound. Reproduction: four £1 items, 10p off every two, maximum 15p, printed 20p. `/api/ledger` returned **200**.
+
+**After.** Three conditions are checked independently in `verdict()`:
+1. the offer's calculated saving after its maximum (reported by the calculator) against the uses' uncapped total;
+2. the applied saving against that calculated saving;
+3. the joint admissibility of the line parts.
+
+The reason is `cap`, `printed`, `printed-and-cap` or `shared`. Now `/api/ledger`, offline sync and import each refuse the reproduction. The trip, history and sync revision are unchanged.
+
+> “10p off every two” is used 2 times on this receipt, its printed saving differs from the offer’s own calculation and its maximum saving applies, so TripTab can’t yet keep each use’s saving with its own items. Remove the maximum saving, or add each use as its own offer on just its items.
+
+**Tests.**
+* `offer-containment-printed-cap.test.ts`: the full matrix, 4 printed cases × 4 maximum cases. Printed: none, matching, equal to the maximum, differing. Maximum: none, non-binding, equal to the total, binding.
+  * It covers custom rules (every item, and cheapest item), the tagged set-price preset, and the uncustomised preset shared across the offer, under both allocation choices.
+  * Expected outcomes are worked out by hand. Every suggested alternative is applied and must be accepted.
+  * Historical printed or capped offers keep their calculation; a changed or copied one is refused.
+* `offer-containment-routes.test.ts`: the reproduction on every write route.
+
+### B2: calculation and containment memory
+
+**Before.** `offerSaving()` built a `sets` array for every calculation, traced or not. The trace copied every portion. Containment kept every use of every offer for the whole receipt, then recalculated the receipt twice more, plus once per refused offer. The review's receipt (200 lines × 200 units, 20 stacked 1% offers, `buy: 1`, 800,000 uses) exhausted a 128 MiB heap.
+
+**After.**
+* `offerSaving(rule, portions, round, onUse?)` calls an optional observer per use with the arrays it already builds. Nothing is built when there is no observer.
+* `applyAdjustments(..., { offerUses })` asks for a sink per offer, so only the offers containment checks are traced.
+* Each sink (`OfferEvidence`) keeps only aggregated fixed parts per line and the distinct unresolved ties, with identical ties merged under a count.
+  * A use on a single line is added directly, without building a map.
+  * Merged ties are exact: `count` identical "choose `picks` of `tied`" constraints are one flow node of capacity `picks × count`, sending at most `count` to a line. Any such flow splits back into `count` choices of distinct lines.
+  * Joint admissibility is decided by an iterative Dinic maximum flow over source → tie groups → lines → sink. Shared quantity lines remain exact.
+* The receipt is calculated **once** for the check; its result is reused for the history comparison. The previous entry is calculated only when a refused offer could be its unchanged historical self.
+* Guidance is worked out for the **first** refused offer only (the one the message names), with at most seven further calculations.
+
+**Measurements.** Local only, Node 24.22.3, this container. Peak RSS was sampled from `/proc` (`VmHWM`) by a parent process, and includes the `tsx` loader. Each run writes the receipt through `validateLedger` as a new expense. Run with `node --max-old-space-size=128 --import tsx tests/helpers/offer-containment-stress.ts <variant>`.
+
+| Variant (200 × 200 units, 20 stacked offers) | `main` `12af275` | Rejected `6795505` | Corrected |
+|---|---|---|---|
+| `reported`: 1%, buy 1, prices differ by line (800,000 uses) | accepted · 1.6 s · 295 MiB | **out of memory** at 128 MiB (default heap: refused · 2.6 s · 777 MiB) | refused · 1.8 s · 283 MiB |
+| `accepted`: same, equal unit prices | accepted · 1.3 s · 269 MiB | **out of memory** (default: accepted · 3.2 s · 714 MiB) | accepted · 2.3 s · 270 MiB |
+| `ties`: 199 units, 1p off every two (every other use an exact tie) | refused · 1.3 s · 278 MiB | **out of memory** (default: refused · 2.7 s · 582 MiB) | refused · 1.4 s · 279 MiB |
+| `pairs`: pair presets, discounted portions, 33.33% | accepted · 2.0 s · 284 MiB | **out of memory** (default: accepted · 4.0 s · 723 MiB) | accepted · 2.8 s · 286 MiB |
+
+* Times are `validateLedger` alone, with a 128 MiB heap except where marked. Raw rows are in [`resources.tsv`](resources.tsv), measured with `tests/helpers/measure-peak-rss.mjs`.
+* `main` accepts the `reported` receipt only because package 1.6 exempted percentages. Pooling it moves saving between lines of different prices, which the follow-up refuses.
+* Times vary by roughly ±0.5 s between runs here. The corrected implementation's extra work is linear in uses. Memory is at `main`'s level.
+* **This is not hosted Worker assurance.** A Worker's memory and CPU limits, isolate reuse and runtime differ. These figures show only that the regression is gone locally.
+
+**Tests.** `offer-containment-resources.test.ts` runs all four variants, each in its own Node 24 process with `--max-old-space-size=128`. It asserts a clean exit and the expected outcome. All four fail on `6795505`.
+
+### B3: refusal guidance that is known to work
+
+**Before.** "Add each use as its own offer" was always suggested, even when the uses could not fit. With 42 items and 21 uses that would need 21 adjustments; the limit is 20. "Clear the printed saving" was suggested even when a binding maximum would still refuse the offer.
+
+**After.** For the refused offer the message names, each alternative is applied to the receipt and the changed receipt is calculated. It is suggested only if:
+* the records are valid and within the 20-adjustment limit, counting the receipt's other adjustments;
+* no new calculation error appears;
+* every new offer is applied, and passes containment if it is used more than once;
+* when splitting, each new offer is used exactly once.
+
+Separate uses are built per use, on just that use's lines, with portion counts for shared quantity lines. A manual split is built from an admissible per-use allocation, and is offered only for a `shared` refusal when nothing that keeps the offer works. The message gives at most one alternative that keeps the offer, separate uses, and otherwise the manual split. Where nothing works, it explains why and promises nothing:
+
+> “2 for £1.50” is used 21 times on this receipt and its printed saving differs from the offer’s own calculation, so TripTab can’t yet keep each use’s saving with its own items. Adding each use as its own offer would need 21 adjustments, more than the 20 a receipt can hold, so there’s no supported way to record it on this receipt yet.
+
+The printed saving and maximum are never changed by TripTab; they are only named as things the person may change.
+
+**Tests.** `offer-containment-guidance.test.ts` applies each suggestion by hand, and it must be accepted. It covers:
+* the review's 42-item, 21-use reproduction;
+* the same receipt with a differing printed saving (no alternative);
+* other adjustments using the capacity (18 others fit; 19 do not);
+* a shared quantity line (separate uses need portion counts);
+* an overlap group: the editor gives every offer a letter, so each separate use gets its own, and one shared letter is refused;
+* a binding maximum matched by the printed saving;
+* message length.
+
+### Oracle and approved behaviour
+
+* `oracle:freeze --phase observed`: all 130 observed files are byte-identical, `stamped` included. Observed records hold the full refusal text, so no fixture's financial outcome **or** refusal wording changed.
+* No register, expected vector, comparator or attribution file changed.
+* Preserved: 112 stamped D1 fixtures refused, 44 presets with their legitimate outcomes, `offers/210110/87` accepted with OBS-2.1-1 keys only, and the nine historical registers and 126 historical observed files.
+
 ## Before / after
 
 | Suite | Before (`bf1e906`) | After |
@@ -128,13 +213,14 @@ This branch now includes PR #115 (`58cda8e`, joint per-use admissibility above) 
 | Containment tests (new and updated) | 12 of 50 fail on substance, with both messages accepted ([log](containment-before.log)) | 59 / 59 ([log](containment-after.log)) |
 | Oracle (`npm run test:oracle`) | 268 / 268 ([log](oracle-before.log)) | 269 / 269 ([log](oracle-after.log)) |
 
-## CI (local, Node 24.24.0)
+## CI (local)
 
-* Regression `npm test`: 1,848 / 1,848.
-* Oracle: 269 / 269.
-* Quality: `tsc --noEmit` clean; `eslint` 0 errors (5 pre-existing warnings).
+After the final corrections (Node 24.22.3; earlier figures for `fdf4e62` were on 24.24.0):
+* Regression `npm test`: 1,893 / 1,893.
+* Oracle: 299 / 299. `oracle:freeze --phase observed` gives 130 of 130 unchanged.
+* Quality: `tsc --noEmit` clean; `eslint` 0 errors (4 warnings, none in changed files).
 * `npm run build` passes.
-* Chromium (Playwright 1.62.1): 367 passed, 3 skipped. The skipped three need `TRIPTAB_PREVIOUS_URL`, as in package 1.6 ([log](browser-chromium.log)).
+* Chromium (installed browser through `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`): 367 passed, 3 skipped. The skipped three need `TRIPTAB_PREVIOUS_URL`, as in package 1.6.
 * **WebKit was not run locally**: no WebKit browser in this environment. The CI `browser` matrix runs WebKit, and its result on the PR is the WebKit evidence.
 
 ## Scope and limitations

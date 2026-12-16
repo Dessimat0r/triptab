@@ -175,3 +175,29 @@ test('containment: /api/ledger refuses a pooled exact tie that gives one use bot
     assert.deepEqual(applyAdjustments(stored.items, stored.adjustments, 'GBP').net, [99, 100, 99, 100]);
   } finally { await f.dispose(); }
 });
+
+test('containment: a printed saving equal to the uses’ total cannot hide a binding maximum (B1) on any write route', async () => {
+  // Four £1 items, 10p off every two: 20p before the maximum, a 15p maximum, and 20p printed.
+  const f = await createReceiptOperationWorker();
+  try {
+    const capped = (id: string): Expense => {
+      const items = [100, 100, 100, 100].map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [i < 2 ? 'alice' : 'bob'] }));
+      return { id, title: 'Capped', date: '2026-10-01', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'alice', tax: 0, tip: 0, discount: 0, items,
+        adjustments: [{ id: 'capped', kind: 'discount', label: '10p off every two', printedAmount: 20, scope: { type: 'items', itemIds: items.map(item => item.id) },
+          rule: { version: 1, buy: 2, benefit: 'amount', value: 10, cap: 15 } }] } as unknown as Expense;
+    };
+    const before = await state(f);
+    const snapshot = await f.readLedger();
+    snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [capped('ledger')];
+    const ledger = await f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+    const text = await ledger.text();
+    assert.equal(ledger.status, 400, text); assert.match(text, NOTICE); assert.match(text, /maximum saving applies/);
+    const offline = await f.request('/api/offline-expenses', { method: 'POST', body: JSON.stringify({ accountId: f.owner.id, tripId: f.tripId, expense: capped('queued') }) });
+    assert.notEqual(offline.status, 200); assert.match(await offline.text(), NOTICE);
+    const trip = { id: 'imported-capped', name: 'Imported', currency: 'GBP', members, expenses: [capped('imp')], drafts: [], payments: [] };
+    const imported = await f.request('/api/import', { method: 'POST', body: JSON.stringify({ accountId: f.owner.id, trip, memberId: 'alice' }) });
+    assert.equal(imported.status, 400); assert.match(await imported.text(), NOTICE);
+    assert.deepEqual(await state(f), before, 'trip, history and sync revision unchanged');
+    assert.equal(await f.database.prepare('SELECT 1 FROM trips WHERE id=?').bind('imported-capped').first(), null);
+  } finally { await f.dispose(); }
+});

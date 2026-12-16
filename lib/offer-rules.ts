@@ -41,7 +41,14 @@ type Portion = { line: number; price: number };
 
 /** Repeated pair offers take one from each end of the sorted eligible list.
  *  Untagged snapshots keep their original descending-chunk behaviour. */
-export function offerSaving<T extends Portion>(rule: OfferRule, portions: T[], roundPercent: (base: number, percent: number) => number) {
+/**
+ * Called once per use, in order, only when a caller asks for it (package 1.6 follow-up: containment).
+ * It receives the use's own arrays, not copies, so nothing is allocated for it: it must not change
+ * or keep them. Ordinary calculations pass nothing and build nothing for it.
+ */
+export type OfferUseObserver<T extends Portion> = (portions: readonly T[], reward: readonly T[], saving: number) => void;
+
+export function offerSaving<T extends Portion>(rule: OfferRule, portions: T[], roundPercent: (base: number, percent: number) => number, onUse?: OfferUseObserver<T>) {
   const eligible = [...portions].sort((a, b) => b.price - a.price || a.line - b.line);
   const size = rule.buy ?? eligible.length;
   const uses = size ? Math.min(rule.limit ?? Infinity, Math.floor(eligible.length / size)) : 0;
@@ -50,9 +57,6 @@ export function offerSaving<T extends Portion>(rule: OfferRule, portions: T[], r
   // Tagged pairs have exactly one reward each. Keep its own saving so that
   // differently priced second items each end up at the advertised price.
   const pairSavings = new Map<T, number>();
-  // Reporting only (package 1.6 follow-up): each use's portions, rewarded portions and saving, so a
-  // caller can check where the saving lands. Nothing below reads it.
-  const sets: { portions: T[]; reward: T[]; saving: number }[] = [];
   let amount = 0;
   for (let i = 0; i < uses; i++) {
     const set = rule.pairing ? [eligible[i], eligible[eligible.length - 1 - i]] : eligible.slice(i * size, (i + 1) * size);
@@ -62,9 +66,9 @@ export function offerSaving<T extends Portion>(rule: OfferRule, portions: T[], r
     const saving = rule.benefit === 'percent' ? roundPercent(rewardTotal, rule.value)
       : rule.benefit === 'amount' ? Math.min(rule.value, rewardTotal) : Math.max(0, rewardTotal - rule.value);
     amount += saving;
-    sets.push({ portions: set, reward, saving });
+    onUse?.(set, reward, saving);
     if (rule.pairing) pairSavings.set(reward[0], saving);
     for (const { line, price } of reward) rewards.set(line, (rewards.get(line) ?? 0) + price);
   }
-  return { amount: Math.min(amount, rule.cap ?? Infinity), uses, rewards, selected, pairSavings, sets };
+  return { amount: Math.min(amount, rule.cap ?? Infinity), uses, rewards, selected, pairSavings };
 }

@@ -37,7 +37,7 @@ test('reported case: four £1 items, an untagged 1p off every two, shared propor
   }
   const [refusal] = misallocatedOffers(expense);
   assert.deepEqual({ reason: refusal.reason, uses: refusal.uses }, { reason: 'shared', uses: 2 });
-  assert.equal(refusal.discountedPortions, undefined, 'the rule has no discounted portions to suggest');
+  assert.equal(refusal.guidance, undefined, 'guidance is worked out only for the message');
 });
 
 test('the same exact tie, resolved one unit per use by the calculator, is accepted', () => {

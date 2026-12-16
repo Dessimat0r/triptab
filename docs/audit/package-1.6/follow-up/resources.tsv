@@ -1,0 +1,25 @@
+checkout	variant	heap	exit	oom	wall_ms	peak_rss_mib	outcome	validate_ms
+main-12af275	reported	heap128	0		3173	295	accepted	1569
+main-12af275	reported	default	0		1681	363	accepted	1443
+main-12af275	accepted	heap128	0		1582	269	accepted	1338
+main-12af275	accepted	default	0		1737	364	accepted	1438
+main-12af275	ties	heap128	0		1643	278	refused	1344
+main-12af275	ties	default	0		1514	364	refused	1272
+main-12af275	pairs	heap128	0		2209	284	accepted	1970
+main-12af275	pairs	default	0		2130	372	accepted	1905
+rejected-6795505	reported	heap128	SIGABRT	OOM	2542	337	None	None
+rejected-6795505	reported	default	0		2930	777	refused	2551
+rejected-6795505	accepted	heap128	SIGABRT	OOM	2325	328	None	None
+rejected-6795505	accepted	default	0		3497	714	accepted	3172
+rejected-6795505	ties	heap128	SIGABRT	OOM	2180	335	None	None
+rejected-6795505	ties	default	0		2986	582	refused	2676
+rejected-6795505	pairs	heap128	SIGABRT	OOM	3090	330	None	None
+rejected-6795505	pairs	default	0		4264	723	accepted	4026
+corrected	reported	heap128	0		2089	283	refused	1840
+corrected	reported	default	0		1933	365	refused	1685
+corrected	accepted	heap128	0		2547	270	accepted	2302
+corrected	accepted	default	0		1917	361	accepted	1683
+corrected	ties	heap128	0		1596	279	refused	1356
+corrected	ties	default	0		1400	363	refused	1186
+corrected	pairs	heap128	0		3074	286	accepted	2832
+corrected	pairs	default	0		2842	364	accepted	2628
