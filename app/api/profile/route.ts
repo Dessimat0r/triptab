@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { db, ensureProfile, profileWriteAuthorization, failure, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized } from '@/lib/auth';
 import { accountAuditStatement } from '@/lib/audit';
@@ -18,13 +19,7 @@ export async function POST(request: Request) {
     try { sameOrigin(request); }
     catch { throw new RequestError('This profile request must come from TripTab.', 403); }
     const profile = await ensureProfile(request);
-    let body: unknown;
-    try {
-      body = JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 4096)));
-    } catch (error) {
-      if (error instanceof RequestError) throw error;
-      throw new RequestError('Enter a display name.');
-    }
+    const body = decodeJsonBody(await readBoundedBody(request, 4_096), 'Enter a display name.');
     const displayName = body && typeof body === 'object' && 'displayName' in body
       && typeof body.displayName === 'string' ? body.displayName.trim() : '';
     if (!displayName || displayName.length > 50 || /[\u0000-\u001f\u007f]/.test(displayName)) {

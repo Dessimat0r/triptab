@@ -12,7 +12,10 @@ export async function POST(request: Request) {
     const bytes = await readBoundedBody(request, 11 * 1024 * 1024);
     const data = await new Response(bytes, {
       headers: { 'Content-Type': request.headers.get('content-type') ?? '' },
-    }).formData();
+    }).formData().catch(error => {
+      if (!(error instanceof TypeError)) throw error;
+      throw new RequestError('Share one JPEG, PNG or WebP photo.');
+    });
     const files = data.getAll('receipt');
     const file = files[0];
     if (
@@ -39,9 +42,9 @@ export async function POST(request: Request) {
     return new Response(
       error instanceof RequestError
         ? error.message
-        : 'Unable to receive this photo.',
+        : 'Unable to receive this photo right now. Try again shortly.',
       {
-        status: error instanceof RequestError ? error.status : 400,
+        status: error instanceof RequestError ? error.status : 500,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'no-store',

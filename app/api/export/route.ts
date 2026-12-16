@@ -1,5 +1,5 @@
 import { db, failure, owner, readActivity, RequestError } from '@/lib/store';
-import { expenseShares, expenseTotal, parseStoredTrip, total, type Trip } from '@/lib/model';
+import { expenseShares, expenseTotal, decodeStoredTrip, total, type Trip } from '@/lib/model';
 import { tripLanguagePreferencesSchema } from '@/lib/receipt-languages';
 import { financialFormatRefusal } from '@/lib/financial-format';
 import { readAccountActivity } from '@/lib/audit';
@@ -100,7 +100,7 @@ async function snapshots(actor: string, tripId?: string): Promise<Trip[]> {
   const size = sizes.results[0] as { count: number; bytes: number } | undefined;
   if (!size || size.bytes > MAX_SNAPSHOT_BYTES) throw new RequestError('This account export is too large. Download one holiday at a time.', 413);
   if (tripId !== undefined && !size.count) throw new RequestError('You do not have access to this holiday.', 403);
-  return (rows.results as TripRow[]).map(row => exportContacts({ ...parseStoredTrip(JSON.parse(row.data)), ownerId: row.owner }, actor, row.owner === actor));
+  return (rows.results as TripRow[]).map(row => exportContacts({ ...decodeStoredTrip(row.data), ownerId: row.owner }, actor, row.owner === actor));
 }
 
 async function activity(actor: string, tripId: string, before = Number.MAX_SAFE_INTEGER) {

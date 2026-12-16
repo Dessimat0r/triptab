@@ -1,3 +1,4 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import { db, readLedgerSnapshot, writeLedger, writeTrips, sameOrigin, failure, readBoundedBody, ensureProfile, profileWriteAuthorization } from '@/lib/store';
 import { ledgerEtagForSnapshot, ledgerTagMatches, readLedgerFreshness } from '@/lib/ledger-freshness';
 import { financialFormatRefusal } from '@/lib/financial-format';
@@ -47,10 +48,7 @@ export async function POST(r: Request) {
   try {
     sameOrigin(r);
     const profile = await ensureProfile(r);
-    const bytes = await readBoundedBody(r, 2_000_000);
-    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid ledger request');
-    const fields = body as Record<string, unknown>;
+    const fields = jsonObject(decodeJsonBody(await readBoundedBody(r, 2_000_000), 'Send valid ledger details.', true));
     // Use the write's one coherent response snapshot: a later independent tag
     // read could label this body with another participant's newer changes.
     // F-16: a save that names its trips' revisions conflicts only on those trips.

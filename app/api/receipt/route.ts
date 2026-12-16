@@ -66,7 +66,7 @@ export async function GET(r: Request) {
     const obj = await bucket().get(receiptKey(access.owner, id));
     if (!obj) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
     const type = obj.httpMetadata?.contentType;
-    if (!type || !IMAGE_TYPES.has(type)) throw new RequestError('This receipt image is unavailable.');
+    if (!type || !IMAGE_TYPES.has(type)) throw new RequestError('This receipt image is unavailable right now. Try again shortly.', 503);
     return new Response(obj.body, { headers: { 'Content-Type': type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   } catch (e) {
     return failure(e);

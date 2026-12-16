@@ -1,5 +1,6 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { env } from 'cloudflare:workers';
-import { db, ensureProfile, failure, readBoundedBody, sameOrigin, RequestError } from '@/lib/store';
+import { db, ensureProfile, failure, readBoundedBody, sameOrigin } from '@/lib/store';
 import { receiptAIStatus, saveReceiptAISettings, removeReceiptAIKey, receiptAIKeyCheckDiagnostic, ReceiptAIAccessError, type ReceiptAIEnvironment } from '@/lib/receipt-ai-access';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -16,9 +17,7 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const profile = await ensureProfile(request);
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 4096))); }
-    catch (error) { if (error instanceof RequestError) throw error; throw new RequestError('Enter a valid receipt-processing setting.'); }
+    const body = decodeJsonBody(await readBoundedBody(request, 4_096), 'Enter a valid receipt-processing setting.');
     return Response.json(await saveReceiptAISettings(request, profile, db(), env as ReceiptAIEnvironment, body), { headers });
   } catch (error) { return errorResponse(error); }
 }

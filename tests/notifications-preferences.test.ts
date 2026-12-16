@@ -1,3 +1,4 @@
+import * as requestBody from '../lib/request-body';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -68,6 +69,7 @@ async function reminder(database: SQLiteD1, actorId: string) {
   ).outputText;
   new Function('require', 'module', 'exports', source)(
     (name: string) => {
+      if (name === '@/lib/request-body') return requestBody;
       if (name === '@/lib/store')
         return {
           db: () => database.asD1(),

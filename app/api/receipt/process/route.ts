@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { sitePolicy } from '@/lib/site-access';
 import { env, waitUntil } from 'cloudflare:workers';
 import { z } from 'zod';
@@ -32,9 +33,7 @@ export async function POST(request: Request) {
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new RequestError('Send a JSON receipt-processing request.', 415);
     const profile = await ensureProfile(request);
     const bytes = await readBoundedBody(request, 2048);
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-    catch { throw new RequestError('Invalid receipt-processing request.'); }
+    const body = decodeJsonBody(bytes, 'Invalid receipt-processing request.', true);
     const parsed = requestSchema.safeParse(body);
     if (!parsed.success) throw new RequestError('Reload TripTab and open the saved receipt again before processing it. A current receipt fingerprint is required.');
     const values = parsed.data;

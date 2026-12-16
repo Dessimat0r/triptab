@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { canonicalJson } from './data-utils';
 import { offerRuleSchema, offerSaving } from './offer-rules';
@@ -37,14 +38,14 @@ export const adjustmentSchema = z.object({
   stacking: z.boolean().optional(),
   rewardOnly: z.boolean().optional(),
   memberSplit: z.discriminatedUnion('mode', [
-    z.object({ mode: z.literal('equal'), memberIds: z.array(id).min(1).max(50) }).strict(),
+    z.object({ mode: z.literal('equal'), memberIds: boundedArray(id, 50, 1) }).strict(),
     z.object({ mode: z.literal('exact'), amounts }).strict(),
   ]).optional(),
   /** Percentage with at most two decimal places. */
   percent: z.number().positive().max(100).refine(value => Math.abs(Math.round(value * 100) - value * 100) < 1e-9, 'Use at most two decimal places').optional(),
   scope: z.discriminatedUnion('type', [
     z.object({ type: z.literal('receipt') }).strict(),
-    z.object({ type: z.literal('items'), itemIds: z.array(id).min(1).max(200), portions: z.record(id, z.number().int().min(1).max(200)).optional() }).strict(),
+    z.object({ type: z.literal('items'), itemIds: boundedArray(id, 200, 1), portions: z.record(id, z.number().int().min(1).max(200)).optional() }).strict(),
   ]),
   /** Manual split of an item-scoped fixed amount: line ID → minor units. */
   allocation: z.record(id, z.number().int().min(0).max(MAX_AMOUNT)).optional(),
@@ -82,7 +83,7 @@ export const adjustmentSchema = z.object({
 export type Adjustment = z.infer<typeof adjustmentSchema>;
 /** Most adjustments one receipt can hold. */
 export const MAX_ADJUSTMENTS = 20;
-export const adjustmentsSchema = z.array(adjustmentSchema).max(MAX_ADJUSTMENTS);
+export const adjustmentsSchema = boundedArray(adjustmentSchema, MAX_ADJUSTMENTS);
 
 /** Whether a person controls this record, so processing must keep it exactly (R05). */
 export const personControlled = (adjustment: Pick<Adjustment, 'source'>) => adjustment.source !== 'receipt';

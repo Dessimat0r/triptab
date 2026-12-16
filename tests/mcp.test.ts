@@ -163,7 +163,7 @@ ${Object.keys(mockStore).map(name => `export const ${name} = store.${name};`).jo
 const authUrl = 'data:text/javascript;base64,' + Buffer.from(`
 export const resolveIdentity = globalThis[Symbol.for('triptab.mcp-test-auth')].resolveIdentity;
 export const identityWriteAuthorization = identity => ({ userId: identity.id, kind: identity.kind, ref: identity.chatgptId ?? identity.id });
-export { hashToken } from ${JSON.stringify(new URL('../lib/auth.ts', import.meta.url).href)};
+export { AuthError, hashToken } from ${JSON.stringify(new URL('../lib/auth.ts', import.meta.url).href)};
 `).toString('base64');
 const notificationsUrl = 'data:text/javascript;base64,' + Buffer.from(`
 export const notifyReceiptReply = globalThis[Symbol.for('triptab.mcp-test-notifications')].notifyReceiptReply;
@@ -442,18 +442,17 @@ test('native receipt access requires active metadata and current holiday members
 });
 
 test('native image reads reject missing, unsupported and oversized objects before reading their bytes', async () => {
-  for (const problem of ['missing', 'missing-mime', 'image/gif', 'text/html', 'oversized', 'unavailable'] as const) {
+  for (const problem of ['missing', 'missing-mime', 'image/gif', 'text/html', 'oversized'] as const) {
     reset();
     const key = savedReceiptImage();
     const image = state.receiptObjects.get(key)!;
     if (problem === 'missing') state.receiptObjects.delete(key);
     else if (problem === 'missing-mime') delete image.mimeType;
     else if (problem === 'oversized') image.size = 5 * 1024 * 1024 + 1;
-    else if (problem === 'unavailable') state.receiptStorageUnavailable = true;
     else image.mimeType = problem;
     const reply = await invoke('get_receipt_image', { receipt_id: 'receipt-1' });
     assert.equal(reply.result.isError, true);
-    assert.match(reply.result.content![0].text, problem === 'missing' ? /image is missing/ : problem === 'oversized' ? /exceeds 5 MB/ : problem === 'unavailable' ? /storage is unavailable/ : /Unsupported receipt image type/);
+    assert.match(reply.result.content![0].text, problem === 'missing' ? /image is missing/ : problem === 'oversized' ? /exceeds 5 MB/ : /Unsupported receipt image type/);
     assert.deepEqual(state.imageReads, [key]);
     assert.deepEqual(state.imageByteReads, []);
     assert.equal(state.revision, 3);
@@ -2609,4 +2608,66 @@ test('MCP rejects bill dates and over twenty people before writing', async () =>
     assert.match(reply.result.content![0].text, /Invalid tool fields/);
     assert.equal(state.writes, 0);
   }
+});
+
+
+test('MCP returns a safe retryable JSON-RPC error when receipt storage fails', async () => {
+  reset();
+  const key = savedReceiptImage();
+  state.receiptStorageUnavailable = true;
+  const response = await route.POST(new Request('https://triptab.test/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': user },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'get_receipt_image', arguments: { receipt_id: 'receipt-1' } } }),
+  }));
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), {
+    jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'Unable to complete this request right now. Try again shortly.' },
+  });
+  assert.deepEqual(state.imageReads, [key]);
+  assert.deepEqual(state.imageByteReads, []);
+  assert.equal(state.writes, 0);
+});
+
+test('MCP rejects excess declared and streamed bytes before dispatch, including a false short length', async () => {
+  reset();
+  const limit = 1_500_000;
+  for (const declared of [String(limit + 1), undefined, '1', 'invalid']) {
+    let pulls = 0, cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++;
+        assert.ok(pulls <= 2, 'stop reading at the first excess byte');
+        controller.enqueue(new Uint8Array(pulls === 1 ? limit : 1));
+      },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const request = new Request('https://triptab.test/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', ...(declared ? { 'content-length': declared } : {}) },
+      body, duplex: 'half',
+    } as RequestInit);
+    const response = await route.POST(request);
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request is too large.' } });
+    assert.equal(pulls, declared === String(limit + 1) ? 0 : 2);
+    assert.equal(cancelled, pulls > 0);
+  }
+  const atLimit = JSON.stringify({ jsonrpc: '2.0', id: 'boundary', method: 'initialize' }).padEnd(limit, ' ');
+  const accepted = await route.POST(new Request('https://triptab.test/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: atLimit,
+  }));
+  assert.equal(accepted.status, 200);
+  assert.equal(state.writes, 0);
+  assert.deepEqual(state.identitySessionFlags, []);
+});
+
+test('MCP rejects oversized nested tool collections without a ledger mutation', async () => {
+  reset();
+  const reply = await invoke('update_receipt_draft', {
+    trip_id: initialTrip.id, revision: 3,
+    draft: { id: 'draft-1', receiptScan: { version: 1, warnings: Array(1001).fill({}) } },
+  });
+  assert.equal(reply.result.isError, true);
+  assert.match(reply.result.content![0].text, /invalid tool fields/i);
+  assert.equal(state.writes, 0);
 });

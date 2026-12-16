@@ -1,3 +1,4 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import {
   ensureProfile,
   profileWriteAuthorization,
@@ -19,9 +20,7 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const actor = await ensureProfile(request);
-    const body = JSON.parse(
-      new TextDecoder().decode(await readBoundedBody(request, TRIPTAB_IMPORT_REQUEST_BYTES)),
-    );
+    const body = jsonObject(decodeJsonBody(await readBoundedBody(request, TRIPTAB_IMPORT_REQUEST_BYTES)));
     if (body.accountId !== actor.id)
       throw new RequestError('Sign in again before importing.', 409);
     const trip = prepareImportedTrip(body.trip, body.memberId);
