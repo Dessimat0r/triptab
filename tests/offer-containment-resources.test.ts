@@ -7,11 +7,13 @@ import { test } from 'node:test';
  * Review finding B2: containment must not raise the calculation's memory use. Each maximum-size
  * receipt (200 lines of 200 units, 20 stacked item offers, up to 800,000 uses) is written through
  * validateLedger in its own Node 24 process with a 128 MiB old-space limit, as `main` manages. The
- * rejected candidate ran out of heap on every one of these. This is a local resource check: it does
+ * candidate rejected at `6795505` ran out of heap on the first four. `printedCap` is the final
+ * review's combined printed/maximum case: far above the guidance budget, its refusal must state the
+ * reason with no remedy worked out. This is a local resource check: it does
  * not establish a hosted Worker's limits.
  */
 const helper = path.join(import.meta.dirname, 'helpers', 'offer-containment-stress.ts');
-const expected = { reported: 'refused', accepted: 'accepted', ties: 'refused', pairs: 'accepted' } as const;
+const expected = { reported: 'refused', accepted: 'accepted', ties: 'refused', pairs: 'accepted', printedCap: 'refused' } as const;
 
 for (const [variant, outcome] of Object.entries(expected)) {
   test(`maximum-size receipt (${variant}) is checked within a 128 MiB heap`, () => {
@@ -21,5 +23,7 @@ for (const [variant, outcome] of Object.entries(expected)) {
     const result = JSON.parse(run.stdout.trim().split('\n').pop()!);
     assert.equal(result.outcome, outcome, JSON.stringify(result));
     if (outcome === 'refused') assert.match(result.message, /can’t yet keep each use’s saving with its own items/);
+    // Far above the guidance budget, the refusal states its reason only: no remedy was worked out.
+    if (outcome === 'refused') assert.match(result.message, /own items\. Nothing was saved\.$/, result.message);
   });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { builtInOffers } from '../lib/offer-rules';
-import { misallocatedOffers, offerContainmentRefusals, type OfferRemedy } from '../lib/offer-containment';
+import { explainedOfferRefusals, misallocatedOffers, type OfferRemedy } from '../lib/offer-containment';
 import { LedgerValidationError, stampCalculationRules, validateLedger, type Expense, type Ledger, type Trip } from '../lib/model';
 
 /**
@@ -61,7 +61,6 @@ function withRemedy(entry: Expense, remedy: OfferRemedy): Expense {
     const uses = offer.rule!.pairing ? [['i0', 'i3'], ['i1', 'i2']] : [['i0', 'i1'], ['i2', 'i3']];
     next.adjustments = uses.map((ids, k) => ({ ...offer, id: `use-${k}`, printedAmount: undefined, scope: { type: 'items', itemIds: ids } }));
   }
-  if (remedy === 'manual') throw new Error('a printed or capped offer is never given a manual split');
   return next;
 }
 
@@ -79,7 +78,7 @@ for (const [name, { rule, choices }] of Object.entries(rules)) {
         assert.throws(() => write(entry), (error: Error) => (want !== 'cap' ? /printed saving differs/.test(error.message) : true)
           && (want !== 'printed' ? /maximum saving applies/.test(error.message) : !/maximum saving applies/.test(error.message)), label);
         // Every suggested alternative works when applied; none is offered that would not.
-        const [refusal] = offerContainmentRefusals(entry);
+        const [refusal] = explainedOfferRefusals(entry);
         assert.ok(refusal.guidance, label);
         for (const remedy of refusal.guidance!.remedies) assert.ok(accepted(withRemedy(entry, remedy)), `${label} ${remedy}`);
         // Clearing the printed saving alone never resolves a binding maximum, so it is never offered then.

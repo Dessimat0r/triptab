@@ -38,15 +38,17 @@ Unchanged from 1.6: one policy at every write boundary, single-use offers unaffe
 | Saving allocated to discounted portions stays accurate | Checked per use on rewarded portions; the exact pair branch passes the same check |
 | Deliberate proportional sharing permitted where explicit and correct | Only the uncustomised pair presets, with the option named and explained in the editor, and the line parts verified |
 | Pairing metadata alone never establishes safety | A tagged rule with any other benefit, a limit or a maximum is checked per use and refused when pooled (`offer-containment-pairing.test.ts`) |
-| Ambiguous or unsupported allocations refused with a useful alternative | The message names the reason (split, printed saving, maximum, or both). It suggests only alternatives shown to work by calculating the changed receipt (B3). Where none works, it says so. |
+| Ambiguous or unsupported allocations refused with a useful alternative | The message names the reason (split, printed saving, maximum, or both). Guidance is optional and budgeted: it names a remedy only where the whole changed receipt is shown to work, and otherwise states the reason alone (final B2/B3 corrections). |
 
 ### Refusal message
 
-Every variant contains "TripTab can’t yet keep each use’s saving with its own items". For example:
+Every variant contains "TripTab can’t yet keep each use’s saving with its own items". It names the reason, and a remedy only where one was shown to work on the whole receipt (see "Final B2/B3 corrections" below). For example:
 
 > “Half price” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Choose Give saving to discounted portions, or add each use as its own offer on just its items.
 
-> “2 for £5” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Add each use as its own offer on just its items, or enter the saving as an amount and use Split between items manually.
+> “2 for £5” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Add each use as its own offer on just its items.
+
+> “10p off every two” is used 2 times on this receipt and its printed saving differs from the offer’s own calculation, so TripTab can’t yet keep each use’s saving with its own items.
 
 The 1.6 message recommended "Buy one, get one for a set price", a configuration it refused. Tests assert that no message recommends a preset.
 
@@ -177,6 +179,8 @@ The reason is `cap`, `printed`, `printed-and-cap` or `shared`. Now `/api/ledger`
 
 ### B3: refusal guidance that is known to work
 
+*Superseded in part by the final B2/B3 corrections below: the manual-split suggestion and the "would need N adjustments" sentence were removed, separate uses are offered only for a split refusal, and each remedy is now checked against the whole changed receipt within a fixed budget.*
+
 **Before.** "Add each use as its own offer" was always suggested, even when the uses could not fit. With 42 items and 21 uses that would need 21 adjustments; the limit is 20. "Clear the printed saving" was suggested even when a binding maximum would still refuse the offer.
 
 **After.** For the refused offer the message names, each alternative is applied to the receipt and the changed receipt is calculated. It is suggested only if:
@@ -206,6 +210,106 @@ The printed saving and maximum are never changed by TripTab; they are only named
 * No register, expected vector, comparator or attribution file changed.
 * Preserved: 112 stamped D1 fixtures refused, 44 presets with their legitimate outcomes, `offers/210110/87` accepted with OBS-2.1-1 keys only, and the nine historical registers and 126 historical observed files.
 
+## Final B2/B3 corrections (review of `f2633a5`)
+
+The review accepted B1, the joint-allocation mathematics, the compressed flow, memory containment and oracle preservation, and requested changes only to refusal guidance. Package 1.6 is an interim containment measure, so guidance is now deliberately small: a concise, accurate refusal is preferred to an expensive or uncertain workaround. No calculation rule, rule version, stored liability or schema changed, and nothing about which offers are refused changed.
+
+### Mandatory validation and optional guidance are separate
+
+* **Mandatory:** `offerContainmentRefusals(entry, previous)` makes one calculation of the receipt (plus the previous version's, only when a refused offer could be its unchanged historical self). This decides every write, and it never computes guidance.
+* **Optional:** `offerContainmentError` adds guidance for the **first** refusal only, under a fixed budget, `GUIDANCE_WORK_LIMIT`:
+  * Guidance runs only when `calculationSize(entry)` (every line's portions × the number of adjustments, an upper bound on one calculation's work) is at most **5,000**. A receipt may hold up to 40,000 portions × 20 adjustments = 800,000.
+  * Within the budget, guidance makes at most three further calculations.
+  * Above it, or when no remedy is shown to work, the message states the reason and suggests nothing. Containment and resource limits are unchanged, and no receipt that was accepted is now refused.
+* **No search:** at most two remedies are tried, each built directly from the refusal.
+  * **The direct change for its reason:**
+    * printed → clear the printed saving;
+    * maximum → remove it;
+    * printed saving and maximum → remove the maximum if the printed saving equals the uses' total, otherwise clear both;
+    * split → "Give saving to discounted portions", where the offer discounts its cheapest portions.
+  * **Separate uses:** each use as its own offer, only for a split refusal, where the offer's own saving stands, and only if the uses fit the 20-adjustment limit. Separate uses cannot keep a printed saving or a maximum, so they are not offered for those refusals.
+* **Removed:**
+  * the alternative-configuration loop (up to four variants, then a manual split: up to seven calculations at any size);
+  * the manual-split suggestion. TripTab cannot check the split a person would then type, and a manual split is not containment-checked;
+  * the sentence "would need N adjustments … no supported way to record it", which claimed more than was established.
+
+### Each remedy is judged on the whole changed receipt
+
+`works()` applies the remedy and recalculates the whole receipt, tracing every repeatable offer, then applies the write path's own historical safeguards (`refusable`, shared with the mandatory check). A remedy is named only if:
+* the records are valid, within the 20-adjustment limit, with unique IDs and portion counts;
+* no calculation error appears that was not already there (as a multiset);
+* every replacement is applied, and each separate use is used exactly once;
+* the targeted offer (or each replacement) passes containment;
+* **no other offer is newly refused.** This covers a later or overlapping offer whose result the change moves. It also covers a historical offer, which was kept only while exactly as stored: if the remedy would change it financially, it would be refused, so the remedy is not offered.
+
+An offer that the write already refuses for its own reasons is not counted against the remedy. Its failure is existing, not introduced.
+
+### The review's overlapping-offer case, before and after
+
+Four £1 items. "10p off every two" with 40p printed, then "10% off every two" with 36p printed (10% of what the first's 40p leaves). Only the first fails containment.
+
+| | `f2633a5` | Now |
+|---|---|---|
+| Message | “10p off every two” is used 2 times … printed saving differs … **Clear the printed saving, or add each use as its own offer on just its items.** | “10p off every two” is used 2 times on this receipt and its printed saving differs from the offer’s own calculation, so TripTab can’t yet keep each use’s saving with its own items. |
+| Clearing it, applied by hand | refused: “10% off every two” … printed saving differs (38p vs 36p) | not suggested |
+| Separating the uses, applied by hand | refused: the same | not suggested |
+
+Further cases, each applied by hand in the tests:
+* **Split refusal.** "2 for £5" pooled, then "10% off the cheaper of every two" printed at 46p. Separate uses are suggested alone, but here they move the second offer to 48p, so they are not suggested.
+* **Historical offer.** A historical "10% off every two" printed at 60p over six lines, kept as stored. Clearing the edited first offer's printed saving would move its stored parts, so that remedy is not suggested. `f2633a5` suggested it.
+* **Unrelated failure.** With an unrelated pooled offer already refused, "Clear the printed saving" is still suggested for the first. Once applied, only the unrelated offer remains refused, as before.
+
+**Tests:**
+* `offer-containment-routes.test.ts`, through `/api/ledger`: both invalid recommendations are reproduced. Each applied remedy is refused for the second offer, and the trip, history and sync revision are unchanged. Both tests fail on `f2633a5` and pass now.
+* `offer-containment-guidance.test.ts`: 13 tests. They cover the overlap, historical, unrelated-failure and budget cases, and keep the earlier capacity, quantity-line, overlap-letter and printed/maximum cases.
+
+### Resources: the maximum-size combined printed/maximum receipt
+
+200 lines × 200 units, 20 stacked "10p off every two" offers, each with a binding £50 maximum and £40 printed (`printedCap` in `tests/helpers/offer-containment-stress.ts`). Every offer is refused `printed-and-cap`. Each figure is the median of 5 runs, one isolated Node 24.24.0 process per run, sequential, `--max-old-space-size=128`. Peak RSS is `VmHWM`, sampled by `tests/helpers/measure-peak-rss.mjs`, and includes the `tsx` loader. The modes run the same receipt:
+* `check`: the mandatory check alone. On `f2633a5` this is `misallocatedOffers`, its guidance-free check.
+* `guided`: the check plus guidance and message.
+* `validate`: the full `validateLedger` write path.
+
+| Mode | `f2633a5` CPU · wall · peak RSS | Now CPU · wall · peak RSS |
+|---|---|---|
+| `check` | 997 ms · 576 ms · 264 MiB | 1,129 ms · 641 ms · 261 MiB |
+| `guided` | **2,771 ms · 1,879 ms** · 277 MiB | **1,028 ms · 605 ms** · 261 MiB |
+| `validate` | 3,428 ms · 2,371 ms · 283 MiB | 1,649 ms · 1,050 ms · 277 MiB |
+
+* Before, guidance multiplied the check's CPU by **2.8×**, more than the "approximately doubles" the review measured.
+* Now `guided` and `check` are equal within run-to-run noise: this receipt is far above the budget, so guidance makes no calculation.
+* `validate` CPU falls from 3.4 s to 1.6 s.
+
+**Inside the budget,** guidance does cost something. At its worst there, a split refusal at exactly 5,000 (25 lines × 200 units, one offer used 20 times, both remedies tried), it adds about 8 ms CPU to a 5 ms check (40 calls, one process). That is bounded in absolute terms, but proportionally large on such a small receipt.
+
+**The four retained constrained-memory variants** (`validate`, 128 MiB, median of 3; all complete without running out of memory):
+
+| Variant | `f2633a5` CPU · peak RSS | Now CPU · peak RSS |
+|---|---|---|
+| `reported` (refused) | 2,600 ms · 281 MiB | 1,954 ms · 277 MiB |
+| `accepted` | 2,891 ms · 280 MiB | 3,229 ms · 278 MiB |
+| `ties` (refused) | 2,411 ms · 285 MiB | 1,957 ms · 275 MiB |
+| `pairs` | 5,102 ms · 285 MiB | 5,405 ms · 284 MiB |
+
+* The refused variants are faster because guidance no longer recalculates them.
+* The accepted ones are unchanged within noise, since guidance is not involved.
+* Raw rows: [`guidance-cpu.tsv`](guidance-cpu.tsv).
+* `offer-containment-resources.test.ts` now runs five isolated 128 MiB processes: the four variants plus `printedCap`. Each refused one must state its reason without a remedy.
+* The joint-admissibility tests (`offer-containment-joint.test.ts`) are unchanged.
+
+**These are local Node measurements in this container. They are not hosted Worker assurance.** A Worker's CPU and memory limits, isolate reuse and runtime differ.
+
+### Stamped observations reconciled
+
+`oracle:freeze --phase observed`:
+* 129 of 130 observed files are byte-identical, including all 126 of the nine historical modes.
+* `stamped/offers.jsonl.gz` changes in **91 of 1,000 records**. Each is a D1 fixture refused before and after with the same statement and reason ("and with this split"). The only difference is the dropped manual-split suggestion: `… on just its items, or enter the saving as a` (cut at 200 characters) becomes `… on just its items. Nothing was saved.`
+* The other 21 D1 refusals ("Choose Give saving to discounted portions, or add each use …") are byte-identical.
+* All 848 accepted records are byte-identical, including the 44 presets and `offers/210110/87`.
+* No register, expected-policy vector, corpus file, comparator or attribution changed.
+* 112 D1 fixtures remain containment refusals. `offers/210110/87` stays OBS-2.1-1 only.
+* `tests/oracle/layer-b.test.ts` builds a synthetic refusal to test the comparator; its sample text is updated to the current wording.
+
 ## Before / after
 
 | Suite | Before (`bf1e906`) | After |
@@ -215,7 +319,14 @@ The printed saving and maximum are never changed by TripTab; they are only named
 
 ## CI (local)
 
-After the final corrections (Node 24.22.3; earlier figures for `fdf4e62` were on 24.24.0):
+After the final B2/B3 corrections (Node 24.24.0):
+* Regression `npm test`: 1,902 / 1,902.
+* Oracle: 299 / 299. `oracle:freeze --phase observed`: 129 of 130 unchanged; stamped offers reconciled above. `--phase register`: every register +0 −0.
+* Quality: `tsc --noEmit` clean; `eslint` 0 errors (4 warnings, none in changed files).
+* `npm run build` passes.
+* Chromium, `offer-containment.spec.ts` and `discounts.spec.ts`: 16 / 16. The full browser matrix, WebKit included, is CI's.
+
+After the earlier corrections of `f2633a5` (Node 24.22.3; earlier figures for `fdf4e62` were on 24.24.0):
 * Regression `npm test`: 1,893 / 1,893.
 * Oracle: 299 / 299. `oracle:freeze --phase observed` gives 130 of 130 unchanged.
 * Quality: `tsc --noEmit` clean; `eslint` 0 errors (4 warnings, none in changed files).

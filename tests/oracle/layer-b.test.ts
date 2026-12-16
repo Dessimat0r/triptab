@@ -507,7 +507,7 @@ describe('Layer B detects changes the observed-vector refresh cannot hide', () =
     const f = fixturesOf('offers').find(x => !byId.has(x.id) && observe(x, MODE).e)!;
     assert.ok(f, 'no passing offer fixture');
     const r = observe(f, MODE);
-    const message = '“This offer” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Add each use as its own offer on just its items, or enter the saving as an amount and use Split between items manually.';
+    const message = '“This offer” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Add each use as its own offer on just its items.';
     const result = afterRefresh(f, r, { id: f.id, refused: message });
     assert.equal(result.unexpected.length, 1);
     assert.match(result.unexpected[0], /^trip-refused\|.*can’t yet keep each use’s saving/);

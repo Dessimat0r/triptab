@@ -38,8 +38,9 @@ import type { OfferRule } from './offer-rules';
  * Resources: the calculator reports each use to a sink only for the offers checked here, without
  * copying; each sink keeps only aggregated fixed parts and the distinct unresolved ties (identical
  * ties merged with a count), so memory stays bounded by the receipt's lines, not its uses. The
- * receipt is calculated once for the check; the guidance for a refusal adds at most a fixed number of
- * calculations, for the first refused offer only.
+ * receipt is calculated once for the mandatory check. Refusal guidance is optional and separate: it
+ * runs only for small receipts (GUIDANCE_WORK_LIMIT), for the first refused offer only, and adds at
+ * most three calculations; each remedy it names is checked on the whole changed receipt.
  *
  * Only NEW or CHANGED offers are refused. An offer whose record, qualifying lines and whole result
  * are exactly as stored on the previous version of the same entry keeps its calculation. Package
@@ -68,8 +69,8 @@ type Entry = { items: Parameters<typeof applyAdjustments>[0]; adjustments?: read
 /** Why an offer is refused. `printed-and-cap`: its printed saving differs and its maximum binds. */
 export type OfferRefusalReason = 'printed' | 'cap' | 'printed-and-cap' | 'shared';
 /** An alternative the refusal may suggest, only after it has been shown to work on this receipt. */
-export type OfferRemedy = 'clear-printed' | 'remove-cap' | 'clear-printed-and-cap' | 'discounted-portions' | 'separate-uses' | 'manual';
-export type OfferGuidance = { remedies: OfferRemedy[]; separateNeeds?: number };
+export type OfferRemedy = 'clear-printed' | 'remove-cap' | 'clear-printed-and-cap' | 'discounted-portions' | 'separate-uses';
+export type OfferGuidance = { remedies: OfferRemedy[] };
 export type OfferRefusal = { id: string; label: string; uses: number; reason: OfferRefusalReason; guidance?: OfferGuidance };
 
 const labelOf = (adjustment: Adjustment) => adjustment.label?.trim() || 'This offer';
@@ -252,16 +253,6 @@ class OfferEvidence implements OfferUseSink {
   }
 
   admits(parts: ReadonlyMap<number, number>) { return admissibleWith(this.fixed, [...this.ties.values()], parts); }
-
-  /** One admissible part per line: the fixed parts, each tie's units dealt over its lines in turn. */
-  someAdmissible(): Map<number, number> {
-    const parts = new Map(this.fixed);
-    for (const { tied, picks, count } of this.ties.values()) {
-      const units = picks * count;
-      tied.forEach((line, k) => parts.set(line, (parts.get(line) ?? 0) + Math.floor(units / tied.length) + (k < units % tied.length ? 1 : 0)));
-    }
-    return parts;
-  }
 }
 
 const basisOf = (adjustment: Adjustment) => promotionSharing(adjustment) ? 'promotion' : adjustment.rewardOnly ? 'reward' : 'portions';
@@ -296,9 +287,10 @@ function verdict(adjustment: Adjustment, lines: Map<string | undefined, number>,
 
 type Assessment = { refusals: OfferRefusal[]; applied: AppliedAdjustment[]; errors: string[]; evidence: Map<string, OfferEvidence> };
 
-/** One calculation of the receipt, tracing only the given offers. */
-function calculate(entry: Entry, adjustments: readonly Adjustment[], traced: readonly Adjustment[]) {
-  const wanted = new Map(traced.map(adjustment => [adjustment.id, adjustment]));
+/** One calculation of the receipt, tracing every repeatable item offer, and each one's verdict. */
+function assess(entry: Entry, adjustments: readonly Adjustment[] = entry.adjustments ?? []): Assessment {
+  const candidates = adjustments.filter(candidateOffer);
+  const wanted = new Map(candidates.map(adjustment => [adjustment.id, adjustment]));
   const evidence = new Map<string, OfferEvidence>();
   const { applied, errors } = applyAdjustments(entry.items, adjustments, entry.currency, {
     offerUses: id => {
@@ -309,13 +301,6 @@ function calculate(entry: Entry, adjustments: readonly Adjustment[], traced: rea
       return sink;
     },
   });
-  return { applied, errors, evidence };
-}
-
-function assess(entry: Entry): Assessment | undefined {
-  const candidates = (entry.adjustments ?? []).filter(candidateOffer);
-  if (!candidates.length) return undefined;
-  const { applied, errors, evidence } = calculate(entry, entry.adjustments!, candidates);
   const lines = lineIndex(entry);
   const refusals = candidates.flatMap(adjustment => {
     const result = applied.find(value => value.id === adjustment.id);
@@ -327,7 +312,63 @@ function assess(entry: Entry): Assessment | undefined {
 
 /** Offers on this receipt used more than once whose result is not what the offer means. */
 export function misallocatedOffers(entry: Entry): OfferRefusal[] {
-  return assess(entry)?.refusals ?? [];
+  return entry.adjustments?.some(candidateOffer) ? assess(entry).refusals : [];
+}
+
+/** The previous version's calculation, worked out at most once per write. */
+type History = { previous?: Entry; before?: AppliedAdjustment[] };
+
+/**
+ * Whether this misallocated offer is new or financially changed, so the write must refuse it. An
+ * offer already on the previous version of this same entry is kept only when its record, its
+ * qualifying lines and its whole result are exactly as stored, so retaining the adjustment ID never
+ * carries a financial change through. A copy, a moved record or a different entry is new.
+ */
+function refusable(entry: Entry, applied: readonly AppliedAdjustment[], id: string, history: History): boolean {
+  const { previous } = history;
+  const now = entry.adjustments!.find(value => value.id === id)!;
+  const old = previous?.adjustments?.find(value => value.id === id);
+  if (!old || withoutSource(old) !== withoutSource(now)) return true;
+  // Its qualifying lines are inputs too: a new price or quantity is a financial change even
+  // when this offer's own parts happen to come out the same.
+  if (inputs(entry, now) !== inputs(previous!, old)) return true;
+  history.before ??= applyAdjustments(previous!.items, previous!.adjustments, previous!.currency).applied;
+  const result = (list: readonly AppliedAdjustment[]) => canonicalJson(list.find(value => value.id === id) ?? null);
+  return result(history.before) !== result(applied);
+}
+
+type Checked = { base: Assessment; refusals: OfferRefusal[] };
+
+/** The mandatory check: one calculation of the receipt, plus the previous version's only if needed. */
+function check(entry: Entry, history: History): Checked | undefined {
+  if (!entry.adjustments?.some(candidateOffer)) return undefined;
+  const base = assess(entry);
+  return { base, refusals: base.refusals.filter(refusal => refusable(entry, base.applied, refusal.id, history)) };
+}
+
+/**
+ * The offers a write may not create or change: the mandatory financial validation, with no guidance.
+ * An affected offer already on the previous version of this same entry is allowed only when its
+ * record and its resulting amounts, parts and uses are exactly as stored.
+ */
+export function offerContainmentRefusals(entry: Entry, previous?: Entry): OfferRefusal[] {
+  return check(entry, { previous })?.refusals ?? [];
+}
+
+/**
+ * Guidance is optional and has a fixed budget. It is worked out only when one calculation of the
+ * receipt is small: at most this many portions × adjustments, far below the 40,000 portions × 20
+ * adjustments a receipt may hold. Within that it costs at most three further calculations of the
+ * receipt (one direct change, the uses' lines, and their separate offers), for the first refusal
+ * only. Beyond it, or where no remedy is shown to work, the refusal names its reason and suggests
+ * nothing.
+ */
+export const GUIDANCE_WORK_LIMIT = 5_000;
+
+/** An upper bound on one calculation's work: every portion of every line, for every adjustment. */
+export function calculationSize(entry: Entry): number {
+  const portions = entry.items.reduce((sum, item) => sum + (item.quantity?.total ?? 1), 0);
+  return portions * Math.max(1, entry.adjustments?.length ?? 0);
 }
 
 /** Whether `after` has no error that `before` did not already have (as a multiset). */
@@ -338,25 +379,47 @@ function noNewErrors(before: readonly string[], after: readonly string[]) {
 }
 
 /**
- * Whether replacing `original` with `replacements` gives a receipt that every write boundary would
- * accept for them: valid records within the adjustment limit, no new calculation error, every
- * replacement applied, and each repeated offer among them passing containment. One calculation.
+ * Whether replacing `original` with `replacements` gives a receipt the write would accept as far as
+ * this change goes, judged on the whole changed receipt in one calculation: valid records within
+ * the adjustment limit, no new calculation error, every replacement applied, no replacement
+ * refused, and no other offer newly refused. That includes a later or overlapping offer whose
+ * result the change moves, and a historical offer that would no longer be exactly as stored. An
+ * offer the write already refuses for its own reasons is not counted against the change.
  */
-function works(entry: Entry, base: Assessment, original: Adjustment, replacements: Adjustment[], check?: (applied: AppliedAdjustment[]) => boolean): boolean {
+function works(entry: Entry, history: History, checked: Checked, original: Adjustment, replacements: Adjustment[], extra?: (applied: readonly AppliedAdjustment[]) => boolean): boolean {
   const adjustments = entry.adjustments!.flatMap(value => value === original ? replacements : [value]);
   if (adjustments.length > MAX_ADJUSTMENTS || !replacements.every(value => adjustmentSchema.safeParse(value).success)) return false;
-  const traced = replacements.filter(candidateOffer);
-  const { applied, errors, evidence } = calculate(entry, adjustments, traced);
-  if (!noNewErrors(base.errors, errors)) return false;
-  const lines = lineIndex(entry);
-  for (const replacement of replacements) {
-    const result = applied.find(value => value.id === replacement.id);
-    if (!result || verdict(replacement, lines, result, evidence.get(replacement.id))) return false;
-  }
-  return !check || check(applied);
+  if (new Set(adjustments.map(value => value.id)).size !== adjustments.length) return false;
+  const changed: Entry = { ...entry, adjustments };
+  const after = assess(changed);
+  if (!noNewErrors(checked.base.errors, after.errors)) return false;
+  if (!replacements.every(value => after.applied.some(result => result.id === value.id))) return false;
+  const already = new Set(checked.refusals.map(refusal => refusal.id).filter(id => id !== original.id));
+  if (after.refusals.some(refusal => !already.has(refusal.id) && refusable(changed, after.applied, refusal.id, history))) return false;
+  return !extra || extra(after.applied);
 }
 
-/** Each use's lines and portion counts, recorded only when the uses could fit as separate offers. */
+/**
+ * The one direct change that answers this refusal's reason, if there is one, chosen from the
+ * evidence already gathered. No search.
+ */
+function directChange(adjustment: Adjustment, reason: OfferRefusalReason, uncapped: number): [OfferRemedy, Adjustment] | undefined {
+  const rule = adjustment.rule!;
+  const printed = adjustment.printedAmount;
+  const withoutCap = { ...rule, cap: undefined };
+  if (reason === 'printed' && printed !== undefined) return ['clear-printed', { ...adjustment, printedAmount: undefined }];
+  if (reason === 'cap' || reason === 'printed-and-cap') {
+    if (printed === undefined) return reason === 'cap' ? ['remove-cap', { ...adjustment, rule: withoutCap }] : undefined;
+    // A printed saving equal to the uses' total stands once the maximum goes; any other printed
+    // saving would still differ, so both are named.
+    return printed === uncapped ? ['remove-cap', { ...adjustment, rule: withoutCap }]
+      : ['clear-printed-and-cap', { ...adjustment, printedAmount: undefined, rule: withoutCap }];
+  }
+  if (reason === 'shared' && rule.cheapest && !adjustment.rewardOnly && !adjustment.allocation) return ['discounted-portions', { ...adjustment, rewardOnly: true }];
+  return undefined;
+}
+
+/** Each use's lines and portion counts, from one calculation. */
 function usesOf(entry: Entry, adjustment: Adjustment): Map<number, number>[] {
   const uses: Map<number, number>[] = [];
   applyAdjustments(entry.items, entry.adjustments, entry.currency, {
@@ -369,28 +432,20 @@ function usesOf(entry: Entry, adjustment: Adjustment): Map<number, number>[] {
 }
 
 /**
- * The alternatives that would work for this refused offer on this receipt, each checked by
- * calculating the changed receipt: at most one suggestion that keeps the offer (the first that
- * works), adding each use as its own offer if the uses fit and can be expressed, and a manual split
- * when nothing that keeps the offer works. At most seven calculations, whatever the receipt.
+ * Optional guidance for the first refusal, within GUIDANCE_WORK_LIMIT. At most two remedies are
+ * tried, each built directly from the refusal and checked on the whole changed receipt: the direct
+ * change for its reason, and, only when the offer's own saving stands (a `shared` refusal) and the
+ * uses fit within the adjustment limit, each use as its own offer. A printed saving or a maximum
+ * cannot be kept by separate uses, so they are not suggested for those refusals.
  */
-function guidanceFor(entry: Entry, base: Assessment, refusal: OfferRefusal): OfferGuidance {
+function guidanceFor(entry: Entry, history: History, checked: Checked): OfferGuidance | undefined {
+  if (calculationSize(entry) > GUIDANCE_WORK_LIMIT) return undefined;
+  const refusal = checked.refusals[0];
   const adjustment = entry.adjustments!.find(value => value.id === refusal.id)!;
-  const rule = adjustment.rule!;
   const remedies: OfferRemedy[] = [];
-  const keeps: [OfferRemedy, Adjustment | undefined][] = [
-    ['clear-printed', adjustment.printedAmount !== undefined ? { ...adjustment, printedAmount: undefined } : undefined],
-    ['remove-cap', rule.cap !== undefined ? { ...adjustment, rule: { ...rule, cap: undefined } } : undefined],
-    ['clear-printed-and-cap', adjustment.printedAmount !== undefined && rule.cap !== undefined ? { ...adjustment, printedAmount: undefined, rule: { ...rule, cap: undefined } } : undefined],
-    ['discounted-portions', !adjustment.rewardOnly && rule.cheapest && !adjustment.allocation ? { ...adjustment, rewardOnly: true } : undefined],
-  ];
-  for (const [remedy, variant] of keeps) {
-    if (variant && works(entry, base, adjustment, [variant])) { remedies.push(remedy); break; }
-  }
-  let separateNeeds: number | undefined;
-  const needed = entry.adjustments!.length - 1 + refusal.uses;
-  if (needed > MAX_ADJUSTMENTS) separateNeeds = needed;
-  else {
+  const direct = directChange(adjustment, refusal.reason, checked.base.evidence.get(adjustment.id)!.uncapped);
+  if (direct && works(entry, history, checked, adjustment, [direct[1]])) remedies.push(direct[0]);
+  if (refusal.reason === 'shared' && entry.adjustments!.length - 1 + refusal.uses <= MAX_ADJUSTMENTS) {
     const ids = entry.items.map(item => item.id!);
     // Each new offer gets its own overlap letter, as the editor gives every offer one.
     const taken: Adjustment[] = entry.adjustments!.filter(value => value !== adjustment);
@@ -403,47 +458,24 @@ function guidanceFor(entry: Entry, base: Assessment, refusal: OfferRefusal): Off
       taken.push(value);
       return value;
     });
-    if (separate.length === refusal.uses && works(entry, base, adjustment, separate, applied => separate.every(value => applied.find(result => result.id === value.id)?.uses === 1))) {
+    if (separate.length === refusal.uses && works(entry, history, checked, adjustment, separate, applied => separate.every(value => applied.find(result => result.id === value.id)?.uses === 1))) {
       remedies.push('separate-uses');
     }
   }
-  // A manual split of the same saving, one admissible part per line: only where the offer's own
-  // saving stands (no printed or maximum difference) and nothing that keeps the offer works.
-  const evidence = base.evidence.get(adjustment.id);
-  if (refusal.reason === 'shared' && !remedies.some(remedy => remedy !== 'separate-uses') && evidence && adjustment.scope.type === 'items' && evidence.uncapped > 0) {
-    const parts = evidence.someAdmissible();
-    const lines = lineIndex(entry);
-    const allocation = Object.fromEntries(adjustment.scope.itemIds.map(id => [id, parts.get(lines.get(id)!) ?? 0]));
-    const manual: Adjustment = { ...adjustment, rule: undefined, rewardOnly: undefined, printedAmount: undefined, percent: undefined, amount: evidence.uncapped, allocation, source: undefined };
-    if (works(entry, base, adjustment, [manual])) remedies.push('manual');
-  }
-  return { remedies, ...(separateNeeds === undefined ? {} : { separateNeeds }) };
+  return { remedies };
 }
 
 /**
- * The offers a write may not create or change. An affected offer already on the previous version
- * of this same entry is allowed only when its record and its resulting amounts, parts and uses are
- * exactly as stored, so retaining the adjustment ID never carries a financial change through. A
- * copy, a moved record or a different entry has no previous version and is refused. The first
- * refusal carries the alternatives shown to work, for its message.
+ * The refusals with optional guidance on the first, for its message. The mandatory check is the
+ * same as offerContainmentRefusals; guidance never changes which offers are refused.
  */
-export function offerContainmentRefusals(entry: Entry, previous?: Entry): OfferRefusal[] {
-  const base = assess(entry);
-  if (!base?.refusals.length) return [];
-  let before: AppliedAdjustment[] | undefined;
-  const refusals = base.refusals.filter(refusal => {
-    const now = entry.adjustments!.find(value => value.id === refusal.id)!;
-    const old = previous?.adjustments?.find(value => value.id === refusal.id);
-    if (!old || withoutSource(old) !== withoutSource(now)) return true;
-    // Its qualifying lines are inputs too: a new price or quantity is a financial change even
-    // when this offer's own parts happen to come out the same.
-    if (inputs(entry, now) !== inputs(previous!, old)) return true;
-    before ??= applyAdjustments(previous!.items, previous!.adjustments, previous!.currency).applied;
-    const result = (list: AppliedAdjustment[]) => canonicalJson(list.find(value => value.id === refusal.id) ?? null);
-    return result(before) !== result(base.applied);
-  });
-  if (refusals.length) refusals[0] = { ...refusals[0], guidance: guidanceFor(entry, base, refusals[0]) };
-  return refusals;
+export function explainedOfferRefusals(entry: Entry, previous?: Entry): OfferRefusal[] {
+  const history: History = { previous };
+  const checked = check(entry, history);
+  if (!checked?.refusals.length) return [];
+  const guidance = guidanceFor(entry, history, checked);
+  const [first, ...rest] = checked.refusals;
+  return [guidance ? { ...first, guidance } : first, ...rest];
 }
 
 /** Stable phrase in every refusal. The oracle attributes refusals by it. */
@@ -461,26 +493,21 @@ const REMEDIES: Record<OfferRemedy, string> = {
   'clear-printed-and-cap': 'clear the printed saving and remove the maximum saving',
   'discounted-portions': 'choose Give saving to discounted portions',
   'separate-uses': 'add each use as its own offer on just its items',
-  manual: 'enter the saving as an amount and use Split between items manually',
 };
 
+/** The reason, and a remedy only where one was shown to work on this receipt. */
 export function offerContainmentMessage(refusals: readonly OfferRefusal[]): string {
   const [first] = refusals;
   const name = refusals.length > 1 ? `${first.label} and ${refusals.length - 1} more` : first.label;
   const statement = `“${name}” is used ${first.uses} times on this receipt${REASONS[first.reason]}${OFFER_CONTAINMENT_PHRASE}.`;
   const remedies = first.guidance?.remedies ?? [];
-  if (remedies.length) {
-    const text = remedies.map(remedy => REMEDIES[remedy]).join(', or ');
-    return `${statement} ${text[0].toUpperCase()}${text.slice(1)}.`;
-  }
-  const needs = first.guidance?.separateNeeds;
-  return `${statement} `
-    + (needs ? `Adding each use as its own offer would need ${needs} adjustments, more than the ${MAX_ADJUSTMENTS} a receipt can hold, so there’s no supported way to record it on this receipt yet.`
-      : 'There’s no supported way to record it on this receipt yet.');
+  if (!remedies.length) return statement;
+  const text = remedies.map(remedy => REMEDIES[remedy]).join(', or ');
+  return `${statement} ${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
 /** The refusal message, or undefined when every offer on the entry may be written. */
 export function offerContainmentError(entry: Entry, previous?: Entry): string | undefined {
-  const refusals = offerContainmentRefusals(entry, previous);
+  const refusals = explainedOfferRefusals(entry, previous);
   return refusals.length ? offerContainmentMessage(refusals) : undefined;
 }

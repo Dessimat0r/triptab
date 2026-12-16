@@ -38,7 +38,8 @@ test('one policy for every writer: the same refusal text, and the previous entry
   const message = offerContainmentError(entry);
   assert.match(message!, /2 for £5/);
   assert.match(message!, /add each use as its own offer on just its items/i);
-  assert.match(message!, /manually/);
+  // A manual split is not suggested: TripTab could not check the split a person would then type.
+  assert.doesNotMatch(message!, /manually/);
   // It never recommends a configuration that is itself refused (package 1.6 suggested a set-price preset it refused).
   assert.doesNotMatch(message!, /Buy one, get one|percentage/);
   assert.equal(offerContainmentError(entry, entry), undefined, 'unchanged');
