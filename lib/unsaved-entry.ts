@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
 import { equalSavedValue } from './client-ledger';
+import { sha256Hex } from './data-utils';
 import { expenseIconSchema } from './expense-icons';
 import { CURRENCIES, MAX_AMOUNT, draftUnitsSchema, type Currency, type Expense, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
@@ -10,14 +11,17 @@ import type { ReceiptEditor } from './receipt-processing';
  * (F-18). Stored per account and trip in this browser only; reading or
  * writing never throws, and a saved entry is never resumed as a second copy.
  */
-const PREFIX = 'triptab:unsaved-entry:v1:';
+const LEGACY_PREFIX = 'triptab:unsaved-entry:v1:';
+const PREFIX = 'triptab:unsaved-entry:v2:';
+const CHECKPOINT_PREFIX = 'triptab:unsaved-entry:checkpoint:';
 /**
  * `amountDrafts` holds amount text that is above the limit, keyed by field. It
  * exists only so recovery can show what was typed instead of the earlier valid
  * number; it is never part of the entry, the ledger or the offline queue.
  */
 export type AmountDrafts = Record<string, string>;
-type Stored<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership };
+export type UnsavedEntry<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership };
+export type PendingUnsavedEntry<T> = UnsavedEntry<T> & { token: string };
 export type UnsavedEntryOwnership = {
   accountId: string;
   tripId: string;
@@ -34,86 +38,179 @@ export function cleanAmountDrafts(value: unknown): AmountDrafts {
     .filter(([field, text]) => field.length <= DRAFT_KEY_MAX && typeof text === 'string')
     .map(([field, text]) => [field, (text as string).slice(0, DRAFT_TEXT_MAX)]).slice(0, DRAFT_FIELDS_MAX)) as AmountDrafts;
 }
-const key = (accountId: string, tripId: string) => `${PREFIX}${accountId}:${tripId}`;
+const scopeKey = (accountId: string, tripId: string) => `${encodeURIComponent(accountId)}:${encodeURIComponent(tripId)}`;
+const key = (accountId: string, tripId: string) => PREFIX + scopeKey(accountId, tripId);
+const markerKey = (slot: string) => `${slot}:legacy`;
+const checkpointKey = (accountId: string, tripId: string) => CHECKPOINT_PREFIX + scopeKey(accountId, tripId);
 
-function parseUnsavedEntry<T extends { id: string }>(raw: string | null, accountId: string, tripId: string): Stored<T> | null {
-  if (raw === null) return null;
-  const value = JSON.parse(raw) as {
-    savedAt?: unknown; entry?: T; amountDrafts?: unknown; generation?: unknown; accountId?: unknown; tripId?: unknown;
-  } | null;
-  if (!value || typeof value.savedAt !== 'string' || !Number.isFinite(Date.parse(value.savedAt))
-    || typeof value.entry?.id !== 'string' || !value.entry.id) return null;
-  if (value.generation !== undefined && (typeof value.generation !== 'string' || !value.generation
-    || value.accountId !== accountId || value.tripId !== tripId)) return null;
-  // A legacy draft has no generation. The exact stored bytes identify the
-  // version adopted by this editor until its first versioned write.
-  const revision = value.generation === undefined ? `legacy:${raw}` : `generation:${value.generation}`;
+type RecordValue<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts;
+  generation?: string; accountId?: string; tripId?: string; migratedFrom?: string };
+function readRecord<T extends { id: string }>(raw: string | null): RecordValue<T> | null {
+  try {
+    const value = JSON.parse(raw ?? 'null') as RecordValue<T> | null;
+    return value && typeof value.savedAt === 'string' && Number.isFinite(Date.parse(value.savedAt))
+      && typeof value.entry?.id === 'string' && value.entry.id ? value : null;
+  } catch { return null; }
+}
+function recovered<T extends { id: string }>(value: RecordValue<T>, accountId: string, tripId: string, revision: string): UnsavedEntry<T> {
   const amountDrafts = cleanAmountDrafts(value.amountDrafts);
   return { savedAt: value.savedAt, entry: value.entry, ownership: { accountId, tripId, entryId: value.entry.id, revision },
     ...(Object.keys(amountDrafts).length ? { amountDrafts } : {}) };
 }
-export function readUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId?: string, tripId?: string): Stored<T> | null {
-  if (!storage || !accountId || !tripId) return null;
-  try { return parseUnsavedEntry<T>(storage.getItem(key(accountId, tripId)), accountId, tripId); }
-  catch { return null; }
+function modernRecord<T extends { id: string }>(raw: string | null, accountId: string, tripId: string) {
+  const value = readRecord<T>(raw);
+  return value && typeof value.generation === 'string' && value.generation
+    && value.accountId === accountId && value.tripId === tripId ? value : null;
 }
-
-// A storage event cannot make localStorage compare-and-set atomic. Hold an
-// exclusive Web Lock on the slot through the comparison and every mutation,
-// including quota cleanup. If locking is unavailable, keep storage read-only.
-async function changeUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership,
-  isCurrent: () => boolean, change: (storage: Storage, slot: string, raw: string | null) => boolean): Promise<boolean> {
-  const { accountId, tripId, entryId } = owner;
-  if (!storage || !accountId || !tripId || !entryId || !globalThis.navigator?.locks) return false;
+export function readUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId?: string, tripId?: string): UnsavedEntry<T> | null {
+  if (!storage || !accountId || !tripId) return null;
+  try {
+    const value = modernRecord<T>(storage.getItem(key(accountId, tripId)), accountId, tripId);
+    return value ? recovered(value, accountId, tripId, `generation:${value.generation}`) : null;
+  } catch { return null; }
+}
+async function readLegacyEntry<T extends { id: string }>(storage: Storage, accountId: string, tripId: string) {
+  const legacyKey = `${LEGACY_PREFIX}${accountId}:${tripId}`;
+  const raw = storage.getItem(legacyKey);
+  if (raw === null) return null;
+  const value = readRecord<T>(raw);
+  if (!value || (value.generation !== undefined && (value.accountId !== accountId || value.tripId !== tripId))) return null;
+  const revision = `legacy:${await sha256Hex(raw)}`;
+  // Old bundles do not use our lock. Verify the snapshot after hashing. We
+  // never write their storage key, so a later old write remains separate.
+  return storage.getItem(legacyKey) === raw ? recovered(value, accountId, tripId, revision) : null;
+}
+export async function readUnsavedEntries<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string) {
+  if (!storage || !accountId || !tripId) return [];
   const slot = key(accountId, tripId);
   try {
-    return await navigator.locks.request(slot, () => {
-      if (!isCurrent() || owner.lost) return false;
-      try {
-        const raw = storage.getItem(slot);
-        const stored = parseUnsavedEntry(raw, accountId, tripId);
-        if (raw === null ? owner.revision !== null
-          : !stored || stored.ownership.revision !== owner.revision || stored.entry.id !== entryId) {
-          owner.lost = true;
-          return false;
-        }
-        return change(storage, slot, raw);
-      } catch { return false; }
-    });
-  } catch { return false; }
+    const legacy = await readLegacyEntry<T>(storage, accountId, tripId);
+    const current = modernRecord<T>(storage.getItem(slot), accountId, tripId);
+    const protectedDraft = current ? recovered(current, accountId, tripId, `generation:${current.generation}`) : null;
+    const hidden = legacy && (legacy.ownership.revision === storage.getItem(markerKey(slot)) || legacy.ownership.revision === current?.migratedFrom);
+    return [...(protectedDraft ? [protectedDraft] : []), ...(legacy && !hidden ? [legacy] : [])];
+  } catch { return []; }
 }
-export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, owner: UnsavedEntryOwnership, entry: T,
-  { amountDrafts = {}, now, isCurrent = () => true }: { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean } = {}) {
-  if (entry.id !== owner.entryId) return Promise.resolve(false);
-  return changeUnsavedEntry(storage, owner, isCurrent, (storage, slot, raw) => {
-    const generation = crypto.randomUUID();
+
+export function canMutateUnsavedEntries(): boolean {
+  return typeof globalThis.navigator?.locks?.request === 'function';
+}
+export function isLegacyUnsavedEntry(owner: UnsavedEntryOwnership) {
+  return !!owner.revision?.startsWith('legacy:');
+}
+async function withDraftLock<T>(storage: Storage | undefined, owner: UnsavedEntryOwnership,
+  isCurrent: () => boolean, change: (storage: Storage, slot: string) => T | Promise<T>): Promise<T | undefined> {
+  if (!storage || !owner.accountId || !owner.tripId || !owner.entryId || !canMutateUnsavedEntries()) return;
+  const slot = key(owner.accountId, owner.tripId);
+  try {
+    return await navigator.locks.request(slot, async () => {
+      try { if (isCurrent() && !owner.lost) return await change(storage, slot); }
+      catch { /* Unavailable storage leaves the editor open. */ }
+    });
+  } catch { /* No unlocked fallback. */ }
+}
+function matchesDraft(current: RecordValue<{ id: string }> | null, owner: UnsavedEntryOwnership, raw: string | null) {
+  return raw === null ? owner.revision === null
+    : !!current && owner.revision === `generation:${current.generation}` && owner.entryId === current.entry.id;
+}
+function persistDraft<T extends { id: string }>(storage: Storage, slot: string, owner: UnsavedEntryOwnership,
+  entry: T, amountDrafts: AmountDrafts, now: Date, migratedFrom?: string) {
+  const generation = crypto.randomUUID();
+  storage.setItem(slot, JSON.stringify({ generation, accountId: owner.accountId, tripId: owner.tripId, entry,
+    savedAt: now.toISOString(), ...(Object.keys(amountDrafts).length ? { amountDrafts } : {}), ...(migratedFrom ? { migratedFrom } : {}) }));
+  owner.revision = `generation:${generation}`;
+  owner.entryId = entry.id;
+}
+function removeProtectedDraft(storage: Storage, slot: string, current: RecordValue<{ id: string }> | null) {
+  // Retain the fingerprint, even after removing a migrated draft, so the
+  // old copy cannot be offered again. It contains no draft fields.
+  if (current?.migratedFrom && !storage.getItem(markerKey(slot)))
+    storage.setItem(markerKey(slot), current.migratedFrom);
+  storage.removeItem(slot);
+}
+
+/** Adopt a legacy record on explicit Resume. An occupied protected slot stays intact. */
+export async function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, draft: UnsavedEntry<T>, isCurrent: () => boolean) {
+  const owner = draft.ownership;
+  return !!await withDraftLock(storage, owner, isCurrent, async (storage, slot) => {
+    const legacy = await readLegacyEntry<T>(storage, owner.accountId, owner.tripId);
+    if (!isCurrent() || legacy?.ownership.revision !== owner.revision || !legacy || storage.getItem(slot) !== null
+      || storage.getItem(markerKey(slot)) === owner.revision) return false;
+    const migratedFrom = owner.revision!;
+    persistDraft(storage, slot, owner, legacy.entry, legacy.amountDrafts ?? {}, new Date(legacy.savedAt), migratedFrom);
+    // The protected record itself carries this fingerprint if writing the
+    // separate marker fails. Removal then retries preserving the marker.
+    try { storage.setItem(markerKey(slot), migratedFrom); } catch { /* The draft is already protected. */ }
+    return true;
+  });
+}
+export async function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, owner: UnsavedEntryOwnership, entry: T,
+  { amountDrafts = {}, now, isCurrent = () => true, rekey = false }: { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean; rekey?: boolean } = {}) {
+  if ((!rekey && entry.id !== owner.entryId) || isLegacyUnsavedEntry(owner)) return false;
+  return !!await withDraftLock(storage, owner, isCurrent, (storage, slot) => {
+    const raw = storage.getItem(slot);
+    const current = modernRecord(raw, owner.accountId, owner.tripId);
+    if (!matchesDraft(current, owner, raw)) { owner.lost = true; return false; }
     const drafts = cleanAmountDrafts(amountDrafts);
     try {
-      storage.setItem(slot, JSON.stringify({ generation, accountId: owner.accountId, tripId: owner.tripId,
-        savedAt: (now ?? new Date()).toISOString(), entry, ...(Object.keys(drafts).length ? { amountDrafts: drafts } : {}) }));
-      owner.revision = `generation:${generation}`;
+      persistDraft(storage, slot, owner, entry, drafts, now ?? new Date(), current?.migratedFrom);
       return true;
     } catch {
-      // The previous valid amount must not stand in for an unstored
-      // unresolved amount. Remove only this editor's exact previous version.
-      if (Object.keys(drafts).length && raw !== null && storage.getItem(slot) === raw) {
-        storage.removeItem(slot);
+      // Keep a previously valid amount from standing in for an unresolved
+      // amount. The matching revision is still locked, including cleanup.
+      if (Object.keys(drafts).length && raw !== null) {
+        removeProtectedDraft(storage, slot, current);
         owner.revision = null;
       }
       return false;
     }
   });
 }
-export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership, isCurrent = () => true) {
-  if (owner.revision === null) return Promise.resolve(false);
-  return changeUnsavedEntry(storage, owner, isCurrent, (storage, slot) => {
-    storage.removeItem(slot);
+export async function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership, isCurrent = () => true) {
+  if (owner.revision === null) return false;
+  return !!await withDraftLock(storage, owner, isCurrent, async (storage, slot) => {
+    if (isLegacyUnsavedEntry(owner)) {
+      const legacy = await readLegacyEntry(storage, owner.accountId, owner.tripId);
+      if (!isCurrent() || legacy?.ownership.revision !== owner.revision || legacy.entry.id !== owner.entryId) return false;
+      storage.setItem(markerKey(slot), owner.revision!);
+    } else {
+      const raw = storage.getItem(slot);
+      const current = modernRecord(raw, owner.accountId, owner.tripId);
+      if (!matchesDraft(current, owner, raw)) return false;
+      removeProtectedDraft(storage, slot, current);
+    }
     owner.lost = true;
     return true;
   });
 }
 export function isUnsavedEntryStorageKey(key: string) {
-  return key.startsWith(PREFIX);
+  return key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX);
+}
+
+// Keep an unresolved amount synchronously in this tab while its shared
+// recovery write awaits the lock. V1 bundles cannot see either new key.
+export function readPendingUnsavedEntry<T extends { id: string }>(accountId: string, tripId: string): PendingUnsavedEntry<T> | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(checkpointKey(accountId, tripId)) ?? 'null') as PendingUnsavedEntry<T> | null;
+    return value && typeof value.token === 'string' && typeof value.entry?.id === 'string'
+      && value.ownership?.accountId === accountId && value.ownership.tripId === tripId
+      ? { ...value, amountDrafts: cleanAmountDrafts(value.amountDrafts) } : null;
+  } catch { return null; }
+}
+export function writePendingUnsavedEntry<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts) {
+  try {
+    const token = crypto.randomUUID();
+    sessionStorage.setItem(checkpointKey(owner.accountId, owner.tripId), JSON.stringify({
+      token, entry, ownership: owner, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts),
+    }));
+    return token;
+  } catch { return undefined; }
+}
+export function clearPendingUnsavedEntry(owner: UnsavedEntryOwnership, token: string) {
+  try {
+    if (readPendingUnsavedEntry(owner.accountId, owner.tripId)?.token === token)
+      sessionStorage.removeItem(checkpointKey(owner.accountId, owner.tripId));
+  } catch { /* Unavailable session storage. */ }
 }
 
 // TT-07 (manual saved expense slice). Keep only the explicit editable values

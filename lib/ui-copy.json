@@ -4540,5 +4540,53 @@
     "La recuperación local no pudo guardar estos cambios. Tus cambios siguen en este formulario.",
     "La récupération locale n’a pas pu enregistrer ces modifications. Elles sont toujours dans ce formulaire.",
     "Die lokale Wiederherstellung konnte diese Änderungen nicht speichern. Deine Änderungen stehen noch in diesem Formular."
+  ],
+  [
+    "The draft changed or could not be removed. Review the available drafts.",
+    "El borrador cambió o no se pudo eliminar. Revisa los borradores disponibles.",
+    "Le brouillon a changé ou n’a pas pu être supprimé. Consultez les brouillons disponibles.",
+    "Der Entwurf wurde geändert oder konnte nicht entfernt werden. Prüfe die verfügbaren Entwürfe."
+  ],
+  [
+    "Recovery from this tab",
+    "Recuperación de esta pestaña",
+    "Récupération depuis cet onglet",
+    "Wiederherstellung aus diesem Tab"
+  ],
+  [
+    "Draft from an earlier TripTab version",
+    "Borrador de una versión anterior de TripTab",
+    "Brouillon d’une version précédente de TripTab",
+    "Entwurf aus einer früheren TripTab-Version"
+  ],
+  [
+    "The original expense is already recorded. Review this draft before adding a separate expense.",
+    "El gasto original ya está registrado. Revisa este borrador antes de añadir otro gasto.",
+    "La dépense d’origine est déjà enregistrée. Vérifiez ce brouillon avant d’ajouter une autre dépense.",
+    "Die ursprüngliche Ausgabe ist bereits erfasst. Prüfe diesen Entwurf, bevor du eine weitere Ausgabe hinzufügst."
+  ],
+  [
+    "Resume as new expense",
+    "Reanudar como gasto nuevo",
+    "Reprendre comme nouvelle dépense",
+    "Als neue Ausgabe fortsetzen"
+  ],
+  [
+    "This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.",
+    "Este navegador puede leer los borradores existentes. Para guardar o eliminar borradores compartidos se necesita Web Locks.",
+    "Ce navigateur peut lire les brouillons existants. Web Locks est nécessaire pour enregistrer ou supprimer les brouillons partagés.",
+    "Dieser Browser kann vorhandene Entwürfe lesen. Zum Speichern oder Entfernen gemeinsamer Entwürfe ist Web Locks erforderlich."
+  ],
+  [
+    "Closing discards the form and removes its shared draft if that version is still current.",
+    "Al cerrar se descarta el formulario y se elimina su borrador compartido si esa versión sigue siendo la actual.",
+    "La fermeture abandonne le formulaire et supprime son brouillon partagé si cette version est toujours la plus récente.",
+    "Beim Schließen wird das Formular verworfen und sein gemeinsamer Entwurf entfernt, falls diese Version noch aktuell ist."
+  ],
+  [
+    "Closing discards the form. This browser keeps the shared draft because Web Locks are unavailable.",
+    "Al cerrar se descarta el formulario. Este navegador conserva el borrador compartido porque Web Locks no está disponible.",
+    "La fermeture abandonne le formulaire. Ce navigateur conserve le brouillon partagé, car Web Locks est indisponible.",
+    "Beim Schließen wird das Formular verworfen. Dieser Browser behält den gemeinsamen Entwurf, weil Web Locks nicht verfügbar ist."
   ]
 ]

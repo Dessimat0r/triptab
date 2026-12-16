@@ -20,7 +20,7 @@ const baseTrip = {
 type Trip = typeof baseTrip;
 type Posted = { data: { trips: Trip[] } };
 
-async function fixtures(page: Page, trip: Trip = baseTrip) {
+async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<void>) {
   const posted: Posted[] & { server?: { trip: Trip } } = [];
   let revision = 1;
   let account = owner;
@@ -31,6 +31,7 @@ async function fixtures(page: Page, trip: Trip = baseTrip) {
     if (path === '/api/ledger' && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Posted;
       posted.push(body);
+      await saveGate;
       server.trip = body.data.trips[0];
       return route.fulfill({ json: { data: body.data, revision: ++revision }, headers: { 'X-TripTab-Account': account } });
     }
@@ -350,7 +351,7 @@ test('Escape asks before discarding a resumed new-expense draft', async ({ page 
   await expect(banner).toHaveCount(0);
 });
 
-const recoveryKey = `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`;
+const recoveryKey = `triptab:unsaved-entry:v2:${owner}:${baseTrip.id}`;
 const recoveryRecord = (page: Page, key = recoveryKey) => page.evaluate(key => localStorage.getItem(key), key);
 const resumeRecovery = (page: Page) => page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' });
 const discardRecovery = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' });
@@ -493,31 +494,54 @@ test('a failed unresolved-amount write can clear only the revision the editor ow
 });
 
 test('a successful save in a stale tab preserves the newer recovery record', async ({ page }) => {
-  const posted = await fixtures(page);
+  let respond!: () => void;
+  const posted = await fixtures(page, baseTrip, new Promise<void>(resolve => { respond = resolve; }));
   const other = await twoRecoveryTabs(page, Promise.resolve(posted));
   await resumeRecovery(page).click();
   await resumeRecovery(other).click();
-  await name(other).fill('Newer draft while tab A saves');
-  await expect.poll(() => recoveryRecord(other)).toContain('Newer draft while tab A saves');
-  const newer = await recoveryRecord(other);
   await save(page).click();
+  let newer: string | null;
+  try {
+    await expect.poll(() => posted.length).toBe(1);
+    await name(other).fill('Newer draft while tab A saves');
+    await expect.poll(() => recoveryRecord(other)).toContain('Newer draft while tab A saves');
+    newer = await recoveryRecord(other);
+  } finally { respond(); }
   await expect(name(page)).toHaveCount(0);
   expect(posted).toHaveLength(1);
   await page.evaluate(key => navigator.locks.request(key, () => undefined), recoveryKey);
   expect(await recoveryRecord(other)).toBe(newer);
+
+  await page.reload();
+  const surviving = page.locator('.unsaved-entry').filter({ hasText: 'Newer draft while tab A saves' });
+  await expect(surviving).toContainText('The original expense is already recorded');
+  await surviving.getByRole('button', { name: 'Resume as new expense' }).click();
+  await expect(name(page)).toHaveValue('Newer draft while tab A saves');
+  await name(page).fill('A separate expense from recovery');
+  await expect.poll(() => recoveryRecord(page)).toContain('A separate expense from recovery');
+  await save(page).click();
+  await expect(name(page)).toHaveCount(0);
+  expect(posted).toHaveLength(2);
+  expect(posted.server.trip.expenses.find(entry => entry.title === 'A separate expense from recovery')?.id)
+    .not.toBe('recoverable');
+  await expect.poll(() => recoveryRecord(page)).toBeNull();
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await name(page).fill('Another draft after resolving the competing record');
+  await expect.poll(() => recoveryRecord(page)).toContain('Another draft after resolving the competing record');
 });
 
 for (const scope of ['account', 'trip'] as const) {
   test(`queued draft work stops when the editor's ${scope} changes`, async ({ page }) => {
     const posted = await fixtures(page);
     const other = await twoRecoveryTabs(page, Promise.resolve(posted));
+    await resumeRecovery(page).click();
+    await expect(name(page)).toBeVisible();
     const initial = await recoveryRecord(other);
     const accountId = scope === 'account' ? 'other-owner' : owner;
     const tripId = scope === 'trip' ? 'other-holiday' : baseTrip.id;
-    const otherKey = `triptab:unsaved-entry:v1:${accountId}:${tripId}`;
-    const otherDraft = JSON.stringify({ ...JSON.parse(initial!), entry: { ...saved, id: 'recoverable', title: 'Other scope draft' } });
+    const otherKey = `triptab:unsaved-entry:v2:${accountId}:${tripId}`;
+    const otherDraft = JSON.stringify({ ...JSON.parse(initial!), accountId, tripId, entry: { ...saved, id: 'recoverable', title: 'Other scope draft' } });
     await other.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: otherKey, value: otherDraft });
-    await resumeRecovery(page).click();
     const release = await holdRecoveryLock(other);
     await quickAmount(page).fill(OVER);
     await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
@@ -541,7 +565,10 @@ for (const scope of ['account', 'trip'] as const) {
 test('when the browser cannot lock recovery, a legacy record remains readable and intact', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
   const banner = await storedNewExpense(page);
-  const original = await recoveryRecord(page);
+  const legacy = `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`;
+  const original = await recoveryRecord(page, legacy);
+  await expect(banner).toContainText('requires Web Locks');
+  await expect(banner.getByRole('button', { name: 'Discard' })).toBeDisabled();
   await banner.getByRole('button', { name: 'Resume' }).click();
   await quickAmount(page).fill(OVER);
   await expect(recoveryUnavailable(page)).toBeVisible();
@@ -549,16 +576,19 @@ test('when the browser cannot lock recovery, a legacy record remains readable an
   await page.keyboard.press('Escape');
   await discardRecovery(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(banner).toBeVisible();
-  expect(await recoveryRecord(page)).toBe(original);
+  expect(await recoveryRecord(page, legacy)).toBe(original);
+  expect(await recoveryRecord(page)).toBeNull();
 });
 
 test('confirming a stale banner discard leaves the current generation available', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
+  await resumeRecovery(other).click();
+  await expect(name(other)).toBeVisible();
+  await expect.poll(() => recoveryRecord(other)).toContain('Recoverable lunch');
   const banner = page.locator('.unsaved-entry');
   await banner.getByRole('button', { name: 'Discard', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Discard saved draft?' });
   await expect(dialog).toBeVisible();
-  await resumeRecovery(other).click();
   await name(other).fill('Updated after the banner confirmation opened');
   await expect.poll(() => recoveryRecord(other)).toContain('Updated after the banner confirmation opened');
   const newer = await recoveryRecord(other);
@@ -567,4 +597,67 @@ test('confirming a stale banner discard leaves the current generation available'
   await expect(banner).toContainText('Updated after the banner confirmation opened');
   await page.evaluate(key => navigator.locks.request(key, () => undefined), recoveryKey);
   expect(await recoveryRecord(other)).toBe(newer);
+});
+
+test('a write finishing during a delayed save does not obstruct the next draft after reload', async ({ page }) => {
+  let respond!: () => void;
+  const posted = await fixtures(page, baseTrip, new Promise<void>(resolve => { respond = resolve; }));
+  try {
+    await newExpense(page);
+    await quickAmount(page).fill('250000');
+    await expect.poll(() => recoveryRecord(page)).toContain('Beach hotel');
+    const observer = await page.context().newPage();
+    await fixtures(observer);
+    await observer.goto('/expenses');
+    const release = await holdRecoveryLock(observer);
+    await name(page).fill('Booked during pending recovery');
+    await expect.poll(() => pendingRecoveryWrites(observer)).toBe(1);
+    await save(page).click();
+    await expect.poll(() => posted.length).toBe(1);
+    await release();
+    await expect.poll(() => recoveryRecord(page)).toContain('Booked during pending recovery');
+  } finally { respond(); }
+  await expect(name(page)).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await name(page).fill('Next expense after reload');
+  await quickAmount(page).fill('300000');
+  await expect.poll(() => recoveryRecord(page)).toContain('Next expense after reload');
+});
+
+test('a queued recovery write cannot recreate the draft after a successful save', async ({ page }) => {
+  const posted = await fixtures(page);
+  const other = await twoRecoveryTabs(page, Promise.resolve(posted));
+  await resumeRecovery(page).click();
+  await expect(name(page)).toBeVisible();
+  const release = await holdRecoveryLock(other);
+  try {
+    await name(page).fill('Saved before the waiter obtains the lock');
+    await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await save(page).click();
+    await expect(name(page)).toHaveCount(0);
+    expect(posted).toHaveLength(1);
+  } finally { await release(); }
+  await expect.poll(() => recoveryRecord(other)).toBeNull();
+  await page.reload();
+  await expect(page.locator('.unsaved-entry')).toHaveCount(0);
+});
+
+test('a real lock holder cannot make a pending ₫1,500,000 amount recover as ₫250,000 after refresh', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000.00');
+  const release = await holdRecoveryLock(other);
+  try {
+    await quickAmount(page).fill(OVER);
+    await invalidAndBlocked(page, quickAmount(page));
+    await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await page.reload();
+    await resumeRecovery(page).click();
+    await expect(quickAmount(page)).toHaveValue(OVER);
+    await invalidAndBlocked(page, quickAmount(page));
+    await page.goto('/balances');
+    await resumeRecovery(page).click();
+    await invalidAndBlocked(page, quickAmount(page));
+  } finally { await release(); }
 });

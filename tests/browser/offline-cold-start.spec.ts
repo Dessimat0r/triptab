@@ -77,27 +77,32 @@ function syntheticApi(failSync: boolean) {
 }
 
 async function disconnectablePreview(baseURL: string, failSync = false) {
-  const upstream = new URL(baseURL);
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
-    throw Error('Cold-offline tests can only proxy the local preview.');
+  function localUpstream(url: string) {
+    const upstream = new URL(url);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
+      throw Error('Cold-offline tests can only proxy a local preview.');
+    return upstream;
+  }
+  let upstream = localUpstream(baseURL);
   const api = syntheticApi(failSync);
   const server = createServer((incoming, response) => {
-    const pathname = new URL(incoming.url ?? '/', upstream).pathname;
+    const target = upstream;
+    const pathname = new URL(incoming.url ?? '/', target).pathname;
     // An installed WebKit worker can make network requests that page routing
     // cannot intercept. Serve synthetic private endpoints at the test origin.
     if (pathname.startsWith('/api/')) {
       void api.respond(incoming, response, pathname).catch(() => response.destroy());
       return;
     }
-    const forwarded = forwardRequest(upstream, {
+    const forwarded = forwardRequest(target, {
       method: incoming.method,
       path: incoming.url,
-      headers: { ...incoming.headers, host: upstream.host },
+      headers: { ...incoming.headers, host: target.host },
     }, upstreamResponse => {
       const headers = { ...upstreamResponse.headers };
       if (headers.location) {
-        const destination = new URL(headers.location, upstream);
-        if (destination.origin === upstream.origin)
+        const destination = new URL(headers.location, target);
+        if (destination.origin === target.origin)
           headers.location = destination.pathname + destination.search + destination.hash;
       }
       response.writeHead(upstreamResponse.statusCode ?? 502, headers);
@@ -128,6 +133,7 @@ async function disconnectablePreview(baseURL: string, failSync = false) {
   if (!address || typeof address === 'string') throw Error('Local preview proxy failed to bind.');
   const port = address.port;
   return {
+    selectBundle(url: string) { upstream = localUpstream(url); },
     posts: api.posts,
     ledgerWrites: api.ledgerWrites,
     url: (pathname: string) => `http://127.0.0.1:${port}${pathname}`,
@@ -415,4 +421,63 @@ test('Escape on dirty pending edits retains fields and the original photo when c
   } finally {
     await preview.close();
   }
+});
+
+test('an open old bundle cannot overwrite or discard recovery after a same-origin upgrade', async ({ page: old, context, baseURL }) => {
+  const previous = process.env.TRIPTAB_PREVIOUS_RECOVERY_URL;
+  test.skip(!previous, 'Set TRIPTAB_PREVIOUS_RECOVERY_URL to the built a5fca8c client');
+  const proxy = await disconnectablePreview(previous!);
+  const legacyKey = `triptab:unsaved-entry:v1:${accountId}:${trip.id}`;
+  const modernKey = `triptab:unsaved-entry:v2:${accountId}:${trip.id}`;
+  const raw = (page: Page, key: string) => page.evaluate(key => localStorage.getItem(key), key);
+  const latest = async (page: Page) => await raw(page, modernKey) ?? await raw(page, legacyKey);
+  const expenseName = (page: Page) => page.getByRole('textbox', { name: 'Expense name', exact: true });
+  try {
+    await old.goto(proxy.url('/travellers'));
+    await old.getByRole('button', { name: 'Enable on this device' }).click();
+    await expect.poll(() => old.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await old.goto(proxy.url('/expenses'));
+    await old.getByRole('button', { name: 'Add expense', exact: true }).click();
+    await expenseName(old).fill('Draft from a previously opened TripTab');
+    await old.getByRole('textbox', { name: 'Amount', exact: true }).fill('8.50');
+    await expect.poll(() => raw(old, legacyKey)).toContain('Draft from a previously opened TripTab');
+
+    proxy.selectBundle(baseURL!);
+    const current = await context.newPage();
+    await current.goto(proxy.url('/expenses'));
+    await current.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+    await expect.poll(() => raw(current, modernKey)).toContain('Draft from a previously opened TripTab');
+    await expenseName(current).fill('Current bundle recovery');
+    await expect.poll(() => latest(current)).toContain('Current bundle recovery');
+    const protectedRecord = await latest(current);
+
+    await expenseName(old).fill('Competing edit from the older bundle');
+    await expect.poll(() => raw(old, legacyKey)).toContain('Competing edit from the older bundle');
+    expect(await latest(current)).toBe(protectedRecord);
+    await current.reload();
+    await expect(current.locator('.unsaved-entry').filter({ hasText: 'Current bundle recovery' })).toBeVisible();
+    const competing = current.locator('.unsaved-entry').filter({ hasText: 'Competing edit from the older bundle' });
+    await expect(competing).toBeVisible();
+    const olderRecord = await raw(old, legacyKey);
+    await competing.getByRole('button', { name: 'Discard', exact: true }).click();
+    await current.getByRole('dialog', { name: 'Discard saved draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+    await expect(competing).toHaveCount(0);
+    expect(await raw(old, legacyKey)).toBe(olderRecord);
+    await current.reload();
+    await expect(current.locator('.unsaved-entry')).toHaveCount(1);
+
+    await old.keyboard.press('Escape');
+    await old.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+    await expect.poll(() => raw(old, legacyKey)).toBeNull();
+    expect(await latest(current)).toBe(protectedRecord);
+
+    await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v12-recovery');
+    await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
+    await proxy.setReachable(false);
+    const cold = await context.newPage();
+    await cold.goto(proxy.url('/expenses'));
+    await expect(cold.locator('#offline-expense')).toBeVisible();
+    expect(await raw(cold, modernKey)).toBe(protectedRecord);
+  } finally { await proxy.close(); }
 });

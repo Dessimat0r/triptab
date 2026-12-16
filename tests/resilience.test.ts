@@ -48,7 +48,7 @@ test('F-18: unsaved entries are kept per account and trip, and storage failures 
   assert.equal(await clearUnsavedEntry(broken, owner), false);
   assert(await clearUnsavedEntry(storage, owner));
   assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
-  values.set('triptab:unsaved-entry:v1:gary:t', '{not json');
+  values.set('triptab:unsaved-entry:v2:gary:t', '{not json');
   assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
 });
 
