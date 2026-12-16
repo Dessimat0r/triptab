@@ -425,6 +425,7 @@ test('competing debounced writes serialize, repeated timestamps get unique gener
   await expect.poll(() => pendingRecoveryWrites(other)).toBe(2);
   expect(await recoveryRecord(other)).toBe(legacy);
   await release();
+  await expect.poll(() => recoveryRecord(other)).toContain('First queued write');
   await expect(recoveryUnavailable(page)).toBeVisible();
   const first = JSON.parse((await recoveryRecord(other))!);
   expect(first.entry.title).toBe('First queued write');

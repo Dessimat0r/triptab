@@ -2198,15 +2198,16 @@ export default function Home({ children }: { children: ReactNode }) {
     if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
   }, [editing, amountDraftState, setAmountDraft]);
   // Request the lock as soon as unresolved amount text is committed. Other
-  // changes keep the existing debounce. Invalidate pending work on any
-  // newer render or scope change, including while waiting for the lock.
+  // changes keep the existing debounce. Invalidate pending work when the
+  // form or its scope changes, including while waiting for the lock.
+  const recoveryTripId = trip?.id;
   useLayoutEffect(() => {
     const baseline = editorBaseline.current;
-    if (auth || !editing || !trip || !profile?.id || baseline?.draftAccountId !== profile.id || baseline.tripId !== trip.id
-      || editing.receiptId || editing.draftId || editing.receiptScan || trip.expenses.some(value => value.id === editing.id)) return;
+    if (auth || !editing || !recoveryTripId || !profile?.id || baseline?.draftAccountId !== profile.id || baseline.tripId !== recoveryTripId
+      || editing.receiptId || editing.draftId || editing.receiptScan || editingSavedId) return;
     if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts) return;
     const recovery = baseline.recovery ??= {
-      owner: { accountId: profile.id, tripId: trip.id, entryId: editing.id, revision: null },
+      owner: { accountId: profile.id, tripId: recoveryTripId, entryId: editing.id, revision: null },
       editorId: editing.id,
     };
     const { owner } = recovery;
@@ -2242,7 +2243,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (hasAmountDrafts) { persist(); return () => { active = false; }; }
     const timer = setTimeout(persist, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [auth, editing, trip, profile?.id, amountDrafts, hasAmountDrafts]);
+  }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts]);
   useEffect(() => {
     const accountId = profile?.id, tripId = trip?.id;
     if (auth || editing || !tripId || !accountId) return;
