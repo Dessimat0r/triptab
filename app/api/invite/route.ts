@@ -1,9 +1,10 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import { encodeBase64url, sha256Hex } from '@/lib/data-utils';
 import { activityStatements, db, ensureProfile, profileWriteAuthorization, failure, MAX_STORED_TRIP_BYTES, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized } from '@/lib/auth';
 import { DB_NOW_ISO } from '@/lib/receipt-operations';
 import { joinedNotification, notifyMembers } from '@/lib/notifications';
-import { isBill, parseStoredTrip, travellerFinancialPreview, type Trip } from '@/lib/model';
+import { isBill, decodeStoredTrip, travellerFinancialPreview, type Trip } from '@/lib/model';
 import { openListGate } from '@/lib/trip-lifecycle';
 import { financialFormatRefusal } from '@/lib/financial-format';
 import { hasPaymentDetails, payToProblem, type PayTo, type PayToSource } from '@/lib/payment-links';
@@ -104,7 +105,7 @@ async function membership(tripId: string, userId: string) {
 }
 
 function inviteMember(invite: Invite): { trip: Trip; member: Member } {
-  const trip = parseStoredTrip(JSON.parse(invite.data));
+  const trip = decodeStoredTrip(invite.data);
   const member = trip.members.find(value => value.id === invite.member_id);
   if (!member) throw new RequestError('This traveller is no longer on the trip. Ask for a new invitation.', 409);
   return { trip, member };
@@ -230,7 +231,7 @@ export async function GET(request: Request) {
 async function invitationRevision(database: D1Database) {
   await database.prepare("INSERT OR IGNORE INTO sync_state (id, revision, last_write) VALUES (1, 0, '')").run();
   const state = await database.prepare('SELECT revision FROM sync_state WHERE id = 1').first<{ revision: number }>();
-  if (!state) throw new RequestError('Trip storage is temporarily unavailable.', 503);
+  if (!state) throw new RequestError('Trip storage is temporarily unavailable. Try again shortly.', 503);
   return state;
 }
 
@@ -468,15 +469,7 @@ export async function POST(request: Request) {
     catch { throw new RequestError('Invitation requests must come from TripTab.', 403); }
     const profile = await ensureProfile(request);
     if (request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new RequestError('Send valid invitation details.', 415);
-    let body: unknown;
-    try {
-      body = JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 4096)));
-    } catch (error) {
-      if (error instanceof RequestError) throw error;
-      throw new RequestError('Enter valid invitation details.');
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError('Enter valid invitation details.');
-    const details = body as Record<string, unknown>;
+    const details = jsonObject(decodeJsonBody(await readBoundedBody(request, 4_096), 'Enter valid invitation details.'), 'Enter valid invitation details.');
     if (details.mode === 'create') return await createInvite(request, profile, details);
     if (details.mode === 'accept') return await acceptInvite(profile, details);
     if (details.mode === 'revoke') return await revokeInvitation(profile, details);

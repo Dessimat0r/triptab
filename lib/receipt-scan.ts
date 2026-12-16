@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { canonicalJson as canonical } from './data-utils';
 import { z } from 'zod';
 import { applyAdjustments, enhancedAdjustment, type Adjustment } from './adjustments';
@@ -32,7 +33,7 @@ export const RECEIPT_SCAN_WARNING_CODES = [
 ] as const;
 export const receiptScanWarningSchema = z.object({
   code: z.enum(RECEIPT_SCAN_WARNING_CODES),
-  itemId: identifier.optional(), itemIds: z.array(identifier).max(200).optional(),
+  itemId: identifier.optional(), itemIds: boundedArray(identifier, 200).optional(),
   lineIndex: z.number().int().min(0).max(1000).optional(),
   observedText: z.string().max(1000).optional(),
   difference: z.number().int().min(-200000000).max(20200000000).optional(),
@@ -48,8 +49,8 @@ export const receiptScanSchema = z.object({
   calculatedSubtotal: z.number().int().min(0).max(20000000000).optional(),
   calculatedTotal: z.number().int().min(-100000000).max(20200000000).optional(),
   status: z.enum(['matched', 'needs-review', 'incomplete']),
-  warnings: z.array(receiptScanWarningSchema).max(1000),
-  sourceLines: z.array(sourceLineSchema).max(1000).optional(),
+  warnings: boundedArray(receiptScanWarningSchema, 1000),
+  sourceLines: boundedArray(sourceLineSchema, 1000).optional(),
   fieldSources: z.object({
     printedSubtotal: z.enum(['receipt', 'user']).optional(),
     printedTotal: z.enum(['receipt', 'user']).optional(),
@@ -57,7 +58,7 @@ export const receiptScanSchema = z.object({
   }).strict().optional(),
   processedAt: z.string().datetime({ offset: true }).optional(),
   processor: z.string().min(1).max(80).optional(),
-  attemptId: identifier.optional(), imageIds: z.array(identifier).max(6).optional(),
+  attemptId: identifier.optional(), imageIds: boundedArray(identifier, 6).optional(),
   // Optional only for reading historical, reasonless acknowledgements. New
   // exceptions require a written reason at the authoritative save gate.
   acknowledgement: z.object({ fingerprint: z.string().regex(/^scan-v1:[a-f0-9]{64}$/),

@@ -1,3 +1,4 @@
+import { boundedArray, boundedRecord } from './bounded-validation';
 import { z } from 'zod';
 import { canonicalJson } from './data-utils';
 import { offerRuleSchema, offerSaving } from './offer-rules';
@@ -22,10 +23,15 @@ import { offerRuleSchema, offerSaving } from './offer-rules';
 const MAX_AMOUNT = 100000000;
 const id = z.string().min(1).max(100);
 const amounts = z.record(id, z.number().int().min(0).max(MAX_AMOUNT));
+const maxScopedItems = 200;
+const exactMemberAmounts = boundedRecord(amounts, 50, 'Choose no more than 50 people for this adjustment.');
+const itemPortions = boundedRecord(
+  z.record(id, z.number().int().min(1).max(200)), maxScopedItems, 'Choose portions for no more than 200 items.',
+);
 export const offerLetters = 'ABCDEFGHIJKLMNOPQRST'.split('');
 export const nextOfferLetter = (adjustments: readonly Adjustment[]) => offerLetters.find(letter => !adjustments.some(value => value.group === letter));
 
-export const adjustmentSchema = z.object({
+const adjustmentFields = z.object({
   id,
   kind: z.enum(['discount', 'charge']),
   label: z.string().trim().max(80).optional(),
@@ -37,17 +43,17 @@ export const adjustmentSchema = z.object({
   stacking: z.boolean().optional(),
   rewardOnly: z.boolean().optional(),
   memberSplit: z.discriminatedUnion('mode', [
-    z.object({ mode: z.literal('equal'), memberIds: z.array(id).min(1).max(50) }).strict(),
-    z.object({ mode: z.literal('exact'), amounts }).strict(),
+    z.object({ mode: z.literal('equal'), memberIds: boundedArray(id, 50, 1) }).strict(),
+    z.object({ mode: z.literal('exact'), amounts: exactMemberAmounts }).strict(),
   ]).optional(),
   /** Percentage with at most two decimal places. */
   percent: z.number().positive().max(100).refine(value => Math.abs(Math.round(value * 100) - value * 100) < 1e-9, 'Use at most two decimal places').optional(),
   scope: z.discriminatedUnion('type', [
     z.object({ type: z.literal('receipt') }).strict(),
-    z.object({ type: z.literal('items'), itemIds: z.array(id).min(1).max(200), portions: z.record(id, z.number().int().min(1).max(200)).optional() }).strict(),
+    z.object({ type: z.literal('items'), itemIds: boundedArray(id, maxScopedItems, 1), portions: itemPortions.optional() }).strict(),
   ]),
   /** Manual split of an item-scoped fixed amount: line ID → minor units. */
-  allocation: z.record(id, z.number().int().min(0).max(MAX_AMOUNT)).optional(),
+  allocation: amounts.optional(),
   /** Zero-based receipt line this adjustment came from. One line maps to one adjustment. */
   sourceLineIndex: z.number().int().min(0).max(999).optional(),
   /**
@@ -57,7 +63,9 @@ export const adjustmentSchema = z.object({
    * The printed line it came from stays in sourceLineIndex either way.
    */
   source: z.enum(['user', 'receipt']).optional(),
-}).strict().superRefine((value, context) => {
+}).strict();
+
+function validateAdjustment(value: z.infer<typeof adjustmentFields>, context: z.RefinementCtx) {
   if ([value.amount, value.percent, value.rule].filter(option => option !== undefined).length !== 1) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['amount'], message: 'Enter either an amount or a percentage, or choose an offer rule' });
   }
@@ -78,11 +86,20 @@ export const adjustmentSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['memberSplit'], message: 'Choose who shares this adjustment once each' });
   }
   if (value.rewardOnly && !value.rule?.cheapest) context.addIssue({ code: z.ZodIssueCode.custom, path: ['rewardOnly'], message: 'Choose an offer that discounts the cheapest portions' });
-});
+}
+
+export const adjustmentSchema = adjustmentFields.superRefine(validateAdjustment);
+// Posting already requires one allocation per selected line. Keep the
+// structural schema for saved records and drafts awaiting financial review.
+const postedAdjustmentSchema = adjustmentFields.extend({
+  allocation: boundedRecord(amounts, maxScopedItems, 'Allocate the adjustment across no more than 200 items.').optional(),
+}).superRefine(validateAdjustment);
+
 export type Adjustment = z.infer<typeof adjustmentSchema>;
 /** Most adjustments one receipt can hold. */
 export const MAX_ADJUSTMENTS = 20;
-export const adjustmentsSchema = z.array(adjustmentSchema).max(MAX_ADJUSTMENTS);
+export const adjustmentsSchema = boundedArray(adjustmentSchema, MAX_ADJUSTMENTS);
+export const postedAdjustmentsSchema = boundedArray(postedAdjustmentSchema, MAX_ADJUSTMENTS);
 
 /** Whether a person controls this record, so processing must keep it exactly (R05). */
 export const personControlled = (adjustment: Pick<Adjustment, 'source'>) => adjustment.source !== 'receipt';

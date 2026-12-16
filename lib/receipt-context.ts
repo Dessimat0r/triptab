@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 
 const id = z.string().min(1).max(100);
@@ -16,7 +17,7 @@ export const receiptAliasSchema = z.object({
 /** References may outlive their item or traveller; callers validate new targets. */
 export const receiptMemorySchema = z.object({
   notes: z.string().max(6000).default(''),
-  aliases: z.array(receiptAliasSchema).max(50).default([]),
+  aliases: boundedArray(receiptAliasSchema, 50).default([]),
 }).strict();
 
 export type ReceiptMemory = z.infer<typeof receiptMemorySchema>;

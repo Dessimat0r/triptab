@@ -9,7 +9,7 @@ import {
   requestWriteAuthorizationSql,
   verifyPassword,
 } from './auth';
-import { parseStoredTrip } from './model';
+import { decodeStoredTrip } from './model';
 
 async function currentHash(request: Request) {
   const cookie = (request.headers.get('cookie') ?? '')
@@ -194,7 +194,7 @@ export async function deleteAccount(
       ),
   ];
   for (const row of baseline[0].results as { id: string; data: string }[]) {
-    const trip = parseStoredTrip(JSON.parse(row.data));
+    const trip = decodeStoredTrip(row.data);
     // Membership is authoritative even when a legacy JSON snapshot omitted it.
     const linked = await database
       .prepare(

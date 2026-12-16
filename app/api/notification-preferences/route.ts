@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import {
   db,
   ensureProfile,
@@ -25,9 +26,7 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const profile = await ensureProfile(request),
-      body = JSON.parse(
-        new TextDecoder().decode(await readBoundedBody(request, 4096)),
-      );
+      body = decodeJsonBody(await readBoundedBody(request, 4096));
     return Response.json(
       await saveNotificationPreferences(db(), profile, body),
       { headers },

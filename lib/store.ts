@@ -3,7 +3,7 @@ import { billReceiptCurrencyChange } from './bills';
 import { canonicalJson as canonical } from './data-utils';
 import { env } from 'cloudflare:workers';
 import { ZodError } from 'zod';
-import { isBill, LedgerValidationError, parseLedgerStructure, parseStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
+import { isBill, LedgerValidationError, parseLedgerStructure, decodeStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
 import type { LedgerFreshness } from './ledger-freshness';
 import { activityNotification, notifyMembers } from './notifications';
 import { AuthError, resolveIdentity, readAuthContext, identityWriteAuthorization, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
@@ -17,11 +17,10 @@ import { OPEN_TRIP_IDS, openTripBindings, TripLifecycleError } from './trip-life
 import { hasPaymentDetails, paymentDetailsLeftByTraveller, payToProblem, type PayToEndorsement, type PayToSource } from './payment-links';
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
-export class RequestError extends Error {
-  constructor(message: string, public readonly status = 400) {
-    super(message);
-  }
-}
+import { RequestError } from './request-body';
+import { validationIssues } from './bounded-validation';
+export { RequestError, readBoundedBody } from './request-body';
+
 /** R12: this reading no longer owns its operation, so its result was not saved. */
 export class OperationSupersededError extends RequestError {
   constructor() { super('Another reading of this receipt took over. Refresh to see its result.', 409); }
@@ -39,41 +38,6 @@ export function receiptKey(user: string, id: string) {
   return `${encodeURIComponent(user)}/${id}`;
 }
 
-// Enforce the limit during reading, including requests without Content-Length.
-export async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
-  const declaredLength = request.headers.get('content-length');
-  if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
-    throw new RequestError('This upload is too large.', 413);
-  }
-  if (!request.body) return new Uint8Array(0);
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new RequestError('This upload is too large.', 413);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
 export function db() {
   const e = env as unknown as { DB: D1Database };
   if (!e.DB) throw new Error('Storage unavailable');
@@ -89,6 +53,7 @@ export function bucket() {
 type ProfileRow = { id: string; email: string; display_name: string; created_at: string };
 export type Profile = { id: string; email: string; displayName: string; createdAt: string; authMethod: 'password' | 'chatgpt'; hasPassword: boolean; chatgptConnected: boolean; chatgptAvailable: boolean; emailVerified: boolean; mailboxConfirmed?: boolean; uiLanguage?: "en"|"es"|"fr"|"de" };
 type StoredTrip = { id: string; owner: string; data: string };
+
 type MembershipRow = { trip_id: string; user_id: string; member_id: string; email: string | null };
 
 type ActivityRow = {
@@ -363,7 +328,7 @@ export async function readReceiptAuditTrips(user: string, options: { after?: str
     AND (? IS NULL OR t.id = ?) ORDER BY t.id LIMIT ?`)
     .bind(options.after ?? '', user, user, options.tripId ?? null, options.tripId ?? null, limit + 1).all<{ id: string; data: string }>();
   const rows = result.results.slice(0, limit);
-  return { trips: rows.map(row => parseStoredTrip(JSON.parse(row.data))),
+  return { trips: rows.map(row => decodeStoredTrip(row.data)),
     nextCursor: result.results.length > limit ? rows.at(-1)!.id : null };
 }
 
@@ -659,7 +624,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // checks, with trusted stored snapshots allowing unchanged legacy entries to
   // remain available until their owner explicitly repairs them.
   let ledger = parseLedgerStructure(data);
-  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw new Error('Invalid revision');
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw new RequestError('Send a valid ledger revision.');
   checkLedgerSize(ledger);
   const scoped = options.tripSnapshot;
   if (scoped && (ledger.trips.length !== 1 || ledger.trips[0].id !== scoped.id)) throw new Error('Invalid scoped receipt save');
@@ -718,7 +683,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       if (scoped && canonical(visibleStoredTrip(stored, new Map(links.map(link => [link.member_id, link])))) !== canonical(scoped)) {
         throw new Error('CONFLICT');
       }
-      const previous = parseStoredTrip(JSON.parse(stored.data));
+      const previous = decodeStoredTrip(stored.data);
       if ((trip.kind ?? 'holiday') !== (previous.kind ?? 'holiday')) throw new RequestError('A bill can’t become a holiday, or the reverse.');
       if (trip.currency !== previous.currency && !(isBill(previous) && !previous.expenses.length && !previous.payments.length && !previous.drafts.length) && !billReceiptCurrencyChange(previous, trip)) throw new RequestError('A saved trip’s settlement currency cannot be changed.');
       if (links.some(link => !trip.members.some(member => member.id === link.member_id))) throw new RequestError('An account-linked traveller cannot be removed.');
@@ -966,30 +931,33 @@ export async function writeTrips(id: string, data: unknown, tripRevisions: unkno
   throw new Error('CONFLICT');
 }
 
+const knownFields = new Set(['trips', 'id', 'ownerId', 'name', 'currency', 'startDate', 'endDate', 'members', 'userId', 'email', 'expenses', 'drafts', 'payments', 'title', 'date', 'time', 'timezone', 'fx', 'rate', 'asOf', 'source', 'bankAmount', 'payer', 'items', 'amount', 'percentages', 'quantity', 'sourceText', 'units', 'total', 'allocations', 'label', 'conversation', 'role', 'text', 'createdAt', 'replyTo', 'itemId', 'authorMemberId', 'authorName', 'memory', 'notes', 'aliases', 'memberId', 'scopeMemberId', 'tax', 'tip', 'discount', 'receiptId', 'sourceDraftId', 'expenseId', 'status', 'from', 'to', 'note', 'method', 'payTo', 'paypal', 'monzo', 'revolut', 'wise', 'bank', 'payToSource', 'by', 'at', 'role', 'payToEndorsement', 'account']);
+for (const field of ['receiptScan', 'version', 'printedSubtotal', 'printedTotal', 'printedCurrency', 'calculatedSubtotal', 'calculatedTotal', 'warnings', 'code', 'itemIds', 'lineIndex', 'observedText', 'difference', 'resolved', 'sourceLines', 'kind', 'mappedTo', 'processedAt', 'processor', 'attemptId', 'imageIds', 'acknowledgement', 'missingTotalAcknowledgement', 'fingerprint', 'scanSource', 'confidence', 'fieldSources']) knownFields.add(field);
+for (const field of ['memberWeights', 'weight', 'joinedOn', 'leftOn', 'budget', 'billPhotoId']) knownFields.add(field);
+for (const field of ['icon', 'suggestedIcon', 'symbol', 'background', 'receiptLanguage', 'detectedLanguage', 'nameLanguage', 'translations', 'pairedText', 'sourceLanguage', 'provenance', 'languageViewId', 'readingLanguage', 'primaryVersion', 'itemVersions', 'itemKey', 'itemVersion']) knownFields.add(field);
+for (const field of ['kind', 'payment', 'splitMembers', 'adjustments', 'scope', 'memberIds', 'memberSplit', 'allocation', 'portions', 'rows', 'purpose', 'targetLanguage', 'displayName', 'language', 'revision', 'tripId', 'draftId', 'accountId']) knownFields.add(field);
+
 export function failure(e: unknown) {
-  // Expected validation/auth failures do not need stack traces or submitted
-  // values in logs. Storage faults retain a short, value-free diagnostic.
-  if (!(e instanceof RequestError) && !(e instanceof AuthError) && !(e instanceof ReceiptLifecycleError) && !(e instanceof TripLifecycleError) && !(e instanceof LedgerValidationError) && !(e instanceof ZodError) && !(e instanceof Error && ['UNAUTHORIZED', 'CONFLICT'].includes(e.message))) console.error('TripTab request failed', { kind: e instanceof Error ? e.name : 'UnknownError' });
-  const m = e instanceof Error ? e.message : '';
-  const issue = e instanceof ZodError ? e.issues[0] : undefined;
-  const knownFields = new Set(['trips', 'id', 'ownerId', 'name', 'currency', 'startDate', 'endDate', 'members', 'userId', 'email', 'expenses', 'drafts', 'payments', 'title', 'date', 'time', 'timezone', 'fx', 'rate', 'asOf', 'source', 'bankAmount', 'payer', 'items', 'amount', 'percentages', 'quantity', 'sourceText', 'units', 'total', 'allocations', 'label', 'conversation', 'role', 'text', 'createdAt', 'replyTo', 'itemId', 'authorMemberId', 'authorName', 'memory', 'notes', 'aliases', 'memberId', 'scopeMemberId', 'tax', 'tip', 'discount', 'receiptId', 'sourceDraftId', 'expenseId', 'status', 'from', 'to', 'note', 'method', 'payTo', 'paypal', 'monzo', 'revolut', 'wise', 'bank', 'payToSource', 'by', 'at', 'role', 'payToEndorsement', 'account']);
-  for (const field of ['receiptScan', 'version', 'printedSubtotal', 'printedTotal', 'printedCurrency', 'calculatedSubtotal', 'calculatedTotal', 'warnings', 'code', 'itemIds', 'lineIndex', 'observedText', 'difference', 'resolved', 'sourceLines', 'kind', 'mappedTo', 'processedAt', 'processor', 'attemptId', 'imageIds', 'acknowledgement', 'missingTotalAcknowledgement', 'fingerprint', 'scanSource', 'confidence', 'fieldSources']) knownFields.add(field);
-  for (const field of ['memberWeights', 'weight', 'joinedOn', 'leftOn', 'budget', 'billPhotoId']) knownFields.add(field);
-  for (const field of ['icon', 'suggestedIcon', 'symbol', 'background', 'receiptLanguage', 'detectedLanguage', 'nameLanguage', 'translations', 'pairedText', 'sourceLanguage', 'provenance', 'languageViewId', 'readingLanguage', 'primaryVersion', 'itemVersions', 'itemKey', 'itemVersion']) knownFields.add(field);
-  const issuePath = issue?.path.map(part => typeof part === 'number' ? String(part + 1) : knownFields.has(part) ? part : 'entry').join(' → ');
-  // Zod's enum/literal messages can echo the supplied value; use a fixed message.
-  const issueMessage = issue?.code === 'unrecognized_keys' ? 'Remove unsupported fields.'
-    : issue && ['invalid_enum_value', 'invalid_literal'].includes(issue.code) ? 'Choose a supported value.' : issue?.message;
-  const error = issue ? `${issuePath || 'Entry'}: ${issueMessage?.slice(0, 300) || 'Check this value.'}`
-    : e instanceof LedgerValidationError ? e.message
-    : e instanceof RequestError || e instanceof AuthError || e instanceof ReceiptLifecycleError || e instanceof TripLifecycleError ? (m === 'UNAUTHORIZED' ? 'Sign in to TripTab to open your ledger.' : e.message)
-    : m === 'UNAUTHORIZED' ? 'Sign in to TripTab to open your ledger.'
-    : m === 'CONFLICT' ? 'Your ledger changed in another tab or in ChatGPT. Refresh before saving again.'
-    : 'Unable to complete this request. Check your entries and try again.';
-  const status = e instanceof LedgerValidationError ? 400 : e instanceof RequestError || e instanceof AuthError || e instanceof ReceiptLifecycleError || e instanceof TripLifecycleError ? e.status : m === 'UNAUTHORIZED' ? 401 : m === 'CONFLICT' ? 409 : 400;
-  return Response.json({ error }, { status, headers: { 'Cache-Control': 'private, no-store' } });
+  const headers = { 'Cache-Control': 'private, no-store' };
+  if (e instanceof ZodError) {
+    const issues = validationIssues(e, knownFields);
+    const first = issues[0];
+    return Response.json({ error: first ? `${first.path}: ${first.message}` : 'Check your entries.', issues }, { status: 400, headers });
+  }
+  if (e instanceof LedgerValidationError) return Response.json({ error: e.message }, { status: 400, headers });
+  if (e instanceof RequestError || e instanceof AuthError || e instanceof ReceiptLifecycleError || e instanceof TripLifecycleError) {
+    return Response.json({ error: e.message }, { status: e.status, headers });
+  }
+  if (e instanceof Error && e.message === 'UNAUTHORIZED') {
+    return Response.json({ error: 'Sign in to TripTab to open your ledger.' }, { status: 401, headers });
+  }
+  if (e instanceof Error && e.message === 'CONFLICT') {
+    return Response.json({ error: 'Your ledger changed in another tab or in ChatGPT. Refresh before saving again.' }, { status: 409, headers });
+  }
+  console.error('TripTab request failed', { kind: e instanceof Error ? e.name : 'UnknownError' });
+  return Response.json({ error: 'Unable to complete this request right now. Try again shortly.' }, { status: 500, headers });
 }
 
 export function sameOrigin(r: Request) {
-  if (r.headers.get('origin') !== new URL(r.url).origin) throw new Error('Invalid origin');
+  if (r.headers.get('origin') !== new URL(r.url).origin) throw new RequestError('This request must come from TripTab.', 403);
 }

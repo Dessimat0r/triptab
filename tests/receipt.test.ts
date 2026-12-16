@@ -323,8 +323,8 @@ test('receipt DELETE enforces auth/origin/membership/reference protection and re
 test('R2 deletion failure retains an inaccessible tombstone and later DELETE retries successfully', async () => {
   const { database, bucket } = await storage(); const id = await upload(database, bucket); bucket.failDelete = true;
   const failed = await route.DELETE(request('DELETE', `id=${id}`, { user: member }));
-  assert.equal(failed.status, 202);
-  assert.deepEqual(await failed.json(), { receiptId: id, deleted: false, pending: true });
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { error: 'Receipt deletion could not finish. Try again shortly.' });
   assert.equal(database.sqlite.prepare('SELECT state FROM receipts WHERE id=?').get(id)?.state, 'deleting');
   assert.ok(bucket.objects.has(imageKey(id))); assert.equal((await route.GET(request('GET', `id=${id}`))).status, 404);
   assert.equal(receiptEvents(database, id).length, 3, 'storage failure records intent, never completion');
@@ -454,8 +454,8 @@ test('reservation audit failure rolls back its quota slot before any R2 write', 
   const { database, bucket } = await storage();
   failReceiptAudit(database, "NEW.action='create'");
   const response = await route.POST(request('POST', 'tripId=trip-1', { body: png }));
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: 'Unable to complete this request. Check your entries and try again.' });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'Unable to complete this request right now. Try again shortly.' });
   assert.equal(count(database), 0); assert.equal(receiptEvents(database).length, 0); assert.equal(bucket.putCalls.length, 0);
   database.sqlite.exec('DROP TRIGGER reject_receipt_audit');
   assert.equal((await route.POST(request('POST', 'tripId=trip-1', { body: png }))).status, 200);
@@ -481,8 +481,8 @@ test('deletion-intent audit failure rolls back the mark and prevents R2 deletion
   const { database, bucket } = await storage(); const id = await upload(database, bucket);
   failReceiptAudit(database, "json_extract(NEW.after_data,'$.state')='deleting'");
   const response = await route.DELETE(request('DELETE', `id=${id}`, { user: member }));
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: 'Unable to complete this request. Check your entries and try again.' });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'Unable to complete this request right now. Try again shortly.' });
   assert.equal(database.sqlite.prepare('SELECT state FROM receipts WHERE id=?').get(id)?.state, 'active');
   assert.equal(bucket.deleteCalls.length, 0); assert.ok(bucket.objects.has(imageKey(id))); assert.equal(receiptEvents(database, id).length, 2);
   database.sqlite.exec('DROP TRIGGER reject_receipt_audit');
@@ -494,7 +494,7 @@ test('completion audit failure retains metadata for an idempotent retry after R2
   const { database, bucket } = await storage(); const id = await upload(database, bucket);
   failReceiptAudit(database, "NEW.action='delete'");
   const response = await route.DELETE(request('DELETE', `id=${id}`, { user: member }));
-  assert.equal(response.status, 202); assert.equal(bucket.objects.size, 0);
+  assert.equal(response.status, 503); assert.equal(bucket.objects.size, 0);
   assert.equal(database.sqlite.prepare('SELECT state FROM receipts WHERE id=?').get(id)?.state, 'deleting');
   assert.equal(receiptEvents(database, id).length, 3, 'metadata deletion and its completion event roll back together');
   database.sqlite.exec('DROP TRIGGER reject_receipt_audit');
@@ -616,7 +616,7 @@ test('global maintenance protects pending uploads, recent images and all live ex
 test('global cleanup retries a participant tombstone without access links and preserves the original initiator', async () => {
   const { database, bucket } = await storage(); const id = await upload(database, bucket);
   bucket.failDelete = true;
-  assert.deepEqual(await deleteReceipt(database.asD1(), bucket.asR2(), member, id), { receiptId: id, deleted: false, pending: true });
+  await assert.rejects(deleteReceipt(database.asD1(), bucket.asR2(), member, id), { status: 503 });
   database.sqlite.prepare('DELETE FROM memberships').run();
   assert.deepEqual(await maintainSystemReceipts(database.asD1(), bucket.asR2()), { marked: 0, deleted: 0, failed: 1 });
   assert.equal(receiptEvents(database, id).length, 3);

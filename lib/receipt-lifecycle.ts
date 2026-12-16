@@ -391,7 +391,13 @@ export async function deleteReceipt(database: D1Database, bucket: R2Bucket, user
     await refuseIfSignedOut(database, authorization, user);
     throw new ReceiptLifecycleError('This receipt is still attached to an expense or draft. Remove it from the receipt entry before deleting the image.', 409);
   }
-  await purgeDeletingReceipts(database, bucket, user);
+  // Report a failure for the image this request targets. Background cleanup
+  // still retries all tombstones and preserves the original deletion intent.
+  const target = await database.prepare(`SELECT r.* FROM receipts r JOIN trips t ON t.id = r.trip_id
+    WHERE r.id = ? AND r.state = 'deleting' AND ${access} AND ${identity}`).bind(id, user, user, user, user, user).first<ReceiptRow>();
+  if (target && (await purgeReceiptRows(database, bucket, [target])).failed) {
+    throw new ReceiptLifecycleError('Receipt deletion could not finish. Try again shortly.', 503);
+  }
   const remaining = await database.prepare('SELECT state FROM receipts WHERE id = ?').bind(id).first<{ state: string }>();
   return { receiptId: id, deleted: !remaining, pending: !!remaining };
 }

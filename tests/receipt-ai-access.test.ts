@@ -1,3 +1,4 @@
+import * as requestBody from '../lib/request-body';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, readdir } from 'node:fs/promises';
@@ -321,6 +322,7 @@ test('settings HTTP errors expose only fixed public messages and log filtered va
   const route = { exports: {} as { POST: (request: Request) => Promise<Response> } };
   new Function('require', 'module', 'exports', compiled)((name: string) => {
     if (name === 'cloudflare:workers') return { env: config };
+    if (name === '@/lib/request-body') return requestBody;
     if (name === '@/lib/store') return { db: () => undefined, ensureProfile: async () => owner,
       sameOrigin() {}, readBoundedBody: async (request: Request) => new Uint8Array(await request.arrayBuffer()),
       RequestError: Error, failure: () => Response.json({ error: 'Unable to save' }, { status: 400 }) };

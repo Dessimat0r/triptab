@@ -1,3 +1,5 @@
+import { RequestError } from './request-body';
+import { parseWithIssueLimit } from './bounded-validation';
 import {
   CURRENCIES,
   expenseSchema,
@@ -373,9 +375,9 @@ export function previewImport(text: string, filename: string): ImportPreview {
 }
 
 export function prepareImportedTrip(value: unknown, memberId: string): Trip {
-  const trip = tripSchema.parse(value);
+  const trip = parseWithIssueLimit(tripSchema, value);
   if (!trip.members.some((member) => member.id === memberId && !member.retired))
-    throw Error('Choose your traveller in the imported holiday.');
+    throw new RequestError('Choose your traveller in the imported holiday.');
   delete trip.ownerId;
   trip.members = trip.members.map(
     ({ id, name, weight, joinedOn, leftOn, retired }) => ({
@@ -398,7 +400,7 @@ export function prepareImportedTrip(value: unknown, memberId: string): Trip {
         entry.memory,
     )
   )
-    throw Error('Import a financial copy without receipt images or chats.');
+    throw new RequestError('Import a financial copy without receipt images or chats.');
   return validateLedger({ trips: [trip] }, { preserveCalculationRules: true })
     .trips[0];
 }

@@ -985,8 +985,8 @@ test('ledger HTTP unexpected SQLite failure remains generic and rolls back all f
   database.sqlite.exec("CREATE TRIGGER refuse_trip_update BEFORE UPDATE ON trips BEGIN SELECT RAISE(ABORT, 'PRIVATE_DATABASE_CONFIGURATION'); END;");
   state.data.trips[0].expenses.push(dinner());
   const response = await (await ledgerRoute()).POST(saveRequest(state.data, state.revision));
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: 'Unable to complete this request. Check your entries and try again.' });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'Unable to complete this request right now. Try again shortly.' });
   assert.equal(errors.mock.callCount(), 1);
   assert.doesNotMatch(JSON.stringify(errors.mock.calls[0].arguments), /PRIVATE_DATABASE_CONFIGURATION/);
   assert.equal(database.sqlite.prepare('SELECT data FROM trips WHERE id=?').get('trip-1')?.data, original);
@@ -2381,4 +2381,28 @@ test('F-16: a new trip needs no revision; an open trip must name one; validation
   await assert.rejects(store.writeTrips(actor, { trips: [trip('t3')] }, { t1: 1 }), /Send each trip’s revision/);
   const invalid = { ...first.data.trips[0], expenses: [{ ...dinner(), payer: 'nobody' }] };
   await assert.rejects(store.writeTrips(actor, { trips: [invalid] }, { t1: added.revisions.t1 }));
+});
+
+test('request failure does not read ZodError.message and reserves 500 for unexpected errors', async () => {
+  const { ZodError } = await import('zod');
+  const invalid = new ZodError(Array.from({ length: 20 }, () => ({
+    path: ['private-map-key'], code: 'custom', message: 'Check this field.',
+  })));
+  Object.defineProperty(invalid, 'message', { get() { throw new Error('Do not serialize validation issues'); } });
+  const response = store.failure(invalid);
+  assert.equal(response.status, 400);
+  const body = await response.text();
+  assert.doesNotMatch(body, /private-map-key/);
+  assert.equal(JSON.parse(body).issues.length, 5);
+
+  for (const unexpected of [new SyntaxError('internal JSON contained private data'), new TypeError('internal exception'), 'unexpected']) {
+    const failed = store.failure(unexpected);
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await failed.json(), { error: 'Unable to complete this request right now. Try again shortly.' });
+  }
+  for (const status of [401, 403, 409, 413, 426]) {
+    const refused = store.failure(new store.RequestError('Safe application error', status));
+    assert.equal(refused.status, status);
+    assert.deepEqual(await refused.json(), { error: 'Safe application error' });
+  }
 });

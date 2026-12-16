@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { z } from 'zod';
 import { db, ensureProfile, failure, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { languageSchema, displayVersionSchema } from '@/lib/receipt-languages';
@@ -18,9 +19,7 @@ export async function POST(request:Request){try{
   try{sameOrigin(request);}catch{throw new RequestError("Open TripTab to use language settings.",403);}if(request.headers.get('sec-fetch-site')==='cross-site')throw new RequestError('Open TripTab to change your language preferences.',403);
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw new RequestError('Send JSON language preferences.',415);
   const profile=await ensureProfile(request);
-  let body:unknown;
-  try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBoundedBody(request,8192)));}
-  catch(error){if(error instanceof RequestError)throw error;throw new RequestError('Invalid language preferences.');}
+  const body = decodeJsonBody(await readBoundedBody(request, 8_192), 'Invalid language preferences.', true);
   const values=patch.parse(body);
   if(values.accountId!==profile.id)throw new RequestError("Your signed-in account changed. Reload your holiday.",409);
   return Response.json({accountId:profile.id,tripId:values.tripId,...await saveTripLanguagePreferences(db(),profile,values.tripId,values.revision,values)},{headers});

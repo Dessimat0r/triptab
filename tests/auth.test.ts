@@ -1,3 +1,4 @@
+import * as requestBody from '../lib/request-body';
 import { transpileWithSharedImports } from './helpers/transpile';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
@@ -77,6 +78,7 @@ async function logoutRoute(database: SQLiteD1, revokePush = async () => {}) {
   const loaded = { exports: {} as { POST(request: Request): Promise<Response> } };
   new Function('require', 'module', 'exports', compiled)((name: string) => {
     if (name === '@/lib/site-access') return { sitePolicy: {} };
+    if (name === '@/lib/request-body') return requestBody;
     if (name === '@/lib/email') return emailModule;
     if (name === 'cloudflare:workers') return {env:{}};
     if (name === '@/lib/auth') return authModule;
@@ -466,15 +468,7 @@ test('adding or changing passwords requires identity proof and current password 
 
 test('HTTP auth endpoint enforces same origin, JSON, body bounds and private responses', async () => {
   const database = await storage();
-  class RequestError extends Error { constructor(message: string, public status = 400) { super(message); } }
-  const store = {
-    db: () => database.asD1(), RequestError,
-    async readBoundedBody(value: Request, max: number) {
-      const bytes = new Uint8Array(await value.arrayBuffer());
-      if (bytes.length > max) throw new RequestError('Too large.', 413);
-      return bytes;
-    },
-  };
+  const store = { db: () => database.asD1(), readBoundedBody: requestBody.readBoundedBody };
   Object.defineProperty(globalThis, Symbol.for('triptab.auth-test-store'), { value: store, configurable: true });
   const storeURL = 'data:text/javascript;base64,' + Buffer.from(`const store=globalThis[Symbol.for('triptab.auth-test-store')];${Object.keys(store).map(key => `export const ${key}=store.${key};`).join('\n')}`).toString('base64');
   const source = await readFile(new URL('../app/api/auth/route.ts', import.meta.url), 'utf8');

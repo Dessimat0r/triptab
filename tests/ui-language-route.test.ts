@@ -1,3 +1,4 @@
+import * as requestBody from '../lib/request-body';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ async function fixture(beforeBatch?: (database: Awaited<ReturnType<typeof storag
   const native = database.asD1();
   database.beforeBatch = () => beforeBatch?.(database);
   const loaded = { exports: {} as { POST(request: Request): Promise<Response> } };
-  new Function('require', 'module', 'exports', source)((name: string) => name === '@/lib/audit' ? audit : {
+  new Function('require', 'module', 'exports', source)((name: string) => name === '@/lib/audit' ? audit : name === '@/lib/request-body' ? requestBody : {
     db: () => native, ensureProfile: async () => ({ id: 'alice', displayName: 'Alice' }),
     sameOrigin() {}, readBoundedBody: async (request: Request) => new Uint8Array(await request.arrayBuffer()),
     RequestError, failure: (error: RequestError) => Response.json({ error: error.message }, { status: error.status || 500 }),

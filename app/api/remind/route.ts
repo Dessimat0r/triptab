@@ -1,3 +1,4 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import {
   db,
   ensureProfile,
@@ -8,7 +9,7 @@ import {
   sameOrigin,
 } from '@/lib/store';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized } from '@/lib/auth';
-import { parseStoredTrip, settlements } from '@/lib/model';
+import { decodeStoredTrip, settlements } from '@/lib/model';
 import { privateAccountAllowed } from '@/lib/site-access';
 import { notifyAccountPush } from '@/lib/notifications';
 import { formatMoney } from '@/lib/money-format';
@@ -17,9 +18,7 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const actor = await ensureProfile(request),
-      body = JSON.parse(
-        new TextDecoder().decode(await readBoundedBody(request, 4096)),
-      );
+      body = jsonObject(decodeJsonBody(await readBoundedBody(request, 4096)));
     if (
       typeof body.tripId !== 'string' ||
       typeof body.from !== 'string' ||
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
       .first<{ owner: string; data: string; receipt_link_version: number }>();
     if (!row)
       throw new RequestError('This holiday is no longer available.', 404);
-    const trip = parseStoredTrip(JSON.parse(row.data)),
+    const trip = decodeStoredTrip(row.data),
       transfer = settlements(trip).find(
         (transfer) => transfer.from === body.from && transfer.to === body.to,
       );

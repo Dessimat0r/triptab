@@ -1,9 +1,11 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import { sitePolicy } from '@/lib/site-access';
 import {
   db,
   ensureProfile,
   failure,
   readBoundedBody,
+  RequestError,
   sameOrigin,
 } from '@/lib/store';
 import {
@@ -29,9 +31,7 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const profile = await ensureProfile(request),
-      body = JSON.parse(
-        new TextDecoder().decode(await readBoundedBody(request, 4096)),
-      );
+      body = jsonObject(decodeJsonBody(await readBoundedBody(request, 4096)));
     if (body.action === 'delete') {
       await deleteAccount(db(), request, profile, body, sitePolicy);
       const result = signedOutAuthResult(request),
@@ -41,6 +41,7 @@ export async function POST(request: Request) {
         responseHeaders.append('Set-Cookie', cookie);
       return Response.json(result.state, { headers: responseHeaders });
     }
+    if (typeof body.sessionId !== "string") throw new RequestError("Choose a browser session.");
     await revokeAccountSession(db(), request, profile, body.sessionId);
     return Response.json(
       { sessions: await accountSessions(db(), request, profile.id) },

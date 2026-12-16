@@ -1,3 +1,5 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
+import { parseWithIssueLimit } from '@/lib/bounded-validation';
 import {
   ensureProfile,
   profileWriteAuthorization,
@@ -28,15 +30,13 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const actor = await ensureProfile(request),
-      body = JSON.parse(
-        new TextDecoder().decode(await readBoundedBody(request, 128_000)),
-      );
+      body = jsonObject(decodeJsonBody(await readBoundedBody(request, 128_000)));
     if (body.accountId !== actor.id)
       throw new RequestError(
         'Sign in to the account that captured this expense before syncing it.',
         409,
       );
-    const expense = expenseSchema.parse(body.expense);
+    const expense = parseWithIssueLimit(expenseSchema, body.expense);
     for (let attempt = 0; attempt < 3; attempt++) {
       const fresh = await readLedger(actor.id),
         trip = fresh.data.trips.find((trip) => trip.id === body.tripId);
