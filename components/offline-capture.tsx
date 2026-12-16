@@ -30,7 +30,7 @@ export default function OfflineCapture({
   onReview: (tripId: string) => void;
 }) {
   const [editing, setEditing] = useState<OfflineExpense | null>(null);
-  const { confirm, dialog } = useConfirmation(accountId);
+  const { confirm, confirming, dialog } = useConfirmation(accountId);
   const editingId = useRef<string | null>(null);
   const [enabled, setEnabled] = useState(false),
     [entries, setEntries] = useState<OfflineExpense[]>([]),
@@ -263,7 +263,7 @@ export default function OfflineCapture({
       if (current.current === accountId) await refresh().catch(() => {});
     }
   }
-  if (!showControls && !entries.length)
+  if (!showControls && !entries.length && !editing && !confirming)
     return message ? <p role="status" className="saved-banner">{uiText(message)}</p> : null;
   return (
     <section className="panel offline-capture">
