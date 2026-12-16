@@ -133,6 +133,7 @@ function controller(trip: model.Trip, fetcher?: typeof fetch) {
     if (name === '@/components/expense-insights') return { ExpenseFilterBar: component, SpendingBreakdownPanel: component };
     if (name === '@/components/payment-details') return { __esModule: true, default: component, SettlementPayActions: component };
     if (name === '@/components/editor-footer-reveal') return { useStickyFooterReveal: () => () => {} };
+    if (name === '@/hooks/use-before-unload') return { useBeforeUnload() {} };
     if (name === '@/components/confirmation-dialog') return { useConfirmation: () => ({ confirm: async () => true, dialog: null, confirming: false }) };
     if (name === 'lucide-react') return new Proxy({}, { get: () => component });
     return { __esModule: true, default: component, PwaUpdates: component };
