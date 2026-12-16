@@ -17,7 +17,14 @@ const PREFIX = 'triptab:unsaved-entry:v1:';
  * number; it is never part of the entry, the ledger or the offline queue.
  */
 export type AmountDrafts = Record<string, string>;
-type Stored<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts };
+type Stored<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership };
+export type UnsavedEntryOwnership = {
+  accountId: string;
+  tripId: string;
+  entryId: string;
+  revision: string | null;
+  lost?: boolean;
+};
 // Bounds cover every field an editor can hold (200 items of up to 105-character keys, plus tax, tip, discount and bank charge).
 // A longer pasted text is kept as its first 400 characters, never dropped: the field stays unresolved and Save stays refused.
 const DRAFT_KEY_MAX = 120, DRAFT_TEXT_MAX = 400, DRAFT_FIELDS_MAX = 210;
@@ -29,29 +36,84 @@ export function cleanAmountDrafts(value: unknown): AmountDrafts {
 }
 const key = (accountId: string, tripId: string) => `${PREFIX}${accountId}:${tripId}`;
 
-function withDrafts<T>({ amountDrafts, ...rest }: Stored<T>): Stored<T> {
-  const drafts = cleanAmountDrafts(amountDrafts);
-  return Object.keys(drafts).length ? { ...rest, amountDrafts: drafts } : rest;
+function parseUnsavedEntry<T extends { id: string }>(raw: string | null, accountId: string, tripId: string): Stored<T> | null {
+  if (raw === null) return null;
+  const value = JSON.parse(raw) as {
+    savedAt?: unknown; entry?: T; amountDrafts?: unknown; generation?: unknown; accountId?: unknown; tripId?: unknown;
+  } | null;
+  if (!value || typeof value.savedAt !== 'string' || !Number.isFinite(Date.parse(value.savedAt))
+    || typeof value.entry?.id !== 'string' || !value.entry.id) return null;
+  if (value.generation !== undefined && (typeof value.generation !== 'string' || !value.generation
+    || value.accountId !== accountId || value.tripId !== tripId)) return null;
+  // A legacy draft has no generation. The exact stored bytes identify the
+  // version adopted by this editor until its first versioned write.
+  const revision = value.generation === undefined ? `legacy:${raw}` : `generation:${value.generation}`;
+  const amountDrafts = cleanAmountDrafts(value.amountDrafts);
+  return { savedAt: value.savedAt, entry: value.entry, ownership: { accountId, tripId, entryId: value.entry.id, revision },
+    ...(Object.keys(amountDrafts).length ? { amountDrafts } : {}) };
 }
 export function readUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId?: string, tripId?: string): Stored<T> | null {
   if (!storage || !accountId || !tripId) return null;
+  try { return parseUnsavedEntry<T>(storage.getItem(key(accountId, tripId)), accountId, tripId); }
+  catch { return null; }
+}
+
+// A storage event cannot make localStorage compare-and-set atomic. Hold an
+// exclusive Web Lock on the slot through the comparison and every mutation,
+// including quota cleanup. If locking is unavailable, keep storage read-only.
+async function changeUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership,
+  isCurrent: () => boolean, change: (storage: Storage, slot: string, raw: string | null) => boolean): Promise<boolean> {
+  const { accountId, tripId, entryId } = owner;
+  if (!storage || !accountId || !tripId || !entryId || !globalThis.navigator?.locks) return false;
+  const slot = key(accountId, tripId);
   try {
-    const value = JSON.parse(storage.getItem(key(accountId, tripId)) ?? 'null') as Stored<T> | null;
-    return value && typeof value.savedAt === 'string' && value.entry && typeof value.entry.id === 'string' ? withDrafts(value) : null;
-  } catch { return null; }
+    return await navigator.locks.request(slot, () => {
+      if (!isCurrent() || owner.lost) return false;
+      try {
+        const raw = storage.getItem(slot);
+        const stored = parseUnsavedEntry(raw, accountId, tripId);
+        if (raw === null ? owner.revision !== null
+          : !stored || stored.ownership.revision !== owner.revision || stored.entry.id !== entryId) {
+          owner.lost = true;
+          return false;
+        }
+        return change(storage, slot, raw);
+      } catch { return false; }
+    });
+  } catch { return false; }
 }
-export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date(), amountDrafts: AmountDrafts = {}) {
-  try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry, ...(Object.keys(amountDrafts).length ? { amountDrafts: cleanAmountDrafts(amountDrafts) } : {}) })); } catch {
-    // Private mode or full storage: recovery is a convenience. But an older stored copy holds the earlier valid amount, so with unresolved
-    // amounts it must not stay behind to be recovered in their place.
-    if (Object.keys(amountDrafts).length) clearUnsavedEntry(storage, accountId, tripId, entry.id);
-  }
+export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, owner: UnsavedEntryOwnership, entry: T,
+  { amountDrafts = {}, now, isCurrent = () => true }: { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean } = {}) {
+  if (entry.id !== owner.entryId) return Promise.resolve(false);
+  return changeUnsavedEntry(storage, owner, isCurrent, (storage, slot, raw) => {
+    const generation = crypto.randomUUID();
+    const drafts = cleanAmountDrafts(amountDrafts);
+    try {
+      storage.setItem(slot, JSON.stringify({ generation, accountId: owner.accountId, tripId: owner.tripId,
+        savedAt: (now ?? new Date()).toISOString(), entry, ...(Object.keys(drafts).length ? { amountDrafts: drafts } : {}) }));
+      owner.revision = `generation:${generation}`;
+      return true;
+    } catch {
+      // The previous valid amount must not stand in for an unstored
+      // unresolved amount. Remove only this editor's exact previous version.
+      if (Object.keys(drafts).length && raw !== null && storage.getItem(slot) === raw) {
+        storage.removeItem(slot);
+        owner.revision = null;
+      }
+      return false;
+    }
+  });
 }
-/** Clear only the matching draft, never another editor's recovery slot. */
-export function clearUnsavedEntry(storage: Storage | undefined, accountId: string | undefined, tripId: string, entryId: string, savedAt?: string) {
-  const stored = readUnsavedEntry(storage, accountId, tripId);
-  if (!accountId || !stored || stored.entry.id !== entryId || (savedAt !== undefined && stored.savedAt !== savedAt)) return;
-  try { storage?.removeItem(key(accountId, tripId)); } catch { /* Ignore unavailable storage. */ }
+export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership, isCurrent = () => true) {
+  if (owner.revision === null) return Promise.resolve(false);
+  return changeUnsavedEntry(storage, owner, isCurrent, (storage, slot) => {
+    storage.removeItem(slot);
+    owner.lost = true;
+    return true;
+  });
+}
+export function isUnsavedEntryStorageKey(key: string) {
+  return key.startsWith(PREFIX);
 }
 
 // TT-07 (manual saved expense slice). Keep only the explicit editable values

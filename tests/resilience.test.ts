@@ -33,24 +33,26 @@ test('F-20: a broken legacy expense is named; the rest still totals, marked inco
   assert.deepEqual(calculationHealth(valid).failing, []);
 });
 
-test('F-18: unsaved entries are kept per account and trip, and storage failures never throw', () => {
+test('F-18: unsaved entries are kept per account and trip, and storage failures never throw', async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); }, removeItem: (k: string) => { values.delete(k); } } as unknown as Storage;
-  writeUnsavedEntry(storage, 'gary', 't', { id: 'draft-1', title: 'Coffee' }, new Date('2026-11-06T10:00:00Z'));
-  assert.deepEqual(readUnsavedEntry(storage, 'gary', 't'), { savedAt: '2026-11-06T10:00:00.000Z', entry: { id: 'draft-1', title: 'Coffee' } });
+  const owner = { accountId: 'gary', tripId: 't', entryId: 'draft-1', revision: null };
+  const draft = { id: 'draft-1', title: 'Coffee' };
+  assert(await writeUnsavedEntry(storage, owner, draft, { now: new Date('2026-11-06T10:00:00Z') }));
+  assert.deepEqual(readUnsavedEntry(storage, 'gary', 't'), { savedAt: '2026-11-06T10:00:00.000Z', entry: draft, ownership: owner });
   assert.equal(readUnsavedEntry(storage, 'sam', 't'), null, 'another account on the same device sees nothing');
   assert.equal(readUnsavedEntry(storage, 'gary', 'other'), null);
-  clearUnsavedEntry(storage, 'gary', 't', 'draft-1');
-  assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
   const broken = { getItem() { throw Error('blocked'); }, setItem() { throw Error('full'); }, removeItem() { throw Error('blocked'); } } as unknown as Storage;
-  assert.doesNotThrow(() => writeUnsavedEntry(broken, 'gary', 't', { id: 'x' }));
+  assert.equal(await writeUnsavedEntry(broken, owner, draft), false);
   assert.equal(readUnsavedEntry(broken, 'gary', 't'), null);
-  assert.doesNotThrow(() => clearUnsavedEntry(broken, 'gary', 't', 'draft-1'));
+  assert.equal(await clearUnsavedEntry(broken, owner), false);
+  assert(await clearUnsavedEntry(storage, owner));
+  assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
   values.set('triptab:unsaved-entry:v1:gary:t', '{not json');
   assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
 });
 
-test('clearing a recoverable draft requires the matching account, trip and entry', () => {
+test('clearing a recoverable draft requires the matching account, trip, entry and revision', async () => {
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -58,18 +60,24 @@ test('clearing a recoverable draft requires the matching account, trip and entry
     removeItem: (key: string) => { values.delete(key); },
   } as unknown as Storage;
   const draft = { id: 'draft', title: 'Coffee' };
-  writeUnsavedEntry(storage, 'alice', 'holiday', draft);
-  writeUnsavedEntry(storage, 'alice', 'other-holiday', draft);
-  writeUnsavedEntry(storage, 'bob', 'holiday', draft);
-  clearUnsavedEntry(storage, undefined, 'holiday', draft.id);
-  clearUnsavedEntry(storage, 'alice', 'holiday', 'untouched-new-editor');
-  clearUnsavedEntry(storage, 'alice', 'holiday', draft.id, '2020-01-01T00:00:00.000Z');
-  const full = { ...storage, setItem: () => { throw Error('full'); } } as Storage;
-  writeUnsavedEntry(full, 'alice', 'holiday', { id: 'another-draft' }, new Date(), { item: '1500000' });
+  const owner = { accountId: 'alice', tripId: 'holiday', entryId: draft.id, revision: null };
+  const now = new Date('2026-11-06T10:00:00Z');
+  assert(await writeUnsavedEntry(storage, owner, draft, { now }));
+  assert(await writeUnsavedEntry(storage, { ...owner, tripId: 'other-holiday', revision: null }, draft, { now }));
+  assert(await writeUnsavedEntry(storage, { ...owner, accountId: 'bob', revision: null }, draft, { now }));
+  assert.equal(await clearUnsavedEntry(storage, { ...owner, accountId: 'bob' }), false);
+  assert.equal(await clearUnsavedEntry(storage, { ...owner, tripId: 'other-holiday' }), false);
+  assert.equal(await clearUnsavedEntry(storage, { ...owner, entryId: 'untouched-new-editor' }), false);
+  const stale = { ...owner };
+  const latest = { ...draft, title: 'New title' };
+  assert(await writeUnsavedEntry(storage, owner, latest, { now }));
+  assert.notEqual(owner.revision, stale.revision, 'writes at the same timestamp have distinct generations');
+  assert.equal(await clearUnsavedEntry(storage, stale), false);
   assert.equal(values.size, 3);
-  assert.deepEqual(readUnsavedEntry(storage, 'alice', 'holiday')?.entry, draft);
-  clearUnsavedEntry(storage, 'alice', 'holiday', draft.id);
+  assert.deepEqual(readUnsavedEntry(storage, 'alice', 'holiday')?.entry, latest);
+  assert(await clearUnsavedEntry(storage, owner));
   assert.equal(readUnsavedEntry(storage, 'alice', 'holiday'), null);
+  assert.equal(await writeUnsavedEntry(storage, stale, draft), false, 'a stale editor cannot reacquire an empty slot');
   assert.deepEqual(readUnsavedEntry(storage, 'alice', 'other-holiday')?.entry, draft);
   assert.deepEqual(readUnsavedEntry(storage, 'bob', 'holiday')?.entry, draft);
 });

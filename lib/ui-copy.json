@@ -4534,5 +4534,11 @@
     "Se eliminó el gasto pendiente.",
     "Dépense en attente supprimée.",
     "Ausstehende Ausgabe verworfen."
+  ],
+  [
+    "Local recovery could not store these changes. Your edits are still in this form.",
+    "La recuperación local no pudo guardar estos cambios. Tus cambios siguen en este formulario.",
+    "La récupération locale n’a pas pu enregistrer ces modifications. Elles sont toujours dans ce formulaire.",
+    "Die lokale Wiederherstellung konnte diese Änderungen nicht speichern. Deine Änderungen stehen noch in diesem Formular."
   ]
 ]

@@ -92,11 +92,12 @@ test('recovery keeps over-limit text beside the entry, never inside it, and igno
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
   const entry = { id: 'e1', title: 'Hotel', items: [{ id: 'i1', amount: 15000000 }] };
-  writeUnsavedEntry(storage, 'acct', 'trip', entry, new Date(), { 'item:i1': '1500000' });
+  const owner = { accountId: 'acct', tripId: 'trip', entryId: entry.id, revision: null };
+  assert(await writeUnsavedEntry(storage, owner, entry, { amountDrafts: { 'item:i1': '1500000' } }));
   const stored = readUnsavedEntry<typeof entry>(storage, 'acct', 'trip')!;
   assert.deepEqual(stored.amountDrafts, { 'item:i1': '1500000' });
   assert.deepEqual(stored.entry, entry, 'the entry still holds only the earlier valid number');
-  writeUnsavedEntry(storage, 'acct', 'trip', entry);
+  assert(await writeUnsavedEntry(storage, owner, entry));
   assert.equal(readUnsavedEntry(storage, 'acct', 'trip')!.amountDrafts, undefined);
   // Nothing that can legitimately exist is dropped: a 401-character paste is kept (cut to 400, still unresolved),
   // a key for a 100-character item ID fits, and every field of a 200-item editor fits. Only non-text and absurd keys go.
@@ -125,9 +126,16 @@ test('when unresolved amounts cannot be stored, an older stored copy is removed 
   const values = new Map<string, string>();
   let full = false;
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { if (full) throw Error('quota'); values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
-  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 });
+  const entry = { id: 'e', amount: 15000000 };
+  const owner = { accountId: 'acct', tripId: 'trip', entryId: entry.id, revision: null };
+  assert(await writeUnsavedEntry(storage, owner, entry));
+  const stale = { ...owner };
+  assert(await writeUnsavedEntry(storage, owner, entry));
   assert(readUnsavedEntry(storage, 'acct', 'trip'));
   full = true;
-  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 }, new Date(), { 'item:i': '1500000' });
+  const amountDrafts = { 'item:i': '1500000' };
+  assert.equal(await writeUnsavedEntry(storage, stale, entry, { amountDrafts }), false);
+  assert.equal(readUnsavedEntry(storage, 'acct', 'trip')?.ownership.revision, owner.revision);
+  assert.equal(await writeUnsavedEntry(storage, owner, entry, { amountDrafts }), false);
   assert.equal(readUnsavedEntry(storage, 'acct', 'trip'), null);
 });
