@@ -310,6 +310,30 @@ Further cases, each applied by hand in the tests:
 * 112 D1 fixtures remain containment refusals. `offers/210110/87` stays OBS-2.1-1 only.
 * `tests/oracle/layer-b.test.ts` builds a synthetic refusal to test the comparator; its sample text is updated to the current wording.
 
+## Guidance budget correction (review of `7bfd696`)
+
+**Finding.** The budget was checked against the receipt as entered, not against the receipt a remedy would calculate. A replacement holds more adjustments than the original. The review's case: 40 qualifying items, 24 unrelated lines of 200 units, and one "2 for £5" used 20 times. As entered it is 4,840 work units, inside the 5,000 limit. Adding each use as its own offer makes 20 adjustments: **96,800**. `7bfd696` calculated that replacement and suggested it.
+
+**Correction.** Every optional calculation guidance makes now goes through one gate, `GuidanceBudget.run(entry, calculation)`. The gate takes the receipt the calculation would work on, with the adjustments it would actually hold, and runs the calculation only if `calculationSize` of that receipt is within the limit. Otherwise nothing runs and the remedy is not offered. The gate covers:
+* the replacement assessment in `works()`, sized on the changed receipt;
+* the uses' lines for separate uses, sized on the projected replacement (the other adjustments plus one per use) before anything is calculated;
+* the historical safeguard's calculation of the stored version, when guidance needs it. If that calculation cannot be afforded, the remedy is withheld.
+
+The mandatory check is not budgeted and is unchanged. No future remedy can calculate a receipt except through the gate.
+
+**Result.** The review's case is now refused with its reason only:
+
+> “2 for £5” is used 20 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items.
+
+**Tests** (`offer-containment-guidance-budget.test.ts`). An injected, recording budget wraps the production gate:
+* **The exact 96,800 case:** the only calculation guidance asks for is `{ size: 96,800, ran: false }`. Neither the uses nor the replacement assessment run.
+* **Boundary:** replacement sizes 4,980, 5,000 and 5,020. The first two are calculated, suggested, and accepted when applied by hand; 5,020 is never calculated or suggested.
+* **An affordable direct remedy** (4,840) is still offered and accepted, while the 96,800 separate uses are not run.
+* **A stored version over the limit** (8,008) is not calculated by guidance.
+* **Mandatory validation:** the same offers are refused, for the same reasons, with limits 0, 5,000 and 1,000,000, and `validateLedger` refuses each receipt the same way.
+
+**Preservation.** `oracle:freeze --phase observed`: 130 of 130 files byte-identical, including stamped. No register, expected vector, calculation rule, liability or schema changed. B3 and the earlier findings are unchanged.
+
 ## Before / after
 
 | Suite | Before (`bf1e906`) | After |
@@ -318,6 +342,8 @@ Further cases, each applied by hand in the tests:
 | Oracle (`npm run test:oracle`) | 268 / 268 ([log](oracle-before.log)) | 269 / 269 ([log](oracle-after.log)) |
 
 ## CI (local)
+
+After the guidance budget correction (Node 24.24.0): regression 1,909 / 1,909; oracle 299 / 299; observed 130 / 130 unchanged; `tsc` clean; eslint 0 errors.
 
 After the final B2/B3 corrections (Node 24.24.0):
 * Regression `npm test`: 1,902 / 1,902.

@@ -324,7 +324,7 @@ type History = { previous?: Entry; before?: AppliedAdjustment[] };
  * qualifying lines and its whole result are exactly as stored, so retaining the adjustment ID never
  * carries a financial change through. A copy, a moved record or a different entry is new.
  */
-function refusable(entry: Entry, applied: readonly AppliedAdjustment[], id: string, history: History): boolean {
+function refusable(entry: Entry, applied: readonly AppliedAdjustment[], id: string, history: History, budget?: GuidanceBudget): boolean {
   const { previous } = history;
   const now = entry.adjustments!.find(value => value.id === id)!;
   const old = previous?.adjustments?.find(value => value.id === id);
@@ -332,7 +332,11 @@ function refusable(entry: Entry, applied: readonly AppliedAdjustment[], id: stri
   // Its qualifying lines are inputs too: a new price or quantity is a financial change even
   // when this offer's own parts happen to come out the same.
   if (inputs(entry, now) !== inputs(previous!, old)) return true;
-  history.before ??= applyAdjustments(previous!.items, previous!.adjustments, previous!.currency).applied;
+  // From guidance, the previous version is calculated only within the budget; if it cannot be, the
+  // offer counts as refused, so the remedy is not offered.
+  const calculatePrevious = () => applyAdjustments(previous!.items, previous!.adjustments, previous!.currency).applied;
+  history.before ??= budget ? budget.run(previous!, calculatePrevious) : calculatePrevious();
+  if (!history.before) return true;
   const result = (list: readonly AppliedAdjustment[]) => canonicalJson(list.find(value => value.id === id) ?? null);
   return result(history.before) !== result(applied);
 }
@@ -358,9 +362,10 @@ export function offerContainmentRefusals(entry: Entry, previous?: Entry): OfferR
 /**
  * Guidance is optional and has a fixed budget. It is worked out only when one calculation of the
  * receipt is small: at most this many portions × adjustments, far below the 40,000 portions × 20
- * adjustments a receipt may hold. Within that it costs at most three further calculations of the
- * receipt (one direct change, the uses' lines, and their separate offers), for the first refusal
- * only. Beyond it, or where no remedy is shown to work, the refusal names its reason and suggests
+ * adjustments a receipt may hold. Within that it costs at most three further calculations (one direct
+ * change, the uses' lines, and their separate offers), for the first refusal only, and each of those
+ * runs only if the receipt it calculates, replacement adjustments included, is within the same limit
+ * (GuidanceBudget). Beyond it, or where no remedy is shown to work, the refusal names its reason and suggests
  * nothing.
  */
 export const GUIDANCE_WORK_LIMIT = 5_000;
@@ -369,6 +374,18 @@ export const GUIDANCE_WORK_LIMIT = 5_000;
 export function calculationSize(entry: Entry): number {
   const portions = entry.items.reduce((sum, item) => sum + (item.quantity?.total ?? 1), 0);
   return portions * Math.max(1, entry.adjustments?.length ?? 0);
+}
+
+/**
+ * The only way guidance may calculate a receipt. Each optional calculation states the receipt it
+ * would calculate, with the adjustments it would actually hold (a replacement counts its own
+ * adjustments, so splitting one offer into its uses is projected at its full size), and runs only if
+ * that projected size is within the limit. Otherwise it does not run and the remedy is not offered.
+ */
+export type GuidanceBudget = { limit: number; run<T>(entry: Entry, calculation: () => T): T | undefined };
+
+export function guidanceBudget(limit = GUIDANCE_WORK_LIMIT): GuidanceBudget {
+  return { limit, run: (entry, calculation) => calculationSize(entry) <= limit ? calculation() : undefined };
 }
 
 /** Whether `after` has no error that `before` did not already have (as a multiset). */
@@ -386,16 +403,18 @@ function noNewErrors(before: readonly string[], after: readonly string[]) {
  * result the change moves, and a historical offer that would no longer be exactly as stored. An
  * offer the write already refuses for its own reasons is not counted against the change.
  */
-function works(entry: Entry, history: History, checked: Checked, original: Adjustment, replacements: Adjustment[], extra?: (applied: readonly AppliedAdjustment[]) => boolean): boolean {
+function works(budget: GuidanceBudget, entry: Entry, history: History, checked: Checked, original: Adjustment, replacements: Adjustment[], extra?: (applied: readonly AppliedAdjustment[]) => boolean): boolean {
   const adjustments = entry.adjustments!.flatMap(value => value === original ? replacements : [value]);
   if (adjustments.length > MAX_ADJUSTMENTS || !replacements.every(value => adjustmentSchema.safeParse(value).success)) return false;
   if (new Set(adjustments.map(value => value.id)).size !== adjustments.length) return false;
   const changed: Entry = { ...entry, adjustments };
-  const after = assess(changed);
+  // Projected on the changed receipt, with its replacement adjustments, before anything runs.
+  const after = budget.run(changed, () => assess(changed));
+  if (!after) return false;
   if (!noNewErrors(checked.base.errors, after.errors)) return false;
   if (!replacements.every(value => after.applied.some(result => result.id === value.id))) return false;
   const already = new Set(checked.refusals.map(refusal => refusal.id).filter(id => id !== original.id));
-  if (after.refusals.some(refusal => !already.has(refusal.id) && refusable(changed, after.applied, refusal.id, history))) return false;
+  if (after.refusals.some(refusal => !already.has(refusal.id) && refusable(changed, after.applied, refusal.id, history, budget))) return false;
   return !extra || extra(after.applied);
 }
 
@@ -438,18 +457,21 @@ function usesOf(entry: Entry, adjustment: Adjustment): Map<number, number>[] {
  * uses fit within the adjustment limit, each use as its own offer. A printed saving or a maximum
  * cannot be kept by separate uses, so they are not suggested for those refusals.
  */
-function guidanceFor(entry: Entry, history: History, checked: Checked): OfferGuidance | undefined {
-  if (calculationSize(entry) > GUIDANCE_WORK_LIMIT) return undefined;
+function guidanceFor(entry: Entry, history: History, checked: Checked, budget: GuidanceBudget): OfferGuidance | undefined {
+  if (calculationSize(entry) > budget.limit) return undefined;
   const refusal = checked.refusals[0];
   const adjustment = entry.adjustments!.find(value => value.id === refusal.id)!;
   const remedies: OfferRemedy[] = [];
   const direct = directChange(adjustment, refusal.reason, checked.base.evidence.get(adjustment.id)!.uncapped);
-  if (direct && works(entry, history, checked, adjustment, [direct[1]])) remedies.push(direct[0]);
+  if (direct && works(budget, entry, history, checked, adjustment, [direct[1]])) remedies.push(direct[0]);
   if (refusal.reason === 'shared' && entry.adjustments!.length - 1 + refusal.uses <= MAX_ADJUSTMENTS) {
     const ids = entry.items.map(item => item.id!);
     // Each new offer gets its own overlap letter, as the editor gives every offer one.
     const taken: Adjustment[] = entry.adjustments!.filter(value => value !== adjustment);
-    const separate = usesOf(entry, adjustment).map((counts, k): Adjustment => {
+    // The replacement holds one offer per use in place of this one: project it before any calculation.
+    const projected: Entry = { ...entry, adjustments: [...entry.adjustments!.filter(value => value !== adjustment), ...Array<Adjustment>(refusal.uses).fill(adjustment)] };
+    const uses = budget.run(projected, () => usesOf(entry, adjustment)) ?? [];
+    const separate = uses.map((counts, k): Adjustment => {
       const value: Adjustment = {
         ...adjustment, id: `${adjustment.id}-use-${k + 1}`.slice(-100), printedAmount: undefined, allocation: undefined, source: undefined, sourceLineIndex: undefined,
         group: adjustment.group === undefined ? undefined : nextOfferLetter(taken),
@@ -458,7 +480,7 @@ function guidanceFor(entry: Entry, history: History, checked: Checked): OfferGui
       taken.push(value);
       return value;
     });
-    if (separate.length === refusal.uses && works(entry, history, checked, adjustment, separate, applied => separate.every(value => applied.find(result => result.id === value.id)?.uses === 1))) {
+    if (separate.length === refusal.uses && works(budget, entry, history, checked, adjustment, separate, applied => separate.every(value => applied.find(result => result.id === value.id)?.uses === 1))) {
       remedies.push('separate-uses');
     }
   }
@@ -469,11 +491,11 @@ function guidanceFor(entry: Entry, history: History, checked: Checked): OfferGui
  * The refusals with optional guidance on the first, for its message. The mandatory check is the
  * same as offerContainmentRefusals; guidance never changes which offers are refused.
  */
-export function explainedOfferRefusals(entry: Entry, previous?: Entry): OfferRefusal[] {
+export function explainedOfferRefusals(entry: Entry, previous?: Entry, budget: GuidanceBudget = guidanceBudget()): OfferRefusal[] {
   const history: History = { previous };
   const checked = check(entry, history);
   if (!checked?.refusals.length) return [];
-  const guidance = guidanceFor(entry, history, checked);
+  const guidance = guidanceFor(entry, history, checked, budget);
   const [first, ...rest] = checked.refusals;
   return [guidance ? { ...first, guidance } : first, ...rest];
 }
