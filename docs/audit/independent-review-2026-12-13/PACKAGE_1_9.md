@@ -30,3 +30,32 @@ The mitigation keeps the existing byte limits and tests an array's existing size
 HTTP APIs retain the `error` string for current clients. Zod responses add up to five issues with allowlisted paths and bounded messages. Malformed JSON and invalid values use 400 and a body exceeding its byte ceiling uses 413. D1, R2 and unexpected errors surface as 500 or 503 with retry guidance. MCP uses JSON-RPC error envelopes for body and infrastructure failures and retains the MCP tool-error result for invalid arguments and other actionable tool failures. Existing authentication, permission, conflict and financial-format responses retain their meaning.
 
 Ledger and import clients only advance on a successful save. Offline sync retains the queued entry on every refusal and reports the error. A retry uses the same expense ID so a lost write response does not create a duplicate.
+
+## Independent review corrections
+
+### P2-01 collection checks
+
+| Field | Early maximum | Existing constraint |
+| --- | ---: | --- |
+| MCP receipt percentages, metadata patch percentages and item percentages | 50 keys | A holiday has at most 50 travellers. The saved receipt and item schemas already enforce this participant limit. Nullable receipt percentages can still clear a split. |
+| Exact adjustment member amounts | 50 keys | Every named participant must belong to the trip roster. |
+| Scoped adjustment portions | 200 keys | Each key must name one of the selected lines. An adjustment can select up to 200 lines. |
+| Manual item allocations in strict posted-expense validation | 200 keys | Posting requires an allocation for each selected line. Structural reads and draft validation continue to accept unmatched allocations that the application may retain for review. |
+| Item translations | One per supported receipt language | The map keys come from the existing receipt language enum. |
+| Remembered display choices | 2,000 keys | Language preferences already enforce this maximum across a trip. |
+
+Saved traveller weights are historical calculation inputs. They can retain keys from previous rosters or imported snapshots, so the request byte and issue limits remain their resource bounds.
+
+The review's instrumented MCP test submitted 51 numeric shares separately in the receipt metadata, metadata patch and item fields. The prior candidate validated all 51 values in each case. The corrected candidate rejects each map before visiting a value, with the existing MCP tool-error result. A real D1 fixture checks that rejected requests leave the trip row, ledger revision and event history intact. It also saves valid 50-person receipt and item splits.
+
+For large multilingual receipts, send compact UTF-8 JSON such as `JSON.stringify(payload)` without an indentation argument. Formatting and Unicode escapes use part of the same 1,500,000-byte allowance. If necessary, split a large update into smaller calls using the revision returned by the previous write. The regression fixture saves 490 multilingual evidence lines in a 1,494,613-byte request. The same request with indentation uses 1,531,005 bytes and receives 413.
+
+The Zod adapter limits confirmed issues in the root parse context. Ordinary union alternatives have branch-local issue arrays. Any future alternative that contains a collection needs its own early bounds and regression tests for the valid alternative and rejection path.
+
+The multipart share fallback returns 413 for request envelope overflow and 400 when an image in an accepted form exceeds its per-file limit.
+
+### P2-02 stored-record errors
+
+Saved offers and trip language preferences use the same stored-record decoding rule as saved trips. Invalid JSON and schema-invalid records fail the read with a safe retry message. Account exports and MCP receipt context use those same boundaries. The decoder leaves the stored bytes untouched. A missing language preference row still uses defaults, while a stored empty string is malformed JSON.
+
+In the disposable D1 reproduction, a schema-invalid offer or preference returned 400 from its GET route and account export on the review candidate. MCP returned HTTP 200 with a tool error. A stored empty preference string returned defaults from the GET route and let the MCP context read succeed. On the corrected candidate, both kinds of invalid stored data return HTTP 500 across those readers. Healthy records and 400 responses for invalid submitted settings are covered.

@@ -1,8 +1,8 @@
-import { boundedArray, boundedRecord, parseWithIssueLimit } from './bounded-validation';
+import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
 import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { offerContainmentError } from './offer-containment';
-import { adjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
+import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
@@ -370,7 +370,9 @@ function adjustmentValidation(expense: Pick<Draft, 'items' | 'adjustments' | 'cu
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['adjustments'], message });
   }
 }
-export const expenseSchema = expenseBaseSchema.superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation);
+export const expenseSchema = expenseBaseSchema.extend({
+  adjustments: postedAdjustmentsSchema.optional(),
+}).superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation);
 export const draftSchema = z.object({
   location: receiptLocationSchema.optional(), locationHint: receiptLocationHintSchema.optional(),
   id, title: z.string().max(200), receiptId: id.optional(), expenseId: id.optional(),
@@ -453,12 +455,7 @@ export function parseStoredTrip(data: unknown): Trip {
 }
 
 export function decodeStoredTrip(data: string): Trip {
-  try {
-    return parseWithIssueLimit(storedTripSchema, JSON.parse(data));
-  } catch (error) {
-    if (!(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
-    throw new Error('Stored trip could not be read');
-  }
+  return decodeStoredRecord(storedTripSchema, data);
 }
 
 export function parseLedgerStructure(data: unknown): Ledger {

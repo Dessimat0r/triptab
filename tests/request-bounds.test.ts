@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
+import { adjustmentSchema, postedAdjustmentsSchema } from '../lib/adjustments';
+import { itemTranslationsSchema, RECEIPT_LANGUAGES, tripLanguagePreferencesSchema } from '../lib/receipt-languages';
 import { boundedArray, parseWithIssueLimit } from '../lib/bounded-validation';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 import { receiptFlowImage } from './helpers/receipt-flow-worker';
@@ -158,4 +160,111 @@ test('invalid JSON, D1, R2, conflict, authentication, permissions and version fa
     assert.equal(await f.historyCount(), historyAfterUploadCleanup);
     assert.equal((await f.database.prepare("SELECT COUNT(*) AS n FROM receipts WHERE state = 'active'").first<{ n: number }>())?.n, 1);
   } finally { await f.dispose(); }
+});
+
+test('authenticated MCP percentage boundaries preserve storage and accept 50 travellers', async () => {
+  const f = await createReceiptOperationWorker({
+    bindings: { TRIPTAB_PRIVATE_ACCOUNTS: '[["op-owner","op-owner"],["op-other","op-other"]]' },
+  });
+  try {
+    const start = await f.readLedger();
+    const trip = start.data.trips[0];
+    trip.members.push(...Array.from({ length: 48 }, (_, index) => ({ id: `member-${index}`, name: `Traveller ${index}` })));
+    await f.saveLedger(start.data, start.revision);
+    const before = await f.readLedger();
+    const row = await f.tripRow(), history = await f.historyCount();
+    const draft = before.data.trips[0].drafts[0];
+    const members = trip.members.map(member => member.id);
+    const percentages = Object.fromEntries(members.map(id => [id, 2]));
+    const oversized = { ...percentages, extra: 2 };
+    const mcp = async (change: Record<string, unknown>, revision = before.revision) => f.requestAs(
+      { provider: { id: f.owner.id } }, '/mcp', { method: 'POST', body: json({
+        jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'update_receipt_draft', arguments: {
+          trip_id: f.tripId, revision, draft: { id: draft.id, ...change },
+        } },
+      }) },
+    );
+    const newItem = { id: 'item-1', name: 'Dinner', amount: 5000, members };
+    for (const change of [
+      { percentages: oversized },
+      { metadataPatch: { percentages: oversized } },
+      { upsertItems: [{ ...newItem, percentages: oversized }] },
+      { percentages: { ...percentages, alice: -1 } },
+      { metadataPatch: { percentages: { ...percentages, alice: 101 } } },
+      { upsertItems: [{ ...newItem, percentages: { ...percentages, alice: '2' } }] },
+    ]) {
+      const response = await mcp(change);
+      assert.equal(response.status, 200, 'MCP reports invalid tool arguments inside the result');
+      const result = (await response.json() as { result: { isError: boolean; content: { text: string }[] } }).result;
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /invalid percentages/i);
+    }
+    assert.deepEqual(await f.readLedger(), before);
+    assert.deepEqual(await f.tripRow(), row);
+    assert.equal(await f.historyCount(), history);
+
+    const accepted = await mcp({ metadataPatch: { percentages }, upsertItems: [{ ...newItem, percentages }] });
+    assert.equal(accepted.status, 200);
+    const acceptedResult = (await accepted.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
+    assert.equal(acceptedResult.isError, undefined, acceptedResult.content[0].text);
+    const saved = await f.readLedger();
+    assert.deepEqual(saved.data.trips[0].drafts[0].percentages, percentages);
+    assert.deepEqual(saved.data.trips[0].drafts[0].items[0].percentages, percentages);
+    const cleared = await mcp({ metadataPatch: { percentages: null } }, saved.revision);
+    assert.equal((await cleared.json() as { result: { isError?: boolean } }).result.isError, undefined);
+    const afterClear = (await f.readLedger()).data.trips[0].drafts[0];
+    assert.equal(afterClear.percentages, undefined);
+    assert.deepEqual(afterClear.items[0].percentages, percentages);
+  } finally { await f.dispose(); }
+});
+
+test('adjustment maps apply existing cardinality limits before numeric validation', () => {
+  const map = (size: number, value: number, prefix: string) =>
+    Object.fromEntries(Array.from({ length: size }, (_, index) => [`${prefix}-${index}`, value]));
+  const allocation = map(200, 1, 'item');
+  const adjustment = { id: 'offer', kind: 'discount', amount: 200, scope: { type: 'items', itemIds: Object.keys(allocation) } };
+  const exact = (size: number, value: number) => ({ ...adjustment, memberSplit: { mode: 'exact', amounts: map(size, value, 'member') } });
+  const portions = (size: number, value: number) => ({
+    ...adjustment, scope: { ...adjustment.scope, portions: map(size, value, 'item') },
+  });
+  const allocated = (size: number, value: number) => [{ ...adjustment, allocation: map(size, value, 'item') }];
+
+  assert.equal(adjustmentSchema.safeParse(exact(50, 4)).success, true);
+  assert.equal(adjustmentSchema.safeParse(portions(200, 1)).success, true);
+  assert.equal(postedAdjustmentsSchema.safeParse(allocated(200, 1)).success, true);
+  assert.equal(adjustmentSchema.safeParse(exact(50, -1)).success, false);
+  assert.equal(adjustmentSchema.safeParse(portions(200, 0)).success, false);
+  assert.equal(postedAdjustmentsSchema.safeParse(allocated(200, -1)).success, false);
+
+  const cases = [
+    [adjustmentSchema, exact(51, -1), ['memberSplit', 'amounts']],
+    [adjustmentSchema, portions(201, 0), ['scope', 'portions']],
+    [postedAdjustmentsSchema, allocated(201, -1), [0, 'allocation']],
+  ] as const;
+  for (const [schema, data, path] of cases) {
+    const parsed = schema.safeParse(data);
+    assert.equal(parsed.success, false);
+    // Invalid numeric values would each report their own key in the path.
+    assert.deepEqual(parsed.error?.issues.map(issue => issue.path), [path]);
+  }
+  // An unfinished draft can retain an unmatched allocation for someone to
+  // review. The structural schema also reads already saved records.
+  assert.deepEqual(adjustmentSchema.parse(allocated(201, 1)[0]).allocation, map(201, 1, 'item'));
+});
+
+test('language maps apply the supported language set and saved preference limit', () => {
+  const translation = { text: '茶', sourceText: '茶', pairedText: '茶', provenance: 'user' };
+  const translations = Object.fromEntries(RECEIPT_LANGUAGES.map(([code]) => [code, translation]));
+  assert.equal(itemTranslationsSchema.safeParse(translations).success, true);
+  assert.equal(itemTranslationsSchema.safeParse({ en: { ...translation, provenance: 'invalid' } }).success, false);
+  const excessiveTranslations = itemTranslationsSchema.safeParse({ ...translations, 'extra-language': 0 });
+  assert.equal(excessiveTranslations.success, false);
+  assert.deepEqual(excessiveTranslations.error?.issues.map(issue => issue.path), [[]]);
+
+  const itemVersions = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`item-${index}`, 'reading']));
+  assert.equal(tripLanguagePreferencesSchema.safeParse({ itemVersions }).success, true);
+  assert.equal(tripLanguagePreferencesSchema.safeParse({ itemVersions: { 'item-0': 'invalid' } }).success, false);
+  const excessivePreferences = tripLanguagePreferencesSchema.safeParse({ itemVersions: { ...itemVersions, extra: 'invalid' } });
+  assert.equal(excessivePreferences.success, false);
+  assert.deepEqual(excessivePreferences.error?.issues.map(issue => issue.path), [['itemVersions']]);
 });

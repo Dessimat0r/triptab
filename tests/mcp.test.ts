@@ -5,6 +5,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
 import { Ajv } from 'ajv';
+import { z } from 'zod';
 import { ModuleKind, ScriptTarget } from 'typescript';
 import { expenseTotal, expenseSchema, shares, validateLedger } from '../lib/model';
 import type { Ledger, Trip, Draft } from '../lib/model';
@@ -2670,4 +2671,61 @@ test('MCP rejects oversized nested tool collections without a ledger mutation', 
   assert.equal(reply.result.isError, true);
   assert.match(reply.result.content![0].text, /invalid tool fields/i);
   assert.equal(state.writes, 0);
+});
+
+test('MCP percentage maps over the participant limit skip all value parsing', async t => {
+  const sentinel = 1.25;
+  const parse = z.ZodNumber.prototype._parse;
+  let visits = 0;
+  t.mock.method(z.ZodNumber.prototype, '_parse', function (this: z.ZodNumber, input: z.ParseInput) {
+    if (input.data === sentinel) visits++;
+    return parse.call(this, input);
+  });
+  const percentages = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`member-${index}`, sentinel]));
+  const inputs = {
+    metadata: { percentages },
+    metadataPatch: { metadataPatch: { percentages } },
+    item: { upsertItems: [{ id: 'item-1', percentages }] },
+  };
+  for (const [name, changes] of Object.entries(inputs)) await t.test(name, async () => {
+    reset();
+    visits = 0;
+    const reply = await invoke('update_receipt_draft', { trip_id: 'trip-1', revision: 3, draft: { id: 'draft-1', ...changes } });
+    assert.equal(reply.result.isError, true);
+    assert.equal(state.writes, 0);
+    assert.equal(state.revision, 3);
+    assert.deepEqual(state.data.trips, [initialTrip]);
+    assert.equal(visits, 0, `percentage value parser visits for ${name}`);
+  });
+});
+
+test('compact multilingual MCP receipt evidence fits near the byte ceiling', async () => {
+  reset();
+  const observedText = '抹茶・玄米茶・녹차・홍차・茉莉花茶・米菓'.repeat(100).slice(0, 1000);
+  const sourceLines = Array.from({ length: 490 }, (_, lineIndex) => ({ lineIndex, kind: 'item', observedText }));
+  const call = { jsonrpc: '2.0', id: 'multilingual-ceiling', method: 'tools/call', params: {
+    name: 'update_receipt_draft', arguments: {
+      trip_id: 'trip-1', revision: 3, draft: { id: 'draft-1', receiptScan: { version: 1, sourceLines } },
+    },
+  } };
+  const compact = JSON.stringify(call);
+  assert.ok(Buffer.byteLength(compact) >= 1_480_000 && Buffer.byteLength(compact) <= 1_500_000, String(Buffer.byteLength(compact)));
+  const post = (body: string) => route.POST(new Request('https://triptab.test/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': user }, body,
+  }));
+  const pretty = JSON.stringify(call, null, 2);
+  assert.ok(pretty.length < 1_500_000 && Buffer.byteLength(pretty) > 1_500_000);
+  const rejected = await post(pretty);
+  assert.equal(rejected.status, 413);
+  assert.equal(state.writes, 0);
+  assert.deepEqual(state.ledgerReaders, []);
+
+  const accepted = await post(compact);
+  assert.equal(accepted.status, 200);
+  const reply = await accepted.json() as Reply;
+  assert.equal(reply.result.isError, undefined, reply.result.content?.[0].text.slice(0, 350));
+  assert.equal(state.writes, 1);
+  const storedEvidence = state.data.trips[0].drafts[0].receiptScan?.sourceLines;
+  assert.equal(storedEvidence?.length, sourceLines.length);
+  assert.equal(storedEvidence?.at(-1)?.observedText, observedText);
 });

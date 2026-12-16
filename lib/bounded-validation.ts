@@ -11,7 +11,7 @@ export function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, mi
 }
 
 /** Guard records with an existing business limit before parsing their entries. */
-export function boundedRecord<T extends z.ZodRecord>(schema: T, max: number, message: string) {
+export function boundedRecord<T extends z.ZodRecord<z.KeySchema, z.ZodTypeAny>>(schema: T, max: number, message: string) {
   return z.custom<z.input<T>>(value => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
     let entries = 0;
@@ -27,7 +27,8 @@ export function boundedRecord<T extends z.ZodRecord>(schema: T, max: number, mes
  * Adapt Zod 3's synchronous parse context so confirmed issues stop validation
  * at the response budget, even for records without an existing key limit.
  * Speculative union issues stay in Zod's branch-local contexts; a valid
- * alternative never spends the root budget.
+ * alternative never spends the root budget. Collection-bearing alternatives
+ * therefore need their own bounds and regression coverage.
  */
 export function parseWithIssueLimit<T extends z.ZodTypeAny>(schema: T, data: unknown): z.output<T> {
   const issues: z.ZodIssue[] = [];
@@ -48,6 +49,16 @@ export function parseWithIssueLimit<T extends z.ZodTypeAny>(schema: T, data: unk
   const result = schema._parseSync({ data, path, parent });
   if (!z.isValid(result)) throw new z.ZodError(issues.slice());
   return result.value;
+}
+
+/** Keep invalid persisted data out of HTTP request-validation responses. */
+export function decodeStoredRecord<T extends z.ZodTypeAny>(schema: T, data: string): z.output<T> {
+  try {
+    return parseWithIssueLimit(schema, JSON.parse(data));
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
+    throw new Error('Stored record could not be read');
+  }
 }
 
 export function validationIssueMessage(issue: z.ZodIssue) {

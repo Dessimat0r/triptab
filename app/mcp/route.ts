@@ -1,5 +1,5 @@
 import { decodeJsonBody, readBoundedBody, RequestError } from '@/lib/request-body';
-import { boundedArray, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
+import { boundedArray, boundedRecord, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
 import { sitePolicy } from '@/lib/site-access';
 import { z } from 'zod';
 import { adjustmentSchema, personControlled, type Adjustment } from '@/lib/adjustments';
@@ -162,7 +162,7 @@ const tools: MCPTool[] = [
                   },
                   members: { type: 'array', items: identifier, minItems: 1, maxItems: 50, uniqueItems: true },
                   percentages: {
-                    type: 'object',
+                    type: 'object', maxProperties: 50,
                     description: 'Optional cost shares keyed by exactly the selected member IDs. Each value has at most two decimal places and all values must total 100. Use only percentages stated by the user or already saved for this item; this does not describe who paid upfront.',
                     additionalProperties: { type: 'number', minimum: 0, maximum: 100 },
                   },
@@ -317,6 +317,9 @@ const createArgs = z.object({
   startDate: tripSchema.shape.startDate,
   endDate: tripSchema.shape.endDate,
 }).strict().refine(value => value.kind !== 'bill' || (!value.startDate && !value.endDate), 'Bills don’t have dates or a budget.').refine(value => value.kind !== 'bill' || value.travellers.length <= 20, 'A bill can be split between up to 20 people.').refine(value => !value.startDate || !value.endDate || value.endDate >= value.startDate, 'Holiday end date must be on or after its start date');
+const participantPercentages = boundedRecord(
+  z.record(z.number().finite().min(0).max(100)), 50, 'Choose no more than 50 people for the percentage split.',
+);
 const metadataInput = z.object({
   receiptLanguage: receiptLanguageSchema.nullable().optional(),
   location: draftSchema.shape.location.unwrap().nullable().optional(),
@@ -324,7 +327,7 @@ const metadataInput = z.object({
   detectedLanguage: languageSchema.optional(),
   title: z.string().max(200).optional(),
   payer: idSchema.optional(),
-  percentages: z.record(z.number().finite().min(0).max(100)).nullable().optional(),
+  percentages: participantPercentages.nullable().optional(),
   currency: z.enum(currencies).nullable().optional(),
   date: draftSchema.shape.date,
   time: draftSchema.shape.time,
@@ -343,7 +346,7 @@ const itemPatchSchema = z.object({
   amount: z.number().int().min(0).max(100000000).nullable().optional(),
   quantity: receiptQuantitySchema.optional(),
   members: boundedArray(idSchema, 50).optional(),
-  percentages: z.record(z.number().finite().min(0).max(100)).optional(),
+  percentages: participantPercentages.optional(),
   units: draftUnitsSchema.optional(),
   scanSource: scanSourceSchema.optional(),
 }).strict().refine(item => item.percentages === undefined || item.units === undefined, {

@@ -1,3 +1,4 @@
+import { boundedRecord, decodeStoredRecord } from './bounded-validation';
 import { z } from 'zod';
 import { getUiLanguage, getUiLocale, t } from './ui-language';
 
@@ -18,16 +19,23 @@ export const translatedNameSchema = z.object({
   text:z.string().max(200), sourceText:z.string().max(200), pairedText:z.string().max(200),
   sourceLanguage:languageSchema.optional(), provenance:z.enum(['ai','user']),
 }).strict();
-export const itemTranslationsSchema = z.record(languageSchema,translatedNameSchema);
+export const itemTranslationsSchema = boundedRecord(
+  z.record(languageSchema, translatedNameSchema), RECEIPT_LANGUAGES.length, 'Use one translation per supported receipt language.',
+);
 export type ItemTranslation = z.infer<typeof translatedNameSchema>;
 export type BilingualItem = {name:string; nameLanguage?:ReceiptLanguage; translations?:Partial<Record<ReceiptLanguage,ItemTranslation>>; fieldSources?:{name?:'receipt'|'user'|'default'|'ai'}};
 export const displayVersionSchema = z.enum(['reading','receipt']);
 export type DisplayVersion = z.infer<typeof displayVersionSchema>;
 export const tripLanguagePreferencesSchema = z.object({
   readingLanguage:languageSchema.default('en'), primaryVersion:displayVersionSchema.default('reading'),
-  itemVersions:z.record(z.string().min(1).max(1250),displayVersionSchema).default({}),
-}).strict().refine(value=>Object.keys(value.itemVersions).length<=2000,'Too many remembered item display preferences.');
+  itemVersions: boundedRecord(
+    z.record(z.string().min(1).max(1250), displayVersionSchema), 2000, 'Too many remembered item display preferences.',
+  ).default({}),
+}).strict();
 export type TripLanguagePreferences = z.infer<typeof tripLanguagePreferencesSchema>;
+export function decodeStoredTripLanguagePreferences(data: string): TripLanguagePreferences {
+  return decodeStoredRecord(tripLanguagePreferencesSchema, data);
+}
 export const defaultLanguagePreferences = ():TripLanguagePreferences=>({readingLanguage:'en',primaryVersion:'reading',itemVersions:{}});
 export function languageName(code:unknown):string { return RECEIPT_LANGUAGES.find(language=>language[0]===code)?.[1] || 'Automatic detection'; }
 const displayNames = new Map<string, Intl.DisplayNames>();
