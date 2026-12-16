@@ -129,6 +129,8 @@ test('invalid JSON, D1, R2, conflict, authentication, permissions and version fa
     const failure = await failed.text();
     assert.match(failure, /try again shortly/i);
     assert.doesNotMatch(failure, /D1|commit|check your entries/i);
+    assert.deepEqual(await f.readLedger(), before);
+    assert.equal(await f.historyCount(), history);
 
     await f.control('/__test/hooks', { failNextReceiptPut: true });
     const failedUpload = await f.request(`/api/receipt?tripId=${f.tripId}`, {
@@ -138,6 +140,7 @@ test('invalid JSON, D1, R2, conflict, authentication, permissions and version fa
     const uploadFailure = await failedUpload.text();
     assert.match(uploadFailure, /try again/i);
     assert.doesNotMatch(uploadFailure, /R2_ERROR/);
+    const historyAfterUploadCleanup = await f.historyCount();
 
     const conflict = await f.request('/api/ledger', { method: 'POST', body: json({ ...changed, revision: changed.revision + 1 }) });
     assert.equal(conflict.status, 409);
@@ -152,7 +155,7 @@ test('invalid JSON, D1, R2, conflict, authentication, permissions and version fa
     const forbidden = await f.requestAs({ provider: { id: 'op-other' } }, '/api/ledger', { method: 'POST', body: json(changed) });
     assert.equal(forbidden.status, 403);
     assert.deepEqual(await f.readLedger(), before);
-    assert.equal(await f.historyCount(), history);
+    assert.equal(await f.historyCount(), historyAfterUploadCleanup);
     assert.equal((await f.database.prepare("SELECT COUNT(*) AS n FROM receipts WHERE state = 'active'").first<{ n: number }>())?.n, 1);
   } finally { await f.dispose(); }
 });

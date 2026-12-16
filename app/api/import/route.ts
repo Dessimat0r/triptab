@@ -23,7 +23,9 @@ export async function POST(request: Request) {
     const body = jsonObject(decodeJsonBody(await readBoundedBody(request, TRIPTAB_IMPORT_REQUEST_BYTES)));
     if (body.accountId !== actor.id)
       throw new RequestError('Sign in again before importing.', 409);
-    const trip = prepareImportedTrip(body.trip, body.memberId);
+    const { memberId } = body;
+    if (typeof memberId !== 'string') throw new RequestError('Choose your traveller in the imported holiday.');
+    const trip = prepareImportedTrip(body.trip, memberId);
     for (let attempt = 0; attempt < 3; attempt++) {
       const fresh = await readLedger(actor.id);
       if (fresh.data.trips.some((value) => value.id === trip.id))
@@ -45,7 +47,7 @@ export async function POST(request: Request) {
           {
             authorization: profileWriteAuthorization(actor),
             preserveCalculationRules: true,
-            ownerMemberIds: { [trip.id]: body.memberId },
+            ownerMemberIds: { [trip.id]: memberId },
           },
         );
         return Response.json(
