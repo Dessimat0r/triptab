@@ -10,6 +10,7 @@
     people = document.getElementById('capture-people'),
     currency = document.getElementById('capture-currency');
   let context, shared, trip;
+  let dirty = false, retrying = false, saving = false;
   // Same limit as lib/amount-text.ts, in hundredths: 1,000,000 whole units.
   const MAX_AMOUNT = 100000000;
   const amountField = document.getElementById('capture-amount'),
@@ -37,7 +38,7 @@
     amountField.setAttribute('aria-invalid', over ? 'true' : 'false');
     amountError.hidden = !over;
     amountError.textContent = over ? limitMessage() : '';
-    submitButton.disabled = over;
+    submitButton.disabled = over || saving;
     return over;
   }
   const quantum = (code) => ['ISK', 'JPY', 'KRW', 'VND', 'CLP'].includes(code) ? 100 : 1;
@@ -62,9 +63,40 @@
     item.textContent = label;
     select.append(item);
   };
-  const notice = (value) => {
+  const notice = (value, reveal = false) => {
     status.textContent = t(value);
+    if (reveal) {
+      // Leaving the input dismisses the on-screen keyboard. The status is
+      // above the form, so explicitly bring it into the visible scroll area.
+      status.focus({ preventScroll: true });
+      status.scrollIntoView({ block: 'center' });
+    }
   };
+  const markDirty = () => { dirty = true; };
+  form.addEventListener('input', markDirty);
+  form.addEventListener('change', markDirty);
+  const retry = document.getElementById('capture-retry');
+  retry.addEventListener('click', async (event) => {
+    if (!dirty && !shared && !saving && !retrying) return;
+    event.preventDefault();
+    if (saving || retrying) return;
+    retrying = true;
+    try {
+      // A fetch is never given the worker's navigation fallback. Keep the
+      // current document and its file input until the origin responds.
+      const response = await fetch(retry.href, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      await response.body?.cancel();
+      if (!response.ok) throw Error();
+      if (!saving && ((!dirty && !shared) ||
+        window.confirm(t('Discard this unfinished expense and return to TripTab?')))) {
+        location.assign(retry.href);
+      }
+    } catch {
+      if (!saving && (dirty || shared)) notice('TripTab is still unreachable. Your details are still here.', true);
+    } finally {
+      retrying = false;
+    }
+  });
   let peopleTouched = false;
   people.addEventListener('change', () => {
     peopleTouched = true;
@@ -182,10 +214,11 @@
     );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (saving) return;
     // Enter in a field or any other route to submit meets the same refusal.
     if (checkAmount()) { notice(limitMessage()); amountField.focus(); return; }
-    const button = form.querySelector('button');
-    button.disabled = true;
+    saving = true;
+    submitButton.disabled = true;
     try {
       const text = document
         .getElementById('capture-amount')
@@ -274,7 +307,9 @@
       document.getElementById('capture-title').value = '';
       document.getElementById('capture-amount').value = '';
       document.getElementById('capture-photo').value = '';
-      notice('Saved on this device. Open TripTab when connected to sync it.');
+      dirty = false;
+      previewAmount();
+      notice('Saved on this device. Open TripTab when connected to sync it.', true);
     } catch (error) {
       notice(
         error instanceof Error
@@ -282,7 +317,7 @@
           : 'Unable to save. Your details are still here.',
       );
     } finally {
-      button.disabled = false;
+      saving = false;
       checkAmount();
     }
   });

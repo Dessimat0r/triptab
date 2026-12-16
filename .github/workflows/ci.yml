@@ -151,7 +151,7 @@ jobs:
         env:
           TRIPTAB_OFFER_VISUAL_AUDIT: '1'
         # Retain the measured two-worker default for each complete engine suite.
-        run: npm run test:layout -- --project=${{ matrix.browser }}
+        run: npm run test:layout -- --project=${{ matrix.browser }} --project=offline-${{ matrix.browser }}
       - name: Upload receipt offer visual audit
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

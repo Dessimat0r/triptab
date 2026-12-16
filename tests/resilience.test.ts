@@ -40,14 +40,38 @@ test('F-18: unsaved entries are kept per account and trip, and storage failures 
   assert.deepEqual(readUnsavedEntry(storage, 'gary', 't'), { savedAt: '2026-11-06T10:00:00.000Z', entry: { id: 'draft-1', title: 'Coffee' } });
   assert.equal(readUnsavedEntry(storage, 'sam', 't'), null, 'another account on the same device sees nothing');
   assert.equal(readUnsavedEntry(storage, 'gary', 'other'), null);
-  clearUnsavedEntry(storage, 'gary', 't');
+  clearUnsavedEntry(storage, 'gary', 't', 'draft-1');
   assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
   const broken = { getItem() { throw Error('blocked'); }, setItem() { throw Error('full'); }, removeItem() { throw Error('blocked'); } } as unknown as Storage;
   assert.doesNotThrow(() => writeUnsavedEntry(broken, 'gary', 't', { id: 'x' }));
   assert.equal(readUnsavedEntry(broken, 'gary', 't'), null);
-  assert.doesNotThrow(() => clearUnsavedEntry(broken, 'gary', 't'));
+  assert.doesNotThrow(() => clearUnsavedEntry(broken, 'gary', 't', 'draft-1'));
   values.set('triptab:unsaved-entry:v1:gary:t', '{not json');
   assert.equal(readUnsavedEntry(storage, 'gary', 't'), null);
+});
+
+test('clearing a recoverable draft requires the matching account, trip and entry', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => { values.delete(key); },
+  } as unknown as Storage;
+  const draft = { id: 'draft', title: 'Coffee' };
+  writeUnsavedEntry(storage, 'alice', 'holiday', draft);
+  writeUnsavedEntry(storage, 'alice', 'other-holiday', draft);
+  writeUnsavedEntry(storage, 'bob', 'holiday', draft);
+  clearUnsavedEntry(storage, undefined, 'holiday', draft.id);
+  clearUnsavedEntry(storage, 'alice', 'holiday', 'untouched-new-editor');
+  clearUnsavedEntry(storage, 'alice', 'holiday', draft.id, '2020-01-01T00:00:00.000Z');
+  const full = { ...storage, setItem: () => { throw Error('full'); } } as Storage;
+  writeUnsavedEntry(full, 'alice', 'holiday', { id: 'another-draft' }, new Date(), { item: '1500000' });
+  assert.equal(values.size, 3);
+  assert.deepEqual(readUnsavedEntry(storage, 'alice', 'holiday')?.entry, draft);
+  clearUnsavedEntry(storage, 'alice', 'holiday', draft.id);
+  assert.equal(readUnsavedEntry(storage, 'alice', 'holiday'), null);
+  assert.deepEqual(readUnsavedEntry(storage, 'alice', 'other-holiday')?.entry, draft);
+  assert.deepEqual(readUnsavedEntry(storage, 'bob', 'holiday')?.entry, draft);
 });
 
 test('F-17: bills have their own limit, so many bills do not block holidays; messages are friendly', async () => {

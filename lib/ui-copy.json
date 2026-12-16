@@ -4432,5 +4432,107 @@
     "Los datos bancarios no pueden contener caracteres ocultos ni que cambien la dirección del texto. Escríbelos de nuevo sin copiar el formato.",
     "Les coordonnées bancaires ne peuvent pas contenir de caractères invisibles ou qui changent le sens du texte. Saisissez-les à nouveau sans copier la mise en forme.",
     "Bankverbindungen dürfen keine versteckten oder richtungsändernden Zeichen enthalten. Gib sie erneut ein, ohne Formatierung zu kopieren."
+  ],
+  [
+    "Discard pending expense?",
+    "¿Eliminar el gasto pendiente?",
+    "Supprimer la dépense en attente ?",
+    "Ausstehende Ausgabe verwerfen?"
+  ],
+  [
+    "“{title}” · {amount} · {photo}. This removes the pending copy from this device.",
+    "«{title}» · {amount} · {photo}. Se eliminará la copia pendiente de este dispositivo.",
+    "« {title} » · {amount} · {photo}. La copie en attente sera supprimée de cet appareil.",
+    "„{title}“ · {amount} · {photo}. Die ausstehende Kopie wird von diesem Gerät entfernt."
+  ],
+  [
+    "Photo attached",
+    "Foto adjunta",
+    "Photo jointe",
+    "Foto angehängt"
+  ],
+  [
+    "No photo attached",
+    "Sin foto adjunta",
+    "Aucune photo jointe",
+    "Kein Foto angehängt"
+  ],
+  [
+    "Discard expense",
+    "Eliminar gasto",
+    "Supprimer la dépense",
+    "Ausgabe verwerfen"
+  ],
+  [
+    "Sync is still running. Review pending entries before discarding.",
+    "La sincronización sigue en curso. Revisa los gastos pendientes antes de eliminarlos.",
+    "La synchronisation est toujours en cours. Vérifiez les dépenses en attente avant de les supprimer.",
+    "Die Synchronisierung läuft noch. Prüfe die ausstehenden Ausgaben, bevor du sie verwirfst."
+  ],
+  [
+    "Discard pending changes?",
+    "¿Descartar los cambios pendientes?",
+    "Abandonner les modifications en attente ?",
+    "Ausstehende Änderungen verwerfen?"
+  ],
+  [
+    "Your saved pending expense and its photo will stay on this device. Edits made here will be lost.",
+    "El gasto pendiente guardado y su foto se conservarán en este dispositivo. Los cambios hechos aquí se perderán.",
+    "La dépense en attente enregistrée et sa photo resteront sur cet appareil. Les modifications effectuées ici seront perdues.",
+    "Die gespeicherte ausstehende Ausgabe und ihr Foto bleiben auf diesem Gerät. Die hier vorgenommenen Änderungen gehen verloren."
+  ],
+  [
+    "Discard this unfinished expense and return to TripTab?",
+    "¿Descartar este gasto sin terminar y volver a TripTab?",
+    "Abandonner cette dépense inachevée et revenir à TripTab ?",
+    "Diese unfertige Ausgabe verwerfen und zu TripTab zurückkehren?"
+  ],
+  [
+    "TripTab is still unreachable. Your details are still here.",
+    "Aún no se puede conectar con TripTab. Tus datos se conservan en el formulario.",
+    "TripTab est toujours inaccessible. Vos informations sont toujours dans le formulaire.",
+    "TripTab ist weiterhin nicht erreichbar. Deine Angaben stehen noch im Formular."
+  ],
+  [
+    "Discarding removes this expense draft from this device.",
+    "Si descartas este borrador de gasto, se eliminará de este dispositivo.",
+    "Si vous abandonnez ce brouillon de dépense, il sera supprimé de cet appareil.",
+    "Wenn du den Ausgabenentwurf verwirfst, wird er von diesem Gerät entfernt."
+  ],
+  [
+    "Discard saved draft?",
+    "¿Eliminar el borrador guardado?",
+    "Supprimer le brouillon enregistré ?",
+    "Gespeicherten Entwurf verwerfen?"
+  ],
+  [
+    "This draft will be removed from this device.",
+    "Se eliminará este borrador de este dispositivo.",
+    "Ce brouillon sera supprimé de cet appareil.",
+    "Dieser Entwurf wird von diesem Gerät entfernt."
+  ],
+  [
+    "Discard draft",
+    "Eliminar borrador",
+    "Supprimer le brouillon",
+    "Entwurf verwerfen"
+  ],
+  [
+    "1 expense synced.",
+    "1 gasto sincronizado.",
+    "1 dépense synchronisée.",
+    "1 Ausgabe synchronisiert."
+  ],
+  [
+    "{count} expenses synced.",
+    "{count} gastos sincronizados.",
+    "{count} dépenses synchronisées.",
+    "{count} Ausgaben synchronisiert."
+  ],
+  [
+    "Pending expense discarded.",
+    "Se eliminó el gasto pendiente.",
+    "Dépense en attente supprimée.",
+    "Ausstehende Ausgabe verworfen."
   ]
 ]

@@ -31,7 +31,7 @@
       <div class="mark" aria-hidden="true">T</div>
       <h1 data-ui="You’re offline">You’re offline</h1>
       <p data-ui="Capture a new expense here if you enabled offline capture while connected. It will sync when you open TripTab online.">Capture a new expense here if you enabled offline capture while connected. It will sync when you open TripTab online.</p>
-      <p id="capture-status" role="status" data-ui="Loading this device’s capture settings…">Loading this device’s capture settings…</p>
+      <p id="capture-status" role="status" tabindex="-1" data-ui="Loading this device’s capture settings…">Loading this device’s capture settings…</p>
       <form id="offline-expense" hidden>
         <label><span data-ui="Holiday">Holiday</span><select id="capture-trip"></select></label>
         <label><span data-ui="Expense name">Expense name</span><input id="capture-title" required maxlength="200" autocomplete="off"></label>
@@ -46,7 +46,7 @@
         <label><span data-ui="Receipt photo (optional)">Receipt photo (optional)</span><input id="capture-photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
         <button type="submit" data-ui="Save on this device">Save on this device</button>
       </form>
-      <a href="/" data-ui="Try again">Try again</a>
+      <a id="capture-retry" href="/" data-ui="Try again">Try again</a>
     </main>
     <script src="/offline-language.js"></script><script src="/offline-store.js"></script><script src="/offline-capture.js"></script>
   </body>

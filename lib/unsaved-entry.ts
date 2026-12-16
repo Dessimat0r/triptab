@@ -40,15 +40,17 @@ export function readUnsavedEntry<T extends { id: string }>(storage: Storage | un
     return value && typeof value.savedAt === 'string' && value.entry && typeof value.entry.id === 'string' ? withDrafts(value) : null;
   } catch { return null; }
 }
-export function writeUnsavedEntry<T>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date(), amountDrafts: AmountDrafts = {}) {
+export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string, entry: T, now = new Date(), amountDrafts: AmountDrafts = {}) {
   try { storage?.setItem(key(accountId, tripId), JSON.stringify({ savedAt: now.toISOString(), entry, ...(Object.keys(amountDrafts).length ? { amountDrafts: cleanAmountDrafts(amountDrafts) } : {}) })); } catch {
     // Private mode or full storage: recovery is a convenience. But an older stored copy holds the earlier valid amount, so with unresolved
     // amounts it must not stay behind to be recovered in their place.
-    if (Object.keys(amountDrafts).length) { try { storage?.removeItem(key(accountId, tripId)); } catch { /* Ignore unavailable storage. */ } }
+    if (Object.keys(amountDrafts).length) clearUnsavedEntry(storage, accountId, tripId, entry.id);
   }
 }
-export function clearUnsavedEntry(storage: Storage | undefined, accountId?: string, tripId?: string) {
-  if (!accountId || !tripId) return;
+/** Clear only the matching draft, never another editor's recovery slot. */
+export function clearUnsavedEntry(storage: Storage | undefined, accountId: string | undefined, tripId: string, entryId: string, savedAt?: string) {
+  const stored = readUnsavedEntry(storage, accountId, tripId);
+  if (!accountId || !stored || stored.entry.id !== entryId || (savedAt !== undefined && stored.savedAt !== savedAt)) return;
   try { storage?.removeItem(key(accountId, tripId)); } catch { /* Ignore unavailable storage. */ }
 }
 

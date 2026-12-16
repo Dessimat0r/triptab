@@ -9,8 +9,10 @@ import {
   type OfflineExpense,
 } from '@/lib/offline-store';
 import OfflineEntryEditor from './offline-entry-editor';
+import { useConfirmation } from './confirmation-dialog';
 import { prepareReceiptImage } from './receipt-capture';
 import { financialFormatHeaders, refusedFinancialFormat } from '@/lib/financial-format';
+import { formatMoney } from '@/lib/money-format';
 
 export default function OfflineCapture({
   accountId,
@@ -28,6 +30,7 @@ export default function OfflineCapture({
   onReview: (tripId: string) => void;
 }) {
   const [editing, setEditing] = useState<OfflineExpense | null>(null);
+  const { confirm, dialog } = useConfirmation(accountId);
   const editingId = useRef<string | null>(null);
   const [enabled, setEnabled] = useState(false),
     [entries, setEntries] = useState<OfflineExpense[]>([]),
@@ -105,17 +108,17 @@ export default function OfflineCapture({
     if (stale.current && !manual) return;
     running.current = true;
     setBusy(true);
-    setMessage('');
     const run = async () => {
       const store = await offlineStore(),
         rows = await store.operation<OfflineExpense[]>('queue', 'getAll');
       if (!store.isCurrent) throw Error('Reload TripTab before syncing pending entries.');
+      const pending = rows.filter(entry => entry.accountId === accountId);
+      if (!pending.length || current.current !== accountId) return;
+      setMessage('');
       let saved = 0;
       let blocked = '';
       try {
-        for (let queued of rows.filter(
-          (entry) => entry.accountId === accountId,
-        )) {
+        for (let queued of pending) {
           if (current.current !== accountId) return;
           if (editingId.current === queued.id || !await store.isCurrent(queued)) continue;
           if (queued.photo && queued.receiptId) {
@@ -198,9 +201,7 @@ export default function OfflineCapture({
       }
       if (current.current === accountId && blocked) setMessage(blocked);
       else if (current.current === accountId && saved) {
-        setMessage(
-          `${saved} ${saved === 1 ? 'expense synced' : 'expenses synced'}.`,
-        );
+        setMessage(saved === 1 ? '1 expense synced.' : uiText('{count} expenses synced.', { count: saved }));
       }
     };
     try {
@@ -232,7 +233,38 @@ export default function OfflineCapture({
       window.removeEventListener('focus', online);
     };
   }, [sync]);
-  if (!showControls && !entries.length) return null;
+  async function discardPending(entry: OfflineExpense) {
+    const amount = formatMoney(entry.expense.items[0].amount, entry.expense.currency);
+    if (!await confirm({
+      title: 'Discard pending expense?',
+      message: uiText('“{title}” · {amount} · {photo}. This removes the pending copy from this device.', {
+        title: entry.expense.title, amount, photo: entry.photo ? uiText('Photo attached') : uiText('No photo attached'),
+      }),
+      confirmLabel: 'Discard expense',
+      destructive: true,
+    })) return;
+    try {
+      const store = await offlineStore();
+      const remove = async () => {
+        if (current.current !== entry.accountId) return;
+        if (!store.remove) throw Error('Reload TripTab before discarding pending entries.');
+        // Use the version shown in the confirmation, even if sync has since
+        // uploaded its photo, edited the checkpoint or removed the row.
+        await store.remove(entry);
+        if (current.current === accountId) setMessage('Pending expense discarded.');
+      };
+      if (navigator.locks) await navigator.locks.request(`triptab-offline-sync:${entry.accountId}`, remove);
+      else if (!running.current) await remove();
+      else throw Error('Sync is still running. Review pending entries before discarding.');
+    } catch (error) {
+      if (current.current === accountId)
+        setMessage(error instanceof Error ? error.message : 'Could not discard this expense.');
+    } finally {
+      if (current.current === accountId) await refresh().catch(() => {});
+    }
+  }
+  if (!showControls && !entries.length)
+    return message ? <p role="status" className="saved-banner">{uiText(message)}</p> : null;
   return (
     <section className="panel offline-capture">
       <h3>{uiText('Offline expense capture')}</h3>
@@ -327,38 +359,34 @@ export default function OfflineCapture({
                   {entry.expense.title} · {entry.expense.date} ·{' '}
                   {(entry.expense.items[0].amount / 100).toFixed(2)}{' '}
                   {entry.expense.currency}
-                  <button
-                    className="textbutton"
-                    disabled={busy}
-                    onClick={() => {
-                      editingId.current = entry.id;
-                      setEditing(entry);
-                    }}
-                  >
-                    {uiText('Edit pending')}
-                  </button>
-                  <button
-                    className="textbutton"
-                    onClick={() => onReview(entry.tripId)}
-                  >
-                    {uiText('Review holiday')}
-                  </button>
-                  <button
-                    className="textbutton"
-                    disabled={busy}
-                    onClick={async () => {
-                      const store = await offlineStore();
-                      try {
-                        if (!store.remove) throw Error('Reload TripTab before discarding pending entries.');
-                        await store.remove(entry);
-                      } catch (error) {
-                        setMessage(error instanceof Error ? error.message : 'Could not discard this expense.');
-                      }
-                      await refresh();
-                    }}
-                  >
-                    {uiText('Discard')}
-                  </button>
+                  <div className="offline-entry-actions">
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={busy}
+                      onClick={() => {
+                        editingId.current = entry.id;
+                        setEditing(entry);
+                      }}
+                    >
+                      {uiText('Edit pending')}
+                    </button>
+                    <button
+                      type="button"
+                      className="quiet"
+                      onClick={() => onReview(entry.tripId)}
+                    >
+                      {uiText('Review holiday')}
+                    </button>
+                    <button
+                      type="button"
+                      className="danger quiet"
+                      disabled={busy}
+                      onClick={() => void discardPending(entry)}
+                    >
+                      {uiText('Discard')}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -381,6 +409,7 @@ export default function OfflineCapture({
           onSaved={refresh}
         />
       )}
+      {dialog}
     </section>
   );
 }

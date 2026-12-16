@@ -307,3 +307,40 @@ test('14. replacing over-limit text with a bare decimal point keeps Save refused
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].data.trips[0].expenses[0].items[0].amount).toBe(12000000);
 });
+
+async function storedNewExpense(page: Page) {
+  await fixtures(page);
+  await page.addInitScript(({ key, entry }) => {
+    if (sessionStorage.getItem('seeded-recovery')) return;
+    sessionStorage.setItem('seeded-recovery', 'yes');
+    localStorage.setItem(key, JSON.stringify({ savedAt: '2026-11-06T10:00:00.000Z', entry }));
+  }, { key: `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`,
+    entry: { ...saved, id: 'recoverable', title: 'Recoverable lunch' } });
+  await page.goto('/expenses');
+  return page.locator('.unsaved-entry').filter({ hasText: 'Recoverable lunch' });
+}
+
+test('closing an untouched new expense leaves the previous draft recoverable', async ({ page }) => {
+  const banner = await storedNewExpense(page);
+  await expect(banner).toBeVisible();
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(banner).toBeVisible();
+  await page.reload();
+  await expect(banner).toBeVisible();
+});
+
+test('Escape asks before discarding a resumed new-expense draft', async ({ page }) => {
+  const banner = await storedNewExpense(page);
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await page.keyboard.press('Escape');
+  const confirmation = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await page.keyboard.press('Escape');
+  await confirmation.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(name(page)).toHaveCount(0);
+  await page.reload();
+  await expect(banner).toHaveCount(0);
+});
