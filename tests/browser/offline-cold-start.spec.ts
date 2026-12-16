@@ -45,8 +45,12 @@ function syntheticApi(failSync: boolean) {
       const body = JSON.parse(Buffer.concat(parts).toString()) as typeof posts[number];
       posts.push(body);
       if (failSync) {
-        res.writeHead(503, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: syncFailure }));
+        // Queue reads are ordered by UUID, so either row can be sent first.
+        // Keep the control queued without stopping sync before it reaches the photo.
+        const photoExpense = body.expense.title === title;
+        res.writeHead(photoExpense ? 503 : 409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: photoExpense ? syncFailure
+          : 'This queued entry was already saved with different details. Review it before discarding the pending copy.' }));
         return;
       }
       current.expenses.push(body.expense);
