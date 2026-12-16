@@ -1,7 +1,8 @@
+import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
 import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { offerContainmentError } from './offer-containment';
-import { adjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
+import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
@@ -128,7 +129,8 @@ function percentageError(percentages: Record<string, number>, label: string): st
   return basisPoints === 10000 ? null : `${label} percentages must add up to 100%`;
 }
 
-const percentagesSchema = z.record(id, z.number().finite().min(0).max(100)).superRefine((percentages, context) => {
+const percentageValues = z.record(id, z.number().finite().min(0).max(100));
+const percentagesSchema = boundedRecord(percentageValues, 50, 'Choose between 1 and 50 people for the percentage split').superRefine((percentages, context) => {
   const message = percentageError(percentages, 'Receipt');
   if (message) context.addIssue({ code: z.ZodIssueCode.custom, message });
 });
@@ -169,7 +171,7 @@ export const receiptQuantitySchema = z.object({
 export type ItemQuantity = z.infer<typeof receiptQuantitySchema>;
 const rawUnitsSchema = z.object({
   total: quantitySchema.refine(value => value > 0, 'Total units must be greater than zero'),
-  allocations: z.record(id, quantitySchema),
+  allocations: boundedRecord(z.record(id, quantitySchema), 50, 'Choose no more than 50 people for the unit split'),
   label: z.string().trim().min(1).max(40).optional(),
 }).strict();
 export type ItemUnits = z.infer<typeof rawUnitsSchema>;
@@ -215,7 +217,7 @@ const receiptMessageSchema = z.object({
   authorName: z.string().trim().max(80).optional(),
 });
 export type ReceiptMessage = z.infer<typeof receiptMessageSchema>;
-const conversationSchema = z.array(receiptMessageSchema).max(100).superRefine((messages, context) => {
+const conversationSchema = boundedArray(receiptMessageSchema, 100).superRefine((messages, context) => {
   const seen = new Set<string>();
   const questions = new Set(messages.filter(message => message.role === 'user').map(message => message.id));
   messages.forEach((message, index) => {
@@ -230,20 +232,20 @@ const conversationSchema = z.array(receiptMessageSchema).max(100).superRefine((m
 });
 
 const rawItemSchema = z.object({
-  id, name: z.string().min(1).max(200), amount: cents, members: z.array(id).min(1).max(50),
+  id, name: z.string().min(1).max(200), amount: cents, members: boundedArray(id, 50, 1),
   // Explicit members remain the financial truth. Only new default rows follow
   // participant changes; absent provenance protects historical/custom shares.
   splitMode: z.enum(['default', 'custom']).optional(),
   nameLanguage:languageSchema.optional(), translations:itemTranslationsSchema.optional(),
   quantity: receiptQuantitySchema.optional(),
-  percentages: z.record(id, z.number().finite().min(0).max(100)).optional(),
+  percentages: boundedRecord(percentageValues, 50, 'Choose no more than 50 people for the item percentage split').optional(),
   units: unitsSchema.optional(),
   scanSource: scanSourceSchema.optional(),
   fieldSources: itemFieldSourcesSchema.optional(),
 });
 export type Item = z.infer<typeof rawItemSchema>;
 export const draftItemSchema = rawItemSchema.extend({
-  name: z.string().max(200), amount: cents.nullable(), members: z.array(id).max(50),
+  name: z.string().max(200), amount: cents.nullable(), members: boundedArray(id, 50),
   units: draftUnitsSchema.optional(),
 }).superRefine((item, context) => {
   const message = item.members.length ? itemSplitError(item)
@@ -285,7 +287,7 @@ export const itemSchema = rawItemSchema.superRefine((item, context) => {
   if (message) context.addIssue({ code: z.ZodIssueCode.custom, path: [item.units === undefined ? 'percentages' : 'units'], message });
 });
 const expenseItemSchema = rawItemSchema.extend({
-  members: z.array(id).max(50), units: draftUnitsSchema.optional(),
+  members: boundedArray(id, 50), units: draftUnitsSchema.optional(),
 });
 // The calculation rule a saved receipt follows. Absent: adjustments on zero-priced
 // items include every traveller. 'selected-participants': only people selected on
@@ -339,8 +341,8 @@ const expenseBaseSchema = z.object({
   sourceDraftId: id.optional(),
   time: timeSchema.default('12:00'), timezone: timezoneSchema.default('Europe/London'),
   currency: currencySchema.default('EUR'), fx: fxSchema.optional(), bankAmount: bankAmountSchema.optional(),
-  payer: id, items: z.array(expenseItemSchema).min(1).max(200),
-  splitMembers: z.array(id).min(1).max(50).optional(),
+  payer: id, items: boundedArray(expenseItemSchema, 200, 1),
+  splitMembers: boundedArray(id, 50, 1).optional(),
   percentages: percentagesSchema.optional(),
   adjustmentAllocation: calculationRuleSchema.optional(),
   memberWeights: memberWeightsSchema.optional(),
@@ -357,10 +359,9 @@ function expenseItemAllocationValidation(expense: { items: Item[]; percentages?:
   expense.items.forEach((item, index) => {
     if (expense.percentages !== undefined && !item.members.length
       && !Object.keys(item.percentages || {}).length && !Object.keys(item.units?.allocations || {}).length) return;
-    const parsed = itemSchema.safeParse(item);
-    if (!parsed.success) for (const issue of parsed.error.issues) {
-      context.addIssue({ ...issue, path: ['items', index, ...issue.path] });
-    }
+    const message = itemSplitError(item);
+    if (message) context.addIssue({ code: z.ZodIssueCode.custom,
+      path: ['items', index, item.units === undefined ? 'percentages' : 'units'], message });
   });
 }
 function adjustmentValidation(expense: Pick<Draft, 'items' | 'adjustments' | 'currency'>, context: z.RefinementCtx) {
@@ -369,7 +370,9 @@ function adjustmentValidation(expense: Pick<Draft, 'items' | 'adjustments' | 'cu
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['adjustments'], message });
   }
 }
-export const expenseSchema = expenseBaseSchema.superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation);
+export const expenseSchema = expenseBaseSchema.extend({
+  adjustments: postedAdjustmentsSchema.optional(),
+}).superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation);
 export const draftSchema = z.object({
   location: receiptLocationSchema.optional(), locationHint: receiptLocationHintSchema.optional(),
   id, title: z.string().max(200), receiptId: id.optional(), expenseId: id.optional(),
@@ -387,10 +390,10 @@ export const draftSchema = z.object({
   receiptScan: receiptScanSchema.optional(), fieldSources: fieldSourcesSchema.optional(),
   conversation: conversationSchema.optional(),
   memory: receiptMemorySchema.optional(),
-  items: z.array(draftItemSchema).max(200), tax: cents, tip: cents, discount: cents,
+  items: boundedArray(draftItemSchema, 200), tax: cents, tip: cents, discount: cents,
   adjustments: adjustmentsSchema.optional(),
   payer: id, status: z.enum(['waiting', 'review']),
-  splitMembers: z.array(id).min(1).max(50).optional(),
+  splitMembers: boundedArray(id, 50, 1).optional(),
 });
 export const paymentSchema = z.object({
   id, from: id, to: id, amount: cents, date: dateSchema,
@@ -418,16 +421,16 @@ export const tripSchema = z.object({
   startDate: dateSchema.optional(), endDate: dateSchema.optional(),
   // Optional group budget in settlement-currency hundredths.
   budget: cents.positive().optional(),
-  members: z.array(memberSchema).min(1).max(50),
-  expenses: z.array(expenseSchema).max(1000), drafts: z.array(draftSchema).max(100),
-  payments: z.array(paymentSchema).max(1000),
+  members: boundedArray(memberSchema, 50, 1),
+  expenses: boundedArray(expenseSchema, 1000), drafts: boundedArray(draftSchema, 100),
+  payments: boundedArray(paymentSchema, 1000),
 });
 /** Separate open-list limits (F-17, D07). Nothing is archived automatically. */
 export const MAX_OPEN_HOLIDAYS = 50;
 export const MAX_OPEN_BILLS = 100;
 // The array cap is only a size guard; the per-kind limits give the message people see.
 const MAX_LEDGER_TRIPS = 200;
-export const ledgerSchema = z.object({ trips: z.array(tripSchema).max(MAX_LEDGER_TRIPS) });
+export const ledgerSchema = z.object({ trips: boundedArray(tripSchema, MAX_LEDGER_TRIPS) });
 export type Expense = z.infer<typeof expenseSchema>;
 export type Draft = z.infer<typeof draftSchema>;
 export type Payment = z.infer<typeof paymentSchema>;
@@ -441,18 +444,22 @@ export const isBill = (trip?: Pick<Trip, 'kind'>) => trip?.kind === 'bill';
 // them; only a trusted prior database snapshot may exempt an unchanged record
 // during a write. This schema must never be used as final mutation validation.
 const storedTripSchema = tripSchema.extend({
-  members: z.array(memberSchema.extend({ name: z.string().min(1).max(50) })).min(1).max(50),
-  expenses: z.array(expenseBaseSchema.extend({ bankAmount: cents.optional() }).superRefine(expenseItemAllocationValidation)).max(1000),
-  drafts: z.array(draftSchema.extend({ bankAmount: cents.optional() })).max(100),
+  members: boundedArray(memberSchema.extend({ name: z.string().min(1).max(50) }), 50, 1),
+  expenses: boundedArray(expenseBaseSchema.extend({ bankAmount: cents.optional() }).superRefine(expenseItemAllocationValidation), 1000),
+  drafts: boundedArray(draftSchema.extend({ bankAmount: cents.optional() }), 100),
 });
-const storedLedgerSchema = z.object({ trips: z.array(storedTripSchema).max(MAX_LEDGER_TRIPS) });
+const storedLedgerSchema = z.object({ trips: boundedArray(storedTripSchema, MAX_LEDGER_TRIPS) });
 
 export function parseStoredTrip(data: unknown): Trip {
   return storedTripSchema.parse(data);
 }
 
+export function decodeStoredTrip(data: string): Trip {
+  return decodeStoredRecord(storedTripSchema, data);
+}
+
 export function parseLedgerStructure(data: unknown): Ledger {
-  return storedLedgerSchema.parse(data);
+  return parseWithIssueLimit(storedLedgerSchema, data);
 }
 
 function sameStoredValue(left: unknown, right: unknown): boolean {
@@ -599,7 +606,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
   // `previous` is a server-side compatibility boundary, never request input.
   // New records and every changed record still use the strict schemas/rules.
   const previous = options.previous && parseLedgerStructure(options.previous);
-  const ledger = previous ? parseLedgerStructure(data) : ledgerSchema.parse(data);
+  const ledger = previous ? parseLedgerStructure(data) : parseWithIssueLimit(ledgerSchema, data);
   const unique = (values: string[]) => new Set(values).size === values.length;
   if (!unique(ledger.trips.map(trip => trip.id))) throw new LedgerValidationError('Duplicate trips');
   const openBills = ledger.trips.filter(isBill).length, openHolidays = ledger.trips.length - openBills;

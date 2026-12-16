@@ -1,3 +1,5 @@
+import { decodeJsonBody } from '@/lib/request-body';
+import { parseWithIssueLimit } from '@/lib/bounded-validation';
 import { env } from 'cloudflare:workers';
 import { db,ensureProfile,profileWriteAuthorization,failure,readBoundedBody,readLedger,RequestError,sameOrigin } from '@/lib/store';
 import { requestWriteAuthorized } from '@/lib/auth';
@@ -12,10 +14,8 @@ export async function POST(request:Request){try{
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw new RequestError('Send a JSON translation request.',415);
   const profile=await ensureProfile(request);
   const authorization=profileWriteAuthorization(profile);
-  let body:unknown;
-  try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBoundedBody(request,150_000)));}
-  catch(error){if(error instanceof RequestError)throw error;throw new RequestError('Invalid translation request.');}
-  const values=languageRequestSchema.parse(body);
+  const body = decodeJsonBody(await readBoundedBody(request, 150_000), 'Invalid translation request.', true);
+  const values=parseWithIssueLimit(languageRequestSchema, body);
   if(values.accountId!==profile.id)throw new RequestError("Your signed-in account changed. Reload your holiday.",409);
   if(values.purpose==='items'&&new Set(values.rows.map(row=>row.id)).size!==values.rows.length)throw new RequestError('Each item must appear once.');
   const trip=values.tripId?(await readLedger(profile.id)).data.trips.find(trip=>trip.id===values.tripId):undefined;

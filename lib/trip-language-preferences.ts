@@ -1,6 +1,6 @@
 import { accountAuditStatement } from './audit';
 import { canonicalJson } from './data-utils';
-import { defaultLanguagePreferences, tripLanguagePreferencesSchema, type TripLanguagePreferences } from './receipt-languages';
+import { decodeStoredTripLanguagePreferences, defaultLanguagePreferences, tripLanguagePreferencesSchema, type TripLanguagePreferences } from './receipt-languages';
 import { RequestError } from './store';
 
 export type LanguagePreferenceSnapshot={preferences:TripLanguagePreferences;revision:number};
@@ -12,7 +12,7 @@ export async function readTripLanguagePreferences(database:D1Database,userId:str
     WHERE t.id=? AND (t.owner=? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id=t.id AND m.user_id=?))`)
     .bind(userId,tripId,userId,userId).first<{data:string|null;revision:number|null}>();
   if(!row)throw new RequestError('Holiday not found in your account.',404);
-  return {preferences:row.data?tripLanguagePreferencesSchema.parse(JSON.parse(row.data)):defaultLanguagePreferences(),revision:row.revision??0};
+  return {preferences:row.data === null ? defaultLanguagePreferences() : decodeStoredTripLanguagePreferences(row.data),revision:row.revision??0};
 }
 export async function saveTripLanguagePreferences(database:D1Database,profile:{id:string;displayName:string},tripId:string,revision:number,
   change:{readingLanguage?:TripLanguagePreferences['readingLanguage'];primaryVersion?:TripLanguagePreferences['primaryVersion'];itemKey?:string;itemVersion?:TripLanguagePreferences['primaryVersion']|null}):Promise<LanguagePreferenceSnapshot> {

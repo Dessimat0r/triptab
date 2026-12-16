@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { z } from 'zod';
 import { ensureProfile, failure, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { browserPushCookie, ownsSubscription, pushConfiguration, subscribe, subscriptionCount, unsubscribe } from '@/lib/notifications';
@@ -20,8 +21,7 @@ export async function POST(request: Request) {
     sameOrigin(request);
     const profile = await ensureProfile(request);
     const bytes = await readBoundedBody(request, 8192);
-    let json: unknown;
-    try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new RequestError('Invalid notification settings.'); }
+    const json = decodeJsonBody(bytes, 'Invalid notification settings.');
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) throw new RequestError('Invalid notification settings.');
     if (parsed.data.mode === 'status') {

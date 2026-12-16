@@ -1,3 +1,4 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import { bucket, db, ensureProfile, profileWriteAuthorization, failure, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { notifyMember, notifyMembers } from '@/lib/notifications';
 import { purgeDeletedTripReceipts } from '@/lib/receipt-lifecycle';
@@ -36,14 +37,7 @@ export async function POST(request: Request) {
     catch { throw new RequestError('Holiday requests must come from TripTab.', 403); }
     if (request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new RequestError('Send valid holiday details.', 415);
     const profile = await ensureProfile(request);
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 4096))); }
-    catch (error) {
-      if (error instanceof RequestError) throw error;
-      throw new RequestError('Send valid holiday details.');
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError('Send valid holiday details.');
-    const details = body as Record<string, unknown>;
+    const details = jsonObject(decodeJsonBody(await readBoundedBody(request, 4_096), 'Send valid holiday details.'), 'Send valid holiday details.');
     const actor = { id: profile.id, displayName: profile.displayName, authorization: profileWriteAuthorization(profile) };
     const respond = (value: Record<string, unknown>) => Response.json(value, { headers: PRIVATE_HEADERS });
     switch (details.action) {

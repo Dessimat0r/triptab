@@ -17,6 +17,7 @@ type Hooks = {
   /** Make the next ledger commit batch fail before it runs, or after it committed. */
   failNextCommit?: 'before' | 'after';
   commitBatches: number;
+  failNextReceiptPut?: boolean;
   pauseBeforeSpend?: boolean; atSpend?: boolean; releaseSpend?: boolean;
   providerChecks?: number; pauseProviderAdmission?: number; atProviderAdmission?: boolean; releaseProviderAdmission?: boolean;
   provider: { calls: number; holdNext: number; held: number; release: boolean; output: unknown; fail?: number };
@@ -96,6 +97,18 @@ function wrapDatabase(database: D1Database): D1Database {
 
 const wrapped = new Map<string, unknown>();
 export const env = new Proxy(runtimeEnv as unknown as Record<string, unknown>, { get(target, property) {
+  if (property === 'RECEIPTS') {
+    return new Proxy(target.RECEIPTS as R2Bucket, { get(bucket, method) {
+      if (method === 'put' && hooks.failNextReceiptPut) {
+        return async () => {
+          hooks.failNextReceiptPut = false;
+          throw new Error('R2_ERROR: simulated put failure');
+        };
+      }
+      const value = Reflect.get(bucket, method);
+      return typeof value === 'function' ? value.bind(bucket) : value;
+    } });
+  }
   if (property !== 'DB') return Reflect.get(target, property);
   if (!wrapped.has('DB')) wrapped.set('DB', wrapDatabase(target.DB as D1Database));
   return wrapped.get('DB');

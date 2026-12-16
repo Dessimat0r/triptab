@@ -1,3 +1,5 @@
+import { decodeJsonBody, readBoundedBody, RequestError } from '@/lib/request-body';
+import { boundedArray, boundedRecord, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
 import { sitePolicy } from '@/lib/site-access';
 import { z } from 'zod';
 import { adjustmentSchema, personControlled, type Adjustment } from '@/lib/adjustments';
@@ -6,11 +8,11 @@ import { receiptExpenseIconSchema, receiptExpenseIconJsonSchema, nextSuggestedIc
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema, RECEIPT_LANGUAGES } from '@/lib/receipt-languages';
 import { readTripLanguagePreferences } from '@/lib/trip-language-preferences';
 import { readLedger, writeLedger, bucket, receiptKey, receiptAccess, ensureProfile, db } from '@/lib/store';
-import { hashToken, resolveIdentity, identityWriteAuthorization, type RequestWriteAuthorization } from '@/lib/auth';
+import { AuthError, hashToken, resolveIdentity, identityWriteAuthorization, type RequestWriteAuthorization } from '@/lib/auth';
 import { notifyReceiptReply } from '@/lib/notifications';
-import { draftSchema, tripSchema, draftUnitsSchema, receiptQuantitySchema, CURRENCIES, type Currency, type Trip, type Ledger, type Draft, type Expense } from '@/lib/model';
+import { LedgerValidationError, draftSchema, tripSchema, draftUnitsSchema, receiptQuantitySchema, CURRENCIES, type Currency, type Trip, type Ledger, type Draft, type Expense } from '@/lib/model';
 import { receiptMemorySchema, type ReceiptMemory } from '@/lib/receipt-context';
-import { validateReceiptMemoryOwnership } from '@/lib/receipt-memory-ownership';
+import { ReceiptMemoryOwnershipError, validateReceiptMemoryOwnership } from '@/lib/receipt-memory-ownership';
 import { mayRecognizeUnknownProvenance, reconcileReceiptScan, receiptScanFingerprint, mergeReceiptSourceLines, scanSourceSchema, sourceLineSchema, receiptScanWarningSchema, RECEIPT_SCAN_WARNING_CODES } from '@/lib/receipt-scan';
 import { defaultParticipantIds, equalItem, knownPurchaseDate } from '@/lib/default-split';
 import { applyOfferProposals, receiptOfferInstructions, receiptOfferProposalJsonSchema, receiptOfferProposalSchema } from '@/lib/receipt-offer-proposals';
@@ -160,7 +162,7 @@ const tools: MCPTool[] = [
                   },
                   members: { type: 'array', items: identifier, minItems: 1, maxItems: 50, uniqueItems: true },
                   percentages: {
-                    type: 'object',
+                    type: 'object', maxProperties: 50,
                     description: 'Optional cost shares keyed by exactly the selected member IDs. Each value has at most two decimal places and all values must total 100. Use only percentages stated by the user or already saved for this item; this does not describe who paid upfront.',
                     additionalProperties: { type: 'number', minimum: 0, maximum: 100 },
                   },
@@ -291,7 +293,10 @@ const memoryArgs = z.object({
     aliases: receiptMemorySchema.shape.aliases.removeDefault(),
   }).strict(),
 }).strict();
-const callSchema = z.object({ name: z.string(), arguments: z.record(z.unknown()).optional().default({}) }).strict();
+// The envelope only needs object shape here. Tool schemas validate arguments
+// after authentication and dispatch, without copying these property bags first.
+const rpcObject = z.custom<Record<string, unknown>>(value => !!value && typeof value === 'object' && !Array.isArray(value));
+const callSchema = z.object({ name: z.string(), arguments: rpcObject.optional().default({}) }).strict();
 const receiptArgs = z.object({ receipt_id: idSchema.regex(/^[-a-z0-9]+$/i) }).strict();
 const replyArgs = z.object({
   tripId: idSchema,
@@ -307,11 +312,14 @@ const createArgs = z.object({
   revision: z.number().int().min(0),
   name: z.string().trim().min(1).max(100),
   currency: z.enum(currencies),
-  travellers: z.array(z.string().trim().min(1).max(50)).min(1).max(50),
+  travellers: boundedArray(z.string().trim().min(1).max(50), 50, 1),
   receiptLanguage: receiptLanguageSchema.optional(),
   startDate: tripSchema.shape.startDate,
   endDate: tripSchema.shape.endDate,
 }).strict().refine(value => value.kind !== 'bill' || (!value.startDate && !value.endDate), 'Bills don’t have dates or a budget.').refine(value => value.kind !== 'bill' || value.travellers.length <= 20, 'A bill can be split between up to 20 people.').refine(value => !value.startDate || !value.endDate || value.endDate >= value.startDate, 'Holiday end date must be on or after its start date');
+const participantPercentages = boundedRecord(
+  z.record(z.number().finite().min(0).max(100)), 50, 'Choose no more than 50 people for the percentage split.',
+);
 const metadataInput = z.object({
   receiptLanguage: receiptLanguageSchema.nullable().optional(),
   location: draftSchema.shape.location.unwrap().nullable().optional(),
@@ -319,7 +327,7 @@ const metadataInput = z.object({
   detectedLanguage: languageSchema.optional(),
   title: z.string().max(200).optional(),
   payer: idSchema.optional(),
-  percentages: z.record(z.number().finite().min(0).max(100)).nullable().optional(),
+  percentages: participantPercentages.nullable().optional(),
   currency: z.enum(currencies).nullable().optional(),
   date: draftSchema.shape.date,
   time: draftSchema.shape.time,
@@ -337,8 +345,8 @@ const itemPatchSchema = z.object({
   translations: itemTranslationsSchema.optional(),
   amount: z.number().int().min(0).max(100000000).nullable().optional(),
   quantity: receiptQuantitySchema.optional(),
-  members: z.array(idSchema).max(50).optional(),
-  percentages: z.record(z.number().finite().min(0).max(100)).optional(),
+  members: boundedArray(idSchema, 50).optional(),
+  percentages: participantPercentages.optional(),
   units: draftUnitsSchema.optional(),
   scanSource: scanSourceSchema.optional(),
 }).strict().refine(item => item.percentages === undefined || item.units === undefined, {
@@ -349,8 +357,8 @@ const scanEvidenceInput = z.object({
   printedSubtotal: z.number().int().min(0).max(100000000).nullable().optional(),
   printedTotal: z.number().int().min(0).max(100000000).nullable().optional(),
   printedCurrency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
-  sourceLines: z.array(sourceLineSchema).max(1000).optional(),
-  warnings: z.array(receiptScanWarningSchema.omit({ resolved: true }).strict()).max(1000).optional(),
+  sourceLines: boundedArray(sourceLineSchema, 1000).optional(),
+  warnings: boundedArray(receiptScanWarningSchema.omit({ resolved: true }).strict(), 1000).optional(),
 }).strict();
 const updateArgs = z.object({
   trip_id: idSchema,
@@ -358,23 +366,23 @@ const updateArgs = z.object({
   draft: metadataInput.extend({
     id: idSchema,
     receiptId: idSchema.optional(),
-    items: z.array(itemPatchSchema).max(200).optional(),
-    upsertItems: z.array(itemPatchSchema).max(200).optional(),
-    removeItemIds: z.array(idSchema).max(200).optional(),
+    items: boundedArray(itemPatchSchema, 200).optional(),
+    upsertItems: boundedArray(itemPatchSchema, 200).optional(),
+    removeItemIds: boundedArray(idSchema, 200).optional(),
     metadataPatch: metadataInput.optional(),
     receiptScan: scanEvidenceInput.optional(),
     expenseIcon: receiptExpenseIconSchema.optional(),
-    adjustments: z.array(adjustmentSchema).max(20).optional(),
-    offers: z.array(receiptOfferProposalSchema).max(20).optional(),
+    adjustments: boundedArray(adjustmentSchema, 20).optional(),
+    offers: boundedArray(receiptOfferProposalSchema, 20).optional(),
   }).strict().refine(value => value.items === undefined || value.upsertItems === undefined,
     'Use upsertItems or the compatible items field, never both'),
 }).strict();
 
 const rpcSchema = z.object({
   jsonrpc: z.literal('2.0'),
-  id: z.union([z.string(), z.number(), z.null()]).optional(),
+  id: z.union([z.string().max(256), z.number(), z.null()]).optional(),
   method: z.string().min(1),
-  params: z.record(z.unknown()).optional(),
+  params: rpcObject.optional(),
 });
 
 class RpcError extends Error {
@@ -462,7 +470,7 @@ function aliasActive(alias: ReceiptMemory['aliases'][number], trip: Trip, receip
 
 async function receiptContext(ledger: { revision: number }, trip: Trip, receipt: Draft | Expense, receiptType: 'draft' | 'expense', user: string, questionId?: string) {
   const question = questionId ? receipt.conversation?.find(message => message.id === questionId && message.role === 'user') : undefined;
-  if (questionId && !question) throw new Error('Choose an existing user question in this receipt conversation.');
+  if (questionId && !question) throw new RequestError('Choose an existing user question in this receipt conversation.');
   const callerMemberId = trip.members.find(member => member.userId === user)?.id ?? null;
   const speakerMemberId = question ? question.authorMemberId ?? null : callerMemberId;
   const savedMemory = receipt.memory ?? { notes: '', aliases: [] };
@@ -511,11 +519,11 @@ function validateNewMemory(memory: ReceiptMemory, previous: ReceiptMemory | unde
   const callerMemberId = trip.members.find(member => member.userId === user)?.id;
   const added = validateReceiptMemoryOwnership(previous, memory, callerMemberId, new Set(trip.members.map(member => member.id)));
   for (const alias of added) {
-    if (alias.itemId && !draft.items.some(item => item.id === alias.itemId)) throw new Error('New aliases must refer to an active item in this receipt.');
-    if (alias.memberId && !trip.members.some(member => member.id === alias.memberId)) throw new Error('New aliases must refer to an active traveller in this holiday.');
+    if (alias.itemId && !draft.items.some(item => item.id === alias.itemId)) throw new RequestError('New aliases must refer to an active item in this receipt.');
+    if (alias.memberId && !trip.members.some(member => member.id === alias.memberId)) throw new RequestError('New aliases must refer to an active traveller in this holiday.');
     if (memory.aliases.some(other => aliasActive(other, trip, draft) && aliasName(other.name) === aliasName(alias.name) && aliasTarget(other) !== aliasTarget(alias)
       && (other.scopeMemberId === undefined || alias.scopeMemberId === undefined || other.scopeMemberId === alias.scopeMemberId))) {
-      throw new Error('This alias could refer to more than one item or traveller. Ask the user to clarify its name or speaker scope.');
+      throw new RequestError('This alias could refer to more than one item or traveller. Ask the user to clarify its name or speaker scope.');
     }
   }
 }
@@ -534,10 +542,13 @@ export async function POST(request: Request) {
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       throw new RpcError(-32600, 'Use Content-Type: application/json.', 415);
     }
-    const body = await request.text();
-    if (body.length > 1500000) throw new RpcError(-32600, 'Request is too large.', 413);
+    const body = await readBoundedBody(request, 1_500_000);
     let parsed: unknown;
-    try { parsed = JSON.parse(body); } catch { throw new RpcError(-32700, 'Invalid JSON.'); }
+    try { parsed = decodeJsonBody(body, 'Invalid JSON.'); }
+    catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      throw new RpcError(-32700, error.message);
+    }
     const validation = rpcSchema.safeParse(parsed);
     if (!validation.success) throw new RpcError(-32600, 'Invalid JSON-RPC request.');
     const req = validation.data;
@@ -567,7 +578,10 @@ export async function POST(request: Request) {
       providerId = identity.chatgptId ?? identity.id;
       authorization = identityWriteAuthorization(identity);
     }
-    catch { throw new RpcError(-32001, 'Connect ChatGPT to use TripTab’s AI tools. Manual features work with your TripTab account.', 401); }
+    catch (error) {
+      if (!(error instanceof AuthError) && !(error instanceof Error && error.message === 'UNAUTHORIZED')) throw error;
+      throw new RpcError(-32001, 'Connect ChatGPT to use TripTab’s AI tools. Manual features work with your TripTab account.', 401);
+    }
     await consumeToolBudget(providerId);
     const call = callSchema.safeParse(req.params);
     if (!call.success) throw new RpcError(-32602, 'Invalid tool call parameters.');
@@ -578,26 +592,26 @@ export async function POST(request: Request) {
       const ledger = await readLedger(user);
       let result: unknown;
       if (name === 'get_trip_ledger') {
-        const { trip_id: tripId } = ledgerArgs.parse(args);
-        if (tripId && !ledger.data.trips.some(trip => trip.id === tripId)) throw new Error('Trip not found in your ledger.');
+        const { trip_id: tripId } = parseWithIssueLimit(ledgerArgs, args);
+        if (tripId && !ledger.data.trips.some(trip => trip.id === tripId)) throw new RequestError('Trip not found in your ledger.');
         result = toolLedger(ledger, tripId);
       } else if (name === 'get_receipt_context') {
-        const values = contextArgs.parse(args);
+        const values = parseWithIssueLimit(contextArgs, args);
         const trip = ledger.data.trips.find(trip => trip.id === values.tripId);
         const receipt = values.draftId ? trip?.drafts.find(draft => draft.id === values.draftId) : trip?.expenses.find(expense => expense.id === values.expenseId);
-        if (!trip || !receipt) throw new Error('Receipt not found in your ledger.');
+        if (!trip || !receipt) throw new RequestError('Receipt not found in your ledger.');
         result = await receiptContext(ledger, trip, receipt, values.draftId ? 'draft' : 'expense', user, values.questionId);
         logReceiptTool('context-read', { tripId: trip.id, ...(values.draftId ? { draftId: receipt.id } : { expenseId: receipt.id }), revision: ledger.revision });
       } else if (name === 'remember_receipt_context') {
-        const values = memoryArgs.parse(args);
+        const values = parseWithIssueLimit(memoryArgs, args);
         const trip = ledger.data.trips.find(trip => trip.id === values.tripId);
         const draft = trip?.drafts.find(draft => draft.id === values.draftId);
-        if (!trip || !draft) throw new Error('Receipt draft not found in your ledger.');
+        if (!trip || !draft) throw new RequestError('Receipt draft not found in your ledger.');
         validateNewMemory(values.memory, draft.memory, trip, draft, user);
         if (JSON.stringify(values.memory) === JSON.stringify(draft.memory)) {
           result = await receiptContext(ledger, trip, draft, 'draft', user);
         } else {
-          if (values.revision !== ledger.revision) throw new Error('Your ledger changed. Read get_receipt_context again before updating this receipt memory.');
+          if (values.revision !== ledger.revision) throw new RequestError('Your ledger changed. Read get_receipt_context again before updating this receipt memory.');
           draft.memory = values.memory;
           const saved = await writeLedger(user, ledger.data, ledger.revision, { source: 'chatgpt', authorization });
           const savedTrip = saved.data.trips.find(value => value.id === trip.id)!;
@@ -605,40 +619,40 @@ export async function POST(request: Request) {
           logReceiptTool('memory-write', { tripId: trip.id, draftId: draft.id, revision: saved.revision });
         }
       } else if (name === 'get_receipt_image') {
-        const { receipt_id: receiptId } = receiptArgs.parse(args);
+        const { receipt_id: receiptId } = parseWithIssueLimit(receiptArgs, args);
         const allowed = ledger.data.trips.some(trip => [...trip.drafts, ...trip.expenses].some(entry => entry.receiptId === receiptId));
-        if (!allowed) throw new Error('Receipt not in your ledger.');
+        if (!allowed) throw new RequestError('Receipt not in your ledger.');
         const access = await receiptAccess(user, receiptId);
-        if (!access) throw new Error('Receipt not in your shared trips.');
+        if (!access) throw new RequestError('Receipt not in your shared trips.');
         const object = await bucket().get(receiptKey(access.owner, receiptId));
-        if (!object) throw new Error('Receipt image is missing.');
+        if (!object) throw new RequestError('Receipt image is missing.');
         const mimeType = object.httpMetadata?.contentType;
-        if (!mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('Unsupported receipt image type.');
-        if (object.size > 5 * 1024 * 1024) throw new Error('Receipt image exceeds 5 MB.');
+        if (!mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new RequestError('Unsupported receipt image type.');
+        if (object.size > 5 * 1024 * 1024) throw new RequestError('Receipt image exceeds 5 MB.');
         const bytes = new Uint8Array(await object.arrayBuffer());
         let binary = '';
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.slice(i, i + 8192));
         logReceiptTool('image-read', { tripId: access.tripId, receiptId });
         return respond({ content: [{ type: 'image', data: btoa(binary), mimeType }] });
       } else if (name === 'reply_to_receipt_chat') {
-        const values = replyArgs.parse(args);
+        const values = parseWithIssueLimit(replyArgs, args);
         const trip = ledger.data.trips.find(trip => trip.id === values.tripId);
         const draft = trip?.drafts.find(draft => draft.id === values.draftId);
-        if (!draft) throw new Error('Receipt draft not found in your ledger.');
+        if (!draft) throw new RequestError('Receipt draft not found in your ledger.');
         const conversation = draft.conversation ?? [];
         const question = conversation.find(message => message.id === values.questionId && message.role === 'user');
-        if (!question) throw new Error('Choose an existing user question in this receipt conversation.');
+        if (!question) throw new RequestError('Choose an existing user question in this receipt conversation.');
         const existingReply = conversation.find(message => message.id === values.responseId);
         if (existingReply) {
           if (existingReply.role !== 'assistant' || existingReply.replyTo !== question.id || existingReply.text !== values.text
             || existingReply.itemId !== question.itemId) {
-            throw new Error('This response ID already belongs to a different receipt message.');
+            throw new RequestError('This response ID already belongs to a different receipt message.');
           }
           // A successful retry can use its original revision without appending twice.
           result = toolLedger(ledger, values.tripId);
         } else {
-          if (values.revision !== ledger.revision) throw new Error('Your ledger changed. Read get_trip_ledger again before replying to this receipt question.');
-          if (conversation.length >= 100) throw new Error('This receipt conversation has reached its limit of 100 messages.');
+          if (values.revision !== ledger.revision) throw new RequestError('Your ledger changed. Read get_trip_ledger again before replying to this receipt question.');
+          if (conversation.length >= 100) throw new RequestError('This receipt conversation has reached its limit of 100 messages.');
           draft.conversation = [...conversation, {
             id: values.responseId, role: 'assistant', text: values.text,
             createdAt: new Date().toISOString(), replyTo: question.id,
@@ -657,23 +671,26 @@ export async function POST(request: Request) {
           logReceiptTool('chat-write', { tripId: values.tripId, draftId: draft.id, revision: ledger.revision + 1 });
         }
       } else if (name === 'create_holiday') {
-        const values = createArgs.parse(args);
+        const values = parseWithIssueLimit(createArgs, args);
         // The retry token is scoped to the authenticated account. Derive a stable
         // cryptographic ID so a repeated request creates at most one holiday.
         const tripId = await hashToken(`${user}:${values.request_id}`);
         const existing = ledger.data.trips.find(trip => trip.id === tripId);
         if (existing) {
-          if (existing.ownerId !== user) throw new Error('This request does not belong to your account.');
+          if (existing.ownerId !== user) throw new RequestError('This request does not belong to your account.');
           result = { trip_id: existing.id, ...toolLedger(ledger, existing.id) };
         } else {
-          if (values.revision !== ledger.revision) throw new Error(`Your ledger changed. Read get_trip_ledger again before creating this ${values.kind === 'bill' ? 'bill' : 'holiday'}.`);
+          if (values.revision !== ledger.revision) throw new RequestError(`Your ledger changed. Read get_trip_ledger again before creating this ${values.kind === 'bill' ? 'bill' : 'holiday'}.`);
           let profile: { email: string; displayName: string };
           if (request.headers.get('oai-authenticated-user-email')) {
             try { profile = await ensureProfile(request, { allowSession: false }); }
-            catch { throw new Error(values.kind === 'bill' ? 'Open TripTab and sign in to create your verified profile before creating a bill.' : 'Open TripTab and sign in to create your verified profile before creating a holiday.'); }
+            catch (error) {
+              if (!(error instanceof AuthError) && !(error instanceof Error && error.message === 'UNAUTHORIZED')) throw error;
+              throw new RequestError(values.kind === 'bill' ? 'Open TripTab and sign in to create your verified profile before creating a bill.' : 'Open TripTab and sign in to create your verified profile before creating a holiday.');
+            }
           } else {
             const stored = await db().prepare('SELECT email, display_name FROM profiles WHERE id = ?').bind(user).first<{ email: string; display_name: string }>();
-            if (!stored) throw new Error(values.kind === 'bill' ? 'Open TripTab and sign in to create your verified profile before creating a bill.' : 'Open TripTab and sign in to create your verified profile before creating a holiday.');
+            if (!stored) throw new RequestError(values.kind === 'bill' ? 'Open TripTab and sign in to create your verified profile before creating a bill.' : 'Open TripTab and sign in to create your verified profile before creating a holiday.');
             profile = { email: stored.email, displayName: stored.display_name };
           }
           const holiday: Trip = {
@@ -687,23 +704,23 @@ export async function POST(request: Request) {
           result = { trip_id: tripId, ...toolLedger(saved, tripId) };
         }
       } else {
-        const args = updateArgs.parse(call.data.arguments);
-        if (args.revision !== ledger.revision) throw new Error('Your ledger changed. Read get_trip_ledger again before updating this draft.');
+        const args = parseWithIssueLimit(updateArgs, call.data.arguments);
+        if (args.revision !== ledger.revision) throw new RequestError('Your ledger changed. Read get_trip_ledger again before updating this draft.');
         const trip = ledger.data.trips.find(trip => trip.id === args.trip_id);
-        if (!trip) throw new Error('Trip not found in your ledger.');
+        if (!trip) throw new RequestError('Trip not found in your ledger.');
         const index = trip.drafts.findIndex(draft => draft.id === args.draft.id);
         const existing = index < 0 ? undefined : trip.drafts[index];
-        if (!existing && trip.expenses.some(expense => expense.id === args.draft.id)) throw new Error('Use a receipt draft ID, never a posted expense ID.');
-        if (args.draft.receiptId && !trip.drafts.some(draft => draft.id === args.draft.id && draft.receiptId === args.draft.receiptId)) throw new Error('Receipt does not belong to this draft.');
-        if (existing?.receiptId && args.draft.receiptId && existing.receiptId !== args.draft.receiptId) throw new Error('Cannot replace this draft’s receipt image.');
+        if (!existing && trip.expenses.some(expense => expense.id === args.draft.id)) throw new RequestError('Use a receipt draft ID, never a posted expense ID.');
+        if (args.draft.receiptId && !trip.drafts.some(draft => draft.id === args.draft.id && draft.receiptId === args.draft.receiptId)) throw new RequestError('Receipt does not belong to this draft.');
+        if (existing?.receiptId && args.draft.receiptId && existing.receiptId !== args.draft.receiptId) throw new RequestError('Cannot replace this draft’s receipt image.');
         const incomingItems = args.draft.upsertItems ?? args.draft.items ?? [];
         const recognition = args.draft.receiptScan !== undefined;
         const removedIds = args.draft.removeItemIds ?? [];
         const incomingIds = incomingItems.map(item => item.id);
-        if (new Set(incomingIds).size !== incomingIds.length) throw new Error('Use each upsert item ID once.');
-        if (new Set(removedIds).size !== removedIds.length) throw new Error('Use each removed item ID once.');
-        if (removedIds.some(id => !existing?.items.some(item => item.id === id))) throw new Error('Only an existing active item can be removed.');
-        if (removedIds.some(id => incomingIds.includes(id))) throw new Error('Do not upsert and remove the same item.');
+        if (new Set(incomingIds).size !== incomingIds.length) throw new RequestError('Use each upsert item ID once.');
+        if (new Set(removedIds).size !== removedIds.length) throw new RequestError('Use each removed item ID once.');
+        if (removedIds.some(id => !existing?.items.some(item => item.id === id))) throw new RequestError('Only an existing active item can be removed.');
+        if (removedIds.some(id => incomingIds.includes(id))) throw new RequestError('Do not upsert and remove the same item.');
         const priorItems = existing?.items ?? [];
         // New lines split between travellers present on the purchase date; an unknown date keeps everyone.
         const defaultIds = existing?.splitMembers ?? defaultParticipantIds(trip, args.draft.metadataPatch?.date ?? args.draft.date ?? (existing && knownPurchaseDate(existing)));
@@ -781,7 +798,7 @@ export async function POST(request: Request) {
           const ignoredChanges = Object.keys(legacyMetadata).filter(key => legacyMetadata[key as keyof typeof legacyMetadata] !== undefined
             && !(recognition && ['detectedLanguage','location','locationHint'].includes(key)) && !(key in (metadataPatch ?? {})) && !(key in defaultReceiptMetadata)
             && JSON.stringify(legacyMetadata[key as keyof typeof legacyMetadata]) !== JSON.stringify(existing[key as keyof Draft]));
-          if (ignoredChanges.length) throw new Error('To change saved purchase details, use metadataPatch. Legacy draft metadata cannot update an existing draft.');
+          if (ignoredChanges.length) throw new RequestError('To change saved purchase details, use metadataPatch. Legacy draft metadata cannot update an existing draft.');
         }
         const metadata = existing ? { ...defaultReceiptMetadata, ...(observedLanguage?{detectedLanguage:observedLanguage}:{}), ...metadataPatch } : { ...legacyMetadata, ...metadataPatch };
         // A scan may contribute printed place evidence, but cannot reinterpret
@@ -801,7 +818,7 @@ export async function POST(request: Request) {
         const sourceLines = scanEvidence ? mergeReceiptSourceLines(existing?.receiptScan?.sourceLines, scanEvidence.sourceLines) : existing?.receiptScan?.sourceLines;
         const scanWarnings = scanEvidence ? [...(existing?.receiptScan?.warnings ?? []), ...(scanEvidence.warnings ?? [])] : existing?.receiptScan?.warnings;
         if ((sourceLines?.length ?? 0) > 1000 || (scanWarnings?.length ?? 0) > 1000) {
-          throw new Error('This receipt has reached its scan evidence limit. Your saved evidence is unchanged; review it before rescanning.');
+          throw new RequestError('This receipt has reached its scan evidence limit. Your saved evidence is unchanged; review it before rescanning.');
         }
         // Assistant records are proposals (source receipt). A person's own
         // records survive exactly (R05): never replaced, rescoped or
@@ -811,7 +828,7 @@ export async function POST(request: Request) {
         const keptLines = new Set(kept.flatMap(adjustment => adjustment.sourceLineIndex === undefined ? [] : [adjustment.sourceLineIndex]));
         const itemIds = new Set(items.map(item => item.id));
         if (kept.some(adjustment => personControlled(adjustment) && adjustment.scope.type === 'items' && adjustment.scope.itemIds.some(itemId => !itemIds.has(itemId)))) {
-          throw new Error('A discount set by a person applies to a line this change removes. Change that discount in TripTab first.');
+          throw new RequestError('A discount set by a person applies to a line this change removes. Change that discount in TripTab first.');
         }
         const nextAdjustments: Adjustment[] = [...kept, ...(proposedAdjustments ?? [])
           .filter(adjustment => adjustment.sourceLineIndex === undefined || !keptLines.has(adjustment.sourceLineIndex))
@@ -827,7 +844,7 @@ export async function POST(request: Request) {
           });
         // D1 containment, ahead of the ledger write's own check so the assistant gets the reason.
         const containment = offerContainmentError({ items, adjustments: nextAdjustments, currency: existing?.currency }, existing);
-        if (containment) throw new Error(containment);
+        if (containment) throw new RequestError(containment);
         const candidate = {
           title: '', currency: null, tax: 0, tip: 0, discount: 0,
           ...existing,
@@ -873,7 +890,7 @@ export async function POST(request: Request) {
           candidate.title = 'Bill';
           candidate.fieldSources = { ...candidate.fieldSources, title: 'default' };
         }
-        const draft = draftSchema.parse(candidate);
+        const draft = parseWithIssueLimit(draftSchema, candidate);
         if (offers?.length) applyOfferProposals(trip, draft, offers.map(offer => recognition ? { ...offer, split: null } : offer), { scan: recognition, savedOffers: await readSavedOffers(db(), user) });
         draft.receiptScan = reconcileReceiptScan(draft);
         if (draft.receiptScan && existing?.receiptScan && receiptScanFingerprint(draft) !== receiptScanFingerprint(existing)) {
@@ -897,14 +914,37 @@ export async function POST(request: Request) {
       }
       return respond({ content: [{ type: 'text', text: JSON.stringify(result) }] });
     } catch (error) {
-      const percentageIssue = error instanceof z.ZodError ? error.issues.find(issue => issue.path.includes('percentages') || /percentage/i.test(issue.message)) : undefined;
-      const unitsIssue = error instanceof z.ZodError ? error.issues.find(issue => issue.path.includes('units') || /\bunit(?:s| allocation)?\b|allocated/i.test(issue.message)) : undefined;
-      const quantityIssue = error instanceof z.ZodError ? error.issues.find(issue => issue.path.includes('quantity')) : undefined;
-      const message = percentageIssue ? `Invalid percentages. ${percentageIssue.message}` : unitsIssue ? `Invalid item units. ${unitsIssue.message}` : quantityIssue ? `Invalid purchased quantity. ${quantityIssue.message}` : error instanceof z.ZodError ? 'Invalid tool fields. Use the tool schema, valid dates and existing trip member IDs.' : error instanceof Error ? error.message : 'Unable to complete this tool call.';
-      return respond({ isError: true, content: [{ type: 'text', text: message === 'CONFLICT' ? 'Your ledger changed. Read get_trip_ledger again before retrying.' : message }] });
+      let message: string;
+      if (error instanceof z.ZodError) {
+        const percentageIssue = error.issues.find(issue => issue.path.includes('percentages') || /percentage/i.test(validationIssueMessage(issue)));
+        const unitsIssue = error.issues.find(issue => issue.path.includes('units') || /\bunit(?:s| allocation)?\b|allocated/i.test(validationIssueMessage(issue)));
+        const quantityIssue = error.issues.find(issue => issue.path.includes('quantity'));
+        message = percentageIssue ? `Invalid percentages. ${validationIssueMessage(percentageIssue)}`
+          : unitsIssue ? `Invalid item units. ${validationIssueMessage(unitsIssue)}`
+          : quantityIssue ? `Invalid purchased quantity. ${validationIssueMessage(quantityIssue)}`
+          : 'Invalid tool fields. Use the tool schema, valid dates and existing trip member IDs.';
+      } else if (error instanceof RequestError || error instanceof LedgerValidationError || error instanceof ReceiptMemoryOwnershipError || error instanceof AuthError) {
+        if ((error instanceof RequestError || error instanceof AuthError) && error.status >= 500) throw error;
+        message = error.message;
+      } else if (error instanceof Error && error.message === 'CONFLICT') {
+        message = 'Your ledger changed. Read get_trip_ledger again before retrying.';
+      } else if (error instanceof Error && error.message === 'UNAUTHORIZED') {
+        throw new RpcError(-32001, 'Connect ChatGPT to use TripTab’s AI tools.', 401);
+      } else {
+        throw error;
+      }
+      return respond({ isError: true, content: [{ type: 'text', text: message.slice(0, 350) }] });
     }
   } catch (error) {
-    const failure = error instanceof RpcError ? error : new RpcError(-32603, 'Unable to process this request.');
+    let failure: RpcError;
+    if (error instanceof RpcError) {
+      failure = error;
+    } else if (error instanceof RequestError && error.status === 413) {
+      failure = new RpcError(-32600, 'Request is too large.', 413);
+    } else {
+      console.error('TripTab MCP request failed', { kind: error instanceof Error ? error.name : 'UnknownError' });
+      failure = new RpcError(-32603, 'Unable to complete this request right now. Try again shortly.', 500);
+    }
     return Response.json({ jsonrpc: '2.0', id, error: { code: failure.code, message: failure.message } }, { status: failure.status, headers: { ...headers, ...(failure.retryAfter ? { 'Retry-After': String(failure.retryAfter) } : {}) } });
   }
 }

@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
 import { languageSchema, RECEIPT_LANGUAGES } from './receipt-languages';
@@ -6,12 +7,12 @@ import { processStructuredText, ReceiptAIError, type ProviderRequestGuard } from
 const id=z.string().min(1).max(100);
 export const translationRowSchema=z.object({id,sourceText:z.string().trim().min(1).max(200),sourceLanguage:languageSchema.optional(),targetLanguage:languageSchema}).strict();
 export const languageRequestSchema=z.discriminatedUnion('purpose',[
-  z.object({purpose:z.literal('items'),accountId:z.string().min(1).max(512).optional(),tripId:id,receiptTitle:z.string().max(200).optional(),receiptLocation:receiptLocationSchema.optional(),receiptLocationHint:receiptLocationHintSchema.optional(),rows:z.array(translationRowSchema).min(1).max(200)}).strict(),
+  z.object({purpose:z.literal('items'),accountId:z.string().min(1).max(512).optional(),tripId:id,receiptTitle:z.string().max(200).optional(),receiptLocation:receiptLocationSchema.optional(),receiptLocationHint:receiptLocationHintSchema.optional(),rows:boundedArray(translationRowSchema, 200, 1)}).strict(),
   z.object({purpose:z.literal('trip-language'),accountId:z.string().min(1).max(512).optional(),text:z.string().trim().min(1).max(200),tripId:id.optional()}).strict(),
 ]);
 export type LanguageRequest=z.infer<typeof languageRequestSchema>;
 const resultRowSchema=z.object({id,text:z.string().trim().min(1).max(200),sourceLanguage:languageSchema.nullable()}).strict();
-const resultsSchema=z.object({rows:z.array(resultRowSchema).max(200)}).strict();
+const resultsSchema=z.object({rows:boundedArray(resultRowSchema, 200)}).strict();
 const suggestionSchema=z.object({language:languageSchema.nullable()}).strict();
 const language={type:['string','null'],enum:[...RECEIPT_LANGUAGES.map(([code])=>code),null]};
 export async function processLanguageRequest(request:LanguageRequest,connection:{accessToken:string;model?:string;provider:'api'|'siwc'},

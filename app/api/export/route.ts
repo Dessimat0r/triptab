@@ -1,6 +1,6 @@
 import { db, failure, owner, readActivity, RequestError } from '@/lib/store';
-import { expenseShares, expenseTotal, parseStoredTrip, total, type Trip } from '@/lib/model';
-import { tripLanguagePreferencesSchema } from '@/lib/receipt-languages';
+import { expenseShares, expenseTotal, decodeStoredTrip, total, type Trip } from '@/lib/model';
+import { decodeStoredTripLanguagePreferences, type TripLanguagePreferences } from '@/lib/receipt-languages';
 import { financialFormatRefusal } from '@/lib/financial-format';
 import { readAccountActivity } from '@/lib/audit';
 import { readSavedOffers } from '@/lib/saved-offer-rules';
@@ -100,7 +100,7 @@ async function snapshots(actor: string, tripId?: string): Promise<Trip[]> {
   const size = sizes.results[0] as { count: number; bytes: number } | undefined;
   if (!size || size.bytes > MAX_SNAPSHOT_BYTES) throw new RequestError('This account export is too large. Download one holiday at a time.', 413);
   if (tripId !== undefined && !size.count) throw new RequestError('You do not have access to this holiday.', 403);
-  return (rows.results as TripRow[]).map(row => exportContacts({ ...parseStoredTrip(JSON.parse(row.data)), ownerId: row.owner }, actor, row.owner === actor));
+  return (rows.results as TripRow[]).map(row => exportContacts({ ...decodeStoredTrip(row.data), ownerId: row.owner }, actor, row.owner === actor));
 }
 
 async function activity(actor: string, tripId: string, before = Number.MAX_SAFE_INTEGER) {
@@ -174,7 +174,7 @@ export async function GET(request: Request) {
           UNION SELECT json_extract(t.data, '$.billPhotoId')
         ) ORDER BY r.id LIMIT 1100
       `).bind(tripId!, actor, actor).all<{ id: string; trip_id: string }>()).results.map(row => ({ id: row.id, tripId: row.trip_id })) : undefined;
-      let languagePreferences: {tripId:string;preferences:ReturnType<typeof tripLanguagePreferencesSchema.parse>}[]|undefined;
+      let languagePreferences: {tripId:string;preferences:TripLanguagePreferences}[]|undefined;
       if(scope==='account'){
         const preferenceAccess=`p.user_id=? AND ${ACCESS}`;
         const preferenceBytes=`SELECT COALESCE(SUM(length(CAST(p.data AS BLOB))),0) FROM trip_language_preferences p JOIN trips t ON t.id=p.trip_id WHERE ${preferenceAccess}`;
@@ -183,7 +183,7 @@ export async function GET(request: Request) {
           db().prepare(`SELECT p.trip_id,p.data FROM trip_language_preferences p JOIN trips t ON t.id=p.trip_id WHERE ${preferenceAccess} AND (${preferenceBytes})<=? ORDER BY p.trip_id`).bind(actor,actor,actor,actor,actor,actor,MAX_SNAPSHOT_BYTES),
         ]);
         if(Number((size.results[0] as {bytes:number}).bytes)>MAX_SNAPSHOT_BYTES)throw new RequestError('Your language preference export is too large.',413);
-        languagePreferences=(rows.results as {trip_id:string;data:string}[]).map(row=>({tripId:row.trip_id,preferences:tripLanguagePreferencesSchema.parse(JSON.parse(row.data))}));
+        languagePreferences=(rows.results as {trip_id:string;data:string}[]).map(row=>({tripId:row.trip_id,preferences:decodeStoredTripLanguagePreferences(row.data)}));
       }
       const savedOfferRules = scope === 'account' ? await readSavedOffers(db(), actor) : undefined;
       body = format === 'json' ? JSON.stringify({ schemaVersion: 1, exportedAt, amountScale: 100,...(languagePreferences?{languagePreferences}:{}), ...(savedOfferRules?.length ? { savedOfferRules } : {}), profile: ownProfile, data: { trips }, ...(receiptMetadata ? { receiptMetadata } : {}) }) : financialCsv(trips[0]);

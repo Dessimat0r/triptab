@@ -1,3 +1,4 @@
+import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import {
   db,
   ensureProfile,
@@ -11,10 +12,8 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const actor = await ensureProfile(request),
-      body = JSON.parse(
-        new TextDecoder().decode(await readBoundedBody(request, 4096)),
-      );
-    if (!['en', 'es', 'fr', 'de'].includes(body.language))
+      body = jsonObject(decodeJsonBody(await readBoundedBody(request, 4096)));
+    if (typeof body.language !== 'string' || !['en', 'es', 'fr', 'de'].includes(body.language))
       throw new RequestError('Choose an available interface language.');
     if (body.accountId !== undefined && body.accountId !== actor.id)
       throw new RequestError('Your account changed. Reopen settings before changing language.', 409);

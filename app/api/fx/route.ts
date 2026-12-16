@@ -104,7 +104,7 @@ export async function GET(request: Request) {
     const unauthorized = error instanceof Error && error.message === 'UNAUTHORIZED';
     return Response.json({
       error: unauthorized ? 'Sign in to TripTab to request exchange rates.'
-        : error instanceof FxError ? error.message : 'Unable to process this exchange-rate request.',
+        : error instanceof FxError ? error.message : 'Unable to process this exchange-rate request right now. Try again shortly.',
     }, {
       status: unauthorized ? 401 : error instanceof FxError ? error.status : 500,
       headers: PRIVATE_HEADERS,

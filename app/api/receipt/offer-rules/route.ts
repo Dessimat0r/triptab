@@ -1,3 +1,4 @@
+import { decodeJsonBody } from '@/lib/request-body';
 import { db, ensureProfile, failure, profileWriteAuthorization, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { savedOfferSchema } from '@/lib/offer-rules';
 import { readSavedOffers, savedOfferKey } from '@/lib/saved-offer-rules';
@@ -17,7 +18,7 @@ export async function PUT(request: Request) {
   try {
     sameOrigin(request);
     const profile = await ensureProfile(request);
-    const parsed = savedOfferSchema.safeParse(JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 2048))));
+    const parsed = savedOfferSchema.safeParse(decodeJsonBody(await readBoundedBody(request, 2048), 'Enter a valid offer rule.'));
     if (!parsed.success) throw new RequestError('Enter a valid offer name and rule.');
     const rule = parsed.data;
     const key = savedOfferKey(rule.name);
@@ -30,7 +31,7 @@ export async function PUT(request: Request) {
       .bind(profile.id, key, JSON.stringify(rule), ...auth.bindings, profile.id, key, profile.id, ...(update ? auth.bindings : [])).run();
     if (!result.meta.changes) throw new RequestError('That name is already in use, the saved rules list is full, or your sign-in changed.', 409);
     return Response.json(rule, { headers });
-  } catch (error) { return failure(error instanceof SyntaxError ? new RequestError('Enter a valid offer rule.') : error); }
+  } catch (error) { return failure(error); }
 }
 
 export async function DELETE(request: Request) {

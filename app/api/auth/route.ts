@@ -1,8 +1,9 @@
+import { decodeJsonBody, jsonObject, RequestError } from '@/lib/request-body';
 import { sitePolicy } from '@/lib/site-access';
 import { env } from 'cloudflare:workers';
 import { AuthError, authFailure, performAuthAction, readAuthState, resolveIdentity, signedOutAuthResult } from '@/lib/auth';
 import { configuredMailer } from '@/lib/email';
-import { db, readBoundedBody, RequestError } from '@/lib/store';
+import { db, readBoundedBody } from '@/lib/store';
 import { browserPushCookie, revokeBrowserPush } from '@/lib/notifications';
 
 export const dynamic = 'force-dynamic';
@@ -17,14 +18,7 @@ export async function POST(request: Request) {
   try {
     if (request.headers.get('origin') !== new URL(request.url).origin) throw new AuthError('This account request must come from TripTab.', 403);
     if (request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new AuthError('Send valid account details.', 415);
-    let body: unknown;
-    try { body = JSON.parse(new TextDecoder().decode(await readBoundedBody(request, 4096))); }
-    catch (error) {
-      if (error instanceof RequestError) throw new AuthError(error.message, error.status);
-      throw new AuthError('Send valid account details.');
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AuthError('Send valid account details.');
-    const details = body as Record<string, unknown>;
+    const details = jsonObject(decodeJsonBody(await readBoundedBody(request, 4_096), 'Send valid account details.'), 'Send valid account details.');
     logoutRequest = details.action === 'logout';
     let previousActor: string | undefined;
     // Each of these can replace the browser's signed-in account.
@@ -51,7 +45,7 @@ export async function POST(request: Request) {
     if (details.action === 'logout' || switched) headers.append('Set-Cookie', await browserPushCookie(request));
     return Response.json(result.notice ? { ...result.state, notice: result.notice } : result.state, { headers });
   } catch (error) {
-    const response = authFailure(error);
+    const response = authFailure(error instanceof RequestError ? new AuthError(error.message, error.status) : error);
     if (logoutRequest) {
       // Preserve a failed revocation's error response while removing browser
       // credentials and disabling provider fallback on this device.
