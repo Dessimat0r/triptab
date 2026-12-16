@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
 import { equalSavedValue } from './client-ledger';
-import { sha256Hex } from './data-utils';
+import { canonicalJson, sha256Hex } from './data-utils';
 import { expenseIconSchema } from './expense-icons';
 import { CURRENCIES, MAX_AMOUNT, draftUnitsSchema, type Currency, type Expense, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
@@ -75,7 +75,9 @@ async function readLegacyEntry<T extends { id: string }>(storage: Storage, accou
   if (raw === null) return null;
   const value = readRecord<T>(raw);
   if (!value || (value.generation !== undefined && (value.accountId !== accountId || value.tripId !== tripId))) return null;
-  const revision = `legacy:${await sha256Hex(raw)}`;
+  // Old bundles can refresh savedAt when their form is unchanged. Dismiss
+  // the exact recoverable content so another timestamp does not restore it.
+  const revision = `legacy:${await sha256Hex(canonicalJson([value.entry, cleanAmountDrafts(value.amountDrafts)]))}`;
   // Old bundles do not use our lock. Verify the snapshot after hashing. We
   // never write their storage key, so a later old write remains separate.
   return storage.getItem(legacyKey) === raw ? recovered(value, accountId, tripId, revision) : null;

@@ -433,6 +433,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
   const latest = async (page: Page) => await raw(page, modernKey) ?? await raw(page, legacyKey);
   const expenseName = (page: Page) => page.getByRole('textbox', { name: 'Expense name', exact: true });
   try {
+    await old.clock.setFixedTime(new Date('2026-11-06T10:00:00.000Z'));
     await old.goto(proxy.url('/travellers'));
     await old.getByRole('button', { name: 'Enable on this device' }).click();
     await expect.poll(() => old.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);

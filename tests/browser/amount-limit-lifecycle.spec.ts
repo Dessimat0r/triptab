@@ -574,6 +574,9 @@ test('when the browser cannot lock recovery, a legacy record remains readable an
   await quickAmount(page).fill(OVER);
   await expect(recoveryUnavailable(page)).toBeVisible();
   await invalidAndBlocked(page, quickAmount(page));
+  await page.reload();
+  await resumeRecovery(page).click();
+  await invalidAndBlocked(page, quickAmount(page));
   await page.keyboard.press('Escape');
   await discardRecovery(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(banner).toBeVisible();

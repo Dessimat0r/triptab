@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { calculationHealth } from '../lib/calculation-health';
-import { clearUnsavedEntry, readUnsavedEntry, writeUnsavedEntry } from '../lib/unsaved-entry';
+import { adoptLegacyUnsavedEntry, clearUnsavedEntry, readUnsavedEntries, readUnsavedEntry, writeUnsavedEntry } from '../lib/unsaved-entry';
 import { validateLedger, type Expense, type Trip } from '../lib/model';
 
 const members = [{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }];
@@ -80,6 +80,27 @@ test('clearing a recoverable draft requires the matching account, trip, entry an
   assert.equal(await writeUnsavedEntry(storage, stale, draft), false, 'a stale editor cannot reacquire an empty slot');
   assert.deepEqual(readUnsavedEntry(storage, 'alice', 'other-holiday')?.entry, draft);
   assert.deepEqual(readUnsavedEntry(storage, 'bob', 'holiday')?.entry, draft);
+});
+
+test('a dismissed legacy snapshot stays dismissed after a timestamp-only rewrite', async () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  } as unknown as Storage;
+  const key = 'triptab:unsaved-entry:v1:alice:holiday';
+  const legacy = (title: string, savedAt: string) => JSON.stringify({ entry: { id: 'draft', title }, savedAt });
+  values.set(key, legacy('Original', '2026-11-06T10:00:00.000Z'));
+  const [original] = await readUnsavedEntries<{ id: string; title: string }>(storage, 'alice', 'holiday');
+  assert(await adoptLegacyUnsavedEntry(storage, original, () => true));
+  values.set(key, legacy('Legacy edit', '2026-11-06T10:01:00.000Z'));
+  const [, competing] = await readUnsavedEntries(storage, 'alice', 'holiday');
+  assert(await clearUnsavedEntry(storage, competing.ownership));
+  values.set(key, legacy('Legacy edit', '2026-11-06T10:02:00.000Z'));
+  assert.deepEqual((await readUnsavedEntries<{ id: string; title: string }>(storage, 'alice', 'holiday')).map(draft => draft.entry.title), ['Original']);
+  values.set(key, legacy('New legacy content', '2026-11-06T10:02:00.000Z'));
+  assert.deepEqual((await readUnsavedEntries<{ id: string; title: string }>(storage, 'alice', 'holiday')).map(draft => draft.entry.title), ['Original', 'New legacy content']);
 });
 
 test('F-17: bills have their own limit, so many bills do not block holidays; messages are friendly', async () => {
