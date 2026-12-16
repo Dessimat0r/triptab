@@ -11,7 +11,7 @@ import { expenseShares, parseStoredTrip, stampCalculationRules, type Expense } f
  */
 type Fixture = Awaited<ReturnType<typeof createReceiptOperationWorker>>;
 const members = [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }];
-const NOTICE = /can’t yet share that saving/;
+const NOTICE = /can’t yet keep each use’s saving with its own items/;
 const two = (id: string, prices: number[], owners: string[]) => prices.map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [owners[i]] }));
 // FINANCIAL_CROSSCHECK §6, case C: two deals of "2 for £5".
 const dealExpense = (id: string, extra: Partial<Expense> = {}): Expense => {
@@ -146,5 +146,128 @@ test('containment: a client-supplied pairing tag does not bypass it on /api/ledg
     assert.equal(accepted.status, 200, await accepted.text());
     const stored = await storedExpense(f, 'exact');
     assert.deepEqual(applyAdjustments(stored.items, stored.adjustments, 'GBP').net, [1000, 800, 500, 100]);
+  } finally { await f.dispose(); }
+});
+
+test('containment: /api/ledger refuses a pooled exact tie that gives one use both units, and accepts one unit per use', async () => {
+  // PR #113 correction. Four £1 items and an untagged "1p off every two": each use must get exactly 1p.
+  const f = await createReceiptOperationWorker();
+  try {
+    const entry = (id: string, order: number[]) => {
+      const items = [100, 100, 100, 100].map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [i < 2 ? 'alice' : 'bob'] }));
+      return { id, title: 'Pennies', date: '2026-10-01', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'alice', tax: 0, tip: 0, discount: 0, items,
+        adjustments: [{ id: 'penny', kind: 'discount', scope: { type: 'items', itemIds: order.map(i => items[i].id) }, rule: { version: 1, buy: 2, benefit: 'amount', value: 1 } }] } as unknown as Expense;
+    };
+    const post = async (expense: Expense) => {
+      const snapshot = await f.readLedger();
+      snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [expense];
+      return f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+    };
+    const before = await state(f);
+    const pooled = entry('pooled', [0, 1, 2, 3]);
+    assert.deepEqual(applyAdjustments(pooled.items, pooled.adjustments, 'GBP').net, [99, 99, 100, 100], 'the first use takes 2p, the second none');
+    const refused = await post(pooled);
+    assert.equal(refused.status, 400); assert.match(await refused.text(), NOTICE);
+    assert.deepEqual(await state(f), before);
+    const accepted = await post(entry('perUse', [0, 2, 1, 3]));
+    assert.equal(accepted.status, 200, await accepted.text());
+    const stored = await storedExpense(f, 'perUse');
+    assert.deepEqual(applyAdjustments(stored.items, stored.adjustments, 'GBP').net, [99, 100, 99, 100]);
+  } finally { await f.dispose(); }
+});
+
+test('containment: a printed saving equal to the uses’ total cannot hide a binding maximum (B1) on any write route', async () => {
+  // Four £1 items, 10p off every two: 20p before the maximum, a 15p maximum, and 20p printed.
+  const f = await createReceiptOperationWorker();
+  try {
+    const capped = (id: string): Expense => {
+      const items = [100, 100, 100, 100].map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [i < 2 ? 'alice' : 'bob'] }));
+      return { id, title: 'Capped', date: '2026-10-01', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'alice', tax: 0, tip: 0, discount: 0, items,
+        adjustments: [{ id: 'capped', kind: 'discount', label: '10p off every two', printedAmount: 20, scope: { type: 'items', itemIds: items.map(item => item.id) },
+          rule: { version: 1, buy: 2, benefit: 'amount', value: 10, cap: 15 } }] } as unknown as Expense;
+    };
+    const before = await state(f);
+    const snapshot = await f.readLedger();
+    snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [capped('ledger')];
+    const ledger = await f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+    const text = await ledger.text();
+    assert.equal(ledger.status, 400, text); assert.match(text, NOTICE); assert.match(text, /maximum saving applies/);
+    const offline = await f.request('/api/offline-expenses', { method: 'POST', body: JSON.stringify({ accountId: f.owner.id, tripId: f.tripId, expense: capped('queued') }) });
+    assert.notEqual(offline.status, 200); assert.match(await offline.text(), NOTICE);
+    const trip = { id: 'imported-capped', name: 'Imported', currency: 'GBP', members, expenses: [capped('imp')], drafts: [], payments: [] };
+    const imported = await f.request('/api/import', { method: 'POST', body: JSON.stringify({ accountId: f.owner.id, trip, memberId: 'alice' }) });
+    assert.equal(imported.status, 400); assert.match(await imported.text(), NOTICE);
+    assert.deepEqual(await state(f), before, 'trip, history and sync revision unchanged');
+    assert.equal(await f.database.prepare('SELECT 1 FROM trips WHERE id=?').bind('imported-capped').first(), null);
+  } finally { await f.dispose(); }
+});
+
+test('containment: refusal guidance never recommends a remedy that makes an overlapping offer fail (final B3), on /api/ledger', async () => {
+  // The final review's case: four £1 items; "10p off every two" printed 40p, then "10% off every
+  // two" printed 36p (10% of what the first's printed 40p leaves). Only the first fails now. Both
+  // remedies the rejected candidate suggested, clearing the printed saving and separating the uses,
+  // make the second calculate 38p against its printed 36p.
+  const f = await createReceiptOperationWorker();
+  try {
+    const overlapping = (id: string, first: (items: Expense['items']) => NonNullable<Expense['adjustments']>): Expense => {
+      const items = [100, 100, 100, 100].map((amount, i) => ({ id: `${id}-${i}`, name: `Item ${i}`, amount, members: [i < 2 ? 'alice' : 'bob'] }));
+      return { id, title: 'Overlap', date: '2026-10-01', time: '12:00', timezone: 'Europe/London', currency: 'GBP', payer: 'alice', tax: 0, tip: 0, discount: 0, items,
+        adjustments: [...first(items), { id: 'second', kind: 'discount', label: '10% off every two', printedAmount: 36, stacking: true,
+          scope: { type: 'items', itemIds: items.map(item => item.id) }, rule: { version: 1, buy: 2, benefit: 'percent', value: 10 } }] } as unknown as Expense;
+    };
+    const tenPence = { kind: 'discount', label: '10p off every two', rule: { version: 1, buy: 2, benefit: 'amount', value: 10 } } as const;
+    const post = async (expense: Expense) => {
+      const snapshot = await f.readLedger();
+      snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [expense];
+      const response = await f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+      return { status: response.status, text: await response.text() };
+    };
+    const before = await state(f);
+    const original = await post(overlapping('r', items => [{ ...tenPence, id: 'first', printedAmount: 40, scope: { type: 'items', itemIds: items.map(item => item.id) } }]));
+    assert.equal(original.status, 400, original.text);
+    assert.match(original.text, /“10p off every two” is used 2 times on this receipt and its printed saving differs/);
+    assert.doesNotMatch(original.text, /Clear the printed saving/i, 'the first invalid recommendation is gone');
+    assert.doesNotMatch(original.text, /add each use as its own offer/i, 'the second invalid recommendation is gone');
+    // Each recommendation, applied by hand and sent through the same route, is refused for the second offer.
+    const cleared = await post(overlapping('r', items => [{ ...tenPence, id: 'first', scope: { type: 'items', itemIds: items.map(item => item.id) } }]));
+    const separated = await post(overlapping('r', items => [0, 1].map(k => ({ ...tenPence, id: `first-${k}`, scope: { type: 'items', itemIds: [items[2 * k].id!, items[2 * k + 1].id!] } }))));
+    for (const [name, result] of [['cleared', cleared], ['separated', separated]] as const) {
+      assert.equal(result.status, 400, `${name}: ${result.text}`);
+      assert.match(result.text, /“10% off every two” is used 2 times on this receipt and its printed saving differs/, name);
+    }
+    assert.deepEqual(await state(f), before, 'trip, history and sync revision unchanged');
+  } finally { await f.dispose(); }
+});
+
+test('containment: separate uses are not recommended for a split refusal when a later offer would then fail (final B3), on /api/ledger', async () => {
+  // "2 for £5" pooled over £3.50, £3.00, £2.80, £2.50 (refused for its split), then "10% off the
+  // cheaper of every two" printed at 46p, what the pooled split leaves. Separate uses would work
+  // alone, but here they move the second offer to 48p against its printed 46p.
+  const f = await createReceiptOperationWorker();
+  try {
+    const cheaper = (items: Expense['items']) => ({ id: 'second', kind: 'discount', label: '10% off the cheaper', printedAmount: 46, stacking: true,
+      scope: { type: 'items', itemIds: items.map(item => item.id!) }, rule: { version: 1, buy: 2, cheapest: 1, benefit: 'percent', value: 10 } });
+    const post = async (expense: Expense) => {
+      const snapshot = await f.readLedger();
+      snapshot.data.trips.find(t => t.id === f.tripId)!.expenses = [expense];
+      const response = await f.request('/api/ledger', { method: 'POST', body: JSON.stringify(snapshot) });
+      return { status: response.status, text: await response.text() };
+    };
+    const before = await state(f);
+    const alone = await post(dealExpense('r'));
+    assert.equal(alone.status, 400, alone.text); assert.match(alone.text, /Add each use as its own offer on just its items/, 'alone, they work and are suggested');
+    const base = dealExpense('r');
+    const both = await post({ ...base, adjustments: [...base.adjustments!, cheaper(base.items)] } as Expense);
+    assert.equal(both.status, 400, both.text);
+    assert.match(both.text, /“2 for £5” is used 2 times on this receipt, and with this split/);
+    assert.doesNotMatch(both.text, /add each use as its own offer/i);
+    // By hand: the separate uses, with the later offer kept, are refused for the later offer.
+    const separated = await post({ ...base, adjustments: [
+      { ...base.adjustments![0], id: 'use-1', scope: { type: 'items', itemIds: [base.items[0].id!, base.items[1].id!] } },
+      { ...base.adjustments![0], id: 'use-2', scope: { type: 'items', itemIds: [base.items[2].id!, base.items[3].id!] } },
+      cheaper(base.items)] } as Expense);
+    assert.equal(separated.status, 400, separated.text);
+    assert.match(separated.text, /“10% off the cheaper” is used 2 times on this receipt and its printed saving differs/);
+    assert.deepEqual(await state(f), before, 'trip, history and sync revision unchanged');
   } finally { await f.dispose(); }
 });

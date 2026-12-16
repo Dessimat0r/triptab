@@ -1,0 +1,76 @@
+✔ tagged pooled allocation is refused on every path: £1 off each pair, saving followed item shares (35.402066ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1 off each pair, saving followed item shares (32.618139ms)
+✔ tagged pooled allocation is refused on every path: 50% off the second item of each pair, saving followed item shares (5.115662ms)
+✔ tagged pooled allocation already stored stays readable and editable: 50% off the second item of each pair, saving followed item shares (4.507006ms)
+✔ tagged pooled allocation is refused on every path: second item for £1 with a use limit, saving followed item shares (7.785934ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1 with a use limit, saving followed item shares (12.979241ms)
+✔ tagged pooled allocation is refused on every path: second item for £1 with a maximum that does not bind, saving followed item shares (8.689016ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1 with a maximum that does not bind, saving followed item shares (9.674016ms)
+✔ tagged pooled allocation is refused on every path: £1 off each pair with a printed saving that differs (9.653898ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1 off each pair with a printed saving that differs (9.059675ms)
+✔ tagged pooled allocation is refused on every path: second item for £1, shared across the offer, with a printed saving that differs (14.75091ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1, shared across the offer, with a printed saving that differs (14.586301ms)
+✔ tagged pooled allocation is refused on every path: free second item, shared across the offer, with a printed saving that differs (2.548407ms)
+✔ tagged pooled allocation already stored stays readable and editable: free second item, shared across the offer, with a printed saving that differs (9.697555ms)
+✔ tagged pooled allocation is refused on every path: £1.50 off each pair under a binding £1 cap (27.864797ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1.50 off each pair under a binding £1 cap (15.045404ms)
+✔ the uncustomised set-price preset may share its saving across the offer’s items (D01) (14.052885ms)
+✔ exact per-pair allocation is still accepted, and each pair keeps its own saving (1.544981ms)
+✔ supported presets remain available, including a customised free item (12.305149ms)
+✔ D1 case C per line: redistribution between two items of the same person is visible (2.163619ms)
+✔ every repeatable offer is checked, and only the uncustomised pair presets may share across the offer (3.254213ms)
+✔ one policy for every writer: the same refusal text, and the previous entry decides (4.943024ms)
+✔ the save checklist blocks a changed affected offer, but not an unchanged historical one (50.883707ms)
+✔ D2: with a named credit and a 50/50 whole bill, the named credit applies first and the note matches the shares (7.468941ms)
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProxy environment variables detected. We'll use your proxy for fetch requests.[0m
+
+
+✔ containment: /api/ledger refuses a new affected offer and persists nothing (2362.783171ms)
+✔ containment: a bypass of the client, by direct API call with a changed historical offer, is refused (1695.933651ms)
+✔ containment: an unrelated edit of a stored affected entry keeps its allocation, shares and rule (1779.8019ms)
+✔ containment: import and offline sync refuse an affected offer and create nothing (1656.747278ms)
+TripTab receipt MCP {
+  event: 'draft-write',
+  tripId: 'mcp-trip',
+  draftId: 'mcp-ok',
+  revision: 5
+}
+✔ containment: MCP refuses an affected offer in a draft with the reason and persists nothing (1606.236231ms)
+✔ containment: a client-supplied pairing tag does not bypass it on /api/ledger, and the exact per-pair form is accepted (1911.978227ms)
+✔ D1 case A: the stored calculation is pinned per line, and differs from the expected vector (4.402362ms)
+✔ D1 case A: refused (web, new expense), with per-line vector retained for package 3.2 (38.908279ms)
+✔ D1 case A: refused (mcp, new expense), with per-line vector retained for package 3.2 (2.94097ms)
+✔ D1 case A: refused (import, new trip), with per-line vector retained for package 3.2 (4.891738ms)
+✔ D1 case A: a new draft carrying it is refused (1.500195ms)
+✔ D1 case B: the stored calculation is pinned per line, and differs from the expected vector (0.393865ms)
+✔ D1 case B: refused (web, new expense), with per-line vector retained for package 3.2 (10.548546ms)
+✔ D1 case B: refused (mcp, new expense), with per-line vector retained for package 3.2 (2.284771ms)
+✔ D1 case B: refused (import, new trip), with per-line vector retained for package 3.2 (10.954919ms)
+✔ D1 case B: a new draft carrying it is refused (1.130883ms)
+✔ D1 case C: the stored calculation is pinned per line, and differs from the expected vector (2.550492ms)
+✔ D1 case C: refused (web, new expense), with per-line vector retained for package 3.2 (1.588694ms)
+✔ D1 case C: refused (mcp, new expense), with per-line vector retained for package 3.2 (1.29929ms)
+✔ D1 case C: refused (import, new trip), with per-line vector retained for package 3.2 (3.102458ms)
+✔ D1 case C: a new draft carrying it is refused (1.150599ms)
+✔ existing affected entries stay readable, and unrelated edits keep the stored outcome (14.976351ms)
+✔ a financial change cannot slip through by keeping the adjustment id (21.578119ms)
+✔ a copy of a historical affected offer is a new entry and is refused (4.922348ms)
+✔ uses are counted from the receipt, not from whether repetition is allowed (9.203623ms)
+✔ turning a single-use offer into a multi-use one is a financial change that is checked (5.846806ms)
+✔ supported promotions keep working, per line (32.929469ms)
+✔ receipt chat refuses an affected custom offer, and a scan leaves its printed line unmapped (15.292709ms)
+✔ percentage off the cheaper item, used twice: the pooled split is refused and the per-use one accepted (14.932702ms)
+✔ percentage offers whose saving is proportional to every portion of each use are preserved (3.021673ms)
+✔ accepted repeated offers always keep each use’s saving with that use (513.280187ms)
+✔ preset BOGOF matches the independent allocation on each receipt line (52.688305ms)
+✔ two uses of a fixed-price offer: exact line parts; package 1.6 refuses it as new, and known D1 stays on stored entries (8.670488ms)
+✔ two uses of a percentage off the cheaper item: refused as new since the 1.6 follow-up, known D1 on stored entries (7.477769ms)
+✔ same-buyer penny movement is detected even when the totals remain identical (11.842469ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14467.973363

@@ -1,0 +1,285 @@
+✔ tagged pooled allocation is refused on every path: £1 off each pair, saving followed item shares (61.559557ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1 off each pair, saving followed item shares (17.151777ms)
+✖ tagged pooled allocation is refused on every path: 50% off the second item of each pair, saving followed item shares (12.113384ms)
+✖ tagged pooled allocation already stored stays readable and editable: 50% off the second item of each pair, saving followed item shares (10.396559ms)
+✔ tagged pooled allocation is refused on every path: second item for £1 with a use limit, saving followed item shares (25.076014ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1 with a use limit, saving followed item shares (4.768805ms)
+✔ tagged pooled allocation is refused on every path: second item for £1 with a maximum that does not bind, saving followed item shares (6.866224ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1 with a maximum that does not bind, saving followed item shares (6.542836ms)
+✔ tagged pooled allocation is refused on every path: £1 off each pair with a printed saving that differs (7.315443ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1 off each pair with a printed saving that differs (12.062075ms)
+✔ tagged pooled allocation is refused on every path: second item for £1, shared across the offer, with a printed saving that differs (14.882991ms)
+✔ tagged pooled allocation already stored stays readable and editable: second item for £1, shared across the offer, with a printed saving that differs (8.432218ms)
+✖ tagged pooled allocation is refused on every path: free second item, shared across the offer, with a printed saving that differs (3.522248ms)
+✔ tagged pooled allocation already stored stays readable and editable: free second item, shared across the offer, with a printed saving that differs (6.736453ms)
+✔ tagged pooled allocation is refused on every path: £1.50 off each pair under a binding £1 cap (4.260168ms)
+✔ tagged pooled allocation already stored stays readable and editable: £1.50 off each pair under a binding £1 cap (2.892851ms)
+✖ the uncustomised set-price preset may share its saving across the offer’s items (D01) (3.98565ms)
+✔ exact per-pair allocation is still accepted, and each pair keeps its own saving (34.579253ms)
+✖ supported presets remain available, including a customised free item (2.249965ms)
+✔ D1 case C per line: redistribution between two items of the same person is visible (0.967937ms)
+<scratch>/base/tests/offer-containment-policy.test.ts:4
+import { offerContainmentError, promotionSharing, repeatableOffer } from '../lib/offer-containment';
+                                ^
+SyntaxError: The requested module '../lib/offer-containment' does not provide an export named 'promotionSharing'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:455:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:553:5)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.24.0
+✖ tests/offer-containment-policy.test.ts (492.090719ms)
+✔ D1 case A: the stored calculation is pinned per line, and differs from the expected vector (7.357488ms)
+✔ D1 case A: refused (web, new expense), with per-line vector retained for package 3.2 (52.315508ms)
+✔ D1 case A: refused (mcp, new expense), with per-line vector retained for package 3.2 (3.500091ms)
+✔ D1 case A: refused (import, new trip), with per-line vector retained for package 3.2 (13.234469ms)
+✔ D1 case A: a new draft carrying it is refused (1.589408ms)
+✔ D1 case B: the stored calculation is pinned per line, and differs from the expected vector (0.284586ms)
+✔ D1 case B: refused (web, new expense), with per-line vector retained for package 3.2 (2.50204ms)
+✔ D1 case B: refused (mcp, new expense), with per-line vector retained for package 3.2 (2.088213ms)
+✔ D1 case B: refused (import, new trip), with per-line vector retained for package 3.2 (2.72383ms)
+✔ D1 case B: a new draft carrying it is refused (0.70794ms)
+✔ D1 case C: the stored calculation is pinned per line, and differs from the expected vector (2.299478ms)
+✔ D1 case C: refused (web, new expense), with per-line vector retained for package 3.2 (1.55606ms)
+✔ D1 case C: refused (mcp, new expense), with per-line vector retained for package 3.2 (1.3112ms)
+✔ D1 case C: refused (import, new trip), with per-line vector retained for package 3.2 (1.6997ms)
+✔ D1 case C: a new draft carrying it is refused (1.001541ms)
+✔ existing affected entries stay readable, and unrelated edits keep the stored outcome (8.672002ms)
+✔ a financial change cannot slip through by keeping the adjustment id (4.923104ms)
+✔ a copy of a historical affected offer is a new entry and is refused (3.109939ms)
+✖ uses are counted from the receipt, not from whether repetition is allowed (10.823277ms)
+✖ turning a single-use offer into a multi-use one is a financial change that is checked (15.199352ms)
+✔ supported promotions keep working, per line (38.147145ms)
+✖ receipt chat refuses an affected custom offer, and a scan leaves its printed line unmapped (10.880794ms)
+✖ percentage off the cheaper item, used twice: the pooled split is refused and the per-use one accepted (2.236647ms)
+✔ percentage offers whose saving is proportional to every portion of each use are preserved (7.096137ms)
+✖ accepted repeated offers always keep each use’s saving with that use (7.648439ms)
+✔ preset BOGOF matches the independent allocation on each receipt line (36.992772ms)
+✔ two uses of a fixed-price offer: exact line parts; package 1.6 refuses it as new, and known D1 stays on stored entries (6.73132ms)
+✖ two uses of a percentage off the cheaper item: refused as new since the 1.6 follow-up, known D1 on stored entries (6.573803ms)
+✔ same-buyer penny movement is detected even when the totals remain identical (1.745159ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 38
+ℹ fail 12
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1322.485952
+
+✖ failing tests:
+
+test at tests/offer-containment-pairing.test.ts:1:2600
+✖ tagged pooled allocation is refused on every path: 50% off the second item of each pair, saving followed item shares (12.113384ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment-pairing.test.ts:49:58)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment-pairing.test.ts:1:3069
+✖ tagged pooled allocation already stored stays readable and editable: 50% off the second item of each pair, saving followed item shares (10.396559ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: a financial edit that keeps the id and the tag
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment-pairing.test.ts:60:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /can’t yet (keep each use’s saving with its own items|share that saving fairly)/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment-pairing.test.ts:1:2600
+✖ tagged pooled allocation is refused on every path: free second item, shared across the offer, with a printed saving that differs (3.522248ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment-pairing.test.ts:49:58)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment-pairing.test.ts:1:3693
+✖ the uncustomised set-price preset may share its saving across the offer’s items (D01) (3.98565ms)
+  Error [LedgerValidationError]: “This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses. Choose Buy one, get one free or Buy one, get one for a set price, use a percentage, or give each item its part with Split between items manually. Nothing was saved.
+      at validateLedger (<scratch>/base/lib/model.ts:675:32)
+      at write (<scratch>/base/tests/offer-containment-pairing.test.ts:24:3)
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment-pairing.test.ts:72:24)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at tests/offer-containment-pairing.test.ts:1:5217
+✖ supported presets remain available, including a customised free item (2.249965ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment-pairing.test.ts:105:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /can’t yet (keep each use’s saving with its own items|share that saving fairly)/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment-policy.test.ts:1:1
+✖ tests/offer-containment-policy.test.ts (492.090719ms)
+  'test failed'
+
+test at tests/offer-containment.test.ts:1:5697
+✖ uses are counted from the receipt, not from whether repetition is allowed (10.823277ms)
+  AssertionError [ERR_ASSERTION]: Got unwanted exception.
+  Actual message: "“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses. Choose Buy one, get one free or Buy one, get one for a set price, use a percentage, or give each item its part with Split between items manually. Nothing was saved."
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:118:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: LedgerValidationError: “This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses. Choose Buy one, get one free or Buy one, get one for a set price, use a percentage, or give each item its part with Split between items manually. Nothing was saved.
+        at validateLedger (<scratch>/base/lib/model.ts:675:32)
+        at write (<scratch>/base/tests/offer-containment.test.ts:41:3)
+        at <anonymous> (<scratch>/base/tests/offer-containment.test.ts:118:29)
+        at getActual (node:assert:611:5)
+        at strict.doesNotThrow (node:assert:779:32)
+        at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:118:10)
+        at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+        at Test.run (node:internal/test_runner/test:1432:25)
+        at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+        at Test.postRun (node:internal/test_runner/test:1572:19),
+    expected: undefined,
+    operator: 'doesNotThrow',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment.test.ts:1:6800
+✖ turning a single-use offer into a multi-use one is a financial change that is checked (15.199352ms)
+  AssertionError [ERR_ASSERTION]: Got unwanted exception.
+  Actual message: "“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses. Choose Buy one, get one free or Buy one, get one for a set price, use a percentage, or give each item its part with Split between items manually. Nothing was saved."
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:139:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: LedgerValidationError: “This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses. Choose Buy one, get one free or Buy one, get one for a set price, use a percentage, or give each item its part with Split between items manually. Nothing was saved.
+        at validateLedger (<scratch>/base/lib/model.ts:675:32)
+        at write (<scratch>/base/tests/offer-containment.test.ts:41:3)
+        at <anonymous> (<scratch>/base/tests/offer-containment.test.ts:139:29)
+        at getActual (node:assert:611:5)
+        at strict.doesNotThrow (node:assert:779:32)
+        at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:139:10)
+        at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+        at Test.run (node:internal/test_runner/test:1432:25)
+        at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+        at Test.postRun (node:internal/test_runner/test:1572:19),
+    expected: undefined,
+    operator: 'doesNotThrow',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment.test.ts:1:9111
+✖ receipt chat refuses an affected custom offer, and a scan leaves its printed line unmapped (10.880794ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:180:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /can’t yet (keep each use’s saving with its own items|share that saving fairly)/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment.test.ts:1:11274
+✖ percentage off the cheaper item, used twice: the pooled split is refused and the per-use one accepted (2.236647ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: web
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:212:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests/offer-containment.test.ts:1:13166
+✖ accepted repeated offers always keep each use’s saving with that use (7.648439ms)
+  AssertionError [ERR_ASSERTION]: accepted but misallocated: {"rule":{"buy":2,"cheapest":1,"benefit":"percent","value":33.33},"rewardOnly":false,"prices":[622,480,513,922,1693,2335],"actual":{"i0":88,"i1":68,"i2":73,"i3":131,"i4":240,"i5":331},"expected":[["i5",327],["i4",237],["i3",124],["i0",83],["i2",83],["i1",77]]}
+      at TestContext.<anonymous> (<scratch>/base/tests/offer-containment.test.ts:288:20)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests/oracle/offer-lines.test.ts:1:2583
+✖ two uses of a percentage off the cheaper item: refused as new since the 1.6 follow-up, known D1 on stored entries (6.573803ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /TripTab can’t yet (keep each use’s saving with its own items|share that saving fairly)/. Input:
+  
+  ''
+  
+      at TestContext.<anonymous> (<scratch>/base/tests/oracle/offer-lines.test.ts:73:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /TripTab can’t yet (keep each use’s saving with its own items|share that saving fairly)/,
+    operator: 'match',
+    diff: 'simple'
+  }

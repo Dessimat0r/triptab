@@ -485,7 +485,7 @@ describe('Layer B detects changes the observed-vector refresh cannot hide', () =
   // Package 1.6 refuses some new offers outright (lib/offer-containment.ts). The refusal is
   // registered as an exact `trip-refused` key per fixture, so it cannot silently lift, spread
   // to another fixture or change reason, even after the observed vectors are refreshed.
-  const CONTAINMENT = /can’t yet share that saving fairly between the uses/;
+  const CONTAINMENT = /can’t yet keep each use’s saving with its own items/;
   const containedCase = (mechanism: string) => cases.find(c => Object.entries(c.i).some(([key, ids]) => key.startsWith('trip-refused|') && CONTAINMENT.test(key) && ids.includes(mechanism)));
 
   test('a containment refusal that is lifted is reported resolved, and the pooled result it was hiding is unexpected', () => {
@@ -507,20 +507,34 @@ describe('Layer B detects changes the observed-vector refresh cannot hide', () =
     const f = fixturesOf('offers').find(x => !byId.has(x.id) && observe(x, MODE).e)!;
     assert.ok(f, 'no passing offer fixture');
     const r = observe(f, MODE);
-    const message = '“This offer” uses a set price or fixed amount off 2 times, and TripTab can’t yet share that saving fairly between the uses.';
+    const message = '“This offer” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Add each use as its own offer on just its items.';
     const result = afterRefresh(f, r, { id: f.id, refused: message });
     assert.equal(result.unexpected.length, 1);
-    assert.match(result.unexpected[0], /^trip-refused\|.*can’t yet share that saving fairly/);
+    assert.match(result.unexpected[0], /^trip-refused\|.*can’t yet keep each use’s saving/);
     assert.deepEqual(result.resolved, []);
   });
 
-  test('a contained preset (OBS-2.1-3) refused for another reason swaps exactly its refusal key', () => {
-    const c = containedCase('OBS-2.1-3');
-    assert.ok(c, 'no contained preset in the stamped register');
+  test('a contained offer refused for another reason swaps exactly its refusal key', () => {
+    const c = containedCase('D1');
+    assert.ok(c, 'no contained D1 fixture in the stamped register');
     const f = fixturesOf(c.f.split('/')[0]).find(x => x.id === c.f)!;
     const r = observe(f, MODE);
     const result = afterRefresh(f, r, { id: f.id, refused: 'Converted amount is out of range' });
     assert.deepEqual(result.resolved, Object.keys(c.i));
     assert.deepEqual(result.unexpected, ['trip-refused|Converted amount is out of range']);
+  });
+
+  // The 1.6 follow-up accepts the 44 set-price presets shared across the offer's items (D01, formerly
+  // OBS-2.1-3). They now pass with no register entry, so a refusal returning to one of them is unexpected.
+  test('a containment refusal returning to a D01 preset shared across the offer is unexpected', () => {
+    const shared = fixturesOf('offers').find(x => !byId.has(x.id) && x.trip.expenses.some(e => e.adjustments?.some(a => a.rule?.pairing
+      && a.rule.benefit === 'price' && a.rule.value > 0 && !a.rewardOnly && (x.intent.offerUses?.[a.id]?.length ?? 0) > 1)))!;
+    assert.ok(shared, 'no passing shared preset fixture');
+    const r = observe(shared, MODE);
+    assert.ok(r.e && !r.refused, 'accepted on the write path');
+    const result = afterRefresh(shared, r, { id: shared.id, refused: '“Buy one, get one for a set price” is used 2 times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items.' });
+    assert.equal(result.unexpected.length, 1);
+    assert.match(result.unexpected[0], /^trip-refused\|/);
+    assert.deepEqual(result.resolved, []);
   });
 });

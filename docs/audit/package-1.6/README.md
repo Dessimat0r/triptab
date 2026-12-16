@@ -1,5 +1,7 @@
 # Package 1.6 — offer containment and honest copy (D1 containment, D2 copy)
 
+> **Follow-up:** the independent oracle found that percentage offers could still move saving between uses (17 fixtures) and that correct D01 preset sharing was refused (44 fixtures). The containment policy below is superseded by [`follow-up/README.md`](follow-up/README.md): every repeated offer's line parts are now checked against what it means, whatever its benefit or tag.
+
 ## Root cause
 `offerSaving` keeps per-use savings only for the tagged `highest-lowest` pair presets. Every other multi-use rule
 adds its per-use savings together and `applyAdjustments` redistributes the total by price. Where per-use savings are

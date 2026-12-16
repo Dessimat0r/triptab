@@ -39,7 +39,7 @@
     },
     "offers.jsonl.gz": {
       "records": 1000,
-      "sha256": "cb64653c1b874c1fa6edf01576884d7a53a36464fd02ef2b2edcfd1f22d02db0"
+      "sha256": "e38b0f68142f6bb42d9a4d7c0770cfcb8b55b5c0688ac44f9116d81db29f36b7"
     },
     "trips.jsonl.gz": {
       "records": 1000,

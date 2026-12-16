@@ -1,0 +1,67 @@
+
+> site-creator-vinext-starter@0.1.0 oracle:freeze
+> tsx tests/oracle/freeze.ts --phase expected
+
+expected policy/equal: unchanged
+expected policy/weighted: unchanged
+expected policy/item_pct: unchanged
+expected policy/receipt_pct: unchanged
+expected policy/units: unchanged
+expected policy/scalars: unchanged
+expected policy/fx: unchanged
+expected policy/discounts: unchanged
+expected policy/named: unchanged
+expected policy/offers: unchanged
+expected policy/trips: unchanged
+expected policy/cancel: unchanged
+expected policy/review-f2: unchanged
+register stamped: CHANGED (27424 pairs; +202 −348)
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i0
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i2
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i3
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i4
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i5
+  + offers/210110/16 › line:net|e000016-54d98b1e|e000016-54d98b1e-i6
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i0
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i2
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i3
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i4
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i5
+  + offers/210110/16 › line:part|e000016-54d98b1e|e000016-54d98b1e-o0|e000016-54d98b1e-i6
+  + offers/210110/16 › share:order|e000016-54d98b1e|m01-15a688
+  + offers/210110/16 › share:order|e000016-54d98b1e|m02-8e3916
+  + offers/210110/39 › trip-refused|“…” is used N times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Ch
+  + offers/210110/43 › trip-refused|“…” is used N times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Ad
+  + offers/210110/46 › trip-refused|“…” is used N times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Ad
+  + offers/210110/47 › trip-refused|“…” is used N times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Ch
+  + offers/210110/48 › trip-refused|“…” is used N times on this receipt, and with this split TripTab can’t yet keep each use’s saving with its own items. Ad
+  + offers/210110/49 › append-refused|Changing travellers would redistribute “…”. Review and update its split before changing travellers. Nothing was saved.
+  − offers/210110/7 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/16 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/17 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/33 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/39 › line:net|e000039-6a329575|e000039-6a329575-i0
+  − offers/210110/39 › line:net|e000039-6a329575|e000039-6a329575-i1
+  − offers/210110/39 › line:net|e000039-6a329575|e000039-6a329575-i3
+  − offers/210110/39 › line:net|e000039-6a329575|e000039-6a329575-i4
+  − offers/210110/39 › line:part|e000039-6a329575|e000039-6a329575-o0|e000039-6a329575-i0
+  − offers/210110/39 › line:part|e000039-6a329575|e000039-6a329575-o0|e000039-6a329575-i1
+  − offers/210110/39 › line:part|e000039-6a329575|e000039-6a329575-o0|e000039-6a329575-i3
+  − offers/210110/39 › line:part|e000039-6a329575|e000039-6a329575-o0|e000039-6a329575-i4
+  − offers/210110/39 › share:inadmissible|e000039-6a329575|m01-4dc424
+  − offers/210110/39 › share:inadmissible|e000039-6a329575|m04-7ae746
+  − offers/210110/43 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/46 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/47 › trip-refused|XXX receipt totals must be whole currency units
+  − offers/210110/48 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/49 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+  − offers/210110/51 › trip-refused|“…” uses a set price or fixed amount off N times, and TripTab can’t yet share that saving fairly between the uses. Choos
+register legacy: unchanged (64891 pairs; +0 −0)
+register selected-participants: unchanged (64867 pairs; +0 −0)
+register receipt-total: unchanged (35967 pairs; +0 −0)
+register rotating-remainder: unchanged (39966 pairs; +0 −0)
+register native-minor-units: unchanged (29842 pairs; +0 −0)
+register scoped-adjustments: unchanged (29842 pairs; +0 −0)
+register receipt-offers: unchanged (29842 pairs; +0 −0)
+register native-settlement-v2: unchanged (27888 pairs; +0 −0)
+register exact-fx-v1: unchanged (16964 pairs; +0 −0)

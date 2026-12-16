@@ -59,6 +59,7 @@ export const MECHANISMS: Record<string, Mechanism> = {
     summary: 'Under the unnamed legacy rule, receipt amounts with no priced item to follow fall back to every traveller, so an unrelated traveller added to the trip is charged.' },
   'OBS-2.1-2': { id: 'OBS-2.1-2', finding: 'New observation (unreviewed)', remediation: 'Triage: TripTab never stamps these rules on entries with adjustments; the read path could refuse with a message',
     summary: 'A stored entry with named adjustments under a rule older than scoped-adjustments, on a whole-unit settlement currency, throws an uncaught RangeError ("cannot be converted to a BigInt") instead of a validation message. TripTab never writes this combination; it is reachable only through altered or imported data.' },
+  // Resolved by the package 1.6 follow-up, which accepts these presets. Kept so that a refusal returning to one is attributed, not lost.
   'OBS-2.1-3': { id: 'OBS-2.1-3', finding: 'New observation (unreviewed): package 1.6 containment versus D01', remediation: 'Triage: owner decision on whether D01 permits a preset\'s saving to be spread across several uses; 3.2 (per-use savings) either way',
     summary: 'Package 1.6 refuses a new "second item at a set price" preset (pairing tag, saving spread over every item, not only the discounted ones) used more than once on a receipt. The oracle reads D01 as spreading such a preset\'s saving over all the promotion\'s items, and TripTab\'s pooled result meets that policy, so these refusals block entries whose result was correct. No amount is wrong: the entry is refused, not miscalculated.' },
   'HIST-NOT-APPLICABLE': { id: 'HIST-NOT-APPLICABLE', finding: 'Rule scope', remediation: 'None: TripTab never stamps this rule on such an entry',
@@ -115,13 +116,14 @@ function refusalMechanisms(text: string, f: Fixture, mode: Mode): string[] {
   if (/receipt totals must be whole currency units/.test(text)) return f.trip.expenses.some(wholeUnitPrinted) ? ['OBS-2.1-1'] : [];
   if (mode === 'exact-fx-v1' && /Review this foreign receipt|Exact FX/.test(text)) return ['HIST-NOT-APPLICABLE'];
   if (/Review an invalid recorded payment/.test(text)) return ['F5'];
-  // Package 1.6 (D1 containment) refuses a new multi-use offer whose savings pool. Attributed by
-  // the oracle's own reading of the fixture, never by the refusal alone: a refused custom offer is
-  // D1's interim outcome; a refused tagged preset that D01 spreads is a separate observation.
+  // Package 1.6 (D1 containment) refuses a new multi-use offer whose line parts are not what it
+  // means. Attributed by the oracle's own reading of the fixture, never by the refusal alone: a
+  // refused custom offer is D1's interim outcome; a refused tagged preset that D01 spreads would be
+  // OBS-2.1-3 (none since the 1.6 follow-up accepts them).
   // A refused entry prints no lines, so D1's evidence is the stored-entry calculation of the same
   // receipt (line allocation does not depend on the calculation rule): attribution.test.ts checks
   // that every refusal attributed to D1 here moves a saving between uses there.
-  if (/can’t yet share that saving fairly between the uses/.test(text)) {
+  if (/can’t yet keep each use’s saving with its own items/.test(text)) {
     if (f.trip.expenses.some(e => customMultiUse(e, f))) return ['D1'];
     if (f.trip.expenses.some(e => presetSpreadMultiUse(e, f))) return ['OBS-2.1-3'];
     return [];
