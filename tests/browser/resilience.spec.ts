@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sharedRecoveryRecord } from './manual-recovery-storage';
 import { validateLedger, type Expense, type Trip } from '../../lib/model';
 
 // R13: the duplicate rule (lib/duplicates.ts) compares the same day, and a new
@@ -89,16 +90,21 @@ test('F-18: an unsaved expense survives a reload and can be resumed once', async
   const state = await fixtures(page);
   await page.goto('/expenses');
   await enter(page, 'Late taxi', '18.00');
-  await page.waitForTimeout(600);
+  const record = () => sharedRecoveryRecord(page, 'triptab:unsaved-entry:v2:owner:res-trip');
+  await expect.poll(record).toContain('Late taxi');
   await page.reload();
   const banner = page.locator('.unsaved-entry');
   await expect(banner).toContainText('Unsaved expense “Late taxi”');
   await banner.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Late taxi');
   await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.00');
-  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  const save = page.getByRole('button', { name: 'Save expense', exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'I verified the amounts' }).click();
+  await save.click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.trip.expenses.map(value => value.title)).toContain('Late taxi');
+  await expect.poll(record).toBeNull();
   await page.reload();
   await expect(page.locator('.unsaved-entry')).toHaveCount(0);
 });

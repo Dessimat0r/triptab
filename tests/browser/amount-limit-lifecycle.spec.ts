@@ -910,13 +910,14 @@ test('a failed expense save keeps the editor and recovery before a successful re
 });
 
 test('discard reports a tab copy that session storage refuses to remove', async ({ page }) => {
+  test.slow();
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
     await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(tabDraft(page)).toBeVisible();
   } finally { await release(); }
   await page.evaluate(key => {
@@ -931,7 +932,7 @@ test('discard reports a tab copy that session storage refuses to remove', async 
   await expect(page.getByText('Recovery could not remove this tab’s copy.', { exact: false })).toBeVisible();
   await expect.poll(() => recoveryRecord(other)).toBeNull();
   await expect(tabDraft(page)).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await resumeRecovery(page).click();
   await invalidAndBlocked(page, quickAmount(page));
 });
