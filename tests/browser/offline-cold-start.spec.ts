@@ -1,3 +1,4 @@
+import { sharedRecoveryRecord } from './manual-recovery-storage';
 import { createServer, request as forwardRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -430,7 +431,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
   const legacyKey = `triptab:unsaved-entry:v1:${accountId}:${trip.id}`;
   const modernKey = `triptab:unsaved-entry:v2:${accountId}:${trip.id}`;
   const raw = (page: Page, key: string) => page.evaluate(key => localStorage.getItem(key), key);
-  const latest = async (page: Page) => await raw(page, modernKey) ?? await raw(page, legacyKey);
+  const latest = (page: Page) => sharedRecoveryRecord(page, modernKey);
   const expenseName = (page: Page) => page.getByRole('textbox', { name: 'Expense name', exact: true });
   try {
     await old.clock.setFixedTime(new Date('2026-11-06T10:00:00.000Z'));
@@ -447,7 +448,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     const current = await context.newPage();
     await current.goto(proxy.url('/expenses'));
     await current.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
-    await expect.poll(() => raw(current, modernKey)).toContain('Draft from a previously opened TripTab');
+    await expect.poll(() => latest(current)).toContain('Draft from a previously opened TripTab');
     await expenseName(current).fill('Current bundle recovery');
     await expect.poll(() => latest(current)).toContain('Current bundle recovery');
     const protectedRecord = await latest(current);
@@ -473,12 +474,12 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v12-recovery');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v13-recovery');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();
     await cold.goto(proxy.url('/expenses'));
     await expect(cold.locator('#offline-expense')).toBeVisible();
-    expect(await raw(cold, modernKey)).toBe(protectedRecord);
+    expect(await latest(cold)).toBe(protectedRecord);
   } finally { await proxy.close(); }
 });

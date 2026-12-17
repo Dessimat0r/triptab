@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sharedRecoveryRecord } from './manual-recovery-storage';
 
 // Package 1.5 follow-up: an unresolved over-limit amount is not lost, and the
 // earlier smaller amount does not become saveable, when the editor changes
@@ -24,6 +25,7 @@ async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<vo
   const posted: Posted[] & { server?: { trip: Trip } } = [];
   let revision = 1;
   let account = owner;
+  let failNextSave = false;
   const server = { trip: structuredClone(trip) };
   posted.server = server;
   await page.route('**/api/**', async route => {
@@ -31,6 +33,10 @@ async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<vo
     if (path === '/api/ledger' && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Posted;
       posted.push(body);
+      if (failNextSave) {
+        failNextSave = false;
+        return route.fulfill({ status: 503, json: { error: 'Test save refusal' } });
+      }
       await saveGate;
       server.trip = body.data.trips[0];
       return route.fulfill({ json: { data: body.data, revision: ++revision }, headers: { 'X-TripTab-Account': account } });
@@ -48,6 +54,7 @@ async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<vo
     server,
     change(edit: (value: Trip) => void) { edit(server.trip); revision++; },
     changeAccount(id: string) { account = id; revision++; },
+    refuseNextSave() { failNextSave = true; },
   });
 }
 const refreshNow = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -352,7 +359,9 @@ test('Escape asks before discarding a resumed new-expense draft', async ({ page 
 });
 
 const recoveryKey = `triptab:unsaved-entry:v2:${owner}:${baseTrip.id}`;
-const recoveryRecord = (page: Page, key = recoveryKey) => page.evaluate(key => localStorage.getItem(key), key);
+const recoveryRecord = (page: Page) => sharedRecoveryRecord(page, recoveryKey);
+const legacyRecord = (page: Page, key: string) => page.evaluate(key => localStorage.getItem(key), key);
+const verifyRecovery = (page: Page) => page.getByRole('button', { name: 'I verified the amounts' }).click();
 const resumeRecovery = (page: Page) => page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' });
 const discardRecovery = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' });
 
@@ -383,17 +392,23 @@ test('a stale resumed discard leaves the other tab’s newer recovery intact', a
 test('activating a stale Resume cannot overwrite the latest recovery', async ({ page }) => {
   // Hold the banner at the revision the person actually saw. Storage events
   // are asynchronous and the click must read through a delayed notification.
-  await page.addInitScript(() => window.addEventListener('storage', event => event.stopImmediatePropagation(), true));
+  await page.addInitScript(() => {
+    window.addEventListener('storage', event => event.stopImmediatePropagation(), true);
+    const listen = EventTarget.prototype.addEventListener;
+    Object.defineProperty(BroadcastChannel.prototype, 'addEventListener', {
+      value(this: BroadcastChannel, ...args: Parameters<EventTarget['addEventListener']>) {
+        if (this.name !== 'triptab-manual-recovery') listen.apply(this, args);
+      },
+    });
+  });
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(other).click();
   await name(other).fill('Latest title from tab B');
   await expect.poll(() => recoveryRecord(other)).toContain('Latest title from tab B');
   const newer = await recoveryRecord(other);
   await expect(page.locator('.unsaved-entry')).toContainText('Recoverable lunch');
-  await page.clock.install();
   await resumeRecovery(page).click();
   await expect(name(page)).toBeVisible();
-  await page.clock.fastForward(1000);
   expect(await recoveryRecord(other)).toBe(newer);
   await expect(name(page)).toHaveValue('Latest title from tab B');
 });
@@ -413,6 +428,30 @@ const pendingRecoveryWrites = (page: Page) => page.evaluate(async key =>
 const recoveryUnavailable = (page: Page) => page.getByRole('status').filter({ hasText: 'Your edits are still in this form.' });
 
 test('competing debounced writes serialize, repeated timestamps get unique generations, and only the current owner can discard', async ({ page }) => {
+  test.slow();
+  await page.context().addInitScript(key => {
+    const get = IDBObjectStore.prototype.get, put = IDBObjectStore.prototype.put;
+    const operations: [string, string | null, string | null][] = [];
+    Object.assign(window, { recoveryOperations: operations });
+    IDBObjectStore.prototype.get = function (slot) {
+      const request = get.call(this, slot);
+      if (this.transaction.db.name === 'triptab-manual-recovery' && slot === key && this.transaction.mode === 'readwrite') {
+        request.addEventListener('success', () => {
+          operations.push(['read', request.result?.record?.generation ?? null, request.result?.record?.entry.title ?? null]);
+        });
+      }
+      return request;
+    };
+    IDBObjectStore.prototype.put = function (value, slot) {
+      const request = put.call(this, value, slot);
+      if (this.transaction.db.name === 'triptab-manual-recovery' && slot === key) {
+        this.transaction.addEventListener('complete', () => {
+          operations.push(['commit', value.record?.generation ?? null, value.record?.entry.title ?? null]);
+        });
+      }
+      return request;
+    };
+  }, recoveryKey);
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
   await resumeRecovery(other).click();
@@ -426,11 +465,36 @@ test('competing debounced writes serialize, repeated timestamps get unique gener
   expect(await recoveryRecord(other)).toBe(legacy);
   await release();
   await expect.poll(() => recoveryRecord(other)).toContain('First queued write');
+  await other.evaluate(key => navigator.locks.request(key, () => undefined), recoveryKey);
+  const operations = (tab: Page) => tab.evaluate(() => (window as Window & {
+    recoveryOperations?: [string, string | null, string | null][];
+  }).recoveryOperations ?? []);
+  const winnerTrace = await operations(other);
+  const loserTrace = await operations(page);
+  await test.info().attach('native recovery transaction operations', {
+    body: JSON.stringify({ browser: test.info().project.name, winner: winnerTrace, loser: loserTrace }, null, 2),
+    contentType: 'application/json',
+  });
+  if (process.env.TRIPTAB_TRACE_RECOVERY) console.log(JSON.stringify({ winner: winnerTrace, loser: loserTrace }));
+  expect(winnerTrace.slice(-2)).toEqual([
+    ['read', JSON.parse(legacy!).generation, 'Recoverable lunch'],
+    ['commit', expect.any(String), 'First queued write'],
+  ]);
+  expect(loserTrace.at(-1)).toEqual(['read', winnerTrace.at(-1)?.[1], 'First queued write']);
+  expect(loserTrace).not.toContainEqual(['commit', expect.any(String), 'Second queued write from stale tab']);
   await expect(recoveryUnavailable(page)).toBeVisible();
   const first = JSON.parse((await recoveryRecord(other))!);
   expect(first.entry.title).toBe('First queued write');
   expect(first.generation).toBeTruthy();
   await expect(name(page)).toHaveValue('Second queued write from stale tab');
+
+  const observer = await page.context().newPage();
+  await fixtures(observer);
+  await observer.goto('/expenses');
+  await observer.reload();
+  await expect(observer.locator('.unsaved-entry')).toContainText('First queued write');
+  expect(JSON.parse((await recoveryRecord(observer))!).generation).toBe(first.generation);
+  await observer.close();
 
   await name(other).fill('Next write at the same timestamp');
   await expect.poll(() => recoveryRecord(other)).toContain('Next write at the same timestamp');
@@ -457,41 +521,43 @@ test('competing debounced writes serialize, repeated timestamps get unique gener
   await expect(name(page)).toHaveValue('Still stale after the current owner cleared');
 });
 
-async function failRecoveryWrites(page: Page) {
-  await page.evaluate(key => {
-    const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (slot, value) {
-      if (slot === key) throw new DOMException('Test quota refusal', 'QuotaExceededError');
-      set.call(this, slot, value);
+async function failRecoveryTransaction(page: Page, mutation: 'publish' | 'discard' | 'fingerprint') {
+  await page.evaluate(({ key, mutation }) => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, slot) {
+      const request = put.call(this, value, slot);
+      if (this.transaction.db.name === 'triptab-manual-recovery' && slot === key
+        && (mutation === 'publish' ? value.record?.publication : mutation === 'discard' ? !value.record : value.dismissed.length)) {
+        // Abort a real native transaction after its write request succeeds.
+        request.addEventListener('success', () => this.transaction.abort(), { once: true });
+      }
+      return request;
     };
-    Object.assign(window, { restoreRecoveryWrites: () => { Storage.prototype.setItem = set; } });
-  }, recoveryKey);
+    Object.assign(window, { restoreRecoveryWrites: () => { IDBObjectStore.prototype.put = put; } });
+  }, { key: recoveryKey, mutation });
 }
 
-test('a failed unresolved-amount write can clear only the revision the editor owns', async ({ page }) => {
+test('failed unresolved publication leaves the earlier committed copy requiring verification in other tabs', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
-  await resumeRecovery(other).click();
-  await name(other).fill('Newer recovery with a valid amount');
-  await expect.poll(() => recoveryRecord(other)).toContain('Newer recovery with a valid amount');
-  const newer = await recoveryRecord(other);
-
-  await failRecoveryWrites(page);
+  await expect(name(page)).toBeVisible();
+  const original = await recoveryRecord(page);
+  await failRecoveryTransaction(page, 'publish');
   await quickAmount(page).fill(OVER);
-  await expect(recoveryUnavailable(page)).toBeVisible();
+  await expect(recoveryUnavailable(page)).toContainText('This tab kept a recovery copy');
   await invalidAndBlocked(page, quickAmount(page));
-  expect(await recoveryRecord(other)).toBe(newer);
+  expect(await recoveryRecord(other)).toBe(original);
+  await resumeRecovery(other).click();
+  await expect(quickAmount(other)).toHaveValue('250000.00');
+  await expect(save(other)).toBeDisabled();
 
-  await failRecoveryWrites(other);
-  await quickAmount(other).fill(OVER);
-  await expect(recoveryUnavailable(other)).toBeVisible();
-  await invalidAndBlocked(other, quickAmount(other));
-  await expect.poll(() => recoveryRecord(other)).toBeNull();
-
-  await other.evaluate(() => (window as Window & { restoreRecoveryWrites?: () => void }).restoreRecoveryWrites!());
-  await quickAmount(other).fill('250000');
-  await expect.poll(() => recoveryRecord(other)).toContain('Newer recovery with a valid amount');
-  expect(JSON.parse((await recoveryRecord(other))!).amountDrafts).toBeUndefined();
+  await page.evaluate(() => (window as Window & { restoreRecoveryWrites?: () => void }).restoreRecoveryWrites!());
+  await quickAmount(page).fill('260000');
+  await expect.poll(() => recoveryRecord(page)).toContain('26000000');
+  await page.reload();
+  await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('260000.00');
+  await expect(save(page)).toBeDisabled();
 });
 
 test('a successful save in a stale tab preserves the newer recovery record', async ({ page }) => {
@@ -500,6 +566,7 @@ test('a successful save in a stale tab preserves the newer recovery record', asy
   const other = await twoRecoveryTabs(page, Promise.resolve(posted));
   await resumeRecovery(page).click();
   await resumeRecovery(other).click();
+  await verifyRecovery(page);
   await save(page).click();
   let newer: string | null;
   try {
@@ -520,6 +587,7 @@ test('a successful save in a stale tab preserves the newer recovery record', asy
   await expect(name(page)).toHaveValue('Newer draft while tab A saves');
   await name(page).fill('A separate expense from recovery');
   await expect.poll(() => recoveryRecord(page)).toContain('A separate expense from recovery');
+  await verifyRecovery(page);
   await save(page).click();
   await expect(name(page)).toHaveCount(0);
   expect(posted).toHaveLength(2);
@@ -559,7 +627,7 @@ for (const scope of ['account', 'trip'] as const) {
     await release();
     await other.evaluate(key => navigator.locks.request(key, () => undefined), recoveryKey);
     expect(await recoveryRecord(other)).toBe(initial);
-    expect(await recoveryRecord(other, otherKey)).toBe(otherDraft);
+    expect(await legacyRecord(other, otherKey)).toBe(otherDraft);
   });
 }
 
@@ -567,7 +635,7 @@ test('when the browser cannot lock recovery, a legacy record remains readable an
   await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
   const banner = await storedNewExpense(page);
   const legacy = `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`;
-  const original = await recoveryRecord(page, legacy);
+  const original = await legacyRecord(page, legacy);
   await expect(banner).toContainText('requires Web Locks');
   await expect(banner.getByRole('button', { name: 'Discard' })).toBeDisabled();
   await banner.getByRole('button', { name: 'Resume' }).click();
@@ -580,7 +648,7 @@ test('when the browser cannot lock recovery, a legacy record remains readable an
   await page.keyboard.press('Escape');
   await discardRecovery(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(banner).toBeVisible();
-  expect(await recoveryRecord(page, legacy)).toBe(original);
+  expect(await legacyRecord(page, legacy)).toBe(original);
   expect(await recoveryRecord(page)).toBeNull();
 });
 
@@ -638,6 +706,7 @@ test('a queued recovery write cannot recreate the draft after a successful save'
   try {
     await name(page).fill('Saved before the waiter obtains the lock');
     await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await verifyRecovery(page);
     await save(page).click();
     await expect(name(page)).toHaveCount(0);
     expect(posted).toHaveLength(1);
@@ -648,6 +717,7 @@ test('a queued recovery write cannot recreate the draft after a successful save'
 });
 
 test('a real lock holder cannot make a pending ₫1,500,000 amount recover as ₫250,000 after refresh', async ({ page }) => {
+  test.slow();
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
   await expect(quickAmount(page)).toHaveValue('250000.00');
@@ -664,4 +734,204 @@ test('a real lock holder cannot make a pending ₫1,500,000 amount recover as �
     await resumeRecovery(page).click();
     await invalidAndBlocked(page, quickAmount(page));
   } finally { await release(); }
+});
+
+const tabCheckpointKey = `triptab:unsaved-entry:checkpoint:${owner}:${baseTrip.id}`;
+const checkpoint = (page: Page) => page.evaluate(key => sessionStorage.getItem(key), tabCheckpointKey);
+const tabDraft = (page: Page) => page.locator('.unsaved-entry').filter({ hasText: 'Recovery from this tab' });
+const confirmDiscard = (page: Page) => page.getByRole('dialog', { name: 'Discard saved draft?' })
+  .getByRole('button', { name: 'Discard draft' }).click();
+
+for (const refusal of ['genuine quota', 'injected write', 'injected write and removal'] as const) {
+  test(`${refusal}: refused checkpoint cannot silently restore ₫300,000 as current`, async ({ page }) => {
+    if (refusal === 'genuine quota') test.slow();
+    const other = await twoRecoveryTabs(page);
+    await resumeRecovery(page).click();
+    await expect(quickAmount(page)).toHaveValue('250000.00');
+    const release = await holdRecoveryLock(other);
+    try {
+      await quickAmount(page).fill(OVER);
+      await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+      await quickAmount(page).fill('300000');
+      expect(JSON.parse((await checkpoint(page))!).entry.items[0].amount).toBe(30000000);
+      const exhausted = await page.evaluate(({ refusal, key }) => {
+        if (refusal !== 'genuine quota') {
+          const set = Storage.prototype.setItem, remove = Storage.prototype.removeItem;
+          Storage.prototype.setItem = function (slot, value) {
+            if (this === sessionStorage && slot === key) throw new DOMException('Checkpoint refused', 'QuotaExceededError');
+            set.call(this, slot, value);
+          };
+          Storage.prototype.removeItem = function (slot) {
+            if (this === sessionStorage && slot === key && refusal === 'injected write and removal') throw new Error('Removal refused');
+            remove.call(this, slot);
+          };
+          return false;
+        }
+        let nativeRefusal = false;
+        for (let size = 524288; size >= 1; size /= 2) {
+          const key = `quota-${size}`;
+          let fill = '';
+          for (;;) {
+            try { sessionStorage.setItem(key, fill + 'x'.repeat(size)); fill += 'x'.repeat(size); }
+            catch (error) {
+              if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error;
+              nativeRefusal = true;
+              break;
+            }
+          }
+        }
+        return nativeRefusal;
+      }, { refusal, key: tabCheckpointKey });
+      if (refusal === 'genuine quota') expect(exhausted).toBe(true);
+      await quickAmount(page).fill('1600000');
+      await expect(recoveryUnavailable(page)).toContainText('This tab could not store your latest changes');
+      await expect(quickAmount(page)).toHaveValue('1600000');
+      await expect(save(page)).toBeDisabled();
+      if (refusal === 'injected write and removal') expect(await checkpoint(page)).toContain('30000000');
+      else expect(await checkpoint(page)).toBeNull();
+      await page.reload();
+    } finally { await release(); }
+    await resumeRecovery(page).click();
+    await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000.00' : '250000.00');
+    await expect(save(page)).toBeDisabled();
+    await expect(page.getByText('Recovery may contain earlier amounts.', { exact: false })).toBeVisible();
+    await verifyRecovery(page);
+    await expect(save(page)).toBeEnabled();
+  });
+}
+
+test('discard of a tab checkpoint removes its matching shared predecessor', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  await resumeRecovery(page).click();
+  const release = await holdRecoveryLock(other);
+  try {
+    await quickAmount(page).fill(OVER);
+    await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await page.reload();
+    await expect(tabDraft(page)).toBeVisible();
+    await expect(page.locator('.unsaved-entry')).toHaveCount(1);
+  } finally { await release(); }
+  await tabDraft(page).getByRole('button', { name: 'Discard', exact: true }).click();
+  await confirmDiscard(page);
+  await expect.poll(() => recoveryRecord(other)).toBeNull();
+  await expect.poll(() => checkpoint(page)).toBeNull();
+  await page.reload();
+  await expect(page.locator('.unsaved-entry')).toHaveCount(0);
+  await expect(other.locator('.unsaved-entry')).toHaveCount(0);
+});
+
+for (const discard of ['tab', 'shared'] as const) {
+  test(`₫310,000 tab checkpoint and ₫450,000 shared competitor remain separate when discarding the ${discard} copy`, async ({ page }) => {
+    const other = await twoRecoveryTabs(page);
+    await resumeRecovery(page).click();
+    await resumeRecovery(other).click();
+    const release = await holdRecoveryLock(other);
+    try {
+      await quickAmount(page).fill(OVER);
+      await quickAmount(page).fill('310000');
+      await page.reload();
+      await expect(tabDraft(page)).toBeVisible();
+    } finally { await release(); }
+    await name(other).fill('Separate lunch edits');
+    await quickAmount(other).fill('450000');
+    await expect.poll(() => recoveryRecord(other)).toContain('45000000');
+    const otherCopy = await recoveryRecord(other);
+    const separate = page.locator('.unsaved-entry').filter({ hasText: 'Separate lunch edits' });
+    await expect(separate).toContainText('Separate recovery from another editor');
+    await expect(tabDraft(page)).toBeVisible();
+    if (discard === 'tab') {
+      await tabDraft(page).getByRole('button', { name: 'Discard', exact: true }).click();
+      await confirmDiscard(page);
+      await expect(page.getByText('Any shared draft from another editor is kept separately.', { exact: false })).toBeVisible();
+      expect(await recoveryRecord(other)).toBe(otherCopy);
+      await expect(tabDraft(page)).toHaveCount(0);
+      await separate.getByRole('button', { name: 'Resume' }).click();
+      await expect(quickAmount(page)).toHaveValue('450000.00');
+    } else {
+      await other.keyboard.press('Escape');
+      await discardRecovery(other).getByRole('button', { name: 'Discard changes' }).click();
+      await expect(separate).toHaveCount(0);
+      await page.reload();
+      await tabDraft(page).getByRole('button', { name: 'Resume' }).click();
+      await expect(quickAmount(page)).toHaveValue('310000.00');
+      await quickAmount(page).fill('320000');
+      await expect(recoveryUnavailable(page)).toContainText('The shared recovery changed');
+      expect(await recoveryRecord(other)).toBeNull();
+    }
+    await expect(save(page)).toBeDisabled();
+  });
+}
+
+test('failed transactional discard reports the surviving record and blocks unverified recovery in another tab', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  await resumeRecovery(page).click();
+  await expect(name(page)).toBeVisible();
+  await failRecoveryTransaction(page, 'discard');
+  await page.keyboard.press('Escape');
+  await discardRecovery(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByText('Recovery could not remove this draft.', { exact: false })).toBeVisible();
+  await other.reload();
+  await resumeRecovery(other).click();
+  await expect(quickAmount(other)).toHaveValue('250000.00');
+  await expect(save(other)).toBeDisabled();
+});
+
+test('legacy fingerprint refusal leaves the source readable and reports the failed dismissal', async ({ page }) => {
+  const banner = await storedNewExpense(page);
+  await failRecoveryTransaction(page, 'fingerprint');
+  const original = await legacyRecord(page, `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`);
+  await banner.getByRole('button', { name: 'Discard', exact: true }).click();
+  await confirmDiscard(page);
+  await expect(page.getByText('Recovery could not remove this draft.', { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(banner).toBeVisible();
+  expect(await legacyRecord(page, `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`)).toBe(original);
+});
+
+test('a failed expense save keeps the editor and recovery before a successful retry', async ({ page }) => {
+  const posted = await fixtures(page);
+  const banner = await storedNewExpense(page, Promise.resolve(posted));
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await quickAmount(page).fill('420000');
+  await expect.poll(() => recoveryRecord(page)).toContain('42000000');
+  const record = await recoveryRecord(page);
+  await verifyRecovery(page);
+  posted.refuseNextSave();
+  await save(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Test save refusal' })).toBeVisible();
+  expect(await recoveryRecord(page)).toBe(record);
+  await expect(quickAmount(page)).toHaveValue('420000.00');
+  await save(page).click();
+  await expect(name(page)).toHaveCount(0);
+  await expect.poll(() => recoveryRecord(page)).toBeNull();
+  await page.reload();
+  await expect(banner).toHaveCount(0);
+  expect(posted).toHaveLength(2);
+});
+
+test('discard reports a tab copy that session storage refuses to remove', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  await resumeRecovery(page).click();
+  const release = await holdRecoveryLock(other);
+  try {
+    await quickAmount(page).fill(OVER);
+    await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await page.reload();
+    await expect(tabDraft(page)).toBeVisible();
+  } finally { await release(); }
+  await page.evaluate(key => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (slot) {
+      if (this === sessionStorage && slot === key) throw new Error('Tab checkpoint removal refused');
+      remove.call(this, slot);
+    };
+  }, tabCheckpointKey);
+  await tabDraft(page).getByRole('button', { name: 'Discard', exact: true }).click();
+  await confirmDiscard(page);
+  await expect(page.getByText('Recovery could not remove this tab’s copy.', { exact: false })).toBeVisible();
+  await expect.poll(() => recoveryRecord(other)).toBeNull();
+  await expect(tabDraft(page)).toBeVisible();
+  await page.reload();
+  await resumeRecovery(page).click();
+  await invalidAndBlocked(page, quickAmount(page));
 });
