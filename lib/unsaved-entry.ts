@@ -107,7 +107,7 @@ function openRecovery(): Promise<IDBDatabase> {
 
 /** Perform the read and conditional mutation in the same native transaction. */
 async function transact<T>(storage: Storage | undefined, scope: Pick<UnsavedEntryOwnership, 'accountId' | 'tripId'>,
-  change: (state: DraftSlot, put: (next: DraftSlot) => void) => T, write = false): Promise<T> {
+  change: (state: DraftSlot, put: (next: DraftSlot) => void, imported: boolean) => T, write = false): Promise<T> {
   const db = await openRecovery();
   try {
     return await new Promise((resolve, reject) => {
@@ -121,7 +121,7 @@ async function transact<T>(storage: Storage | undefined, scope: Pick<UnsavedEntr
       request.onsuccess = () => {
         try {
           const state = request.result as DraftSlot | undefined;
-          result = change(state ?? importSlot(storage, scope.accountId, scope.tripId), next => { store.put(next, slot); });
+          result = change(state ?? importSlot(storage, scope.accountId, scope.tripId), next => { store.put(next, slot); }, state === undefined);
         } catch (cause) {
           reject(cause);
           tx.abort();
@@ -153,7 +153,23 @@ export async function readUnsavedEntries<T extends { id: string }>(storage: Stor
   let vacancy: string | null = null;
   let available = !!storage;
   try {
-    const state = await transact(storage, { accountId, tripId }, state => state);
+    const scope = { accountId, tripId };
+    const snapshot = await transact(storage, scope, (state, _, imported) => ({ state, imported }));
+    let state = snapshot.state;
+    // Pin a v2 draft before offering it for recovery. Another client may have
+    // published or cleared the slot while we waited, so re-read under the lock.
+    if (snapshot.imported && state.record && canMutateUnsavedEntries()) {
+      const owner = { ...scope, entryId: state.record.entry.id, revision: generation(state.record) };
+      const result = await withDraftLock(owner, () => true, async () => {
+        const adopted = await transact(storage, scope, (current, put, imported) => {
+          if (imported && current.record) put(current);
+          return { current, wrote: imported && !!current.record };
+        }, true);
+        state = adopted.current;
+        return adopted.wrote ? 'committed' : 'changed';
+      });
+      if (result === 'unavailable') available = false;
+    }
     const current = state.record as RecordValue<T> | null;
     vacancy = state.vacancy;
     if (current) drafts.push(recovered(current, accountId, tripId, generation(current)));
@@ -275,20 +291,50 @@ export function isUnsavedEntryStorageKey(key: string) {
 
 // This synchronous write can survive a reload while the shared write is
 // still queued. A token is valid only after the current setItem succeeds.
-export function readPendingUnsavedEntry<T extends { id: string }>(accountId: string, tripId: string): PendingUnsavedEntry<T> | null {
+// Preserve the original key for existing tabs. When an independent draft
+// already occupies it, only its own token may replace that snapshot.
+function checkpointKeys(accountId: string, tripId: string) {
+  const base = checkpointKey(accountId, tripId);
+  return [base, ...Object.keys(sessionStorage).filter(key => key.startsWith(base + ':'))];
+}
+
+function parseCheckpoint<T extends { id: string }>(raw: string) {
+  try { return JSON.parse(raw) as PendingUnsavedEntry<T> | null; }
+  catch { return null; }
+}
+
+function checkpointSlot(owner: UnsavedEntryOwnership, token: string) {
+  return checkpointKeys(owner.accountId, owner.tripId).find(key => {
+    const raw = sessionStorage.getItem(key);
+    return raw !== null && parseCheckpoint(raw)?.token === token;
+  });
+}
+
+export function readPendingUnsavedEntries<T extends { id: string }>(accountId: string, tripId: string) {
+  const entries: PendingUnsavedEntry<T>[] = [];
+  let available = true;
   try {
-    const value = JSON.parse(sessionStorage.getItem(checkpointKey(accountId, tripId)) ?? 'null') as PendingUnsavedEntry<T> | null;
-    return value && typeof value.token === 'string' && typeof value.entry?.id === 'string'
-      && Number.isFinite(Date.parse(value.savedAt)) && value.ownership?.accountId === accountId && value.ownership.tripId === tripId
-      ? { ...value, amountDrafts: cleanAmountDrafts(value.amountDrafts) } : null;
-  } catch { return null; }
+    for (const key of checkpointKeys(accountId, tripId)) {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) continue;
+      const value = parseCheckpoint<T>(raw);
+      if (value && typeof value.token === 'string' && typeof value.entry?.id === 'string'
+        && Number.isFinite(Date.parse(value.savedAt)) && value.ownership?.accountId === accountId && value.ownership.tripId === tripId)
+        entries.push({ ...value, amountDrafts: cleanAmountDrafts(value.amountDrafts) });
+      else available = false;
+    }
+    return { entries, available };
+  } catch { return { entries, available: false }; }
 }
 
 export function writePendingUnsavedEntry<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
   publication: Publication, previousToken?: string) {
   try {
     const token = crypto.randomUUID();
-    sessionStorage.setItem(checkpointKey(owner.accountId, owner.tripId), JSON.stringify({
+    const base = checkpointKey(owner.accountId, owner.tripId);
+    const existing = previousToken ? checkpointSlot(owner, previousToken) : undefined;
+    const slot = existing ?? (sessionStorage.getItem(base) === null ? base : base + ':' + token);
+    sessionStorage.setItem(slot, JSON.stringify({
       token, entry, ownership: { ...owner, unclaimed: undefined }, publication, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts),
     }));
     return { token, stored: true } as const;
@@ -302,9 +348,8 @@ export function writePendingUnsavedEntry<T extends { id: string }>(owner: Unsave
 
 export function clearPendingUnsavedEntry(owner: UnsavedEntryOwnership, token: string) {
   try {
-    const key = checkpointKey(owner.accountId, owner.tripId);
-    const raw = sessionStorage.getItem(key);
-    if (raw !== null && JSON.parse(raw)?.token === token) sessionStorage.removeItem(key);
+    const key = checkpointSlot(owner, token);
+    if (key) sessionStorage.removeItem(key);
     return true;
   } catch { return false; }
 }

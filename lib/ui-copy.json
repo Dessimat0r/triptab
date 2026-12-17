@@ -4588,5 +4588,71 @@
     "Al cerrar se descarta el formulario. Este navegador conserva el borrador compartido porque Web Locks no está disponible.",
     "La fermeture abandonne le formulaire. Ce navigateur conserve le brouillon partagé, car Web Locks est indisponible.",
     "Beim Schließen wird das Formular verworfen. Dieser Browser behält den gemeinsamen Entwurf, weil Web Locks nicht verfügbar ist."
+  ],
+  [
+    "Check recovered amounts",
+    "Comprobar importes recuperados",
+    "Vérifier les montants récupérés",
+    "Wiederhergestellte Beträge prüfen"
+  ],
+  [
+    "Recovery may contain earlier amounts. Compare every amount with your receipt or records and correct it before saving.",
+    "El borrador puede contener importes anteriores. Compara cada importe con tu recibo o tus registros y corrígelo antes de guardar.",
+    "Le brouillon peut contenir des montants antérieurs. Comparez chaque montant à votre reçu ou à vos relevés et corrigez-le avant d’enregistrer.",
+    "Der Entwurf kann frühere Beträge enthalten. Vergleiche alle Beträge mit deinem Beleg oder deinen Unterlagen und korrigiere sie vor dem Speichern."
+  ],
+  [
+    "Correct incomplete or invalid amounts above to continue.",
+    "Corrige los importes incompletos o no válidos para continuar.",
+    "Corrigez les montants incomplets ou invalides pour continuer.",
+    "Korrigiere unvollständige oder ungültige Beträge, um fortzufahren."
+  ],
+  [
+    "Tick each line that matches your records.",
+    "Marca cada línea que coincida con tus registros.",
+    "Cochez chaque ligne conforme à vos relevés.",
+    "Markiere jede Zeile, die mit deinen Unterlagen übereinstimmt."
+  ],
+  [
+    "Enter the total from your records",
+    "Introduce el total de tus registros",
+    "Saisissez le total indiqué sur votre justificatif",
+    "Gesamtbetrag aus deinen Unterlagen eingeben"
+  ],
+  [
+    "The totals differ. Check the amounts above.",
+    "Los totales no coinciden. Comprueba los importes anteriores.",
+    "Les totaux diffèrent. Vérifiez les montants ci-dessus.",
+    "Die Summen stimmen nicht überein. Prüfe die Beträge oben."
+  ],
+  [
+    "Tax",
+    "Impuesto",
+    "Taxe",
+    "Steuer"
+  ],
+  [
+    "Tip",
+    "Propina",
+    "Pourboire",
+    "Trinkgeld"
+  ],
+  [
+    "Discount",
+    "Descuento",
+    "Remise",
+    "Rabatt"
+  ],
+  [
+    "Bank charge",
+    "Cargo bancario",
+    "Montant débité",
+    "Bankbelastung"
+  ],
+  [
+    "Charge",
+    "Cargo",
+    "Frais",
+    "Gebühr"
   ]
 ]

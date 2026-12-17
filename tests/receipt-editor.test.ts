@@ -94,7 +94,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const setEditorConflict = next => {editorConflict=next}, setAdjustmentDraft = () => {}, setScanFirst = () => {};
   let mergeNotice = null; const setMergeNotice = next => {mergeNotice=next}, setMergeChoices = () => {};
   let verifyRecoveredAmounts = false;
-  const setVerifyRecoveredAmounts = next => { verifyRecoveredAmounts = next };
+  const setAmountReview = next => { verifyRecoveredAmounts = !!next };
   const manualRecoveries = null, resolveManualRecovery = async () => {}, expenseDate = value => value;
   const activeProfile = { get current() { return profile; } };
   const setReferenceRate = next => {referenceRate=next};

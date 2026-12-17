@@ -291,7 +291,7 @@ test('13. attaching a receipt to a manual expense with an unresolved amount does
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await quickAmount(page).fill(OVER);
   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
-  await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+  await attachReceipt(page);
   await page.waitForTimeout(800);
   await expect(page.locator('.editor [aria-invalid="true"]').first()).toBeVisible();
   await expect(save(page)).toBeDisabled();
@@ -361,7 +361,9 @@ test('Escape asks before discarding a resumed new-expense draft', async ({ page 
 const recoveryKey = `triptab:unsaved-entry:v2:${owner}:${baseTrip.id}`;
 const recoveryRecord = (page: Page) => sharedRecoveryRecord(page, recoveryKey);
 const legacyRecord = (page: Page, key: string) => page.evaluate(key => localStorage.getItem(key), key);
-const verifyRecovery = (page: Page) => page.getByRole('button', { name: 'I verified the amounts' }).click();
+const verifyRecovery = async (page: Page) => {
+  await page.getByLabel('Enter the total from your records', { exact: false }).fill(await quickAmount(page).inputValue());
+};
 const resumeRecovery = (page: Page) => page.locator('.unsaved-entry').getByRole('button', { name: 'Resume' });
 const discardRecovery = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' });
 
@@ -797,6 +799,11 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
     await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000.00' : '250000.00');
     await expect(save(page)).toBeDisabled();
     await expect(page.getByText('Recovery may contain earlier amounts.', { exact: false })).toBeVisible();
+    const total = page.getByLabel('Enter the total from your records', { exact: false });
+    await total.fill('1600000');
+    await total.press('Enter');
+    await expect(page.getByText('The totals differ.', { exact: false })).toBeVisible();
+    await expect(save(page)).toBeDisabled();
     await verifyRecovery(page);
     await expect(save(page)).toBeEnabled();
   });
@@ -941,4 +948,108 @@ test('discard reports a tab copy that session storage refuses to remove', async 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await resumeRecovery(page).click();
   await invalidAndBlocked(page, quickAmount(page));
+});
+
+test('review requires the exact receipt total and each recovered line, including collapsed items', async ({ page }) => {
+  const posted = await fixtures(page);
+  const entry = { ...saved, id: 'multiple', title: 'Dinner', tax: 500000,
+    items: Array.from({ length: 14 }, (_, i) => ({ ...saved.items[0], id: 'course-' + i, name: 'Course ' + (i + 1), amount: 1300000 })) };
+  await page.addInitScript(({ key, entry }) => {
+    localStorage.setItem(key, JSON.stringify({ savedAt: new Date().toISOString(), entry }));
+  }, { key: recoveryKey.replace(':v2:', ':v1:'), entry });
+  await page.goto('/expenses');
+  await resumeRecovery(page).click();
+  const total = page.getByLabel('Enter the total from your records', { exact: false });
+  const checks = page.locator('.recovery-review').getByRole('checkbox');
+  await expect(checks).toHaveCount(15);
+  await expect(checks.nth(7)).toHaveAccessibleName(/Course 8.*13,000/);
+  await total.fill('187000');
+  await expect(save(page)).toBeDisabled();
+  for (const box of await checks.all()) await box.check();
+  await expect(save(page)).toBeEnabled();
+  await total.fill('187001');
+  await total.press('Enter');
+  await expect(save(page)).toBeDisabled();
+  expect(posted).toHaveLength(0);
+  await total.fill('187000');
+  await page.getByRole('textbox', { name: 'tax', exact: true }).fill('6000');
+  await expect(total).toHaveValue('');
+  await expect(checks.nth(7)).not.toBeChecked();
+  await expect(save(page)).toBeDisabled();
+});
+
+test('editing and saving the shared choice preserves a separate unpublished tab draft', async ({ page }) => {
+  const posted = await fixtures(page);
+  const other = await twoRecoveryTabs(page, Promise.resolve(posted));
+  await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000.00');
+  const release = await holdRecoveryLock(other);
+  try {
+    await quickAmount(page).fill(OVER);
+    await expect.poll(() => pendingRecoveryWrites(other)).toBe(1);
+    await page.reload();
+  } finally { await release(); }
+  const original = await checkpoint(page);
+  expect(original).toContain(OVER);
+  await resumeRecovery(other).click();
+  await name(other).fill('Separate lunch');
+  await quickAmount(other).fill('450000');
+  await expect.poll(() => recoveryRecord(page)).toContain('45000000');
+  await page.reload();
+  const separate = page.locator('.unsaved-entry').filter({ hasText: 'Separate recovery from another editor' });
+  await separate.getByRole('button', { name: 'Resume' }).click();
+  await name(page).fill('Updated lunch');
+  await expect.poll(() => recoveryRecord(page)).toContain('Updated lunch');
+  expect(await checkpoint(page)).toBe(original);
+  await page.reload();
+  await expect(tabDraft(page)).toBeVisible();
+  await separate.getByRole('button', { name: 'Resume' }).click();
+  await verifyRecovery(page);
+  await save(page).click();
+  await expect.poll(() => posted.length).toBe(1);
+  await expect.poll(() => recoveryRecord(page)).toBeNull();
+  expect(await checkpoint(page)).toBe(original);
+  await tabDraft(page).getByRole('button', { name: 'Resume as new expense' }).click();
+  await invalidAndBlocked(page, quickAmount(page));
+});
+
+test('v2 migration commits before an untouched Resume and resists older writes and removal', async ({ page }) => {
+  await fixtures(page);
+  await page.addInitScript(({ key, value }) => {
+    if (sessionStorage.getItem('seed-v2')) return;
+    sessionStorage.setItem('seed-v2', '1');
+    localStorage.setItem(key, JSON.stringify(value));
+  }, { key: recoveryKey, value: { generation: 'start', accountId: owner, tripId: baseTrip.id,
+    entry: { ...saved, id: 'recovered', title: 'V2 lunch' }, savedAt: new Date().toISOString() } });
+  await page.goto('/expenses');
+  await resumeRecovery(page).click();
+  await expect(name(page)).toHaveValue('V2 lunch');
+  const copy = await recoveryRecord(page);
+  expect(copy).toContain('V2 lunch');
+  await page.evaluate(key => {
+    const old = JSON.parse(localStorage.getItem(key)!);
+    old.entry.title = 'Replaced';
+    localStorage.setItem(key, JSON.stringify({ ...old, generation: 'later' }));
+  }, recoveryKey);
+  await page.reload();
+  await expect(page.locator('.unsaved-entry')).toContainText('V2 lunch');
+  await page.evaluate(key => localStorage.removeItem(key), recoveryKey);
+  await page.reload();
+  await expect(page.locator('.unsaved-entry')).toContainText('V2 lunch');
+  expect(await recoveryRecord(page)).toBe(copy);
+});
+
+async function attachReceipt(page: Page) {
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+}
+
+test('failed receipt attachment cannot bypass recovered amount review', async ({ page }) => {
+  const banner = await storedNewExpense(page);
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await page.route('**/api/receipt?*', route => route.fulfill({ status: 503, json: { error: 'Receipt upload unavailable' } }));
+  await attachReceipt(page);
+  await expect(page.locator('.editor').getByRole('alert').filter({ hasText: 'Receipt upload unavailable' })).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  await verifyRecovery(page);
+  await expect(save(page)).toBeEnabled();
 });

@@ -100,7 +100,7 @@ test('F-18: an unsaved expense survives a reload and can be resumed once', async
   await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.00');
   const save = page.getByRole('button', { name: 'Save expense', exact: true });
   await expect(save).toBeDisabled();
-  await page.getByRole('button', { name: 'I verified the amounts' }).click();
+  await page.getByLabel('Enter the total from your records', { exact: false }).fill('18.00');
   await save.click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.trip.expenses.map(value => value.title)).toContain('Late taxi');
