@@ -2267,7 +2267,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const isCurrent = () => recoveryMounted.current && recovery.version === publication.version && activeReceiptEditor.current?.id === editing.id
       && editorBaseline.current === baseline && activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
     const persist = () => {
-      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication }).then(result => {
+      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token }).then(result => {
         if (result === "committed") {
           const removed = !checkpoint?.token || clearPendingUnsavedEntry(owner, checkpoint.token);
           if (removed && recovery.checkpoint === checkpoint?.token) recovery.checkpoint = undefined;

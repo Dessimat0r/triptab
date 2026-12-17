@@ -3,7 +3,7 @@ import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { calculationHealth } from '../lib/calculation-health';
-import { adoptLegacyUnsavedEntry, clearUnsavedEntry, readUnsavedEntries, writeUnsavedEntry } from '../lib/unsaved-entry';
+import { adoptLegacyUnsavedEntry, checkpointRelation, clearUnsavedEntry, readUnsavedEntries, writeUnsavedEntry } from '../lib/unsaved-entry';
 import { validateLedger, type Expense, type Trip } from '../lib/model';
 
 const members = [{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }];
@@ -108,6 +108,25 @@ test('a dismissed legacy snapshot stays dismissed after a timestamp-only rewrite
   assert.deepEqual((await drafts<{ id: string; title: string }>(storage, 'alice', 'older')).map(draft => draft.entry.title), ['Original']);
   values.set(key, legacy('New legacy content', '2026-11-06T10:02:00.000Z'));
   assert.deepEqual((await drafts<{ id: string; title: string }>(storage, 'alice', 'older')).map(draft => draft.entry.title), ['Original', 'New legacy content']);
+});
+
+test('checkpoint discard follows the same publication but preserves a later edit', async () => {
+  const entry = { id: 'draft', title: 'Checkpoint' };
+  const owner = { accountId: 'alice', tripId: 'checkpoint', entryId: entry.id, revision: null };
+  assert.equal(await writeUnsavedEntry(undefined, owner, entry), 'committed');
+  const original = { ...owner };
+  const publication = { editor: 'tab-editor', version: 1 };
+  assert.equal(await writeUnsavedEntry(undefined, owner, entry, { publication, checkpointToken: 'first' }), 'committed');
+  assert.equal(await clearUnsavedEntry(undefined, original, () => true, publication), 'committed',
+    'a checkpoint published during confirmation is part of the discard');
+
+  const snapshot = await readUnsavedEntries(undefined, owner.accountId, owner.tripId);
+  const latest = { ...owner, revision: snapshot.vacancy };
+  assert.equal(await writeUnsavedEntry(undefined, latest, entry, { publication: { ...publication, version: 2 }, checkpointToken: 'first' }), 'committed');
+  const [shared] = (await readUnsavedEntries(undefined, owner.accountId, owner.tripId)).drafts;
+  assert.equal(checkpointRelation(shared, { ...shared, token: 'first', ownership: original, publication: { editor: 'prior-editor', version: 1 } }), 'published');
+  assert.equal(await clearUnsavedEntry(undefined, original, () => true, publication), 'changed',
+    'a later publication cannot be discarded by a stale confirmation');
 });
 
 test('F-17: bills have their own limit, so many bills do not block holidays; messages are friendly', async () => {

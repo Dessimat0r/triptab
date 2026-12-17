@@ -20,7 +20,7 @@ const CHECKPOINT_PREFIX = 'triptab:unsaved-entry:checkpoint:';
  * number; it is never part of the entry, the ledger or the offline queue.
  */
 export type AmountDrafts = Record<string, string>;
-export type UnsavedEntry<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership; publication?: Publication; migratedFrom?: string };
+export type UnsavedEntry<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership; publication?: Publication; migratedFrom?: string; checkpointToken?: string };
 export type PendingUnsavedEntry<T> = UnsavedEntry<T> & { token: string };
 export type UnsavedEntryOwnership = {
   accountId: string;
@@ -47,7 +47,7 @@ const checkpointKey = (accountId: string, tripId: string) => CHECKPOINT_PREFIX +
 type Publication = { editor: string; version: number };
 type RecordValue<T> = {
   savedAt: string; entry: T; amountDrafts?: AmountDrafts;
-  generation?: string; accountId?: string; tripId?: string; migratedFrom?: string; publication?: Publication;
+  generation?: string; accountId?: string; tripId?: string; migratedFrom?: string; publication?: Publication; checkpointToken?: string;
 };
 type DraftSlot = {
   record: RecordValue<{ id: string }> | null;
@@ -66,7 +66,7 @@ function readRecord<T extends { id: string }>(raw: string | null): RecordValue<T
 function recovered<T extends { id: string }>(value: RecordValue<T>, accountId: string, tripId: string, revision: string): UnsavedEntry<T> {
   return {
     savedAt: value.savedAt, entry: value.entry, ownership: { accountId, tripId, entryId: value.entry.id, revision },
-    amountDrafts: cleanAmountDrafts(value.amountDrafts), publication: value.publication, migratedFrom: value.migratedFrom,
+    amountDrafts: cleanAmountDrafts(value.amountDrafts), publication: value.publication, migratedFrom: value.migratedFrom, checkpointToken: value.checkpointToken,
   };
 }
 
@@ -193,16 +193,17 @@ function publishedBefore(current: Publication | undefined, checkpoint: Publicati
 
 export function checkpointRelation<T>(shared: UnsavedEntry<T>, checkpoint: PendingUnsavedEntry<T>) {
   const current = shared.publication, pending = checkpoint.publication;
-  if (current && pending && current.editor === pending.editor && current.version >= pending.version) return 'published';
+  if (shared.checkpointToken === checkpoint.token || (current && pending && current.editor === pending.editor && current.version >= pending.version))
+    return 'published';
   if (publishedBefore(current, pending) || (shared.ownership.revision === checkpoint.ownership.revision
     && shared.ownership.entryId === checkpoint.ownership.entryId)) return 'predecessor';
   return 'competing';
 }
 
 function publish<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
-  now: Date, publication?: Publication, migratedFrom?: string): RecordValue<T> {
+  now: Date, publication?: Publication, migratedFrom?: string, checkpointToken?: string): RecordValue<T> {
   return { generation: crypto.randomUUID(), accountId: owner.accountId, tripId: owner.tripId, entry, savedAt: now.toISOString(),
-    amountDrafts: cleanAmountDrafts(amountDrafts), publication, migratedFrom };
+    amountDrafts: cleanAmountDrafts(amountDrafts), publication, migratedFrom, checkpointToken };
 }
 
 export function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, draft: UnsavedEntry<T>, isCurrent: () => boolean) {
@@ -223,8 +224,8 @@ export function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Stora
 }
 
 export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, owner: UnsavedEntryOwnership, entry: T,
-  { amountDrafts = {}, now, isCurrent = () => true, rekey = false, publication }:
-  { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean; rekey?: boolean; publication?: Publication } = {}): Promise<Mutation> {
+  { amountDrafts = {}, now, isCurrent = () => true, rekey = false, publication, checkpointToken }:
+  { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean; rekey?: boolean; publication?: Publication; checkpointToken?: string } = {}): Promise<Mutation> {
   if ((!rekey && entry.id !== owner.entryId) || isLegacyUnsavedEntry(owner)) return Promise.resolve('changed');
   return withDraftLock(owner, isCurrent, async () => {
     let next: RecordValue<T> | undefined;
@@ -232,7 +233,7 @@ export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | u
       if (!isCurrent()) return 'cancelled';
       const matches = state.record ? matchesDraft(state.record, owner) : owner.unclaimed || owner.revision === state.vacancy;
       if (owner.lost || !matches) return 'changed';
-      next = publish(owner, entry, amountDrafts, now ?? new Date(), publication, state.record?.migratedFrom);
+      next = publish(owner, entry, amountDrafts, now ?? new Date(), publication, state.record?.migratedFrom, checkpointToken ?? state.record?.checkpointToken);
       put({ ...state, record: next });
       return 'committed';
     }, true);
@@ -247,7 +248,7 @@ export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | u
 }
 
 export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEntryOwnership, isCurrent = () => true,
-  checkpoint?: Publication): Promise<Mutation> {
+  publication?: Publication): Promise<Mutation> {
   return withDraftLock(owner, isCurrent, async () => {
     const isLegacy = isLegacyUnsavedEntry(owner);
     const legacy = isLegacy ? await readLegacyEntry(storage, owner.accountId, owner.tripId) : null;
@@ -258,7 +259,9 @@ export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEn
         if (!state.dismissed.includes(owner.revision!)) put({ ...state, dismissed: [...state.dismissed, owner.revision!] });
       } else {
         if (!state.record) return 'committed';
-        if (!matchesDraft(state.record, owner) && !publishedBefore(state.record.publication, checkpoint)) return 'changed';
+        const published = state.record.publication, pending = publication;
+        const isOwnPublication = !!published && !!pending && published.editor === pending.editor && published.version <= pending.version;
+        if (!matchesDraft(state.record, owner) && !isOwnPublication) return 'changed';
         put({ ...state, record: null, vacancy: `vacant:${crypto.randomUUID()}` });
       }
       return 'committed';
