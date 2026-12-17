@@ -455,6 +455,8 @@ test('competing debounced writes serialize, repeated timestamps get unique gener
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
   await resumeRecovery(other).click();
+  await expect(name(page)).toBeVisible();
+  await expect(name(other)).toBeVisible();
   await other.clock.setFixedTime(new Date('2026-11-06T10:00:00.000Z'));
   const legacy = await recoveryRecord(other);
   const release = await holdRecoveryLock(other);
@@ -803,6 +805,7 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
 test('discard of a tab checkpoint removes its matching shared predecessor', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000.00');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
@@ -825,6 +828,8 @@ for (const discard of ['tab', 'shared'] as const) {
     const other = await twoRecoveryTabs(page);
     await resumeRecovery(page).click();
     await resumeRecovery(other).click();
+    await expect(quickAmount(page)).toHaveValue('250000.00');
+    await expect(quickAmount(other)).toHaveValue('250000.00');
     const release = await holdRecoveryLock(other);
     try {
       await quickAmount(page).fill(OVER);
@@ -913,6 +918,7 @@ test('discard reports a tab copy that session storage refuses to remove', async 
   test.slow();
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000.00');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
