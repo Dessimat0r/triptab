@@ -1,8 +1,9 @@
 'use client';
 import { t as uiText } from '@/lib/ui-language';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import ModalA11y from './modal-accessibility';
+import { useConfirmation } from './confirmation-dialog';
 import {
   CURRENCIES,
   expenseSchema,
@@ -36,6 +37,26 @@ export default function OfflineEntryEditor({
     [checked, setChecked] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const { confirm, confirming, dialog } = useConfirmation(entry.id);
+  const [discardApproved, setDiscardApproved] = useState(false);
+  const expense = entry.expense;
+  const dirty = title !== expense.title || date !== expense.date
+    || amount !== String(expense.items[0].amount / 100) || currency !== expense.currency
+    || rate !== String(expense.fx?.rate ?? '') || payer !== expense.payer
+    || members.length !== expense.items[0].members.length || members.some(member => !expense.items[0].members.includes(member))
+    || photo !== !!entry.photo || checked;
+  useEffect(() => {
+    if (discardApproved && !confirming) onClose();
+  }, [discardApproved, confirming, onClose]);
+  async function requestClose() {
+    if (busy) return;
+    if (!dirty) { onClose(); return; }
+    if (await confirm({
+      title: 'Discard pending changes?',
+      message: 'Your saved pending expense and its photo will stay on this device. Edits made here will be lost.',
+      confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', destructive: true,
+    })) setDiscardApproved(true);
+  }
   let converted: string | undefined;
   try {
     if (trip)
@@ -62,7 +83,7 @@ export default function OfflineEntryEditor({
       );
   } catch {}
   return (
-    <ModalA11y className="overlay" onClose={onClose}>
+    <ModalA11y className="overlay" onClose={() => void requestClose()}>
       <section
         className="modal small"
         role="dialog"
@@ -71,7 +92,7 @@ export default function OfflineEntryEditor({
       >
         <div className="modalheading">
           <h2 id={`${id}-title`}>{uiText('Edit pending expense')}</h2>
-          <button className="quiet" onClick={onClose} disabled={busy}>
+          <button type="button" className="quiet" onClick={() => void requestClose()} disabled={busy}>
             {uiText('Close')}
           </button>
         </div>
@@ -268,6 +289,7 @@ export default function OfflineEntryEditor({
           </p>
         )}
       </section>
+      {dialog}
     </ModalA11y>
   );
 }

@@ -8,6 +8,7 @@ import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { localDate } from "@/lib/dates";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
+import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useStickyFooterReveal } from "./editor-footer-reveal";
 import ModalA11y from "./modal-accessibility";
 import { useConfirmation } from "./confirmation-dialog";
@@ -51,6 +52,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const fields = [from, to, amount, date, time, timezone, method, note];
   const [openedFields] = useState(fields);
   const dirty = fields.some((value, index) => value !== openedFields[index]);
+  useBeforeUnload(dirty);
   const { confirm, confirming, dialog: discardDialog } = useConfirmation(paymentId);
   const [discardApproved, setDiscardApproved] = useState(false);
   // First commit the disappearance of the nested confirmation. Its focus

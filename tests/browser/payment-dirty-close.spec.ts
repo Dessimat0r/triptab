@@ -141,3 +141,34 @@ test('Review and a failed save retain edits; a confirmed successful save closes 
   expect(posts).toHaveLength(2);
   expect(posts[1].trips[0].payments).toEqual([expect.objectContaining({ id: 'existing', amount: 2499, note: 'Edited note for settlement' })]);
 });
+
+test('dirty payment protects page exit through failure and releases after save or discard', async ({ page }) => {
+  await setup(page, async count => count > 1);
+  // Dispatch a cancelable event to test the registered guard identically across
+  // engines, without asking automation to interact with browser chrome.
+  const exitIsBlocked = () => page.evaluate(() =>
+    !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await openExisting(page);
+  expect(await exitIsBlocked()).toBe(false);
+  await note(page).fill('Changed payment note');
+  await expect.poll(exitIsBlocked).toBe(true);
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  const confirmPayment = editor(page).getByRole('button', { name: 'Confirm payment' });
+  await confirmPayment.click();
+  await expect(editor(page).getByRole('alert')).toContainText('Synthetic save failure');
+  expect(await exitIsBlocked()).toBe(true);
+  await confirmPayment.click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(exitIsBlocked).toBe(false);
+
+  await openExisting(page);
+  await note(page).fill('Unsaved payment note');
+  await expect.poll(exitIsBlocked).toBe(true);
+  await page.keyboard.press('Escape');
+  await discard(page).getByRole('button', { name: 'Keep editing' }).click();
+  expect(await exitIsBlocked()).toBe(true);
+  await page.keyboard.press('Escape');
+  await discard(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(exitIsBlocked).toBe(false);
+});

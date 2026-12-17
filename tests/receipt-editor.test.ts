@@ -93,7 +93,10 @@ const controllerSource = `return function createController(initial, boundary) {
   const setRestoration = next => {restoration=next};
   const setEditorConflict = next => {editorConflict=next}, setAdjustmentDraft = () => {}, setScanFirst = () => {};
   let mergeNotice = null; const setMergeNotice = next => {mergeNotice=next}, setMergeChoices = () => {};
-  const safeStorage = () => undefined, clearUnsavedEntry = () => {}, expenseDate = value => value;
+  let verifyRecoveredAmounts = false;
+  const setAmountReview = next => { verifyRecoveredAmounts = !!next };
+  const manualRecoveries = null, resolveManualRecovery = async () => {}, expenseDate = value => value;
+  const activeProfile = { get current() { return profile; } };
   const setReferenceRate = next => {referenceRate=next};
   const setPaste = next => {paste=next};
   const setFxError = next => {fxError=next};

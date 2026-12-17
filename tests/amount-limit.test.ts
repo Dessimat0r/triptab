@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import 'fake-indexeddb/auto';
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from '../lib/amount-text';
 import { amountLimitMessage, maxAmountText, settlementLimitMessage } from '../lib/amount-limit';
 import { expenseSaveBlockers } from '../lib/expense-readiness';
@@ -88,16 +89,17 @@ test('payment entry refuses an amount above the limit before anything can be sav
 });
 
 test('recovery keeps over-limit text beside the entry, never inside it, and ignores junk', async () => {
-  const { cleanAmountDrafts, readUnsavedEntry, writeUnsavedEntry, writeSavedExpenseEdit, readSavedExpenseEdit, savedExpenseStillNeedsRecovery } = await import('../lib/unsaved-entry');
+  const { cleanAmountDrafts, readUnsavedEntries, writeUnsavedEntry, writeSavedExpenseEdit, readSavedExpenseEdit, savedExpenseStillNeedsRecovery } = await import('../lib/unsaved-entry');
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
   const entry = { id: 'e1', title: 'Hotel', items: [{ id: 'i1', amount: 15000000 }] };
-  writeUnsavedEntry(storage, 'acct', 'trip', entry, new Date(), { 'item:i1': '1500000' });
-  const stored = readUnsavedEntry<typeof entry>(storage, 'acct', 'trip')!;
+  const owner = { accountId: 'acct', tripId: 'trip', entryId: entry.id, revision: null };
+  assert.equal(await writeUnsavedEntry(storage, owner, entry, { amountDrafts: { 'item:i1': '1500000' } }), 'committed');
+  const [stored] = (await readUnsavedEntries<typeof entry>(storage, 'acct', 'trip')).drafts;
   assert.deepEqual(stored.amountDrafts, { 'item:i1': '1500000' });
   assert.deepEqual(stored.entry, entry, 'the entry still holds only the earlier valid number');
-  writeUnsavedEntry(storage, 'acct', 'trip', entry);
-  assert.equal(readUnsavedEntry(storage, 'acct', 'trip')!.amountDrafts, undefined);
+  assert.equal(await writeUnsavedEntry(storage, owner, entry), 'committed');
+  assert.deepEqual((await readUnsavedEntries(storage, 'acct', 'trip')).drafts[0].amountDrafts, {});
   // Nothing that can legitimately exist is dropped: a 401-character paste is kept (cut to 400, still unresolved),
   // a key for a 100-character item ID fits, and every field of a 200-item editor fits. Only non-text and absurd keys go.
   const cleaned = cleanAmountDrafts({ ok: '12', n: 5, long: '9'.repeat(401), ['item:' + 'k'.repeat(100)]: '1', ['k'.repeat(121)]: '1' });
@@ -120,14 +122,20 @@ test('recovery keeps over-limit text beside the entry, never inside it, and igno
   assert.equal(writeSavedExpenseEdit(storage, 'acct', 'trip', expense, { ...expense } as Parameters<typeof writeSavedExpenseEdit>[4], 1, new Date(), 'none'), null);
 });
 
-test('when unresolved amounts cannot be stored, an older stored copy is removed rather than recovered in their place', async () => {
-  const { writeUnsavedEntry, readUnsavedEntry } = await import('../lib/unsaved-entry');
-  const values = new Map<string, string>();
-  let full = false;
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { if (full) throw Error('quota'); values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } as unknown as Storage;
-  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 });
-  assert(readUnsavedEntry(storage, 'acct', 'trip'));
-  full = true;
-  writeUnsavedEntry(storage, 'acct', 'trip', { id: 'e', amount: 15000000 }, new Date(), { 'item:i': '1500000' });
-  assert.equal(readUnsavedEntry(storage, 'acct', 'trip'), null);
+test('a failed amount transaction leaves both the prior shared generation and its ownership intact', async t => {
+  const { writeUnsavedEntry, readUnsavedEntries } = await import('../lib/unsaved-entry');
+  const entry = { id: 'e', amount: 15000000 };
+  const owner = { accountId: 'acct', tripId: 'aborted-write', entryId: entry.id, revision: null };
+  assert.equal(await writeUnsavedEntry(undefined, owner, entry), 'committed');
+  const stale = { ...owner };
+  assert.equal(await writeUnsavedEntry(undefined, owner, entry), 'committed');
+  const expected = owner.revision;
+  const amountDrafts = { 'item:i': '1500000' };
+  t.mock.method(IDBObjectStore.prototype, 'put', () => { throw new DOMException('injected refusal', 'QuotaExceededError'); });
+  assert.equal(await writeUnsavedEntry(undefined, stale, entry, { amountDrafts }), 'changed');
+  assert.equal(await writeUnsavedEntry(undefined, owner, entry, { amountDrafts }), 'unavailable');
+  const [surviving] = (await readUnsavedEntries(undefined, owner.accountId, owner.tripId)).drafts;
+  assert.equal(owner.revision, expected);
+  assert.equal(surviving.ownership.revision, expected);
+  assert.deepEqual(surviving.amountDrafts, {});
 });

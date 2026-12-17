@@ -5,6 +5,12 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseURL).hostname)) {
   throw new Error('Layout tests require a local preview because API responses are fixtures.');
 }
 
+const offlineSpec = 'offline-cold-start.spec.ts';
+const chromium = {
+  browserName: 'chromium' as const,
+  launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
+};
+
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
@@ -13,11 +19,10 @@ export default defineConfig({
   retries: 0,
   use: { baseURL, serviceWorkers: 'block', trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', use: {
-      browserName: 'chromium',
-      launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
-    } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'chromium', testIgnore: offlineSpec, use: chromium },
+    { name: 'webkit', testIgnore: offlineSpec, use: { browserName: 'webkit' } },
+    { name: 'offline-chromium', testMatch: offlineSpec, use: { ...chromium, serviceWorkers: 'allow' } },
+    { name: 'offline-webkit', testMatch: offlineSpec, use: { browserName: 'webkit', serviceWorkers: 'allow' } },
   ],
   webServer: process.env.TRIPTAB_LAYOUT_URL ? undefined : {
     command: 'npm start -- --port 8787',

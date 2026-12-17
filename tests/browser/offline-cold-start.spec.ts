@@ -1,10 +1,13 @@
+import { sharedRecoveryRecord } from './manual-recovery-storage';
 import { createServer, request as forwardRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import type { OfflineExpense } from '../../lib/offline-store';
 import type { Expense, Trip } from '../../lib/model';
 
 // Unlike the warm-tab specs, this exercises the real installed worker against
 // the built static-assets router, then opens a fresh tab in the same context.
-test.use({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 } });
+test.use({ viewport: { width: 390, height: 844 } });
 
 const accountId = 'offline-test-owner';
 const title = 'Synthetic offline tickets';
@@ -28,7 +31,9 @@ const offlineAssets = [
   '/icons/apple-touch-icon.png',
 ].sort();
 
-function syntheticApi() {
+const syncFailure = 'Synthetic sync failure (503)';
+
+function syntheticApi(failSync: boolean) {
   const current: Trip = structuredClone(trip);
   const posts: { accountId: string; tripId: string; expense: Expense }[] = [];
   const ledgerWrites: string[] = [];
@@ -40,9 +45,20 @@ function syntheticApi() {
       for await (const chunk of req) parts.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(parts).toString()) as typeof posts[number];
       posts.push(body);
+      if (failSync) {
+        // Queue reads are ordered by UUID, so either row can be sent first.
+        // Keep the control queued without stopping sync before it reaches the photo.
+        const photoExpense = body.expense.title === title;
+        res.writeHead(photoExpense ? 503 : 409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: photoExpense ? syncFailure
+          : 'This queued entry was already saved with different details. Review it before discarding the pending copy.' }));
+        return;
+      }
       current.expenses.push(body.expense);
       revision++;
       json = { saved: true };
+    } else if (path === '/api/receipt') {
+      json = { receiptId: 'uploaded-photo' };
     } else if (path === '/api/ledger') {
       if (req.method !== 'GET') ledgerWrites.push(req.method ?? '');
       json = { data: { trips: [current] }, revision };
@@ -61,28 +77,33 @@ function syntheticApi() {
   return { posts, ledgerWrites, respond };
 }
 
-async function disconnectablePreview(baseURL: string) {
-  const upstream = new URL(baseURL);
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
-    throw Error('Cold-offline tests can only proxy the local preview.');
-  const api = syntheticApi();
+async function disconnectablePreview(baseURL: string, failSync = false) {
+  function localUpstream(url: string) {
+    const upstream = new URL(url);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
+      throw Error('Cold-offline tests can only proxy a local preview.');
+    return upstream;
+  }
+  let upstream = localUpstream(baseURL);
+  const api = syntheticApi(failSync);
   const server = createServer((incoming, response) => {
-    const pathname = new URL(incoming.url ?? '/', upstream).pathname;
+    const target = upstream;
+    const pathname = new URL(incoming.url ?? '/', target).pathname;
     // An installed WebKit worker can make network requests that page routing
     // cannot intercept. Serve synthetic private endpoints at the test origin.
     if (pathname.startsWith('/api/')) {
       void api.respond(incoming, response, pathname).catch(() => response.destroy());
       return;
     }
-    const forwarded = forwardRequest(upstream, {
+    const forwarded = forwardRequest(target, {
       method: incoming.method,
       path: incoming.url,
-      headers: { ...incoming.headers, host: upstream.host },
+      headers: { ...incoming.headers, host: target.host },
     }, upstreamResponse => {
       const headers = { ...upstreamResponse.headers };
       if (headers.location) {
-        const destination = new URL(headers.location, upstream);
-        if (destination.origin === upstream.origin)
+        const destination = new URL(headers.location, target);
+        if (destination.origin === target.origin)
           headers.location = destination.pathname + destination.search + destination.hash;
       }
       response.writeHead(upstreamResponse.statusCode ?? 502, headers);
@@ -113,6 +134,7 @@ async function disconnectablePreview(baseURL: string) {
   if (!address || typeof address === 'string') throw Error('Local preview proxy failed to bind.');
   const port = address.port;
   return {
+    selectBundle(url: string) { upstream = localUpstream(url); },
     posts: api.posts,
     ledgerWrites: api.ledgerWrites,
     url: (pathname: string) => `http://127.0.0.1:${port}${pathname}`,
@@ -204,6 +226,7 @@ test('an installed worker cold-opens capture offline and replays one expense wit
     await cold.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
     await expect(cold.getByText(title, { exact: true })).toBeVisible();
     await expect.poll(countQueued).toBe(0);
+    await expect(cold.getByRole('status').filter({ hasText: '1 expense synced.' })).toBeVisible();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ accountId, tripId: trip.id,
       expense: { title, currency: 'GBP', items: [{ amount: 850 }] } });
@@ -216,4 +239,247 @@ test('an installed worker cold-opens capture offline and replays one expense wit
   } finally {
     await preview.close();
   }
+});
+
+const photoPath = 'tests/fixtures/receipts/v1/images/unit-price.png';
+const photoBytes = readFileSync(photoPath).toString('base64');
+
+async function openOfflineForm(page: Page, preview: Awaited<ReturnType<typeof disconnectablePreview>>) {
+  await page.goto(preview.url('/travellers'));
+  await page.getByRole('button', { name: 'Enable on this device' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await preview.setReachable(false);
+  await page.goto(preview.url('/expenses'));
+  await expect(page.locator('#offline-expense')).toBeVisible();
+  await expect(page.locator('#capture-status')).toContainText('waiting to sync');
+}
+
+async function fillCapture(page: Page, expenseTitle = title, withPhoto = true) {
+  await page.locator('#capture-title').fill(expenseTitle);
+  await page.locator('#capture-amount').fill('8.50');
+  if (withPhoto) await page.locator('#capture-photo').setInputFiles(photoPath);
+}
+
+async function saveCapture(page: Page) {
+  await page.getByRole('button', { name: 'Save on this device' }).click();
+  await expect(page.locator('#capture-status')).toContainText('Saved on this device');
+}
+
+const queued = (page: Page) => page.evaluate(async () => {
+  const rows = await window.TripTabOffline!.operation<OfflineExpense[]>('queue', 'getAll');
+  return Promise.all(rows.map(async ({ photo, ...row }) => {
+    const encoded = photo && await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(photo);
+    });
+    return { ...row, photo: encoded };
+  }));
+});
+
+async function showFailedQueue(page: Page, preview: Awaited<ReturnType<typeof disconnectablePreview>>) {
+  await preview.setReachable(true);
+  await page.goto(preview.url('/expenses'));
+  await expect(page.getByRole('status').filter({ hasText: syncFailure })).toBeVisible();
+  await page.getByText('Review pending entries', { exact: true }).click();
+  // The app lazily loads the same storage script as the offline form.
+  return page.locator('.offline-capture li').filter({ hasText: title });
+}
+
+test('failed offline Try again preserves the draft and the selected receipt photo', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    const documentTime = await page.evaluate(() => performance.timeOrigin);
+    await page.getByRole('link', { name: 'Try again' }).click();
+    await expect(page.locator('#capture-status')).toContainText('still here');
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentTime);
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    await expect(page.locator('#capture-amount')).toHaveValue('8.50');
+    await preview.setReachable(true);
+    const dismissed = page.waitForEvent('dialog').then(async dialog => {
+      expect(dialog.message()).toContain('Discard this unfinished expense');
+      await dialog.dismiss();
+    });
+    await page.getByRole('link', { name: 'Try again' }).click();
+    await dismissed;
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentTime);
+    await preview.setReachable(false);
+    await saveCapture(page);
+    expect((await queued(page))[0].photo).toBe(photoBytes);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('local save announces its result inside a short viewport', async ({ page, baseURL }, testInfo) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await page.setViewportSize({ width: 390, height: 330 });
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    // Submit with an input focused, as when using the phone keyboard's action.
+    await page.locator('#capture-amount').press('Enter');
+    const status = page.getByRole('status').filter({ hasText: 'Saved on this device. Open TripTab when connected to sync it.' });
+    await expect(status).toBeFocused();
+    if (process.env.TRIPTAB_PACKAGE_11_SCREENSHOTS) {
+      await page.screenshot({ path: testInfo.outputPath('offline-save-status.png') });
+    }
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(preview.posts).toEqual([]);
+    expect((await queued(page))[0].photo).toBe(photoBytes);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('a tap cannot discard an offline expense or its photo after a sync 503', async ({ page, baseURL }, testInfo) => {
+  const preview = await disconnectablePreview(baseURL!, true);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await saveCapture(page);
+    await fillCapture(page, 'Keep this second queued entry', false);
+    await saveCapture(page);
+    const row = await showFailedQueue(page, preview);
+    const before = await queued(page);
+    expect(preview.posts.some(post => post.expense.title === title && post.expense.receiptId === 'uploaded-photo')).toBe(true);
+    expect(before.find(entry => entry.expense.title === title)?.photo).toBe(photoBytes);
+    const button = (name: string) => row.getByRole('button', { name, exact: true });
+    const targets = await Promise.all(['Edit pending', 'Review holiday', 'Discard'].map(name => button(name).boundingBox()));
+    await button('Discard').click();
+    const confirmation = page.getByRole('dialog', { name: 'Discard pending expense?' });
+    await expect(confirmation).toContainText(title);
+    await expect(confirmation).toContainText('£8.50');
+    await expect(confirmation).toContainText('Photo attached');
+    await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    for (const box of targets) {
+      expect(box?.width).toBeGreaterThanOrEqual(24);
+      expect(box?.height).toBeGreaterThanOrEqual(24);
+    }
+    for (const [index, box] of targets.entries()) {
+      if (!box) throw Error('Pending action has no visible bounds');
+      for (const other of targets.slice(index + 1)) {
+        if (!other) throw Error('Pending action has no visible bounds');
+        expect(Math.max(other.x - box.x - box.width, other.y - box.y - box.height)).toBeGreaterThanOrEqual(4);
+      }
+    }
+    if (process.env.TRIPTAB_PACKAGE_11_SCREENSHOTS) {
+      await page.screenshot({ path: testInfo.outputPath('pending-discard-confirmation.png') });
+    }
+    await confirmation.getByRole('button', { name: 'Cancel' }).click();
+    expect(await queued(page)).toEqual(before);
+
+    // A later upload checkpoint can replace the row while the dialog is
+    // showing the earlier revision. Confirming the earlier revision must fail.
+    await button('Discard').click();
+    await page.evaluate(async expenseTitle => {
+      const store = window.TripTabOffline!;
+      const rows = await store.operation<OfflineExpense[]>('queue', 'getAll');
+      const original = rows.find(entry => entry.expense.title === expenseTitle)!;
+      await store.replace(original, { ...original, receiptId: 'new-checkpoint' });
+    }, title);
+    await confirmation.getByRole('button', { name: 'Discard expense' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'This pending expense changed' })).toBeVisible();
+    expect((await queued(page)).find(entry => entry.expense.title === title)?.photo).toBe(photoBytes);
+
+    await button('Discard').click();
+    await confirmation.getByRole('button', { name: 'Discard expense' }).click();
+    await expect(row).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('1 pending expenses for this account.')).toBeVisible();
+    expect((await queued(page)).map(entry => entry.expense.title)).toEqual(['Keep this second queued entry']);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('Escape on dirty pending edits retains fields and the original photo when cancelled', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!, true);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await saveCapture(page);
+    const row = await showFailedQueue(page, preview);
+    const before = await queued(page);
+    await row.getByRole('button', { name: 'Edit pending' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit pending expense' });
+    await editor.getByRole('textbox', { name: 'Name', exact: true }).fill('Edited tickets');
+    await editor.getByRole('textbox', { name: 'Amount', exact: true }).fill('9.25');
+    await page.keyboard.press('Escape');
+    const confirmation = page.getByRole('dialog', { name: 'Discard pending changes?' });
+    await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Edited tickets');
+    await expect(editor.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('9.25');
+    await expect(editor.getByRole('checkbox', { name: 'Keep receipt photo' })).toBeChecked();
+    expect(await queued(page)).toEqual(before);
+    await page.keyboard.press('Escape');
+    await confirmation.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(editor).toHaveCount(0);
+    expect(await queued(page)).toEqual(before);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('an open old bundle cannot overwrite or discard recovery after a same-origin upgrade', async ({ page: old, context, baseURL }) => {
+  const previous = process.env.TRIPTAB_PREVIOUS_RECOVERY_URL;
+  test.skip(!previous, 'Set TRIPTAB_PREVIOUS_RECOVERY_URL to the built a5fca8c client');
+  const proxy = await disconnectablePreview(previous!);
+  const legacyKey = `triptab:unsaved-entry:v1:${accountId}:${trip.id}`;
+  const modernKey = `triptab:unsaved-entry:v2:${accountId}:${trip.id}`;
+  const raw = (page: Page, key: string) => page.evaluate(key => localStorage.getItem(key), key);
+  const latest = (page: Page) => sharedRecoveryRecord(page, modernKey);
+  const expenseName = (page: Page) => page.getByRole('textbox', { name: 'Expense name', exact: true });
+  try {
+    await old.clock.setFixedTime(new Date('2026-11-06T10:00:00.000Z'));
+    await old.goto(proxy.url('/travellers'));
+    await old.getByRole('button', { name: 'Enable on this device' }).click();
+    await expect.poll(() => old.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await old.goto(proxy.url('/expenses'));
+    await old.getByRole('button', { name: 'Add expense', exact: true }).click();
+    await expenseName(old).fill('Draft from a previously opened TripTab');
+    await old.getByRole('textbox', { name: 'Amount', exact: true }).fill('8.50');
+    await expect.poll(() => raw(old, legacyKey)).toContain('Draft from a previously opened TripTab');
+
+    proxy.selectBundle(baseURL!);
+    const current = await context.newPage();
+    await current.goto(proxy.url('/expenses'));
+    await current.locator('.unsaved-entry').getByRole('button', { name: 'Resume' }).click();
+    await expect.poll(() => latest(current)).toContain('Draft from a previously opened TripTab');
+    await expenseName(current).fill('Current bundle recovery');
+    await expect.poll(() => latest(current)).toContain('Current bundle recovery');
+    const protectedRecord = await latest(current);
+
+    await expenseName(old).fill('Competing edit from the older bundle');
+    await expect.poll(() => raw(old, legacyKey)).toContain('Competing edit from the older bundle');
+    expect(await latest(current)).toBe(protectedRecord);
+    await current.reload();
+    await expect(current.locator('.unsaved-entry').filter({ hasText: 'Current bundle recovery' })).toBeVisible();
+    const competing = current.locator('.unsaved-entry').filter({ hasText: 'Competing edit from the older bundle' });
+    await expect(competing).toBeVisible();
+    const olderRecord = await raw(old, legacyKey);
+    await competing.getByRole('button', { name: 'Discard', exact: true }).click();
+    await current.getByRole('dialog', { name: 'Discard saved draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+    await expect(competing).toHaveCount(0);
+    expect(await raw(old, legacyKey)).toBe(olderRecord);
+    await current.reload();
+    await expect(current.locator('.unsaved-entry')).toHaveCount(1);
+
+    await old.keyboard.press('Escape');
+    await old.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+    await expect.poll(() => raw(old, legacyKey)).toBeNull();
+    expect(await latest(current)).toBe(protectedRecord);
+
+    await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v13-recovery');
+    await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
+    await proxy.setReachable(false);
+    const cold = await context.newPage();
+    await cold.goto(proxy.url('/expenses'));
+    await expect(cold.locator('#offline-expense')).toBeVisible();
+    expect(await latest(cold)).toBe(protectedRecord);
+  } finally { await proxy.close(); }
 });

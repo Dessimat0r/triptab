@@ -4432,5 +4432,227 @@
     "Los datos bancarios no pueden contener caracteres ocultos ni que cambien la dirección del texto. Escríbelos de nuevo sin copiar el formato.",
     "Les coordonnées bancaires ne peuvent pas contenir de caractères invisibles ou qui changent le sens du texte. Saisissez-les à nouveau sans copier la mise en forme.",
     "Bankverbindungen dürfen keine versteckten oder richtungsändernden Zeichen enthalten. Gib sie erneut ein, ohne Formatierung zu kopieren."
+  ],
+  [
+    "Discard pending expense?",
+    "¿Eliminar el gasto pendiente?",
+    "Supprimer la dépense en attente ?",
+    "Ausstehende Ausgabe verwerfen?"
+  ],
+  [
+    "“{title}” · {amount} · {photo}. This removes the pending copy from this device.",
+    "«{title}» · {amount} · {photo}. Se eliminará la copia pendiente de este dispositivo.",
+    "« {title} » · {amount} · {photo}. La copie en attente sera supprimée de cet appareil.",
+    "„{title}“ · {amount} · {photo}. Die ausstehende Kopie wird von diesem Gerät entfernt."
+  ],
+  [
+    "Photo attached",
+    "Foto adjunta",
+    "Photo jointe",
+    "Foto angehängt"
+  ],
+  [
+    "No photo attached",
+    "Sin foto adjunta",
+    "Aucune photo jointe",
+    "Kein Foto angehängt"
+  ],
+  [
+    "Discard expense",
+    "Eliminar gasto",
+    "Supprimer la dépense",
+    "Ausgabe verwerfen"
+  ],
+  [
+    "Sync is still running. Review pending entries before discarding.",
+    "La sincronización sigue en curso. Revisa los gastos pendientes antes de eliminarlos.",
+    "La synchronisation est toujours en cours. Vérifiez les dépenses en attente avant de les supprimer.",
+    "Die Synchronisierung läuft noch. Prüfe die ausstehenden Ausgaben, bevor du sie verwirfst."
+  ],
+  [
+    "Discard pending changes?",
+    "¿Descartar los cambios pendientes?",
+    "Abandonner les modifications en attente ?",
+    "Ausstehende Änderungen verwerfen?"
+  ],
+  [
+    "Your saved pending expense and its photo will stay on this device. Edits made here will be lost.",
+    "El gasto pendiente guardado y su foto se conservarán en este dispositivo. Los cambios hechos aquí se perderán.",
+    "La dépense en attente enregistrée et sa photo resteront sur cet appareil. Les modifications effectuées ici seront perdues.",
+    "Die gespeicherte ausstehende Ausgabe und ihr Foto bleiben auf diesem Gerät. Die hier vorgenommenen Änderungen gehen verloren."
+  ],
+  [
+    "Discard this unfinished expense and return to TripTab?",
+    "¿Descartar este gasto sin terminar y volver a TripTab?",
+    "Abandonner cette dépense inachevée et revenir à TripTab ?",
+    "Diese unfertige Ausgabe verwerfen und zu TripTab zurückkehren?"
+  ],
+  [
+    "TripTab is still unreachable. Your details are still here.",
+    "Aún no se puede conectar con TripTab. Tus datos se conservan en el formulario.",
+    "TripTab est toujours inaccessible. Vos informations sont toujours dans le formulaire.",
+    "TripTab ist weiterhin nicht erreichbar. Deine Angaben stehen noch im Formular."
+  ],
+  [
+    "Discarding removes this expense draft from this device.",
+    "Si descartas este borrador de gasto, se eliminará de este dispositivo.",
+    "Si vous abandonnez ce brouillon de dépense, il sera supprimé de cet appareil.",
+    "Wenn du den Ausgabenentwurf verwirfst, wird er von diesem Gerät entfernt."
+  ],
+  [
+    "Discard saved draft?",
+    "¿Eliminar el borrador guardado?",
+    "Supprimer le brouillon enregistré ?",
+    "Gespeicherten Entwurf verwerfen?"
+  ],
+  [
+    "This draft will be removed from this device.",
+    "Se eliminará este borrador de este dispositivo.",
+    "Ce brouillon sera supprimé de cet appareil.",
+    "Dieser Entwurf wird von diesem Gerät entfernt."
+  ],
+  [
+    "Discard draft",
+    "Eliminar borrador",
+    "Supprimer le brouillon",
+    "Entwurf verwerfen"
+  ],
+  [
+    "1 expense synced.",
+    "1 gasto sincronizado.",
+    "1 dépense synchronisée.",
+    "1 Ausgabe synchronisiert."
+  ],
+  [
+    "{count} expenses synced.",
+    "{count} gastos sincronizados.",
+    "{count} dépenses synchronisées.",
+    "{count} Ausgaben synchronisiert."
+  ],
+  [
+    "Pending expense discarded.",
+    "Se eliminó el gasto pendiente.",
+    "Dépense en attente supprimée.",
+    "Ausstehende Ausgabe verworfen."
+  ],
+  [
+    "Local recovery could not store these changes. Your edits are still in this form.",
+    "La recuperación local no pudo guardar estos cambios. Tus cambios siguen en este formulario.",
+    "La récupération locale n’a pas pu enregistrer ces modifications. Elles sont toujours dans ce formulaire.",
+    "Die lokale Wiederherstellung konnte diese Änderungen nicht speichern. Deine Änderungen stehen noch in diesem Formular."
+  ],
+  [
+    "The draft changed or could not be removed. Review the available drafts.",
+    "El borrador cambió o no se pudo eliminar. Revisa los borradores disponibles.",
+    "Le brouillon a changé ou n’a pas pu être supprimé. Consultez les brouillons disponibles.",
+    "Der Entwurf wurde geändert oder konnte nicht entfernt werden. Prüfe die verfügbaren Entwürfe."
+  ],
+  [
+    "Recovery from this tab",
+    "Recuperación de esta pestaña",
+    "Récupération depuis cet onglet",
+    "Wiederherstellung aus diesem Tab"
+  ],
+  [
+    "Draft from an earlier TripTab version",
+    "Borrador de una versión anterior de TripTab",
+    "Brouillon d’une version précédente de TripTab",
+    "Entwurf aus einer früheren TripTab-Version"
+  ],
+  [
+    "The original expense is already recorded. Review this draft before adding a separate expense.",
+    "El gasto original ya está registrado. Revisa este borrador antes de añadir otro gasto.",
+    "La dépense d’origine est déjà enregistrée. Vérifiez ce brouillon avant d’ajouter une autre dépense.",
+    "Die ursprüngliche Ausgabe ist bereits erfasst. Prüfe diesen Entwurf, bevor du eine weitere Ausgabe hinzufügst."
+  ],
+  [
+    "Resume as new expense",
+    "Reanudar como gasto nuevo",
+    "Reprendre comme nouvelle dépense",
+    "Als neue Ausgabe fortsetzen"
+  ],
+  [
+    "This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.",
+    "Este navegador puede leer los borradores existentes. Para guardar o eliminar borradores compartidos se necesita Web Locks.",
+    "Ce navigateur peut lire les brouillons existants. Web Locks est nécessaire pour enregistrer ou supprimer les brouillons partagés.",
+    "Dieser Browser kann vorhandene Entwürfe lesen. Zum Speichern oder Entfernen gemeinsamer Entwürfe ist Web Locks erforderlich."
+  ],
+  [
+    "Closing discards the form and removes its shared draft if that version is still current.",
+    "Al cerrar se descarta el formulario y se elimina su borrador compartido si esa versión sigue siendo la actual.",
+    "La fermeture abandonne le formulaire et supprime son brouillon partagé si cette version est toujours la plus récente.",
+    "Beim Schließen wird das Formular verworfen und sein gemeinsamer Entwurf entfernt, falls diese Version noch aktuell ist."
+  ],
+  [
+    "Closing discards the form. This browser keeps the shared draft because Web Locks are unavailable.",
+    "Al cerrar se descarta el formulario. Este navegador conserva el borrador compartido porque Web Locks no está disponible.",
+    "La fermeture abandonne le formulaire. Ce navigateur conserve le brouillon partagé, car Web Locks est indisponible.",
+    "Beim Schließen wird das Formular verworfen. Dieser Browser behält den gemeinsamen Entwurf, weil Web Locks nicht verfügbar ist."
+  ],
+  [
+    "Check recovered amounts",
+    "Comprobar importes recuperados",
+    "Vérifier les montants récupérés",
+    "Wiederhergestellte Beträge prüfen"
+  ],
+  [
+    "Recovery may contain earlier amounts. Compare every amount with your receipt or records and correct it before saving.",
+    "El borrador puede contener importes anteriores. Compara cada importe con tu recibo o tus registros y corrígelo antes de guardar.",
+    "Le brouillon peut contenir des montants antérieurs. Comparez chaque montant à votre reçu ou à vos relevés et corrigez-le avant d’enregistrer.",
+    "Der Entwurf kann frühere Beträge enthalten. Vergleiche alle Beträge mit deinem Beleg oder deinen Unterlagen und korrigiere sie vor dem Speichern."
+  ],
+  [
+    "Correct incomplete or invalid amounts above to continue.",
+    "Corrige los importes incompletos o no válidos para continuar.",
+    "Corrigez les montants incomplets ou invalides pour continuer.",
+    "Korrigiere unvollständige oder ungültige Beträge, um fortzufahren."
+  ],
+  [
+    "Tick each line that matches your records.",
+    "Marca cada línea que coincida con tus registros.",
+    "Cochez chaque ligne conforme à vos relevés.",
+    "Markiere jede Zeile, die mit deinen Unterlagen übereinstimmt."
+  ],
+  [
+    "Enter the total from your records",
+    "Introduce el total de tus registros",
+    "Saisissez le total indiqué sur votre justificatif",
+    "Gesamtbetrag aus deinen Unterlagen eingeben"
+  ],
+  [
+    "The totals differ. Check the amounts above.",
+    "Los totales no coinciden. Comprueba los importes anteriores.",
+    "Les totaux diffèrent. Vérifiez les montants ci-dessus.",
+    "Die Summen stimmen nicht überein. Prüfe die Beträge oben."
+  ],
+  [
+    "Tax",
+    "Impuesto",
+    "Taxe",
+    "Steuer"
+  ],
+  [
+    "Tip",
+    "Propina",
+    "Pourboire",
+    "Trinkgeld"
+  ],
+  [
+    "Discount",
+    "Descuento",
+    "Remise",
+    "Rabatt"
+  ],
+  [
+    "Bank charge",
+    "Cargo bancario",
+    "Montant débité",
+    "Bankbelastung"
+  ],
+  [
+    "Charge",
+    "Cargo",
+    "Frais",
+    "Gebühr"
   ]
 ]
