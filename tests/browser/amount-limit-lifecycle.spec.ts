@@ -378,7 +378,7 @@ test('a stale resumed discard leaves the other tab’s newer recovery intact', a
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
   await resumeRecovery(other).click();
-  await page.keyboard.press('Escape');
+  await name(page).press('Escape');
   await expect(discardRecovery(page)).toBeVisible();
   await name(other).fill('Newer title from tab B');
   await expect.poll(() => recoveryRecord(other)).toContain('Newer title from tab B');

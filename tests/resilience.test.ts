@@ -47,7 +47,7 @@ test('F-18: unsaved entries are kept per account and trip, and storage failures 
   const [stored] = await drafts(storage, 'gary', 't');
   assert.equal(stored.savedAt, '2026-11-06T10:00:00.000Z');
   assert.deepEqual(stored.entry, draft);
-  assert.deepEqual(stored.ownership, owner);
+  assert.deepEqual(stored.ownership, { accountId: owner.accountId, tripId: owner.tripId, entryId: owner.entryId, revision: owner.revision });
   assert.deepEqual(await drafts(storage, 'sam', 't'), []);
   assert.deepEqual(await drafts(storage, 'gary', 'other'), []);
   const broken = { getItem() { throw Error('blocked'); } } as unknown as Storage;
