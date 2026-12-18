@@ -3675,7 +3675,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   </span>
                   <strong>
                     {calculationError ? uiText("Unavailable") : money(
-                      Math.round(spent / trip.members.length),
+                      Math.round(spent / trip.members.length / currencyQuantum(trip.currency)) * currencyQuantum(trip.currency),
                       trip.currency,
                     )}
                   </strong>

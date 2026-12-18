@@ -285,6 +285,26 @@ test('editing a draft icon preserves saved ledger order while rendering recently
   expect(body.data.trips.find((entry: { id: string }) => entry.id === trip.id).drafts.map((entry: { id: string }) => entry.id)).toEqual(trip.drafts.map(entry => entry.id));
 });
 
+test('whole-unit payments have whole-yen defaults and matching review amounts', async ({ page }) => {
+  const yenTrip = {
+    ...trip, currency: 'JPY',
+    expenses: [{ ...expenses[0], currency: 'JPY', items: [{ id: 'jpy-item', name: 'Lunch', amount: 70000, members: [ids[1]] }] }],
+    payments: [],
+  };
+  await fixtures(page, yenTrip);
+  await page.goto('/balances');
+  const average = page.locator('.stat').filter({ hasText: 'Average per traveller' }).locator('strong');
+  const wholeYen = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'JPY' });
+  await expect(average).toHaveText(wholeYen.format(117));
+  const suggestedAmount = page.locator('.settlement b').first();
+  await expect(suggestedAmount).toHaveText(wholeYen.format(700));
+  await page.getByRole('button', { name: 'Record paid', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox', { name: 'Amount (JPY)', exact: true })).toHaveValue('700');
+  await dialog.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: wholeYen.format(700), exact: true })).toBeVisible();
+});
+
 test('payment review and focused Note remain reachable above a simulated phone keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await fixtures(page); await page.goto('/balances');
   await page.getByRole('button', { name: 'Record payment', exact: true }).click();
