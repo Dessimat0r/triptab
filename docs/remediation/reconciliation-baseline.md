@@ -18,3 +18,24 @@ The versioned JSONL header identifies the calculation revision and the date the 
 The OPUS-02 precision detector checks each expense result against the settlement currency's recorded-payment quantum before trip balances can hide opposing discrepancies. It lists sub-unit totals and affected member IDs in the private report, with trip, entry and distinct member-within-trip counts in stdout. A result that could not be calculated is counted separately and is not classified. A precision finding neither proves CSV import provenance nor specifies a correction.
 
 This implements capture and one detector, not the other defect classifiers, official operator baseline, revision verification/backfill, or read-path activation. Use only synthetic fixtures before an operator approves the isolated-copy exercise.
+
+## Compare expense shares from the same restored copy
+
+Record the snapshot ID separately and use the same read-only SQLite copy and
+`asOf` for both captures. Compare a known baseline against the candidate
+calculation commit, not against a new snapshot whose rows might have changed.
+Keep both JSONL files private.
+
+```sh
+node --import tsx scripts/compare-reconciliation.ts BASELINE.jsonl CANDIDATE.jsonl
+```
+
+The command prints aggregate counts only. It rejects incomplete or corrupt
+captures, and checks each expense total **and each traveller's individual share**
+before declaring a match. It leaves changed input, missing allocations and
+empty comparisons unverified. Exit 0 means the comparable expense vectors
+match with full coverage; exit 2 means a mismatch or incomplete coverage;
+exit 1 means invalid evidence. Input files are read-only and limited to 32 MiB
+each. This is not an attestation of historical acceptance, an export/import
+comparison, a payment or settlement proof, or a replacement for staging/restore
+acceptance.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { compareReconciliationCaptures } from '../scripts/compare-reconciliation';
 import { captureReconciliationBaseline } from '../scripts/reconcile';
 
 const metadata = { asOf: '2026-12-18T12:00:00.000Z', calculationCommit: 'a'.repeat(40) };
@@ -99,4 +100,13 @@ test('flags nonrecordable whole-unit per-person shares even when they cancel at 
     { expenseId: 'paid-by-a', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
     { expenseId: 'paid-by-b', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
   ]);
+});
+
+test('the comparator reads captures emitted directly from two synthetic SQLite runs', t => {
+  const { input, output } = setup(t, [['trip', 6, JSON.stringify({...trip,expenses:[expense]})]]);
+  captureReconciliationBaseline(input, output, metadata);
+  captureReconciliationBaseline(input, output + '.candidate', {...metadata,calculationCommit:'b'.repeat(40)});
+  const result = compareReconciliationCaptures(output, output + '.candidate');
+  assert.equal(result.match,true);
+  assert.equal(result.comparableEntries,1);
 });
