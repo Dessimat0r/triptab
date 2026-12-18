@@ -17,7 +17,9 @@ The versioned JSONL header identifies the calculation revision and the date the 
 
 The OPUS-02 precision detector checks each expense result against the settlement currency's recorded-payment quantum before trip balances can hide opposing discrepancies. It lists sub-unit totals and affected member IDs in the private report, with trip, entry and distinct member-within-trip counts in stdout. A result that could not be calculated is counted separately and is not classified. A precision finding neither proves CSV import provenance nor specifies a correction.
 
-This implements capture and one detector, not the other defect classifiers, official operator baseline, revision verification/backfill, or read-path activation. Use only synthetic fixtures before an operator approves the isolated-copy exercise.
+The F2 detector compares current shares against the independent package 2.1 rational reference. It flags members outside the floor/ceiling of exact combined entitlement and reports their distance to the nearest admissible amount, not a replacement allocation. It scores fixed receipt-level adjustments only, with recorded expense weights. Cases with unsupported adjustment semantics, missing current results, different totals, or sub-unit values are explicitly unscored. Same-currency and foreign counts are separate. The archived synthetic F2 corpus reproduces 36 same-currency and 191 foreign fixtures by ID; those are validation figures, not data from an actual deployment.
+
+This implements capture and two detectors, not broader F2 coverage, the other defect classifiers, official operator baseline, revision verification/backfill, or read-path activation. Use only synthetic fixtures before an operator approves the isolated-copy exercise.
 
 ## Compare expense shares from the same restored copy
 

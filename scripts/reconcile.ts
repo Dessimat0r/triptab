@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { currencyQuantum, expenseShares, expenseTotal, parseStoredTrip, type Expense, type Trip } from '../lib/model';
 
+import { classifyNamedRounding } from './reconcile-f2';
+
 function currentAllocation(expense: Expense, trip: Trip) {
   try {
     if (!trip.members.some(member => member.id === expense.payer)) return null;
@@ -51,6 +53,10 @@ export function captureReconciliationBaseline(input: string, output: string, met
       const summary = {
         trips: 0, entries: 0, currentResultUnavailable: 0, previousAcceptanceUnknown: 0,
         settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
+        namedRounding: {
+          'same-currency': { scored: 0, flagged: 0, unscored: 0 },
+          foreign: { scored: 0, flagged: 0, unscored: 0 },
+        },
       };
       write({ type: 'baseline', version: 1, ...metadata, interpretation: 'current-as-of', amounts: 'currency hundredths' });
       db.exec('BEGIN');
@@ -67,6 +73,19 @@ export function captureReconciliationBaseline(input: string, output: string, met
           summary.entries++;
           summary.previousAcceptanceUnknown++;
           return { inputs: replayInputs(expense), current };
+        });
+        const namedRounding = trip.expenses.flatMap<{ expenseId: string } & Exclude<ReturnType<typeof classifyNamedRounding>, { status: 'not-applicable' }>>((expense, index) => {
+          const result = classifyNamedRounding(expense, trip, entries[index].current);
+          if (result.status === 'not-applicable') return [];
+          const counts = summary.namedRounding[result.scope];
+          if (result.status === 'unscored') {
+            counts.unscored++;
+            return [{ expenseId: expense.id, ...result } as const];
+          }
+          counts.scored++;
+          if (!result.findings.length) return [];
+          counts.flagged++;
+          return [{ expenseId: expense.id, ...result } as const];
         });
         // OPUS-02 detection: examine each expense before opposing sub-unit shares
         // can cancel at the trip balance. Do not infer how it was entered or
@@ -91,7 +110,7 @@ export function captureReconciliationBaseline(input: string, output: string, met
         write({
           type: 'trip', id: trip.id, revision: row.revision, currency: trip.currency,
           roster: trip.members.map(({ id, weight, joinedOn, leftOn, retired }) => ({ id, weight, joinedOn, leftOn, retired })),
-          entries, findings: { settlementPrecision },
+          entries, findings: { settlementPrecision, namedRounding },
           previousAcceptanceUnknown: trip.expenses.map(({ id }) => id),
         });
       }
