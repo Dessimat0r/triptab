@@ -469,8 +469,16 @@ test('collapsed item shortcuts allocate one person or copy the prior split witho
   const first = dialog.getByRole('group', { name: 'People for 1', exact: true });
   const second = dialog.getByRole('group', { name: 'People for 2', exact: true });
   await expect(first.locator('.item-share-summary .sr-only')).toHaveText('Everyone');
-  await first.getByRole('combobox', { name: 'Only this person on line 1' }).selectOption('layout-sam');
+  const firstPicker = first.getByRole('combobox', { name: 'Only this person on line 1', includeHidden: true });
+  await expect(firstPicker).toBeHidden();
+  await first.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await firstPicker.selectOption('layout-sam');
+  await expect(firstPicker).toBeHidden();
+  await expect(first.locator('summary')).toBeFocused();
+  await second.locator('summary').click();
   await second.getByRole('button', { name: 'Same as line above' }).click();
+  await expect(second.locator('summary')).toBeFocused();
   await expect(second.locator('.item-share-summary .sr-only')).toHaveText('Sam');
   const posted = page.waitForRequest(request => new URL(request.url()).pathname === '/api/ledger' && request.method() === 'POST');
   await dialog.getByRole('button', { name: 'Save expense', exact: true }).click();

@@ -17,15 +17,34 @@ export function ItemSplitShortcuts({ index, people, assigned, canCopy, disabled,
   const compact = all || names.length <= 2 ? descriptive : uiText("{value0} +{value1}", {
     value0: names.slice(0, 2).join(", "), value1: names.length - 2,
   });
-  return <div className="item-split-shortcuts" role="group" aria-label={uiText("People for {value0}", { value0: index + 1 })}>
-    <span className="item-share-summary"><span aria-hidden="true">{compact}</span><span className="sr-only">{descriptive}</span></span>
-    <select aria-label={uiText("Only this person on line {value0}", { value0: index + 1 })} value="" disabled={disabled}
-      onChange={event => { if (event.target.value) onOnly(event.target.value); }}>
-      <option value="">{uiText("Only this person")}</option>
-      {people.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-    </select>
-    {canCopy && <button className="quiet" type="button" disabled={disabled} onClick={onCopy}>{uiText("Same as line above")}</button>}
-  </div>;
+  function closeAfterAction(control: HTMLElement) {
+    const disclosure = control.closest<HTMLDetailsElement>(".item-split-shortcuts");
+    if (!disclosure) return;
+    disclosure.open = false;
+    disclosure.querySelector("summary")?.focus();
+  }
+  return <details className="item-split-shortcuts" role="group" aria-label={uiText("People for {value0}", { value0: index + 1 })}>
+    <summary className="item-share-summary">
+      <span className="item-share-summary-compact" aria-hidden="true">{compact}</span>
+      <span className="sr-only">{descriptive}</span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </summary>
+    <div className="item-split-shortcut-actions">
+      <select aria-label={uiText("Only this person on line {value0}", { value0: index + 1 })} value="" disabled={disabled}
+        onChange={event => {
+          if (!event.target.value) return;
+          onOnly(event.target.value);
+          closeAfterAction(event.currentTarget);
+        }}>
+        <option value="">{uiText("Only this person")}</option>
+        {people.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+      </select>
+      {canCopy && <button className="quiet" type="button" disabled={disabled} onClick={event => {
+        onCopy();
+        closeAfterAction(event.currentTarget);
+      }}>{uiText("Same as line above")}</button>}
+    </div>
+  </details>;
 }
 
 /**
