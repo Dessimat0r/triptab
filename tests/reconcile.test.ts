@@ -11,7 +11,7 @@ const metadata = { asOf: '2026-12-18T12:00:00.000Z', calculationCommit: 'a'.repe
 const expense = {
   id: 'expense', title: 'keep this receipt description private', date: '2026-12-18',
   currency: 'GBP', payer: 'b',
-  items: [{ id: 'line', name: 'keep this item name private', amount: 101, members: ['a', 'b'] }],
+  items: [{ id: 'line', name: 'keep this item name private', amount: 101, members: ['a', 'b'], units: { total: 2, allocations: { a: 1, b: 1 }, label: 'keep this unit label private' } }],
   percentages: { b: 50, a: 50 }, tax: 0, tip: 0, discount: 0,
 };
 const trip = {
@@ -48,6 +48,7 @@ test('pinned baseline preserves stored ordering and current member results, with
   assert.deepEqual(saved.roster, [{ id: 'b', weight: 2 }, { id: 'a' }]);
   assert.deepEqual(Object.keys(saved.entries[0].inputs.percentages), ['b', 'a']);
   assert.deepEqual(saved.entries[0].inputs.items[0].members, ['a', 'b']);
+  assert.deepEqual(saved.entries[0].inputs.items[0].units, { total: 2, allocations: { a: 1, b: 1 } });
   assert.deepEqual(saved.entries[0].current, { total: 101, shares: [{ memberId: 'b', amount: 51 }, { memberId: 'a', amount: 50 }] });
   assert.equal(saved.entries[1].current, null);
   assert.deepEqual(saved.previousAcceptanceUnknown, ['expense', 'missing-fx']);

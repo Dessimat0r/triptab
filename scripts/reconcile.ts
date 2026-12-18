@@ -12,7 +12,7 @@ function currentAllocation(expense: Expense, trip: Trip) {
     const shares = expenseShares(expense, trip.members, trip.currency);
     if (!Number.isSafeInteger(total) || shares.length !== trip.members.length
       || shares.some(share => !Number.isSafeInteger(share))
-      || shares.reduce((n, share) => n + BigInt(share), 0n) !== BigInt(total)) return null;
+      || shares.reduce((n, share) => n + BigInt(share), BigInt(0)) !== BigInt(total)) return null;
     return { total, shares: trip.members.map(({ id }, index) => ({ memberId: id, amount: shares[index] })) };
   } catch {
     // Parser/calculator exceptions can include input values. Never emit them.
@@ -26,7 +26,7 @@ function replayInputs(expense: Expense) {
     id, payer, date, currency, fx, bankAmount, splitMembers, percentages, memberWeights, tax, tip, discount,
     rule: expense.adjustmentAllocation ?? null,
     items: expense.items.map(({ id, amount, members, percentages, units, quantity }) =>
-      ({ id, amount, members, percentages, units, quantity: quantity?.total })),
+      ({ id, amount, members, percentages, units: units ? { total: units.total, allocations: units.allocations } : undefined, quantity: quantity?.total })),
     adjustments: expense.adjustments?.map(({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation }) =>
       ({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation })),
   };
