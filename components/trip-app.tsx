@@ -52,7 +52,8 @@ import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewAct
 import { manualFxReview } from "@/lib/expense-fx-review";
 import { assignUnassignedItems, EXPENSE_TARGETS, expenseItemTarget, expenseSaveBlockers, visibleExpenseBlockers, hasReceiptDiscussion, unassignedItemIds } from "@/lib/expense-readiness";
 import { MoreOptions, PurchaseDetails, QuickSplit, SaveChecklist, focusExpenseTarget } from "@/components/expense-quick-review";
-import ExpenseItemRow from "@/components/expense-item-row";
+import ExpenseItemRow, { ItemSplitShortcuts } from "@/components/expense-item-row";
+import { canCopyItemSplit, itemSplitShortcut } from "@/lib/item-split-shortcuts";
 import ItemReceiptConversation from "@/components/item-receipt-conversation";
 import PaymentEditor from "@/components/payment-editor";
 import ActivityPanel from "@/components/activity-panel";
@@ -4156,7 +4157,18 @@ export default function Home({ children }: { children: ReactNode }) {
                               sharing={editing.percentages === undefined ? open => open ? <ShareSplit members={trip.members} selected={item.members} percentages={item.percentages} units={item.units} quantity={item.quantity} scope={`item ${i + 1}`} showMethods={open} date={knownPurchaseDate(editing)} onChange={(members, percentages, units) => setEditing(prev => prev && carryReviewAcknowledgements(prev, {
                                 ...prev,
                                 items: prev.items.map(current => current.id === item.id ? { ...current, members, percentages, units, splitMode: 'custom' as const } : current),
-                              }))} /> : <p className="item-share-summary">{item.splitMode === 'default' ? uiText("Equal split") : item.members.map(id => name(id)).join(", ")}</p> : undefined}>
+                              }))} /> : <ItemSplitShortcuts index={i} people={trip.members} assigned={item.members} disabled={saving || uploading || receiptProcessing}
+                                canCopy={canCopyItemSplit(editing.items[i - 1], item, new Set(trip.members.map(member => member.id)))}
+                                onOnly={id => setEditing(prev => {
+                                  if (!prev || prev.id !== editing.id || prev.percentages !== undefined) return prev;
+                                  const items = itemSplitShortcut(prev.items, item.id, trip.members, { only: id });
+                                  return items === prev.items ? prev : carryReviewAcknowledgements(prev, { ...prev, items });
+                                })}
+                                onCopy={() => setEditing(prev => {
+                                  if (!prev || prev.id !== editing.id || prev.percentages !== undefined) return prev;
+                                  const items = itemSplitShortcut(prev.items, item.id, trip.members, { previous: true });
+                                  return items === prev.items ? prev : carryReviewAcknowledgements(prev, { ...prev, items });
+                                })} /> : undefined}>
                               <div className="item-top">
                                 <ReceiptItemNames accountId={profile?.id || ""} trip={trip} receipt={editing} item={item} index={i} settings={languageSettings}
                                   onUpdate={change=>setEditing(previous=>previous&&previous.id===editing.id&&previous.receiptLanguage===editing.receiptLanguage

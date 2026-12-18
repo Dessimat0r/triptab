@@ -1571,7 +1571,24 @@
 .bill-drawer-row { border-radius: 10px; }
 .bill-drawer-row .swipe-row-content { background: var(--paper); }
 .tripnav .swipe-row-delete { padding: 8px; justify-content: center; white-space: normal; font-size: 13px; color: #fff; background: #a12626; }
-.item-share-summary { margin: 0; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-s); color: var(--muted); }
+.item-split-shortcuts { min-inline-size: 0; }
+.item-split-shortcuts .item-share-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  font-size: var(--text-s);
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.item-share-summary::-webkit-details-marker { display: none; }
+.item-share-summary-compact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.item-share-summary svg { flex: none; }
+.item-split-shortcuts[open] .item-share-summary svg { transform: rotate(180deg); }
+.item-split-shortcut-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.item-split-shortcut-actions :is(button, select) { min-height: 44px; max-width: 100%; }
 .bill-split-options summary { padding: 10px 0; cursor: pointer; }
 .bill-default-split { margin-bottom: var(--space-3); }
 .receipt-scan-review--compact { align-items: start; padding: var(--space-3); }
