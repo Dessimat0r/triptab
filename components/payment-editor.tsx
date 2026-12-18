@@ -4,7 +4,8 @@ import { t as uiText } from "@/lib/ui-language";
 
 import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
-import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
+import { balances, currencyQuantum, paymentSchema, type Payment, type Trip } from "@/lib/model";
+import { formatMoney } from "@/lib/money-format";
 import { localDate } from "@/lib/dates";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
@@ -41,7 +42,9 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const [paymentId] = useState(initial.id);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
-  const [amount, setAmount] = useState(initial.amount ? (initial.amount / 100).toFixed(2) : "");
+  const wholeUnit = currencyQuantum(trip.currency) === 100;
+  // Keep any legacy fractional amount exact, even in a whole-unit currency.
+  const [amount, setAmount] = useState(initial.amount ? (initial.amount / 100).toFixed(wholeUnit && initial.amount % 100 === 0 ? 0 : 2) : "");
   const [date, setDate] = useState(() => initial.date || localDate());
   const [time, setTime] = useState(initial.time || "");
   const [timezone, setTimezone] = useState(() => initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London");
@@ -68,7 +71,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const amountOverLimit = amountTextProblem(amount) === "limit";
   const existing = trip.payments.some(payment => payment.id === paymentId);
   const name = (memberId: string) => trip.members.find(member => member.id === memberId)?.name || "Traveller";
-  const money = (value: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: trip.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
+  const money = (value: number) => formatMoney(value, trip.currency);
 
   async function requestClose() {
     if (locked) return;
@@ -192,7 +195,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
                 </label>
               </div>
               <label htmlFor={`${id}-amount`}>{uiText("Amount (")}{trip.currency})
-                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder="0.00" aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => setAmount(event.target.value)} />
+                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder={wholeUnit ? "0" : "0.00"} aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => setAmount(event.target.value)} />
               </label>
               {amountOverLimit && <span id={`${id}-amount-limit`} className="amount-limit-error" role="alert">{amountLimitMessage(trip.currency)}</span>}
               <div className="fieldpair fieldpair--keep">
