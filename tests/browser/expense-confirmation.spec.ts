@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { validateLedger, type Draft, type Trip } from '../../lib/model';
+import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
 import { receiptScanFingerprint } from '../../lib/receipt-scan';
 
 const photo = path.resolve('tests/fixtures/receipts/v1/images/long-receipt.png');
@@ -463,7 +463,11 @@ test('a matched receipt shows the proposed cross-buyer discount before posting',
     adjustments: [{ id: 'offer', label: 'Basket discount', kind: 'discount', amount: 200,
       scope: { type: 'items', itemIds: ['bread', 'milk'] }, source: 'receipt' }],
   });
-  const state = await fixtures(page, { draft });
+  // The real reading persists its proposal through writeLedger before review.
+  // Mirror validation and rule stamping instead of serving raw proposal JSON.
+  const [storedTrip] = validateLedger({ trips: [{ ...base, drafts: [draft] }] },
+    { source: 'web', previous: { trips: [base] } }).trips;
+  const state = await fixtures(page, { trip: storedTrip });
   await openDraft(page);
   const summary = page.getByRole('region', { name: 'Confirm when saving' });
   await expect(summary).toContainText('Basket discount');
@@ -471,8 +475,14 @@ test('a matched receipt shows the proposed cross-buyer discount before posting',
   await save(page).click();
   await expect(summary.getByRole('heading')).toBeFocused();
   expect(state.posts).toBe(0);
-  await save(page).click();
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/ledger') && r.request().method() === 'POST'),
+    save(page).click(),
+  ]);
+  expect(response.status()).toBe(200);
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.posts).toBe(1);
+  expect(state.trip.drafts).toHaveLength(0);
   expect(state.trip.expenses[0].receiptScan?.status).toBe('matched');
+  expect(expenseShares(state.trip.expenses[0], state.trip.members, 'EUR')).toEqual([200, 200]);
 });
