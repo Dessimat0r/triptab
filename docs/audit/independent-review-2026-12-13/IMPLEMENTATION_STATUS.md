@@ -24,7 +24,7 @@ Seven of nine packages have merged implementation. That count includes their exp
 | --- | --- |
 | 2.1 Independent oracle | [#112](https://github.com/Dessimat0r/triptab/pull/112) merged. Frozen legacy/eight named rules, independent per-entry and per-member vectors, generated corpus and CI. Historical F2 cases are captured, not fixed. |
 | 2.2 Immutable allocations | Open. Existing CAS is not an allocation revision. Ship compatible readers, build atomic allocation revision writes, capture baseline, verify restore, backfill without changing liabilities, reconcile every surface, then enforce the writer fence before authoritative reads. |
-| 2.3 Baseline/reconciliation | Capture tooling starts in [#119](https://github.com/Dessimat0r/triptab/pull/119) on an isolated copy; no customer data used. The draft also flags nonrecordable whole-unit participant shares. Other defect classifiers and signed baseline/reconciliation reports are not complete. |
+| 2.3 Baseline/reconciliation | Capture tooling starts in [#119](https://github.com/Dessimat0r/triptab/pull/119) on an isolated copy; no customer data used. The draft also flags nonrecordable whole-unit participant shares. The same draft now compares private captures per expense and per traveller, rejecting penny shifts even when totals match. Other defect classifiers, real authorised comparison, and signed baseline/reconciliation reports are not complete. |
 | 2.4 Currency limits | Interim cap guard and existing format checks are not the new currency model. Settlement policy and compatible readers/writers needed before raising limits. |
 | 3.1 Allocation contract | Open. The approved exact remainder order applies to a new version only. Existing FX rules do not fix both named-adjustment scopes. Protect historical allocations via 2.2 first. |
 | 3.2 Offer contract | Open. Interim containment/copy is not per-use pricing under the new rule. Confirm grouping and precedence. |
@@ -56,3 +56,7 @@ Seven of nine packages have merged implementation. That count includes their exp
 - **L5:** Agree consented receipt corpus and cost budget before paid recognition evaluation; synthetic fixtures alone do not measure accuracy.
 
 Continue in separate PRs. Do not deploy from this tracker, convert draft status into release approval, change data, or raise currency limits ahead of compatible readers and an enforced writer fence.
+
+## Maintaining this tracker
+
+Review each draft's current checks before relying on CI from an earlier commit. The original implementation batch exposed four follow-up test failures; fixes were pushed to the existing drafts: [lost save responses #123](https://github.com/Dessimat0r/triptab/pull/123), [offline opt-in #124](https://github.com/Dessimat0r/triptab/pull/124), [first-load retry #126](https://github.com/Dessimat0r/triptab/pull/126), and [receipt review #128](https://github.com/Dessimat0r/triptab/pull/128). Pending checks and draft code are not merge or deployment evidence.
