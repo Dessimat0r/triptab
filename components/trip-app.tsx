@@ -48,7 +48,7 @@ import { adoptLegacyUnsavedEntry, applySavedExpenseEdit, bindSavedExpenseDraftSe
   type UnsavedEntry, type UnsavedEntryOwnership } from "@/lib/unsaved-entry";
 import { clearReading, markReading, readingState } from "@/lib/reading-status";
 import ReceiptScanReview, { ReceiptReviewSummary, receiptMoney } from "@/components/receipt-scan-review";
-import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewActions, receiptScanSaveError, receiptWarningLabel, reconcileReceiptScan } from "@/lib/receipt-scan";
+import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewActions, receiptScanFingerprint, receiptScanSaveError, receiptWarningLabel, reconcileReceiptScan } from "@/lib/receipt-scan";
 import { manualFxReview } from "@/lib/expense-fx-review";
 import { assignUnassignedItems, EXPENSE_TARGETS, expenseItemTarget, expenseSaveBlockers, visibleExpenseBlockers, hasReceiptDiscussion, unassignedItemIds } from "@/lib/expense-readiness";
 import { MoreOptions, PurchaseDetails, QuickSplit, SaveChecklist, focusExpenseTarget } from "@/components/expense-quick-review";
@@ -523,6 +523,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
+  const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
   const initialReceiptReview = useRef<InitialReceiptReview | null>(null);
   const reviewedReceipt = useRef<{ draftId: string; receiptId?: string; financial: ReturnType<typeof receiptEditableValue> } | null>(null);
@@ -1953,7 +1954,25 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     if (!editorIsCurrent()) { setSaveAttempted(true); return; }
-    const reviewed = acknowledgeReceiptReview(billEditorExpense || editing);
+    const current = billEditorExpense || editing;
+    if (reviewRequired) {
+      const evidence = JSON.stringify([receiptSession.current, trip.id, current.id, manualFxWarning,
+        current.fx, current.bankAmount, receiptScanFingerprint(current)]);
+      if (shownReceiptReview.current !== evidence) {
+        const heading = document.getElementById("expense-receipt-confirmation");
+        heading?.scrollIntoView({ behavior: "instant", block: "start" });
+        heading?.focus({ preventScroll: true });
+        if (heading && document.activeElement === heading) {
+          // Do not treat a synchronous second submit (double-click/repeated form
+          // handler) as a new confirmation before the review can render.
+          requestAnimationFrame(() => {
+            if (heading.isConnected && document.activeElement === heading) shownReceiptReview.current = evidence;
+          });
+        }
+        return;
+      }
+    }
+    const reviewed = acknowledgeReceiptReview(current);
     const scanError = receiptScanSaveError(reviewed, { allowAcknowledgement: true, previous: editorBaseline.current?.expense });
     if (scanError) { setError(scanError); return; }
     const parsedExpense = expenseSchema.safeParse(reviewed);
@@ -2628,7 +2647,7 @@ export default function Home({ children }: { children: ReactNode }) {
     || (reviewLines.length > 1 && amountReview.checked.size !== reviewLines.length));
   const saveDisabled = saving || verifyRecoveredAmounts || amountLimitProblems.length > 0;
   const manualFxWarning = editing && trip ? manualFxReview(editing, trip.currency, referenceRate) : undefined;
-  const reviewRequired = !!editing && (pendingReviewActions({ ...editing, receiptScan: editing.receiptScan && { ...editing.receiptScan, acknowledgement: undefined, missingTotalAcknowledgement: undefined } }) > 0 || !!manualFxWarning);
+  const reviewRequired = !!editing && (pendingReviewActions(editing) > 0 || !!manualFxWarning);
   const visibleBlockers = visibleExpenseBlockers(editorBlockers, quickMode);
   // Unknown image metadata does not require a decision. The ledger's recording
   // date stays marked as a default; foreign-currency conversion keeps its controls.
@@ -4282,7 +4301,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       openAdjustment({ kind, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
                     }} onApplyLine={line => {
                       // The qualifying items are a person's choice: the form asks for them (D01).
-                      openAdjustment({ kind: "discount", sourceLineIndex: line.lineIndex,
+                      openAdjustment({ kind: (line.amount ?? 0) > 0 ? "charge" : "discount", sourceLineIndex: line.lineIndex,
                         ...(line.amount ? { amount: Math.abs(line.amount) } : {}), ...(line.observedText ? { label: line.observedText.slice(0, 80) } : {}) },
                         ".adjustment-items input[type=checkbox]");
                     }} />
