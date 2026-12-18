@@ -7,7 +7,7 @@ import { focusExpenseTarget } from "@/components/expense-quick-review";
 import { CURRENCIES } from "@/lib/model";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
-import { acknowledgeReceiptDifference, canConfirmReceiptWarning, excludeReceiptAdjustment, receiptReviewPoints, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
+import { acknowledgeReceiptDifference, canConfirmReceiptWarning, excludeReceiptAdjustment, linkedPrintedAdjustments, requiresPrintedAdjustmentLink, receiptOfferReviewScopes, receiptReviewPoints, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
 import { formatMoney } from "@/lib/money-format";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
@@ -61,6 +61,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
   const titleId = useId();
   const scan = useMemo(() => entry.receiptScan && reconcileReceiptScan(entry), [entry]);
   if (!entry.receiptId && !entry.receiptScan) return null;
+  const linkedAdjustments = linkedPrintedAdjustments(entry);
   const calculated = receiptEditorTotal(entry);
   const separateTip = scan && calculated !== null ? receiptAmountBreakdown(entry).separateTip : 0;
   const unknown = entry.items.filter(item => item.amount === null).length;
@@ -88,6 +89,9 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
       {children}
       {scan && <details className="receipt-printed-evidence"><summary>{uiText("Check or correct printed totals")}</summary>
         <p>{uiText("Enter only amounts you can read on the receipt. These are evidence from the image, separate from the itemised calculation.")}</p>
+        {!!linkedAdjustments.length && <ul aria-label={uiText("Applied printed adjustments")}>{linkedAdjustments.map(({ line, adjustment }) =>
+          <li key={adjustment.id}>{line.observedText || uiText("Receipt line {value0}", { value0: (line.lineIndex ?? 0) + 1 })}
+            {" · "}{uiText("Linked to adjustment")}{adjustment.label && `: ${adjustment.label}`}</li>)}</ul>}
         <label>{uiText("Printed currency")}<select aria-label={uiText("Printed currency")} value={scan.printedCurrency || ""} onChange={event => onChange({ ...entry, receiptScan: { ...scan, printedCurrency: event.target.value || null, fieldSources: { ...scan.fieldSources, printedCurrency: "user" }, acknowledgement: undefined } })}><option value="">{uiText("Not readable")}</option>{CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
         <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} currency={entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
           onChange({ ...entry, receiptScan: { ...scan, [field]: value, fieldSources: { ...scan.fieldSources, [field]: "user" }, acknowledgement: undefined } });
@@ -120,6 +124,7 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     ?? scan?.warnings.find(warning => warning.code === "subtotal-mismatch");
   const accepted = !!scan?.acknowledgement?.reason && scan.acknowledgement.fingerprint === receiptScanFingerprint(entry);
   const warnings = receiptReviewPoints(entry);
+  const offers = receiptOfferReviewScopes(entry);
   const amount = receiptEditorTotal(entry);
   const points = warnings.flatMap((warning, index) => {
     const ids = warning.itemId ? [warning.itemId] : warning.itemIds || [];
@@ -133,12 +138,10 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     const names = ids.map(id => entry.items.find(item => item.id === id)?.name).filter(Boolean).join(', ');
     const printedLine = scan?.sourceLines?.find(line => line.lineIndex === warning.lineIndex
       && (warning.observedText === undefined || line.observedText === warning.observedText));
-    const competingLines = scan?.sourceLines?.filter(line => line.lineIndex === warning.lineIndex
-      && (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
-      && (!line.mappedTo || line.mappedTo === 'unmapped')) ?? [];
+    const competingLines = scan?.sourceLines?.filter(line => line.lineIndex === warning.lineIndex && requiresPrintedAdjustmentLink(line)) ?? [];
     return [{ printedLine, canLink: competingLines.length === 1, key: `${warning.code}:${index}`, code: warning.code, message: `${message}${names ? `: ${names}` : ''}`, ids, warning, observedText: warning.observedText, lineIndex: warning.lineIndex }];
   });
-  if (!points.length && !fxWarning && !mismatch) return null;
+  if (!points.length && !offers.length && !fxWarning && !mismatch) return null;
   return <>{mismatch && <div className="receipt-difference" id="expense-receipt-difference" role="status">
     <strong>{receiptMoney(Math.abs(mismatch.difference || 0), entry.currency)} {uiText("difference to explain")}</strong>
     <p>{uiText(mismatch.code === "total-mismatch" ? "The itemised total differs from the printed total. Saving is blocked until you reconcile the difference or record an exception." : "The item prices differ from the printed subtotal. Saving is blocked until you reconcile the difference or record an exception.")}</p>
@@ -153,9 +156,9 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
       <button type="button" className="quiet" disabled={!reason.trim()} onClick={() => onChange(acknowledgeReceiptDifference(entry, reason))}>{uiText("Accept this difference with my reason")}</button>
     </details>}
   </div>}
-  {(!!points.length || !!fxWarning) && <section id="expense-receipt-review-points" className="receipt-review-summary" aria-label={uiText("Confirm when saving")}>
+  {(!!points.length || !!offers.length || !!fxWarning) && <section id="expense-receipt-review-points" className="receipt-review-summary" aria-label={uiText("Confirm when saving")}>
     <h4 id="expense-receipt-confirmation" tabIndex={-1}>{uiText("Confirm when saving")}</h4>
-    <p>{uiText("Check these details against the receipt before confirming the itemised amount. Printed adjustments need their own decision.")}</p>
+    <p>{uiText("Check these details against the receipt before confirming the itemised amount.")}{points.some(point => point.code === "unmapped-adjustment") && <> {uiText("Printed adjustments need their own decision.")}</>}</p>
     <ul>{points.map(point => <li key={point.key}>
       <span>{point.message}</span>
       {point.observedText && <small>{uiText("Printed: ")}{point.observedText}</small>}
@@ -166,6 +169,10 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
         {uiText((point.printedLine?.amount ?? 0) > 0 ? "Apply as charge" : "Apply as discount")}</button>}
       {onChange && point.code === "unmapped-adjustment" && <button type="button" className="quiet"
         onClick={() => onChange(excludeReceiptAdjustment(entry, point.warning))}>{uiText("Not part of this bill")}</button>}
+    </li>)}{offers.map(({ adjustment, items }) => <li key={`offer:${adjustment.id}`}>
+      <span>{uiText("Check this suggested discount against the receipt:")} {adjustment.label || uiText("Discount")}</span>
+      <small>{items.map(item => item.name).join(", ")}</small>
+      <button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-discounts")}>{uiText("Check discount items")}</button>
     </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "input[type=number]")}>{uiText("Check rate")}</button></li>}</ul>
   </section>}</>;
 }
