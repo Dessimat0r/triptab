@@ -53,7 +53,8 @@ import { manualFxReview } from "@/lib/expense-fx-review";
 import { assignUnassignedItems, EXPENSE_TARGETS, expenseItemTarget, expenseSaveBlockers, visibleExpenseBlockers, hasReceiptDiscussion, unassignedItemIds } from "@/lib/expense-readiness";
 import { MoreOptions, PurchaseDetails, QuickSplit, SaveChecklist, focusExpenseTarget } from "@/components/expense-quick-review";
 import ExpenseItemRow, { ItemSplitShortcuts } from "@/components/expense-item-row";
-import { canCopyItemSplit, itemSplitShortcut } from "@/lib/item-split-shortcuts";
+import { assignItemRange, canCopyItemSplit, itemSplitShortcut } from "@/lib/item-split-shortcuts";
+import ItemSplitRange from "@/components/item-split-range";
 import ItemReceiptConversation from "@/components/item-receipt-conversation";
 import PaymentEditor from "@/components/payment-editor";
 import ActivityPanel from "@/components/activity-panel";
@@ -4138,6 +4139,19 @@ export default function Home({ children }: { children: ReactNode }) {
                         {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
                         <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
                       </div>}
+                      {editing.percentages === undefined && editing.items.length > 1 && trip.members.length > 1 &&
+                        <ItemSplitRange key={`${trip.id}:${editing.id}`} items={editing.items} members={trip.members} disabled={saving || uploading || receiptProcessing}
+                          onAssign={async (range, buyer) => {
+                            const selection = editing.items.slice(range.start, range.start + range.ids.length);
+                            if (selection.some(item => item.splitMode !== "default" && item.members.length > 0)
+                              && !await confirm({ title: "Replace the shares on these lines?", message: "These selected lines already have individual shares. Replacing them changes who owes for those lines, not the receipt prices or quantities.", confirmLabel: "Replace selected shares" })) return;
+                            setEditing(previous => {
+                              if (!previous || previous.id !== editing.id || previous.percentages !== undefined) return previous;
+                              if (selection.some((item, index) => !equalSavedValue(previous.items[range.start + index], item))) return previous;
+                              const items = assignItemRange(previous.items, range, trip.members, buyer);
+                              return items === previous.items ? previous : carryReviewAcknowledgements(previous, { ...previous, items });
+                            });
+                          }} />}
                       <div className="items-list" id={EXPENSE_TARGETS.items}>
                         {languageSettings.error && <p className="error" role="alert">{languageSettings.error}</p>}
                         {!editing.items.length && <p className="receipt-no-items" role="status">{uiText("No items yet. Read the stored receipt, or add its items yourself.")}</p>}

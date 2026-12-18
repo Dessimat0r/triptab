@@ -1571,6 +1571,15 @@
 .bill-drawer-row { border-radius: 10px; }
 .bill-drawer-row .swipe-row-content { background: var(--paper); }
 .tripnav .swipe-row-delete { padding: 8px; justify-content: center; white-space: normal; font-size: 13px; color: #fff; background: #a12626; }
+/* Keep the optional range editor outside the individual compact line rows. */
+.item-split-range { margin: var(--space-2) 0; }
+.item-split-range > summary { display: list-item; min-block-size: 44px; padding-block: 10px; cursor: pointer; }
+.item-split-range fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.item-split-range-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.item-split-range-fields > label:last-child { grid-column: 1 / -1; }
+.item-split-range-fields :is(input, select) { inline-size: 100%; min-inline-size: 0; min-block-size: 44px; }
+.item-line-index { display: none; }
+.item-split-range[open] + .items-list .item-line-index { display: inline; margin-inline-end: 0.35em; color: var(--muted); }
 .item-split-shortcuts { min-inline-size: 0; }
 .item-split-shortcuts .item-share-summary {
   display: flex;

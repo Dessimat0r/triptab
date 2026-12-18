@@ -32,3 +32,21 @@ export function itemSplitShortcut<T extends DraftItem>(
   }
   return items.map((item, position) => position === index ? { ...item, ...allocation } : item);
 }
+
+export type ItemRange = { start: number; ids: string[] };
+
+export function itemRange(items: readonly Pick<DraftItem, "id">[], first: string, last: string): ItemRange | null {
+  if (!/^[1-9]\d{0,3}$/.test(first) || !/^[1-9]\d{0,3}$/.test(last)) return null;
+  const start = Number(first) - 1, end = Number(last) - 1;
+  if (start > end || end >= items.length) return null;
+  return { start, ids: items.slice(start, end + 1).map(item => item.id) };
+}
+
+/** One atomic edit; fail closed if the receipt order changed since the range was chosen. */
+export function assignItemRange<T extends DraftItem>(items: T[], range: ItemRange, scope: readonly Member[], buyer: string): T[] {
+  if (!scope.some(member => member.id === buyer) || !range.ids.length || range.start < 0
+    || range.ids.some((id, offset) => items[range.start + offset]?.id !== id)) return items;
+  return items.map((item, index) => index >= range.start && index < range.start + range.ids.length ? {
+    ...item, members: [buyer], percentages: undefined, units: undefined, splitMode: "custom",
+  } : item);
+}
