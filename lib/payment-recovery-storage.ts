@@ -126,6 +126,77 @@ export function readPaymentDraft(scope: Scope, isCurrent: () => boolean) {
   });
 }
 
+type TripScope = Omit<Scope, 'entryId'>;
+type DraftSummary = Readonly<{ entryId: string; savedAt: string; revision: string }>;
+type DraftPage = Readonly<{ drafts: readonly DraftSummary[]; afterEntryId: string | null }>;
+const discoveryPageSize = 25;
+
+/**
+ * Read one bounded page for an authenticated account and trip. Return only
+ * chooser metadata; restoring still requires reading and validating the exact
+ * selected revision separately. An empty page can have more keys (vacancies).
+ */
+export async function listPaymentDrafts(
+  scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean,
+): Promise<Result<DraftPage>> {
+  const captured = { ...scope };
+  if (!captured.accountId || !captured.tripId || !isCurrent()) return { status: 'stale' };
+  const tuple = [captured.accountId, captured.tripId, 'payment'];
+  const start = slotNamespace + JSON.stringify(tuple).slice(0, -1);
+  try {
+    const db = await openRecovery();
+    try {
+      const result = await new Promise<Result<DraftPage>>(resolve => {
+        const tx = db.transaction(RECOVERY_STORE);
+        const store = tx.objectStore(RECOVERY_STORE);
+        const epoch = store.get(epochKey(captured.accountId));
+        const drafts: DraftSummary[] = [];
+        let value: Result<DraftPage> = { status: 'stale' };
+        tx.oncomplete = () => resolve(value);
+        tx.onabort = () => resolve({ status: 'unavailable' });
+        epoch.onsuccess = () => {
+          try {
+            if (!isCurrent() || readEpoch(epoch.result) !== captured.accountEpoch) return;
+            const lower = afterEntryId === null ? start + ',' : slotKey({ ...captured, entryId: afterEntryId });
+            const request = store.openCursor(IDBKeyRange.bound(lower, start + '-', afterEntryId !== null, true));
+            let count = 0;
+            let last: string | null = null;
+            request.onsuccess = () => {
+              try {
+                if (!isCurrent()) return;
+                const cursor = request.result;
+                if (!cursor) { value = { status: 'current', value: { drafts, afterEntryId: null } }; return; }
+                if (count === discoveryPageSize) {
+                  value = { status: 'current', value: { drafts, afterEntryId: last } };
+                  return;
+                }
+                if (typeof cursor.key !== 'string') throw Error('Invalid draft key');
+                const key = JSON.parse(cursor.key.slice(slotNamespace.length));
+                const entryId: unknown = Array.isArray(key) ? key[3] : undefined;
+                if (typeof entryId !== 'string' || !entryId
+                  || slotKey({ ...captured, entryId }) !== cursor.key) throw Error('Invalid draft key');
+                count++;
+                last = entryId;
+                const slot: Slot = cursor.value;
+                const draft = slot?.draft;
+                if (draft && typeof slot.revision === 'string' && slot.revision
+                  && draft.ownership?.accountId === captured.accountId && draft.ownership.tripId === captured.tripId
+                  && draft.ownership.entryId === entryId && draft.ownership.revision === slot.revision
+                  && parsePaymentRecoveryDraft(draft.entry)?.id === entryId
+                  && typeof draft.savedAt === 'string' && Number.isFinite(Date.parse(draft.savedAt))) {
+                  drafts.push({ entryId, savedAt: draft.savedAt, revision: slot.revision });
+                }
+                cursor.continue();
+              } catch { tx.abort(); }
+            };
+          } catch { tx.abort(); }
+        };
+      });
+      return isCurrent() ? result : { status: 'stale' };
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
 export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | null, draft: unknown, isCurrent: () => boolean): Promise<Result<string>> {
   const entry = parsePaymentRecoveryDraft(draft);
   if (!entry || entry.id !== scope.entryId) return Promise.resolve({ status: 'stale' });

@@ -184,3 +184,36 @@ test('explicit logout clears all payment drafts for only that account and fences
   expect(result.other).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
   expect(result.legacy).toBe('legacy expense');
 });
+
+test('discovers only the current trip drafts without exposing contents, including beyond a page of discarded slots', async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async ({ scope, draft }) => {
+    const store = window.paymentDraftTest;
+    const trip = { accountId: 'account,"test"', tripId: 'trip,"test"', accountEpoch: scope.accountEpoch };
+    const fixture = async (entryId: string, selector = trip, discard = false) => {
+      const key = { ...selector, entryId };
+      const saved = await store.checkpointPaymentDraft(key, null, { ...draft, id: entryId }, () => true);
+      if (saved.status !== 'current') throw Error('Fixture save failed');
+      if (discard && (await store.discardPaymentDraft(key, saved.value, () => true)).status !== 'current')
+        throw Error('Fixture discard failed');
+      return saved.value;
+    };
+    await Promise.all(Array.from({ length: 25 }, (_, i) => fixture('a' + String(i).padStart(2, '0'), trip, true)));
+    const revision = await fixture('z-open');
+    await fixture('other-trip', { ...trip, tripId: trip.tripId + ':suffix' });
+    await fixture('other-account', { ...trip, accountId: trip.accountId + ':suffix' });
+    const first = await store.listPaymentDrafts(trip, null, () => true);
+    if (first.status !== 'current') throw Error('Draft listing failed');
+    const next = await store.listPaymentDrafts(trip, first.value.afterEntryId, () => true);
+    const guarded = await store.listPaymentDrafts(trip, null, () => false);
+    await store.clearSignedOutPaymentDrafts(trip.accountId, trip.accountEpoch);
+    const afterLogout = await store.listPaymentDrafts(trip, null, () => true);
+    return { first, next, guarded, afterLogout, revision };
+  }, { scope, draft });
+  expect(result.first).toEqual({ status: 'current', value: { drafts: [], afterEntryId: 'a24' } });
+  expect(result.next).toEqual({ status: 'current', value: {
+    drafts: [{ entryId: 'z-open', savedAt: expect.any(String), revision: result.revision }], afterEntryId: null,
+  } });
+  expect(result.guarded).toEqual({ status: 'stale' });
+  expect(result.afterLogout).toEqual({ status: 'stale' });
+});
