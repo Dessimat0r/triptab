@@ -64,3 +64,22 @@ Review each draft's current checks before relying on CI from an earlier commit. 
 ### Draft order
 
 [#133](https://github.com/Dessimat0r/triptab/pull/133) stacks on [#121](https://github.com/Dessimat0r/triptab/pull/121), [#135](https://github.com/Dessimat0r/triptab/pull/135) stacks on [#128](https://github.com/Dessimat0r/triptab/pull/128), and [#139](https://github.com/Dessimat0r/triptab/pull/139) stacks on [#119](https://github.com/Dessimat0r/triptab/pull/119). Review the parent first, then rebase, retest and review the combined candidate. Coordinate the shared `trip-app.tsx` and offline-capture patches rather than merging the drafts in parallel. No draft changes the financial authority or proves release readiness.
+
+### 18 December follow-up: exact draft checks
+
+GitHub CI passed on the listed draft commits. Results include Chromium and WebKit and do not establish combined-candidate, physical-device or hosted acceptance.
+
+| Draft | Checked head | Passing workflow |
+| --- | --- | --- |
+| [#119](https://github.com/Dessimat0r/triptab/pull/119) | `a50d5221` | [50315358638](https://github.com/Dessimat0r/triptab/actions/runs/50315358638) |
+| [#126](https://github.com/Dessimat0r/triptab/pull/126) | `834ad076` | [50315362797](https://github.com/Dessimat0r/triptab/actions/runs/50315362797) |
+| [#128](https://github.com/Dessimat0r/triptab/pull/128) | `26afe40c` | [50315586299](https://github.com/Dessimat0r/triptab/actions/runs/50315586299) |
+| [#131](https://github.com/Dessimat0r/triptab/pull/131) | `46e2e742` | [50315595512](https://github.com/Dessimat0r/triptab/actions/runs/50315595512) |
+| [#132](https://github.com/Dessimat0r/triptab/pull/132) | `dbbde141` | [50315597308](https://github.com/Dessimat0r/triptab/actions/runs/50315597308) |
+| [#133](https://github.com/Dessimat0r/triptab/pull/133) | `675a0ea1` | [50315779778](https://github.com/Dessimat0r/triptab/actions/runs/50315779778) |
+| [#134](https://github.com/Dessimat0r/triptab/pull/134) | `723da019` | [50315909043](https://github.com/Dessimat0r/triptab/actions/runs/50315909043) |
+| [#137](https://github.com/Dessimat0r/triptab/pull/137) | `133b3d45` | [50316164889](https://github.com/Dessimat0r/triptab/actions/runs/50316164889) |
+| [#138](https://github.com/Dessimat0r/triptab/pull/138) | `236b9679` | [50316213534](https://github.com/Dessimat0r/triptab/actions/runs/50316213534) |
+| [#139](https://github.com/Dessimat0r/triptab/pull/139) | `d8bcba24` | [50316261815](https://github.com/Dessimat0r/triptab/actions/runs/50316261815) |
+
+Browser failures in earlier runs of #135 (receipt confirmation) and #136 (compact-row height) must be assessed against their amended heads, not inferred from unrelated passing checks. After individual checks, test a combined candidate for `trip-app.tsx`, a second for `offline-capture.tsx` (#124/#134), and the receipt validation overlap (#128/#129/#135). Preserve the draft dependency order above.
