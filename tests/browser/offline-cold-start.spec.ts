@@ -491,9 +491,14 @@ for (const granted of [true, false]) {
       await page.addInitScript((result) => {
         const key = '__triptabPersistenceCalls';
         Reflect.set(window, key, 0);
-        Object.defineProperty(navigator.storage, 'persist', {
+        // Replace the navigator property itself; some engines can return
+        // a different or restricted StorageManager through the native getter.
+        Object.defineProperty(navigator, 'storage', {
           configurable: true,
-          value: async () => { Reflect.set(window, key, Reflect.get(window, key) + 1); return result; },
+          value: { persist: async () => {
+            Reflect.set(window, key, Reflect.get(window, key) + 1);
+            return result;
+          } },
         });
       }, granted);
       await page.goto(preview.url('/travellers'));
