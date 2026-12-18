@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { validateLedger, type Draft, type Trip } from '../../lib/model';
+import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
 import { receiptScanFingerprint } from '../../lib/receipt-scan';
 
 const photo = path.resolve('tests/fixtures/receipts/v1/images/long-receipt.png');
@@ -453,4 +453,36 @@ test('a tip added after the receipt was printed saves without changing the photo
   const saved = state.trip.expenses[0];
   expect(saved.tip).toBe(500);
   expect(saved.receiptScan).toMatchObject({ printedTotal: 4210, calculatedTotal: 4210, status: 'matched' });
+});
+
+test('a matched receipt shows the proposed cross-buyer discount before posting', async ({ page }) => {
+  const draft = proposal({
+    receiptScan: { version: 1, status: 'matched', printedCurrency: 'EUR', printedTotal: 400, warnings: [] },
+    items: [{ id: 'bread', name: 'Bread', amount: 300, members: ['gary'] },
+      { id: 'milk', name: 'Milk', amount: 300, members: ['sam'] }],
+    adjustments: [{ id: 'offer', label: 'Basket discount', kind: 'discount', amount: 200,
+      scope: { type: 'items', itemIds: ['bread', 'milk'] }, source: 'receipt' }],
+  });
+  // The real reading persists its proposal through writeLedger before review.
+  // Mirror validation and rule stamping instead of serving raw proposal JSON.
+  const [storedTrip] = validateLedger({ trips: [{ ...base, drafts: [draft] }] },
+    { source: 'web', previous: { trips: [base] } }).trips;
+  const state = await fixtures(page, { trip: storedTrip });
+  await openDraft(page);
+  const summary = page.getByRole('region', { name: 'Confirm when saving' });
+  await expect(summary).toContainText('Basket discount');
+  await expect(summary).toContainText('Bread, Milk');
+  await save(page).click();
+  await expect(summary.getByRole('heading')).toBeFocused();
+  expect(state.posts).toBe(0);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/ledger') && r.request().method() === 'POST'),
+    save(page).click(),
+  ]);
+  expect(response.status()).toBe(200);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(1);
+  expect(state.trip.drafts).toHaveLength(0);
+  expect(state.trip.expenses[0].receiptScan?.status).toBe('matched');
+  expect(expenseShares(state.trip.expenses[0], state.trip.members, 'EUR')).toEqual([200, 200]);
 });
