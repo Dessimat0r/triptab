@@ -3397,6 +3397,11 @@ export default function Home({ children }: { children: ReactNode }) {
   })(editing, trip) : null;
   return (
     <div className="shell">
+      <a className="skip-to-content" href="#trip-main" tabIndex={menu && narrow ? -1 : undefined}
+        inert={menu && narrow} onClick={event => {
+          const main = document.getElementById("trip-main");
+          if (main) { event.preventDefault(); main.focus(); }
+        }}>{uiText("Skip to content")}</a>
       <aside
         ref={sidebarRef}
         role={menu && narrow ? "dialog" : undefined}
@@ -3517,7 +3522,7 @@ export default function Home({ children }: { children: ReactNode }) {
           </button>
           <small className="muted topbar-status">{uiText("Updates automatically")}</small>
         </header>
-        <main>
+        <main id="trip-main" tabIndex={-1}>
           {process.env.NEXT_PUBLIC_TRIPTAB_ENVIRONMENT === "staging" && <p className="connection-banner" role="status">{uiText("Testing site · Trips and receipt photos here are separate from the live app.")}{profile?.id && <button type="button" className="quiet" disabled={loading || saving || !!editing || !!paymentEditor} onClick={async () => {
               const sample = sampleTrip(profile);
               if (await save({ trips: [...ledger.trips, sample] })) { setSelected(sample.id); setView("expenses"); }

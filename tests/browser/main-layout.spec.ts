@@ -380,3 +380,29 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test('the first Tab shows the skip link and Enter focuses the main landmark', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  await expect(page.locator('.expenses-list, .expense').first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await expect(skip).toBeFocused();
+  const box = await skip.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveURL(/\/expenses$/);
+});
+
+test('bill tabs use the full mobile navigation width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page, { ...trip, kind: 'bill' } as typeof trip);
+  await page.goto('/expenses');
+  const navigation = page.getByRole('navigation', { name: 'Bill sections' });
+  await expect(navigation.getByRole('link')).toHaveCount(2);
+  const boxes = await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getBoundingClientRect().width));
+  expect(Math.min(...boxes)).toBeGreaterThan(165);
+  expect(Math.abs(boxes[0] - boxes[1])).toBeLessThanOrEqual(1);
+});
