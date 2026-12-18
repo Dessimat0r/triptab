@@ -30,7 +30,7 @@ async function choose(onSaved: () => Promise<boolean>, response = Response.json(
   }, loaded, loaded.exports, fetcher);
   const selector = elements(loaded.exports.default({ accountId: 'alice', value: 'en', onSaved })).find(element => element.type === 'select')!;
   await (selector.props.onChange as (event: unknown) => Promise<void>)({ target: { value: 'fr' } });
-  return { saved, errors, requests };
+  return { saved, errors, requests, labels: elements(selector).filter(element => element.type === 'option').map(element => element.props.children) };
 }
 test('the language chooser binds a save to its account and applies it after the parent refresh', async () => {
   const result = await choose(async () => true);
@@ -46,4 +46,9 @@ test('language conflicts retain the selected interface and explain how to retry'
   const result = await choose(async () => true, Response.json({ error: message }, { status: 409 }));
   assert.deepEqual(result.saved, []);
   assert.equal(result.errors.at(-1), message);
+});
+
+test('languages with incomplete catalogues are labelled before selection', async () => {
+  const result = await choose(async () => true);
+  assert.deepEqual(result.labels, ['English', 'Español (beta)', 'Français (bêta)', 'Deutsch (Beta)']);
 });
