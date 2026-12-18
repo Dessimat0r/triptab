@@ -97,7 +97,7 @@ test('X and Escape protect edits before Review, and only Discard abandons those 
   expect(posts).toHaveLength(0);
 });
 
-test('Review and a failed save retain edits; a confirmed successful save closes directly', async ({ page }) => {
+test('Review and an unconfirmed save retain edits; a confirmed successful save closes directly', async ({ page }) => {
   let finishSave!: () => void;
   const saving = new Promise<void>(resolve => { finishSave = resolve; });
   const posts = await setup(page, async count => {
@@ -119,7 +119,8 @@ test('Review and a failed save retain edits; a confirmed successful save closes 
 
   const confirmPayment = editor(page).getByRole('button', { name: 'Confirm payment', exact: true });
   await confirmPayment.click();
-  await expect(editor(page).getByRole('alert')).toContainText('Synthetic save failure');
+  await expect(editor(page).getByRole('alert')).toContainText('Couldn’t confirm whether this saved. Your edits are still here.');
+  expect(posts).toHaveLength(1);
   await page.keyboard.press('Escape');
   await expect(discard(page)).toBeVisible();
   await discard(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -142,8 +143,8 @@ test('Review and a failed save retain edits; a confirmed successful save closes 
   expect(posts[1].trips[0].payments).toEqual([expect.objectContaining({ id: 'existing', amount: 2499, note: 'Edited note for settlement' })]);
 });
 
-test('dirty payment protects page exit through failure and releases after save or discard', async ({ page }) => {
-  await setup(page, async count => count > 1);
+test('dirty payment protects page exit through an unconfirmed save and releases after save or discard', async ({ page }) => {
+  const posts = await setup(page, async count => count > 1);
   // Dispatch a cancelable event to test the registered guard identically across
   // engines, without asking automation to interact with browser chrome.
   const exitIsBlocked = () => page.evaluate(() =>
@@ -155,7 +156,8 @@ test('dirty payment protects page exit through failure and releases after save o
   await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
   const confirmPayment = editor(page).getByRole('button', { name: 'Confirm payment' });
   await confirmPayment.click();
-  await expect(editor(page).getByRole('alert')).toContainText('Synthetic save failure');
+  await expect(editor(page).getByRole('alert')).toContainText('Couldn’t confirm whether this saved. Your edits are still here.');
+  expect(posts).toHaveLength(1);
   expect(await exitIsBlocked()).toBe(true);
   await confirmPayment.click();
   await expect(editor(page)).toHaveCount(0);
