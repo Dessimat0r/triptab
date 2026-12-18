@@ -53,6 +53,7 @@ test('pinned baseline preserves stored ordering and current member results, with
   assert.equal(saved.entries[1].current, null);
   assert.deepEqual(saved.previousAcceptanceUnknown, ['expense', 'missing-fx']);
   assert.deepEqual(trailer, { type: 'complete', trips: 1, entries: 2, currentResultUnavailable: 1, previousAcceptanceUnknown: 2,
+    settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
     sha256: createHash('sha256').update(lines.slice(0, -1).join('\n') + '\n').digest('hex') });
   assert.equal(summary.sha256, trailer.sha256);
 });
@@ -65,4 +66,37 @@ test('bad rows do not leave a complete-looking baseline and existing files are n
   assert.throws(() => captureReconciliationBaseline(input, output, metadata), { code: 'EEXIST' });
   assert.equal(readFileSync(output, 'utf8'), 'existing file');
   assert.throws(() => captureReconciliationBaseline(input, input, metadata), { code: 'EEXIST' });
+});
+
+test('flags nonrecordable whole-unit per-person shares even when they cancel at trip level', t => {
+  const amounts = (id: string, amount: number, payer = 'a') => ({
+    ...expense, id, payer, currency: 'JPY', percentages: undefined,
+    items: [{ id: 'line', name: 'Item', amount, members: ['a', 'b'] }],
+  });
+  const yenTrip = {
+    ...trip, id: 'yen-trip', currency: 'JPY',
+    // Two ¥101.00 equal splits paid by opposite people have zero combined
+    // balance, but each expense still allocates ¥50.50 to each person.
+    expenses: [amounts('paid-by-a', 10100), amounts('paid-by-b', 10100, 'b'), amounts('whole-shares', 10200), amounts('whole-shares-other-payer', 10200, 'b')],
+  };
+  const { input, output } = setup(t, [
+    ['trip', 6, JSON.stringify(trip)], ['yen-trip', 7, JSON.stringify(yenTrip)],
+  ]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.equal(summary.settlementPrecisionTrips, 1);
+  assert.equal(summary.settlementPrecisionEntries, 2);
+  assert.equal(summary.settlementPrecisionMemberTripPairs, 2);
+  const [, pounds, yen] = readFileSync(output, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(pounds.findings.settlementPrecision, []);
+  assert.deepEqual(yen.entries[0].current.shares, [{ memberId: 'b', amount: 5050 }, { memberId: 'a', amount: 5050 }]);
+  let netForA = 0;
+  for (const { current, inputs } of yen.entries) {
+    if (inputs.payer === 'a') netForA += current.total;
+    netForA -= current.shares.find(({ memberId }: { memberId: string }) => memberId === 'a').amount;
+  }
+  assert.equal(netForA, 0);
+  assert.deepEqual(yen.findings.settlementPrecision, [
+    { expenseId: 'paid-by-a', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
+    { expenseId: 'paid-by-b', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
+  ]);
 });

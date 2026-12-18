@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { expenseShares, expenseTotal, parseStoredTrip, type Expense, type Trip } from '../lib/model';
+import { currencyQuantum, expenseShares, expenseTotal, parseStoredTrip, type Expense, type Trip } from '../lib/model';
 
 function currentAllocation(expense: Expense, trip: Trip) {
   try {
@@ -48,7 +48,10 @@ export function captureReconciliationBaseline(input: string, output: string, met
         writeFileSync(fd, line);
         digest.update(line);
       };
-      const summary = { trips: 0, entries: 0, currentResultUnavailable: 0, previousAcceptanceUnknown: 0 };
+      const summary = {
+        trips: 0, entries: 0, currentResultUnavailable: 0, previousAcceptanceUnknown: 0,
+        settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
+      };
       write({ type: 'baseline', version: 1, ...metadata, interpretation: 'current-as-of', amounts: 'currency hundredths' });
       db.exec('BEGIN');
       for (const row of db.prepare('SELECT id, revision, data FROM trips ORDER BY id').iterate()) {
@@ -65,11 +68,30 @@ export function captureReconciliationBaseline(input: string, output: string, met
           summary.previousAcceptanceUnknown++;
           return { inputs: replayInputs(expense), current };
         });
+        // OPUS-02 detection: examine each expense before opposing sub-unit shares
+        // can cancel at the trip balance. Do not infer how it was entered or
+        // invent a valid replacement vector.
+        const quantum = currencyQuantum(trip.currency);
+        const affectedMembers = new Set<string>();
+        const settlementPrecision = entries.flatMap(({ inputs, current }) => {
+          if (quantum === 1 || current === null) return [];
+          const totalOutOfQuantum = current.total % quantum !== 0;
+          const memberIdsOutOfQuantum = current.shares.filter(({ amount }) => amount % quantum !== 0)
+            .map(({ memberId }) => memberId);
+          if (!totalOutOfQuantum && !memberIdsOutOfQuantum.length) return [];
+          memberIdsOutOfQuantum.forEach(memberId => affectedMembers.add(memberId));
+          return [{ expenseId: inputs.id, totalOutOfQuantum, memberIdsOutOfQuantum }];
+        });
+        if (settlementPrecision.length) {
+          summary.settlementPrecisionTrips++;
+          summary.settlementPrecisionEntries += settlementPrecision.length;
+          summary.settlementPrecisionMemberTripPairs += affectedMembers.size;
+        }
         summary.trips++;
         write({
           type: 'trip', id: trip.id, revision: row.revision, currency: trip.currency,
           roster: trip.members.map(({ id, weight, joinedOn, leftOn, retired }) => ({ id, weight, joinedOn, leftOn, retired })),
-          entries,
+          entries, findings: { settlementPrecision },
           previousAcceptanceUnknown: trip.expenses.map(({ id }) => id),
         });
       }
