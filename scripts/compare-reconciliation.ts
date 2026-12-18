@@ -56,7 +56,7 @@ function readCapture(path: string) {
       const shares = e.current.shares;
       if (!ids.has(e.inputs.payer) || shares.length !== t.roster.length
         || shares.some((s, i) => s.memberId !== t.roster[i].id)
-        || shares.reduce((n, s) => n + BigInt(s.amount), 0n) !== BigInt(e.current.total)) {
+        || shares.reduce((n, s) => n + BigInt(s.amount), BigInt(0)) !== BigInt(e.current.total)) {
         throw Error('Invalid member allocation evidence.');
       }
     }
