@@ -699,7 +699,7 @@ test('Undo preserves the photo and trusted historical shares even after travelle
 
 const offlineSource=transpileWithSharedImports(await readFile(new URL('../app/api/offline-expenses/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ModuleKind.ESNext,target:ScriptTarget.ES2022}}).outputText.replace("'@/lib/store'",JSON.stringify(storeUrl)).replace("'@/lib/model'",JSON.stringify(new URL('../lib/model.ts',import.meta.url).href));
 const offlineRoute=await import(dataUrl(offlineSource)) as typeof import('../app/api/offline-expenses/route');
-function offlineRequest(accountId=actor,entry=expense('')) {const {receiptId,...value}=entry;void receiptId;return new Request('https://triptab.test/api/offline-expenses',{method:'POST',headers:{...provider(),'X-TripTab-Financial-Format':'5','origin':'https://triptab.test','content-type':'application/json'},body:JSON.stringify({accountId,tripId:'trip-1',expense:value})});}
+function offlineRequest(accountId=actor,entry=expense('')) {const {receiptId,...value}=entry;return new Request('https://triptab.test/api/offline-expenses',{method:'POST',headers:{...provider(),'X-TripTab-Financial-Format':'5','origin':'https://triptab.test','content-type':'application/json'},body:JSON.stringify({accountId,tripId:'trip-1',expense:receiptId ? {...value,receiptId} : value})});}
 test('offline append retries concurrent financial writes without overwriting them and stable IDs are idempotent',async()=>{
   const {database}=await storage();let state=await store.readLedger(actor);
   database.beforeWriteBatch=async()=>{const fresh=await store.readLedger(actor);fresh.data.trips[0].expenses=[{...expense(''),receiptId:undefined,id:'other-writer'}];await store.writeLedger(actor,fresh.data,fresh.revision);};
@@ -708,6 +708,22 @@ test('offline append retries concurrent financial writes without overwriting the
   state=await store.readLedger(actor);assert.equal(state.data.trips[0].expenses.length,2);assert.ok(state.data.trips[0].expenses.some(value=>value.id==='other-writer'));
   assert.equal((await offlineRoute.POST(offlineRequest(outsider))).status,409);
   assert.equal((await offlineRoute.POST(offlineRequest(actor,{...expense(''),title:'Changed pending details'}))).status,409);
+});
+test('an offline expense photo is acknowledged by the actual route on both the first save and its retry', async () => {
+  const { database, bucket } = await storage();
+  const id = await upload(database, bucket);
+  const first = await offlineRoute.POST(offlineRequest(actor, expense(id)));
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { saved: true, receiptId: id });
+  const saved = await store.readLedger(actor);
+
+  const retry = await offlineRoute.POST(offlineRequest(actor, expense(id)));
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), { saved: true, receiptId: id });
+  const replayed = await store.readLedger(actor);
+  assert.equal(replayed.revision, saved.revision);
+  assert.equal(replayed.data.trips[0].expenses.filter(entry => entry.id === expense(id).id).length, 1);
+  assert.ok(bucket.objects.has(imageKey(id)));
 });
 test('queued photo operations reject an account switch before uploading or deleting',async()=>{
   const {database,bucket}=await storage();const id=await upload(database,bucket);
