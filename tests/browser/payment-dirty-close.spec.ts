@@ -11,7 +11,8 @@ const trip: Trip = {
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
 
-async function setup(page: Page, reply?: (count: number) => Promise<boolean>) {
+async function setup(page: Page, reply?: (count: number) => Promise<boolean>,
+  outcome?: 'old-record' | 'foreign-account' | 'lost-response' | 'already-recorded') {
   let data: Ledger = { trips: [structuredClone(trip)] };
   let revision = 1;
   const posts: Ledger[] = [];
@@ -19,13 +20,17 @@ async function setup(page: Page, reply?: (count: number) => Promise<boolean>) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/api/ledger') {
-      const headers = { 'X-TripTab-Account': ownerId };
+      const headers = { 'X-TripTab-Account': outcome === 'foreign-account' && posts.length > 0 ? 'another-account' : ownerId };
       if (request.method() === 'POST') {
+        expect(request.headers()['x-triptab-account']).toBe(ownerId);
         const proposal = request.postDataJSON() as { data: Ledger };
         posts.push(proposal.data);
         if (reply && !await reply(posts.length)) return route.fulfill({ status: 500, json: { error: 'Synthetic save failure' }, headers });
-        data = proposal.data;
+        if (outcome !== 'old-record') data = proposal.data;
         revision++;
+        if (outcome === 'lost-response') return route.abort('failed');
+        if (outcome === 'already-recorded') return route.fulfill({ status: 409, json: { error: 'Revision changed' }, headers });
+        if (outcome === 'foreign-account') return route.fulfill({ json: { data, revision }, headers: { 'X-TripTab-Account': 'another-account' } });
       }
       return route.fulfill({ json: { data, revision }, headers });
     }
@@ -172,3 +177,25 @@ test('dirty payment protects page exit through failure and releases after save o
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(exitIsBlocked).toBe(false);
 });
+
+
+for (const scenario of ['old-record', 'foreign-account', 'lost-response', 'already-recorded'] as const) {
+  test(`payment proof: ${scenario} never closes the editor or resends without exact account-bound proof`, async ({ page }) => {
+    const posts = await setup(page, undefined, scenario);
+    await openExisting(page);
+    await amount(page).fill('24.99');
+    await note(page).fill('Synthetic proof check');
+    await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+    await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+    if (scenario === 'lost-response' || scenario === 'already-recorded') {
+      await expect(editor(page)).toHaveCount(0);
+      await expect(page.locator('.payment[data-entry-id="existing"]')).toContainText('£24.99');
+    } else {
+      await expect(editor(page).getByRole('alert')).toContainText('could not confirm that this payment was recorded');
+      await expect(editor(page)).toContainText('Synthetic proof check');
+      await expect(editor(page)).toContainText('£24.99');
+      await expect(page.locator('.payment[data-entry-id="existing"]')).toContainText('£12.50');
+    }
+    expect(posts).toHaveLength(1);
+  });
+}

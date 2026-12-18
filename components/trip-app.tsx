@@ -81,7 +81,7 @@ import { PwaUpdates } from "@/components/pwa-controls";
 import { dispatchLiveRefresh, useLiveRefresh } from "@/components/use-live-refresh";
 import { sampleTrip } from "@/lib/sample-trip";
 import { localDate, localTime, formatCalendarDate, formatClockTime } from "@/lib/dates";
-import { equalFinancialValue, equalSavedValue, hasNewMatchingPayment, rebaseLedger } from "@/lib/client-ledger";
+import { acknowledgesPayment, equalFinancialValue, equalSavedValue, hasNewMatchingPayment, rebaseLedger } from "@/lib/client-ledger";
 import { mergeExpenseEdits, type MergeChoice, type MergeConflict } from "@/lib/expense-merge";
 import { buildReceiptPrompt, chatgptReceiptUrl } from "@/lib/receipt-chatgpt";
 import { isBlankApartFromPersonalDetails, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, userReceiptField, type ReceiptEditor, type InitialReceiptReview } from "@/lib/receipt-processing";
@@ -965,15 +965,46 @@ export default function Home({ children }: { children: ReactNode }) {
     return { data: { trips: changed }, revision: token,
       tripRevisions: Object.fromEntries(changed.flatMap(value => revisions[value.id] === undefined ? [] : [[value.id, revisions[value.id]]])) };
   }
-  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }) {
+  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }, paymentWrite?: {
+    accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
+  }) {
     setSaving(true);
     setError("");
+    function verifyProof(response: Response, body: { data: Ledger; revision: number }) {
+      return !!paymentWrite && paymentWrite.isCurrent()
+        && response.headers.get("X-TripTab-Account") === paymentWrite.accountId
+        && Number.isSafeInteger(body?.revision) && body.revision >= 0
+        && acknowledgesPayment(body.data, paymentWrite.tripId, paymentWrite.currency, paymentWrite.payment)
+        && applySnapshot(body, response.headers.get("etag") || "", true);
+    }
+    // A lost or unrecognisable response is ambiguous. Check once by reading
+    // the ledger; this path never repeats the POST or accepts cached state.
+    async function reconcilePayment() {
+      if (!paymentWrite?.isCurrent()) return false;
+      try {
+        const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
+        if (response.ok && verifyProof(response, await response.json())) return true;
+      } catch { /* No exact authoritative acknowledgement. */ }
+      if (paymentWrite.isCurrent()) setError("TripTab could not confirm that this payment was recorded. Your details are still here. Check the saved payments before trying again.");
+      return false;
+    }
     try {
       let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(ledgerSaveBody(proposed, base, token)) });
-        const body = await response.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+        if (paymentWrite && !paymentWrite.isCurrent()) return false;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (paymentWrite) headers["X-TripTab-Account"] = paymentWrite.accountId;
+        let response: Response, body: { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+        try {
+          response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders(headers), body: JSON.stringify(ledgerSaveBody(proposed, base, token)) });
+          body = await response.json();
+        } catch (cause) {
+          if (paymentWrite) return await reconcilePayment();
+          throw cause;
+        }
+        if (paymentWrite && !paymentWrite.isCurrent()) return false;
         if (response.ok) {
+          if (paymentWrite) return verifyProof(response, body) || await reconcilePayment();
           applySnapshot(body, response.headers.get("etag") || "", true);
           return true;
         }
@@ -983,6 +1014,10 @@ export default function Home({ children }: { children: ReactNode }) {
         const fresh = await freshResponse.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
+        if (paymentWrite) {
+          if (!paymentWrite.isCurrent() || freshResponse.headers.get("X-TripTab-Account") !== paymentWrite.accountId) return false;
+          if (verifyProof(freshResponse, fresh)) return true;
+        }
         applySnapshot(fresh, freshResponse.headers.get("etag") || "", true);
         if (reviewed) throw Error("The bill changed. Review FX rounding again before applying it.");
         const currentSnapshot = latestSnapshot.current;
@@ -1110,12 +1145,12 @@ export default function Home({ children }: { children: ReactNode }) {
       await load({ fresh: true });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to discard this bill."); }
   }
-  async function updateTrip(next: Trip) {
+  async function updateTrip(next: Trip, paymentWrite?: Parameters<typeof save>[2]) {
     const previous = ledger.trips.find(value => value.id === next.id);
     if (previous) next = updateDefaultParticipants(previous, next);
     return save({
       trips: ledger.trips.map((t) => (t.id === next.id ? next : t)),
-    });
+    }, undefined, paymentWrite);
   }
   /** Delete entries, then offer Undo for a few seconds (F-12). */
   async function deleteWithUndo(current: Trip, removal: Omit<UndoNotice, "id" | "tripId" | "accountId">) {
@@ -2150,14 +2185,23 @@ export default function Home({ children }: { children: ReactNode }) {
   async function savePayment(payment: Payment) {
     if (!trip || !paymentEditor || saving) return false;
     if (paymentEditor.tripId !== trip.id) { setError(isBill(trip) ? "This bill changed. Your payment details are still here; reopen the original bill to continue." : "This holiday changed. Your payment details are still here; reopen the original holiday to continue."); return false; }
+    const accountId = paymentEditor.openerAccountId;
+    const draftSession = savedExpenseDraftSession.current;
+    const isCurrent = () => !!accountId && activeProfile.current?.id === accountId
+      && displayedTripId.current === trip.id && savedExpenseDraftSession.current === draftSession
+      && (!draftSession || savedExpenseDraftSessionIsCurrent(safeStorage(), draftSession, accountId));
+    if (!accountId || !isCurrent()) return false;
     const current = trip.payments.find(value => value.id === payment.id);
     if (current && !paymentEditor.original) { setError("This payment is already recorded. Your details are still here; close this form and review its current version from Balances."); return false; }
     if (paymentEditor.original && !current) { setError("This payment was removed. Your entered details are still here; record it as a new payment if needed."); return false; }
     if (paymentEditor.original && !equalSavedValue(paymentEditor.original, current)) {
       if (!await confirm({ title: "Compare changed payment", message: `The saved payment changed to ${name(current!.from)} paid ${name(current!.to)} ${money(current!.amount, trip.currency)} on ${current!.date}. Your version records ${name(payment.from)} paid ${name(payment.to)} ${money(payment.amount, trip.currency)} on ${payment.date}. Replace the saved payment with your version?`, confirmLabel: "Replace saved payment" })) return false;
     }
-    const saved = await updateTrip({ ...trip, payments: current ? trip.payments.map(value => value.id === payment.id ? payment : value) : [...trip.payments, payment] });
-    if (saved) setPaymentEditor(null);
+    const saved = await updateTrip(
+      { ...trip, payments: current ? trip.payments.map(value => value.id === payment.id ? payment : value) : [...trip.payments, payment] },
+      { accountId, tripId: trip.id, currency: trip.currency, payment, isCurrent },
+    );
+    if (saved) setPaymentEditor(value => value?.key === paymentEditor.key ? null : value);
     return saved;
   }
   /**
@@ -2191,12 +2235,14 @@ export default function Home({ children }: { children: ReactNode }) {
   async function reviewRestore(event: ActivityEvent) {
     setReceiptHistoryOpen(false);
     if (!trip || !event.before || event.tripId !== trip.id) return;
+    const openerAccountId = activeProfile.current?.id;
     const fresh = await load({ fresh: true });
     const current = fresh?.data.trips.find(value => value.id === trip.id);
     if (!fresh || !current) return;
     if (event.entityType === "payment") {
+      if (!openerAccountId || activeProfile.current?.id !== openerAccountId || displayedTripId.current !== trip.id) return;
       if (current.payments.some(value => value.id === event.entityId)) { setError("This payment is already recorded. Edit it from Balances if needed."); return; }
-      setPaymentEditor({ entry: structuredClone(event.before) as Payment, tripId: current.id, key: uid(), restoredFrom: { actorName: event.actorName, createdAt: event.createdAt, adjustments: [] } });
+      setPaymentEditor({ entry: structuredClone(event.before) as Payment, tripId: current.id, key: uid(), openerAccountId, restoredFrom: { actorName: event.actorName, createdAt: event.createdAt, adjustments: [] } });
       return;
     }
     if (event.entityType === "draft") return restoreDraft(current, event);
@@ -3737,7 +3783,7 @@ export default function Home({ children }: { children: ReactNode }) {
         if (paymentEditor.opener.isConnected) return paymentEditor.opener;
         const openerKey = paymentEditor.opener.dataset.paymentOpener;
         return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
-      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
+      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(value => value?.key === paymentEditor.key ? null : value)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}

@@ -83,3 +83,17 @@ for (const op of ['edit', 'delete'] as const) for (const mode of ['whole-ledger'
     } finally { await f.dispose().catch(() => {}); }
   });
 }
+
+
+test('ledger POST with another account as its expected owner is refused before changing a payment', async () => {
+  const f = await createReceiptOperationWorker();
+  try {
+    const snapshot = await f.readLedger();
+    const trip = snapshot.data.trips.find(t => t.id === f.tripId)!;
+    trip.payments = [{ id: 'p0', from: 'alice', to: 'bob', amount: 100, date: '2026-11-07' }];
+    const before = await f.tripRow();
+    const response = await f.request('/api/ledger', { method: 'POST', headers: { 'X-TripTab-Account': 'different-account' }, body: JSON.stringify(snapshot) });
+    assert.equal(response.status, 403, await response.text());
+    assert.deepEqual(await f.tripRow(), before);
+  } finally { await f.dispose().catch(() => {}); }
+});
