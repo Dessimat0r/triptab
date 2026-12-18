@@ -1,3 +1,4 @@
+import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, readFinancialCopyMetadata } from './financial-csv-copy';
 import { RequestError } from './request-body';
 import { parseWithIssueLimit } from './bounded-validation';
 import {
@@ -201,14 +202,21 @@ export function previewImport(text: string, filename: string,
   }
   const rows = parseCsv(text);
   if (rows.length < 2) throw Error('The CSV has no expenses.');
-  const headers = rows[0].map((value) => value.trim()),
+  const copyColumns = rows[0].flatMap((cell, index) =>
+    /^triptab_copy_/i.test(cell.trim()) ? [index] : []);
+  const v2 = copyColumns.length > 0;
+  const copyIndex = copyColumns[0] ?? -1;
+  if (v2 && (copyColumns.length !== 1 || rows[0][copyIndex] !== FINANCIAL_COPY_COLUMN))
+    throw Error('Unknown or duplicate TripTab copy columns. Export the original trip again.');
+  const headers = rows[0].map((value) => v2 ? decodeFinancialCopyCell(value) : value.trim()),
     normalized = headers.map((value) =>
       value.toLowerCase().replace(/[ _-]/g, ''),
     );
-  const get = (row: string[], ...names: string[]) => {
+  const raw = (row: string[], ...names: string[]) => {
     const index = normalized.findIndex((header) => names.includes(header));
-    return index < 0 ? '' : (row[index] || '').trim();
+    return index < 0 ? '' : row[index] || '';
   };
+  const get = (row: string[], ...names: string[]) => raw(row, ...names).trim();
   const names: string[] = [],
     members = new Map<string, string>();
   const member = (name: string) => {
@@ -227,6 +235,7 @@ export function previewImport(text: string, filename: string,
       ? [{ name: header.slice(0, -'_cost_share_hundredths'.length), index }]
       : [],
   );
+  if (v2 && !triptab) throw Error('TripTab copy data requires a financial CSV.');
   const wide = !triptab && !normalized.includes('paidby');
   if (!triptab && !wide) {
     const unresolved = rows.slice(1).flatMap((row, index) => {
@@ -257,19 +266,23 @@ export function previewImport(text: string, filename: string,
     throw Error(
       'CSV needs Paid by and Shared by columns, or Splitwise participant balance columns.',
     );
-  for (const column of [...shareColumns, ...participantColumns])
-    member(column.name);
+  if (!v2) {
+    for (const column of [...shareColumns, ...participantColumns]) member(column.name);
+  }
+  // The source IDs are trip-local. The import route still creates a new
+  // trip and only links the explicitly selected traveller to the caller.
+  let copyMembers: Trip['members'] | undefined;
   let currency: Currency | undefined;
   let tripKind: 'bill' | 'holiday' | undefined;
   const expenses: Expense[] = [],
     payments: Trip['payments'] = [];
   for (let index = 1; index < rows.length; index++) {
-    const row = rows[index];
+    const row = v2 ? rows[index].map(decodeFinancialCopyCell) : rows[index];
     if (row.length !== headers.length)
       throw Error(`CSV row ${index + 1} has a different number of columns.`);
     const date = get(row, 'transactiondatelocal', 'date'),
-      title = get(row, 'description', 'title');
-    if (!date && /^(total balance|total costs|total)$/i.test(title || row[0]))
+      title = v2 ? raw(row, 'description', 'title') : get(row, 'description', 'title');
+    if (!v2 && !date && /^(total balance|total costs|total)$/i.test(title || row[0]))
       continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
       throw Error(`Row ${index + 1}: dates must use YYYY-MM-DD.`);
@@ -296,16 +309,36 @@ export function previewImport(text: string, filename: string,
         throw Error(`Row ${index + 1}: ${label} must use whole ${code} units.`);
       return value;
     };
-    if (triptab && get(row, 'recordtype') === 'payment') {
+    const recordType = get(row, 'recordtype');
+    if (v2 && recordType === 'expense' && get(row, 'calculationerror'))
+      throw Error(`Row ${index + 1} needs review in the source holiday before importing.`);
+    const copy = v2 ? readFinancialCopyMetadata(row[copyIndex], index + 1) : undefined;
+    if (copy) {
+      if (copy.type !== recordType || (index === 1 ? !copy.members : !!copy.members))
+        throw Error(`Row ${index + 1}: TripTab copy type or traveller data does not match.`);
+      if (copy.members) {
+        if (new Set(copy.members.map(({id}) => id)).size !== copy.members.length
+          || shareColumns.length !== copy.members.length
+          || shareColumns.some((column, i) => column.name !== copy.members![i].name))
+          throw Error('TripTab copy traveller columns do not match its roster.');
+        copyMembers = copy.members;
+      }
+    }
+    const copyTraveller = (id: string, shownName: string) => {
+      if (!copyMembers?.some(person => person.id === id && person.name === shownName))
+        throw Error(`Row ${index + 1}: TripTab copy traveller does not match the displayed name.`);
+      return id;
+    };
+    if (triptab && recordType === 'payment') {
       payments.push({
         id: newId(),
         date,
         ...timing,
-        from: member(get(row, 'from')),
-        to: member(get(row, 'to')),
+        from: copy?.type === 'payment' ? copyTraveller(copy.from, raw(row, 'from')) : member(get(row, 'from')),
+        to: copy?.type === 'payment' ? copyTraveller(copy.to, raw(row, 'to')) : member(get(row, 'to')),
         amount: requireRecordableAmount(Number(get(row, 'settlementamounthundredths')), 'the payment amount'),
-        method: get(row, 'paymentmethod') || undefined,
-        note: get(row, 'note') || undefined,
+        method: (v2 ? raw(row, 'paymentmethod') : get(row, 'paymentmethod')) || undefined,
+        note: (v2 ? raw(row, 'note') : get(row, 'note')) || undefined,
       });
       continue;
     }
@@ -320,7 +353,14 @@ export function previewImport(text: string, filename: string,
       : hundredths(get(row, 'cost', 'amount')), 'the expense amount');
     let payer: string,
       allocations: Record<string, number> = {};
-    if (triptab) {
+    if (copy?.type === 'expense') {
+      payer = copyTraveller(copy.payer, raw(row, 'paidby'));
+      if (!copyMembers || copy.shares.length !== copyMembers.length || shareColumns.some((column, i) =>
+        row[column.index] !== String(copy.shares[i]))) {
+        throw Error(`Row ${index + 1}: TripTab copy shares do not match the displayed shares.`);
+      }
+      allocations = Object.fromEntries(copyMembers.map(({id}, i) => [id, copy.shares[i]]));
+    } else if (triptab) {
       payer = member(get(row, 'paidby'));
       for (const column of shareColumns)
         allocations[member(column.name)] = Number(row[column.index]);
@@ -389,7 +429,7 @@ export function previewImport(text: string, filename: string,
     ...(tripKind ? { kind: tripKind } : {}),
     name: filename.replace(/\.[^.]+$/, '').slice(0, 90) || 'Imported holiday',
     currency: currency || 'GBP',
-    members: names.map((name) => ({ id: members.get(name)!, name })),
+    members: copyMembers ?? names.map((name) => ({ id: members.get(name)!, name })),
     expenses,
     payments,
     drafts: [],
@@ -399,9 +439,11 @@ export function previewImport(text: string, filename: string,
       .trips,
     confirmCsvTravellers: true,
     notes: [
-      triptab
-        ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail, traveller names and receipt currencies.'
-        : 'CSV restores a single payer and exact cost shares per expense. Refunds, mixed currencies and ambiguous payers need conversion before importing.',
+      v2
+        ? 'This TripTab copy preserves traveller identities, settlement amounts and exact shares as one line per expense. Use JSON for item detail and original receipt currencies.'
+        : triptab
+          ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail, traveller names and receipt currencies.'
+          : 'CSV restores a single payer and exact cost shares per expense. Refunds, mixed currencies and ambiguous payers need conversion before importing.',
     ],
   };
 }
