@@ -21,6 +21,12 @@ const draftSchema = z.discriminatedUnion('kind', [
 export type PaymentRecoveryFields = z.infer<typeof fieldsSchema>;
 export type PaymentRecoveryDraft = z.infer<typeof draftSchema>;
 
+/** Check the version and retain only the explicitly supported editor fields. */
+export function parsePaymentRecoveryDraft(input: unknown): PaymentRecoveryDraft | null {
+  const result = draftSchema.safeParse(input);
+  return result.success ? result.data : null;
+}
+
 function paymentDigest(payment: Payment) {
   const { id, from, to, amount, date, time, timezone, method, note } = payment;
   return sha256Hex(canonicalJson({ id, from, to, amount, date, time, timezone, method, note }));
@@ -61,10 +67,9 @@ export async function reviewRecoveredPayment(
   const { trip, accountId, expectedGeneration, isCurrent } = context;
   if (!accountId || !expectedGeneration.startsWith('generation:') || ownership.accountId !== accountId || ownership.tripId !== trip.id
     || ownership.revision !== expectedGeneration || ownership.lost || !isCurrent()) return blocked('not-current');
-  const parsed = draftSchema.safeParse(stored.entry);
-  if (!parsed.success || parsed.data.id !== ownership.entryId) return blocked('invalid-draft');
+  const data = parsePaymentRecoveryDraft(stored.entry);
+  if (!data || data.id !== ownership.entryId) return blocked('invalid-draft');
 
-  const { data } = parsed;
   if (data.currency !== trip.currency) return blocked('currency-changed');
   if ([data.fields.from, data.fields.to].some(id => id && !trip.members.some(member => member.id === id))) {
     return blocked('member-unavailable');
