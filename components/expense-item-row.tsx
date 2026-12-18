@@ -5,6 +5,29 @@ import { t as uiText } from "@/lib/ui-language";
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 
+type RosterMember = { id: string; name: string };
+
+export function ItemSplitShortcuts({ index, people, assigned, canCopy, disabled, onOnly, onCopy }: {
+  index: number; people: RosterMember[]; assigned: string[]; canCopy: boolean; disabled: boolean;
+  onOnly: (id: string) => void; onCopy: () => void;
+}) {
+  const names = assigned.map(id => people.find(member => member.id === id)?.name).filter(Boolean);
+  const all = people.length > 1 && names.length === people.length;
+  const descriptive = all ? uiText("Everyone") : names.length ? names.join(", ") : uiText("No travellers selected");
+  const compact = all || names.length <= 2 ? descriptive : uiText("{value0} +{value1}", {
+    value0: names.slice(0, 2).join(", "), value1: names.length - 2,
+  });
+  return <div className="item-split-shortcuts" role="group" aria-label={uiText("People for {value0}", { value0: index + 1 })}>
+    <span className="item-share-summary"><span aria-hidden="true">{compact}</span><span className="sr-only">{descriptive}</span></span>
+    <select aria-label={uiText("Only this person on line {value0}", { value0: index + 1 })} value="" disabled={disabled}
+      onChange={event => { if (event.target.value) onOnly(event.target.value); }}>
+      <option value="">{uiText("Only this person")}</option>
+      {people.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+    </select>
+    {canCopy && <button className="quiet" type="button" disabled={disabled} onClick={onCopy}>{uiText("Same as line above")}</button>}
+  </div>;
+}
+
 /**
  * One line of an itemised expense. Collapsed, it reads as a single row (name,
  * price and a flag when something needs checking) with the people chips
