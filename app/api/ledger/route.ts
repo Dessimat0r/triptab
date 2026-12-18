@@ -1,5 +1,5 @@
 import { decodeJsonBody, jsonObject } from '@/lib/request-body';
-import { db, readLedgerSnapshot, writeLedger, writeTrips, sameOrigin, failure, readBoundedBody, ensureProfile, profileWriteAuthorization } from '@/lib/store';
+import { db, readLedgerSnapshot, writeLedger, writeTrips, sameOrigin, failure, RequestError, readBoundedBody, ensureProfile, profileWriteAuthorization } from '@/lib/store';
 import { ledgerEtagForSnapshot, ledgerTagMatches, readLedgerFreshness } from '@/lib/ledger-freshness';
 import { financialFormatRefusal } from '@/lib/financial-format';
 
@@ -48,6 +48,10 @@ export async function POST(r: Request) {
   try {
     sameOrigin(r);
     const profile = await ensureProfile(r);
+    const expectedAccount = r.headers.get('X-TripTab-Account');
+    if (expectedAccount !== null && expectedAccount !== profile.id) {
+      throw new RequestError('Sign in to the account that opened this payment.', 403);
+    }
     const fields = jsonObject(decodeJsonBody(await readBoundedBody(r, 2_000_000), 'Send valid ledger details.', true));
     // Use the write's one coherent response snapshot: a later independent tag
     // read could label this body with another participant's newer changes.
