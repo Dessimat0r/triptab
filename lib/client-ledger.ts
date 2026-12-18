@@ -14,6 +14,34 @@ export function equalFinancialValue(a: unknown, b: unknown) {
   return equalSavedValue(omitConversation(a), omitConversation(b));
 }
 
+/** An unsuccessful transport is not proof that a POST was rejected. A fresh
+ * same-account snapshot can confirm only changes already reflected by stable
+ * identities, without applying a rebase or replaying the write. */
+export function ledgerWriteIsReflected(base: Ledger, submitted: Ledger, current: Ledger): boolean {
+  if (equalSavedValue(base, submitted)) return false;
+  const replay = rebaseLedger(base, submitted, current);
+  if (replay.conflicts.length > 0 || !equalSavedValue(replay.data, current)) return false;
+  const orderReflected = (old: { id: string }[], intended: { id: string }[], actual: { id: string }[]) => {
+    const oldIds = new Set(old.map(value => value.id));
+    const intendedIds = new Set(intended.map(value => value.id));
+    const oldOrder = old.filter(value => intendedIds.has(value.id)).map(value => value.id);
+    const intendedOrder = intended.filter(value => oldIds.has(value.id)).map(value => value.id);
+    if (equalSavedValue(oldOrder, intendedOrder)) return true;
+    // Rebase checks membership and content, but intentionally ignores
+    // reordering. Require any requested reorder to appear in the fresh read.
+    const reordered = new Set(intendedOrder);
+    return equalSavedValue(intendedOrder, actual.filter(value => reordered.has(value.id)).map(value => value.id));
+  };
+  if (!orderReflected(base.trips, submitted.trips, current.trips)) return false;
+  return submitted.trips.every(trip => {
+    const previous = base.trips.find(value => value.id === trip.id);
+    if (!previous) return true;
+    const saved = current.trips.find(value => value.id === trip.id);
+    return (['members', 'expenses', 'payments', 'drafts'] as const)
+      .every(key => orderReflected(previous[key], trip[key], saved?.[key] ?? []));
+  });
+}
+
 /** A newly recorded matching transfer needs a fresh, explicit duplicate review. */
 export function hasNewMatchingPayment(base: Ledger, local: Ledger, remote: Ledger): boolean {
   for (const trip of local.trips) {

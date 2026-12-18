@@ -81,7 +81,7 @@ import { PwaUpdates } from "@/components/pwa-controls";
 import { dispatchLiveRefresh, useLiveRefresh } from "@/components/use-live-refresh";
 import { sampleTrip } from "@/lib/sample-trip";
 import { localDate, localTime, formatCalendarDate, formatClockTime } from "@/lib/dates";
-import { equalFinancialValue, equalSavedValue, hasNewMatchingPayment, rebaseLedger } from "@/lib/client-ledger";
+import { equalFinancialValue, equalSavedValue, hasNewMatchingPayment, ledgerWriteIsReflected, rebaseLedger } from "@/lib/client-ledger";
 import { mergeExpenseEdits, type MergeChoice, type MergeConflict } from "@/lib/expense-merge";
 import { buildReceiptPrompt, chatgptReceiptUrl } from "@/lib/receipt-chatgpt";
 import { isBlankApartFromPersonalDetails, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, userReceiptField, type ReceiptEditor, type InitialReceiptReview } from "@/lib/receipt-processing";
@@ -443,6 +443,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [unavailableManualRecovery, setUnavailableManualRecovery] = useState<{ owner: UnsavedEntryOwnership; message: string } | null>(null),
     [amountReview, setAmountReview] = useState<AmountReview | null>(null),
     [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState(false),
+    [checkingSave, setCheckingSave] = useState(false),
     [readingTick, setReadingTick] = useState(0),
     [help, setHelp] = useState(false),
     [editing, setEditing] = useState<ReceiptEditor | null>(
@@ -965,22 +966,75 @@ export default function Home({ children }: { children: ReactNode }) {
     return { data: { trips: changed }, revision: token,
       tripRevisions: Object.fromEntries(changed.flatMap(value => revisions[value.id] === undefined ? [] : [[value.id, revisions[value.id]]])) };
   }
-  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }) {
+  type LedgerSaveResponse = { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+
+  async function confirmLedgerWrite(base: Ledger, proposed: Ledger, revisionBefore: number, accountId: string | undefined) {
+    if (!accountId || activeProfile.current?.id !== accountId) return false;
+    setCheckingSave(true);
+    try {
+      const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(),
+        signal: AbortSignal.timeout(8000) });
+      if (activeProfile.current?.id !== accountId) return false;
+      if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+      if (response.ok && response.headers.get("X-TripTab-Account") === accountId) {
+        const snapshot = await response.json() as LedgerSaveResponse;
+        if (activeProfile.current?.id !== accountId) return false;
+        if (Number.isSafeInteger(snapshot.revision) && snapshot.revision > revisionBefore
+          && Array.isArray(snapshot.data?.trips) && ledgerWriteIsReflected(base, proposed, snapshot.data)
+          && applySnapshot(snapshot, response.headers.get("etag") || "", true)) {
+          return true;
+        }
+      }
+    } catch {
+      // A failed read still doesn't tell us whether the write committed.
+    } finally {
+      setCheckingSave(false);
+    }
+    if (activeProfile.current?.id === accountId) {
+      setError("Couldn’t confirm whether this saved. Your edits are still here. Refresh the ledger and check before trying again.");
+    }
+    return false;
+  }
+
+  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }, onUnconfirmed?: () => void) {
+    const accountId = activeProfile.current?.id;
+    const checkWrite = async (base: Ledger, proposed: Ledger, token: number) => {
+      const confirmed = await confirmLedgerWrite(base, proposed, token, accountId);
+      if (!confirmed) onUnconfirmed?.();
+      return confirmed;
+    };
     setSaving(true);
     setError("");
     try {
       let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(ledgerSaveBody(proposed, base, token)) });
-        const body = await response.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
-        if (response.ok) {
-          applySnapshot(body, response.headers.get("etag") || "", true);
-          return true;
+        const requestBody = JSON.stringify(ledgerSaveBody(proposed, base, token));
+        let response: Response, body: LedgerSaveResponse;
+        try {
+          response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json", ...(accountId ? { "X-TripTab-Account": accountId } : {}) }), body: requestBody });
+          if (activeProfile.current?.id !== accountId) { onUnconfirmed?.(); return false; }
+          const responseAccount = response.headers.get("X-TripTab-Account");
+          if (responseAccount && responseAccount !== accountId) return await checkWrite(base, proposed, token);
+          if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+          if (response.status >= 500) return await checkWrite(base, proposed, token);
+          body = await response.json() as LedgerSaveResponse;
+          if (response.ok && (!Array.isArray(body.data?.trips) || !Number.isSafeInteger(body.revision))) {
+            return await checkWrite(base, proposed, token);
+          }
+        } catch {
+          return await checkWrite(base, proposed, token);
         }
-        if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+        if (activeProfile.current?.id !== accountId) { onUnconfirmed?.(); return false; }
+        if (response.ok) {
+          if (applySnapshot(body, response.headers.get("etag") || "", true)) return true;
+          return await checkWrite(base, proposed, token);
+        }
         if (response.status !== 409) throw Error(body.error || "Unable to save this change.");
         const freshResponse = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
-        const fresh = await freshResponse.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+        const fresh = await freshResponse.json() as LedgerSaveResponse;
+        const freshAccount = freshResponse.headers.get("X-TripTab-Account");
+        if (activeProfile.current?.id !== accountId) return false;
+        if (freshAccount && freshAccount !== accountId) throw Error("Your account changed. Refresh before trying again.");
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
         applySnapshot(fresh, freshResponse.headers.get("etag") || "", true);
@@ -1013,6 +1067,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const session = receiptSession.current;
     setUploading(true); setError("");
     let uploaded: string | undefined;
+    let unconfirmed = false;
     try {
       if (file) {
         const prepared = await prepareReceiptImage(file);
@@ -1032,15 +1087,17 @@ export default function Home({ children }: { children: ReactNode }) {
       if (uploaded) next.billPhotoId = uploaded;
       else delete next.billPhotoId;
       const latest = latestSnapshot.current.data;
-      const saved = await save({ trips: latest.trips.map(value => value.id === tripId ? next : value) });
-      if (!saved && uploaded) {
+      const saved = await save({ trips: latest.trips.map(value => value.id === tripId ? next : value) }, undefined, () => { unconfirmed = true; });
+      // A request may still be in flight: let normal orphan cleanup handle an
+      // unconfirmed attachment rather than deleting it before the write settles.
+      if (!saved && uploaded && !unconfirmed) {
         // A rejected save must not leave a new image attached to another entry.
-        void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE" }).catch(() => {});
+        void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE", headers: { "X-TripTab-Account": accountId } }).catch(() => {});
       }
       return saved;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save the bill image.");
-      if (uploaded) void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE" }).catch(() => {});
+      if (uploaded) void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE", headers: { "X-TripTab-Account": accountId } }).catch(() => {});
       return false;
     } finally { setUploading(false); }
   }
@@ -3604,6 +3661,7 @@ export default function Home({ children }: { children: ReactNode }) {
               <button type="button" className="quiet" disabled={saving || uploading} onClick={event => { newExpense(event); setScanFirst(true); }}><Camera size={18} />{uiText(" Scan receipt")}</button>
             </div>}
           </div>
+          {checkingSave && !editing && !paymentEditor && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
           {error && (
             <div className="error" role="alert">
               {uiText(error)}
@@ -3737,7 +3795,7 @@ export default function Home({ children }: { children: ReactNode }) {
         if (paymentEditor.opener.isConnected) return paymentEditor.opener;
         const openerKey = paymentEditor.opener.dataset.paymentOpener;
         return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
-      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
+      }} busy={saving || loading} checkingSave={checkingSave} error={error} onClose={() => setPaymentEditor(null)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}
@@ -4340,6 +4398,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   {uiText(error)}
                 </div>
               )}
+              {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
               {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
               {editorBaseline.current?.draftAccountId && !canMutateUnsavedEntries()
                 && <p className="connection-banner" role="status">{uiText("This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.")}</p>}
