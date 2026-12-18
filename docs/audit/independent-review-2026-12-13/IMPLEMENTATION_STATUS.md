@@ -36,7 +36,7 @@ Seven of nine packages have merged implementation. That count includes their exp
 | --- | --- |
 | 4.1 Recovery store | Partial. #116 protects manual draft recovery; payment and saved receipt recovery are not a unified lifecycle. |
 | 4.2 Write outcomes / device data | Partial. Draft [#123](https://github.com/Dessimat0r/triptab/pull/123) handles ambiguous online ledger writes; draft [#124](https://github.com/Dessimat0r/triptab/pull/124) requests persistent storage only on offline opt-in. Durable upload idempotency and mobile sign-out/disposal acceptance remain. |
-| 4.3 Receipt follow-ups | Partial. Draft [#122](https://github.com/Dessimat0r/triptab/pull/122) renders an unavailable-photo state. Scan fallback, stale offer evidence, and recognition/formatting cases need individual verification. |
+| 4.3 Receipt follow-ups | Partial. Draft [#122](https://github.com/Dessimat0r/triptab/pull/122) renders an unavailable-photo state. Draft [#129](https://github.com/Dessimat0r/triptab/pull/129) separates an added tip from printed service. Scan fallback and the other evidence and reconciliation cases are still open. |
 | 4.4 Redaction | Blocked by L3. Existing account deletion is not read/export-time redaction of historical identifiers. |
 | 5.1 Money and status wording | Partial: draft [#127](https://github.com/Dessimat0r/triptab/pull/127) corrects currency and locale formatting in payment review and averages. Wrapped digits and other estimate/status cases remain. |
 | 5.2 Wayfinding and large text | Partial: [#120](https://github.com/Dessimat0r/triptab/pull/120) adds a skip link and full-width phone bill nav in draft. Landscape, large-text and primary action acceptance remain. |
