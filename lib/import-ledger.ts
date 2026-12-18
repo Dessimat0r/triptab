@@ -2,6 +2,8 @@ import { RequestError } from './request-body';
 import { parseWithIssueLimit } from './bounded-validation';
 import {
   CURRENCIES,
+  currencyQuantum,
+  NATIVE_SETTLEMENT_RULE,
   expenseSchema,
   tripSchema,
   validateLedger,
@@ -103,7 +105,7 @@ function exactExpense(
     currency,
     payer,
     source: 'manual',
-    adjustmentAllocation: 'receipt-total',
+    adjustmentAllocation: currencyQuantum(currency) > 1 ? NATIVE_SETTLEMENT_RULE : 'receipt-total',
     tax: 0,
     tip: 0,
     discount: 0,
@@ -124,9 +126,18 @@ function exactExpense(
   });
 }
 
-export type ImportPreview = { trips: Trip[]; notes: string[] };
+export type ImportPreview = { trips: Trip[]; notes: string[]; confirmCsvTravellers?: boolean };
+type SharedByChoice = 'one' | 'separate';
+export type CsvParticipantCell = { row: number; input: string };
+export class CsvParticipantMappingRequired extends Error {
+  constructor(readonly cells: CsvParticipantCell[]) {
+    super('Choose how to read each ambiguous Shared by cell.');
+    this.name = 'CsvParticipantMappingRequired';
+  }
+}
 /** Imports are new holidays. No source account, payment destination or photo is adopted. */
-export function previewImport(text: string, filename: string): ImportPreview {
+export function previewImport(text: string, filename: string,
+  sharedByChoices: Partial<Record<number, SharedByChoice>> = {}): ImportPreview {
   const json = filename.toLowerCase().endsWith('.json') || text.trimStart().startsWith('{');
   if (json) {
     if (new TextEncoder().encode(text).byteLength > TRIPTAB_EXPORT_FILE_BYTES)
@@ -217,6 +228,15 @@ export function previewImport(text: string, filename: string): ImportPreview {
       : [],
   );
   const wide = !triptab && !normalized.includes('paidby');
+  if (!triptab && !wide) {
+    const unresolved = rows.slice(1).flatMap((row, index) => {
+      const input = get(row, 'sharedby', 'participants');
+      const number = index + 2;
+      const choice = sharedByChoices[number];
+      return input.includes(',') && choice !== 'one' && choice !== 'separate' ? [{ row: number, input }] : [];
+    });
+    if (unresolved.length) throw new CsvParticipantMappingRequired(unresolved);
+  }
   const known = new Set([
     'date',
     'description',
@@ -268,6 +288,14 @@ export function previewImport(text: string, filename: string): ImportPreview {
         'CSV imports need one settlement currency. Use a TripTab JSON export to preserve multiple receipt currencies.',
       );
     currency = code;
+    const quantum = currencyQuantum(code);
+    const requireRecordableAmount = (value: number, label: string) => {
+      if (!Number.isSafeInteger(value))
+        throw Error(`Row ${index + 1}: ${label} is not a valid amount.`);
+      if (value % quantum)
+        throw Error(`Row ${index + 1}: ${label} must use whole ${code} units.`);
+      return value;
+    };
     if (triptab && get(row, 'recordtype') === 'payment') {
       payments.push({
         id: newId(),
@@ -275,7 +303,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
         ...timing,
         from: member(get(row, 'from')),
         to: member(get(row, 'to')),
-        amount: Number(get(row, 'settlementamounthundredths')),
+        amount: requireRecordableAmount(Number(get(row, 'settlementamounthundredths')), 'the payment amount'),
         method: get(row, 'paymentmethod') || undefined,
         note: get(row, 'note') || undefined,
       });
@@ -287,9 +315,9 @@ export function previewImport(text: string, filename: string): ImportPreview {
       throw Error(
         `Row ${index + 1} needs review in the source holiday before importing.`,
       );
-    const amount = triptab
+    const amount = requireRecordableAmount(triptab
       ? Number(get(row, 'settlementamounthundredths'))
-      : hundredths(get(row, 'cost', 'amount'));
+      : hundredths(get(row, 'cost', 'amount')), 'the expense amount');
     let payer: string,
       allocations: Record<string, number> = {};
     if (triptab) {
@@ -325,8 +353,9 @@ export function previewImport(text: string, filename: string): ImportPreview {
       );
     } else {
       payer = member(get(row, 'paidby'));
-      const shared = get(row, 'sharedby', 'participants')
-        .split(/[;|]/)
+      const cell = get(row, 'sharedby', 'participants');
+      const choice = sharedByChoices[index + 1];
+      const shared = (choice === 'one' ? [cell] : cell.split(choice === 'separate' ? /[;,|]/ : /[;|]/))
         .map((value) => value.trim())
         .filter(Boolean);
       if (!shared.length)
@@ -334,14 +363,16 @@ export function previewImport(text: string, filename: string): ImportPreview {
           `Row ${index + 1}: list Shared by travellers separated with semicolons.`,
         );
       const ids = [...new Set(shared.map(member))];
+      const units = amount / quantum;
       allocations = Object.fromEntries(
         ids.map((id, index) => [
           id,
-          Math.floor(amount / ids.length) +
-            (index < amount % ids.length ? 1 : 0),
+          (Math.floor(units / ids.length) +
+            (index < units % ids.length ? 1 : 0)) * quantum,
         ]),
       );
     }
+    for (const share of Object.values(allocations)) requireRecordableAmount(share, 'every traveller’s share');
     expenses.push({
       ...exactExpense(
         title || 'Imported expense',
@@ -366,6 +397,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
   return {
     trips: validateLedger({ trips: [trip] }, { preserveCalculationRules: true })
       .trips,
+    confirmCsvTravellers: true,
     notes: [
       triptab
         ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail, traveller names and receipt currencies.'
