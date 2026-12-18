@@ -417,6 +417,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [selection, setSelection] = useState({ accountId: "", id: "" }),
     { view, navigate: setView, replaceEntryUrl } = useTripTabNavigation(),
     [loading, setLoading] = useState(true),
+    [initialLoadFailed, setInitialLoadFailed] = useState(false),
     [saving, setSaving] = useState(false),
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
@@ -573,9 +574,12 @@ export default function Home({ children }: { children: ReactNode }) {
     });
     return () => { active = false; };
   }, [selectionAccountId]);
+  const hasLedgerSnapshot = useRef(false);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
     if (snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
+    hasLedgerSnapshot.current = true;
+    setInitialLoadFailed(false);
     if (snapshot.revisions) tripRevisions.current.set(snapshot.data, snapshot.revisions);
     savedEtag.current = etag;
     setActivityRefreshKey(etag || snapshot.revision);
@@ -590,6 +594,8 @@ export default function Home({ children }: { children: ReactNode }) {
   // that can read it.
   const refuseFinancialFormat = useCallback(() => {
     loadRequest.current++;
+    hasLedgerSnapshot.current = false;
+    setInitialLoadFailed(false);
     latestSnapshot.current = { data: { trips: [] }, revision: 0 };
     savedEtag.current = "";
     tripRevisions.current = new WeakMap();
@@ -706,6 +712,8 @@ export default function Home({ children }: { children: ReactNode }) {
           setAuth(true);
           draftLedgerAccount.current = "";
           savedExpenseDraftSession.current = null;
+          hasLedgerSnapshot.current = false;
+          setInitialLoadFailed(false);
           latestSnapshot.current = { data: { trips: [] }, revision: 0 };
           savedEtag.current = "";
           setLedger({ trips: [] });
@@ -736,7 +744,8 @@ export default function Home({ children }: { children: ReactNode }) {
         // Silent refreshes must preserve local validation and editor messages.
         // A foreground refresh still reports a failed user-requested operation.
         if (requestId === loadRequest.current) {
-          if (options?.background) setRefreshError("Refresh failed. Showing the last loaded amounts.");
+          if (!hasLedgerSnapshot.current) setInitialLoadFailed(true);
+          else if (options?.background) setRefreshError("Refresh failed. Showing the last loaded amounts.");
           else setError(e instanceof Error ? e.message : "Unable to load your ledger");
         }
       } finally {
@@ -892,6 +901,8 @@ export default function Home({ children }: { children: ReactNode }) {
     setPaymentEditor(null);
     profileReadRequest.current++;
     loadRequest.current++;
+    hasLedgerSnapshot.current = false;
+    setInitialLoadFailed(false);
     latestSnapshot.current = { data: { trips: [] }, revision: 0 };
     savedEtag.current = "";
     setLedger({ trips: [] }); setRevision(0);
@@ -3446,10 +3457,10 @@ export default function Home({ children }: { children: ReactNode }) {
         })}</div>{!allBills && ledger.trips.filter(isBill).length > 5 && <button type="button" className="textbutton" onClick={() => setAllBills(true)}>{uiText("Show all bills")}</button>}</>}
         {drawerError && <p className="error" role="alert">{uiText(drawerError)}</p>}
         <div className="holiday-actions">
-          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving}>
+          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving || initialLoadFailed || formatRefused}>
             <Plus size={17} aria-hidden="true" /><span>{uiText("New holiday")}</span>
           </button>
-          <button type="button" className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}>
+          <button type="button" className="newtrip" disabled={loading || auth || saving || initialLoadFailed || formatRefused} onClick={() => { setBillStart(true); setMenu(false); }}>
             <Receipt size={17} aria-hidden="true" /><span>{uiText("Split a bill")}</span>
           </button>
           {!auth && ledger.trips.length > 0 && (
@@ -3589,7 +3600,7 @@ export default function Home({ children }: { children: ReactNode }) {
           <div className="page-heading">
             <div>
               <span className="eyebrow">{uiText(trip && isBill(trip) ? "BILL" : "HOLIDAY LEDGER")}</span>
-              <h1>{trip?.name || uiText("Every trip starts together.")}</h1>
+              <h1 id="ledger-heading" tabIndex={-1}>{trip?.name || uiText("Every trip starts together.")}</h1>
               <p>
                 {trip
                   ? isBill(trip) ? uiText("{value0} people · {value1}", { value0: trip.members.length, value1: calculationError ? uiText("Unavailable") : money(spent, trip.currency) }) : uiText("{value0} travellers · Settle in {value1}{value2}", { value0: trip.members.length, value1: trip.currency, value2: trip.startDate ? " · " + formatCalendarDate(trip.startDate, { year: false }) : "" })
@@ -3617,7 +3628,20 @@ export default function Home({ children }: { children: ReactNode }) {
               )}
             </div>
           )}
-          {loading && !trip ? (
+          {!trip && initialLoadFailed && !auth && !formatRefused ? (
+            <section className="empty panel" aria-labelledby="ledger-load-error">
+              <h2 id="ledger-load-error" role="alert">{uiText("Unable to open your holiday ledger.")}</h2>
+              <button type="button" className="quiet" aria-disabled={loading} onClick={async event => {
+                if (loading) return;
+                const retry = event.currentTarget;
+                if (await load({ fresh: true })) requestAnimationFrame(() => {
+                  if (document.activeElement === retry || document.activeElement === document.body) {
+                    document.getElementById("ledger-heading")?.focus();
+                  }
+                });
+              }}>{uiText("Retry updates")}</button>
+            </section>
+          ) : loading && !trip ? (
             <div className="empty panel">
               <RefreshCw className="spin" />
               <h2>{uiText("Opening your holiday ledger…")}</h2>
@@ -3630,7 +3654,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <button className="primary wide" onClick={openExistingChatGPTAccount}>{uiText("Sign in with ChatGPT")}</button>
               </section>
             </div>
-          ) : !trip ? (
+          ) : formatRefused ? null : !trip ? (
             <div className="onboarding panel">
               <div className="large-icon">
                 <Plane size={35} />
