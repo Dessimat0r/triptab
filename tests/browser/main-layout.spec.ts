@@ -62,6 +62,28 @@ async function fixtures(page: Page, value = trip) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
+test('a failed initial ledger read shows Retry, not empty-account onboarding', async ({ page }) => {
+  await fixtures(page);
+  let available = false;
+  await page.route('**/api/ledger', route => available
+    ? route.fulfill({ json: { data: { trips: [] }, revision: 1 }, headers: { 'X-TripTab-Account': 'audit-owner' } })
+    : route.fulfill({ status: 503, json: { error: 'Synthetic read failure' } }));
+  await page.goto('/expenses');
+  const retry = page.getByRole('button', { name: 'Retry updates', exact: true });
+  const onboarding = page.getByRole('button', { name: 'Create your first holiday', exact: true });
+  await expect(page.getByRole('alert').filter({ hasText: 'Unable to open your holiday ledger.' })).toBeVisible();
+  await expect(onboarding).toHaveCount(0);
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  available = true;
+  await page.keyboard.press('Enter');
+  await expect(onboarding).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(retry).toHaveCount(0);
+});
+
 for (const width of [320, 375, 390, 430, 768, 820, 901, 1024, 1440]) {
   test(`main layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
