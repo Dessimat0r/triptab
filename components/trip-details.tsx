@@ -4,7 +4,7 @@ import { t as uiText } from "@/lib/ui-language";
 
 import { useLayoutEffect, useId, useRef, useState } from "react";
 import PagedList from "./paged-list";
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { validCalendarDate } from "@/lib/dates";
 import { TripReceiptLanguage } from "@/components/receipt-language-select";
 import { receiptLanguageSchema } from "@/lib/receipt-languages";
@@ -33,6 +33,36 @@ export function parseBudget(text: string): number | undefined | null {
   return Number.isSafeInteger(hundredths) && hundredths > 0 && hundredths <= 100000000 ? hundredths : null;
 }
 
+const travellerNameMessage = "Enter a traveller name between 1 and 50 characters.";
+
+export function AddTraveller({ disabled, onAdd }: {
+  disabled: boolean; onAdd: (name: string) => Promise<boolean>;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState(false);
+  return <>
+    <form className="add-member" onSubmit={async event => {
+      event.preventDefault();
+      if (disabled) return;
+      const form = event.currentTarget;
+      const name = input.current?.value.trim();
+      if (!name) {
+        setError(true);
+        input.current?.focus();
+        return;
+      }
+      if (await onAdd(name)) form.reset();
+    }}>
+      <input ref={input} name="name" placeholder={uiText("Traveller’s name")} aria-required="true"
+        maxLength={50} aria-label={uiText("New traveller name")} aria-invalid={error || undefined}
+        aria-describedby={error ? id : undefined} onChange={() => setError(false)} />
+      <button type="submit" className="quiet" disabled={disabled}><Plus size={17} />{uiText(" Add")}</button>
+    </form>
+    {error && <p id={id} className="trip-details-error" role="alert">{uiText(travellerNameMessage)}</p>}
+  </>;
+}
+
 export function TravellerName({ trip, member, index, busy, onSave }: {
   trip: Trip; member: Member; index: number; busy: boolean; onSave: TripDetailsProps["onSave"];
 }) {
@@ -40,6 +70,7 @@ export function TravellerName({ trip, member, index, busy, onSave }: {
   const [draft, setDraft] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [invalidName, setInvalidName] = useState(false);
   const [saved, setSaved] = useState(false);
   const value = draft ?? member.name;
   const locked = busy || submitting;
@@ -56,11 +87,12 @@ export function TravellerName({ trip, member, index, busy, onSave }: {
     if (locked) return;
     refocus.current = !!form.current?.contains(document.activeElement);
     setError("");
+    setInvalidName(false);
     setSaved(false);
     const name = value.trim();
-    if (!name || name.length > 50) { setError("Enter a traveller name between 1 and 50 characters."); return; }
+    if (!name || name.length > 50) { setInvalidName(true); setError(travellerNameMessage); input.current?.focus(); return; }
     if (trip.members.some(person => person.id !== member.id && person.name.trim().toLowerCase() === name.toLowerCase())) {
-      setError("Each traveller needs a different name. Add a surname or nickname."); return;
+      setInvalidName(true); setError("Each traveller needs a different name. Add a surname or nickname."); input.current?.focus(); return;
     }
     if (name === member.name) { setDraft(null); setSaved(true); return; }
     setSubmitting(true);
@@ -74,8 +106,8 @@ export function TravellerName({ trip, member, index, busy, onSave }: {
   }}>
     <span className={`avatar color${index % 5}`} aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
     <div className="traveller-name-fields">
-      <label htmlFor={`${id}-name`}>{uiText("Traveller ")}{index + 1}{uiText(" name")}<input ref={input} id={`${id}-name`} value={value} required maxLength={50} disabled={locked} autoComplete="off" aria-describedby={`${id}-account${error ? " " + id + "-error" : ""}`} onChange={event => {
-          setDraft(event.target.value); setError(""); setSaved(false);
+      <label htmlFor={`${id}-name`}>{uiText("Traveller ")}{index + 1}{uiText(" name")}<input ref={input} id={`${id}-name`} value={value} aria-required="true" aria-invalid={invalidName || undefined} maxLength={50} disabled={locked} autoComplete="off" aria-describedby={`${id}-account${error ? " " + id + "-error" : ""}`} onChange={event => {
+          setDraft(event.target.value); setError(""); setInvalidName(false); setSaved(false);
         }} />
       </label>
       <p id={`${id}-account`} className="traveller-account-note">{member.userId ? uiText("Account connected") : uiText("Not linked to an account")}{member.email ? ` · ${member.email}` : ""}</p>
@@ -92,6 +124,8 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
   const locked = busy || submitting;
   const values = { name: draft.name ?? trip.name, startDate: draft.startDate ?? trip.startDate ?? "", endDate: draft.endDate ?? trip.endDate ?? "", receiptLanguage: draft.receiptLanguage ?? trip.receiptLanguage ?? "auto",
     budget: draft.budget ?? (trip.budget ? (trip.budget / 100).toFixed(2) : "") };
@@ -99,6 +133,7 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
   const changed = values.name.trim() !== trip.name || values.startDate !== (trip.startDate || "") || values.endDate !== (trip.endDate || "") || values.receiptLanguage !== (trip.receiptLanguage || "auto") || parsedBudget !== (trip.budget ?? undefined);
   function change(field: keyof typeof values, value: string) {
     setDraft(previous => ({ ...previous, [field]: value })); setError(""); setSaved(false);
+    if (field === "name") setNameError("");
   }
   return <section className="panel trip-details-panel" aria-labelledby={`${id}-heading`}>
     <h3 id={`${id}-heading`}>{uiText(isBill(trip) ? "Bill details" : "Holiday details")}</h3>
@@ -108,7 +143,12 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
       if (locked) return;
       setError(""); setSaved(false);
       const name = values.name.trim();
-      if (!name || name.length > 100) { setError(isBill(trip) ? "Enter a bill name between 1 and 100 characters." : "Enter a holiday name between 1 and 100 characters."); return; }
+      if (!name || name.length > 100) {
+        setNameError(isBill(trip) ? "Enter a bill name between 1 and 100 characters." : "Enter a holiday name between 1 and 100 characters.");
+        nameInput.current?.focus();
+        return;
+      }
+      setNameError("");
       if (values.startDate && !validCalendarDate(values.startDate)) { setError("Enter a valid holiday start date."); return; }
       if (values.endDate && !validCalendarDate(values.endDate)) { setError("Enter a valid holiday end date."); return; }
       if (values.startDate && values.endDate && values.endDate < values.startDate) { setError("The end date must be on or after the start date."); return; }
@@ -127,8 +167,11 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
         setError(cause instanceof Error ? cause.message : isBill(trip) ? "Unable to save the bill details. Your edits are still here." : "Unable to save the holiday details. Your edits are still here.");
       } finally { setSubmitting(false); }
     }}>
-      <label htmlFor={`${id}-name`}>{uiText(isBill(trip) ? "Bill name" : "Holiday name")}<input id={`${id}-name`} value={values.name} required maxLength={100} disabled={locked} onChange={event => change("name", event.target.value)} />
+      <label htmlFor={`${id}-name`}>{uiText(isBill(trip) ? "Bill name" : "Holiday name")}<input ref={nameInput} id={`${id}-name`} value={values.name} aria-required="true" maxLength={100}
+        aria-invalid={!!nameError || undefined} aria-describedby={nameError ? `${id}-name-error` : undefined}
+        disabled={locked} onChange={event => change("name", event.target.value)} />
       </label>
+      {nameError && <p id={`${id}-name-error`} className="trip-details-error" role="alert">{uiText(nameError)}</p>}
       {!isBill(trip) && <><div className="fieldpair holiday-dates">
         <label htmlFor={`${id}-start`}>{uiText("Start date (optional)")}<input id={`${id}-start`} type="date" value={values.startDate} max={values.endDate || undefined} disabled={locked} onChange={event => change("startDate", event.target.value)} />
         </label>
