@@ -175,8 +175,11 @@ jobs:
       - name: Check production browser layouts
         env:
           TRIPTAB_OFFER_VISUAL_AUDIT: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-acceptance.json
         # Retain the measured two-worker default for each complete engine suite.
-        run: npm run test:layout -- --project=${{ matrix.browser }} --project=offline-${{ matrix.browser }}
+        run: npm run test:layout -- --project=${{ matrix.browser }} --project=offline-${{ matrix.browser }} --reporter=line,json
+      - name: Require complete browser acceptance coverage
+        run: node scripts/check-browser-coverage.mjs test-results/browser-acceptance.json ${{ matrix.browser }}
       - name: Upload receipt offer visual audit
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
