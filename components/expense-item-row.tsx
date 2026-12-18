@@ -77,7 +77,7 @@ export default function ExpenseItemRow({ id, index, name, detail, price, flag, u
   return <div className={`item${open ? " item--open" : ""}${unassigned ? " item--unassigned" : ""}`} id={id}>
     <details className="item-edit" open={defaultOpen || undefined} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>
-        <span className="item-summary-name">{label}{badges}{detail && <small>{detail}</small>}</span>
+        <span className="item-summary-name"><span className="item-line-index" aria-hidden="true">{index + 1}.</span>{label}{badges}{detail && <small>{detail}</small>}</span>
         {flag && <span className="item-flag"><AlertTriangle size={13} aria-hidden="true" />{flag}</span>}
         <span className="item-summary-price">{price}</span>
         <ChevronDown className="item-summary-chevron" size={18} aria-hidden="true" />

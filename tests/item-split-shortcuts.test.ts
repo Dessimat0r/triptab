@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemSplitShortcut } from "../lib/item-split-shortcuts";
+import { assignItemRange, itemRange, itemSplitShortcut } from "../lib/item-split-shortcuts";
 import { type DraftItem } from "../lib/model";
 
 const roster = [{ id: "alice", name: "Alice" }, { id: "ben", name: "Ben" }];
@@ -35,4 +35,21 @@ test("Copy preserves exact unit weights only when printed quantities agree", () 
   assert.deepEqual(result[1].units, weighted.units);
   assert.notEqual(result[1].units?.allocations, weighted.units.allocations);
   assert.deepEqual(result[1].quantity, { total: 3, label: "pieces" });
+});
+
+test("bounded range assignments preserve outside defaults and reject stale positions", () => {
+  const rows = [{ ...above, splitMode: "default" as const }, target, { ...above, id: "third" }];
+  const range = itemRange(rows, "2", "3");
+  assert.deepEqual(range, { start: 1, ids: ["target", "third"] });
+  const edited = assignItemRange(rows, range!, roster, "ben");
+  assert.strictEqual(edited[0], rows[0]);
+  assert.deepEqual(edited.slice(1).map(item => [item.amount, item.quantity, item.members, item.splitMode]), [
+    [1200, { total: 2 }, ["ben"], "custom"], [700, undefined, ["ben"], "custom"],
+  ]);
+  assert.strictEqual(assignItemRange(rows, range!, roster, "unknown"), rows);
+  const reordered = [rows[0], rows[2], rows[1]];
+  assert.strictEqual(assignItemRange(reordered, range!, roster, "ben"), reordered);
+  for (const [first, last] of [["0", "3"], ["3", "2"], ["1", "4"], ["1.5", "2"], ["1e0", "2"]]) {
+    assert.equal(itemRange(rows, first, last), null);
+  }
 });
