@@ -54,7 +54,7 @@ const boundary = {
   // F-16: per-trip saves use the same snapshot path; this body sends no tripRevisions.
   writeTrips: async () => { throw Error('unexpected per-trip save'); },
   sameOrigin: () => {}, readBoundedBody: async () => new TextEncoder().encode(JSON.stringify({ data: { trips: [] }, revision: 19 })),
-  failure: () => Response.json({ error: 'Sign in' }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } }),
+  failure: (error: { status?: number }) => Response.json({ error: 'Ledger request refused' }, { status: error.status ?? 401, headers: { 'Cache-Control': 'private, no-store' } }),
 };
 Object.defineProperty(globalThis, Symbol.for('triptab.freshness-boundary'), { value: boundary, configurable: true });
 const boundaryUrl = 'data:text/javascript;base64,' + Buffer.from(`const boundary=globalThis[Symbol.for('triptab.freshness-boundary')]; export const {db,ensureProfile,profileWriteAuthorization,readLedgerSnapshot,writeLedger,writeTrips,sameOrigin,readBoundedBody,failure}=boundary;`).toString('base64');
@@ -162,13 +162,23 @@ test('every successful ledger response identifies its authenticated account inde
     { handler: POST, method: 'POST', expected: 200, conditional: false },
   ];
   for (const { handler, method, expected, conditional } of cases) {
-    const headers: Record<string, string> = { 'X-TripTab-Account': 'client-forged-account' };
+    const headers: Record<string, string> = { 'X-TripTab-Account': method === 'POST' ? 'bob' : 'client-forged-account' };
     if (conditional) headers['If-None-Match'] = etag;
     const response = await handler(declaredRequest('https://triptab.test/api/ledger', { method, headers }));
     assert.equal(response.status, expected, `${method} ${expected}`);
     assert.equal(response.headers.get('x-triptab-account'), 'bob', `${method} ${expected} must use the authenticated profile`);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
+});
+test('a POST bound to a previous account is refused before it can save', async () => {
+  authenticated = true;
+  const calls = snapshotCalls;
+  const response = await POST(declaredRequest('https://triptab.test/api/ledger', {
+    method: 'POST', headers: { 'X-TripTab-Account': 'previous-account' },
+  }));
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('X-TripTab-Account'), null);
+  assert.equal(snapshotCalls, calls);
 });
 test('anonymous GET, HEAD and POST reveal no freshness or account metadata', async () => {
   authenticated = false;

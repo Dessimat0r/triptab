@@ -13,7 +13,7 @@ const pizza: Expense = { id: 'pizza', title: 'Pizza Express', date: FIXTURE_DAY,
   tax: 0, tip: 0, discount: 0, items: [{ id: 'pizza-item', name: 'Pizza Express', amount: 4520, members: ['gary', 'sam'] }] };
 const base: Trip = { id: 'res-trip', ownerId: 'owner', name: 'London', currency: 'GBP', members, expenses: [pizza], drafts: [], payments: [] };
 
-async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean } = {}) {
+async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean; postOutcome?: "committed-no-response" | "unconfirmed" } = {}) {
   let current = options.raw ? structuredClone(trip) : validateLedger({ trips: [trip] }).trips[0], revision = 1, posts = 0;
   let session = true;
   const profile = { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' };
@@ -26,9 +26,11 @@ async function fixtures(page: Page, trip: Trip = base, options: { raw?: boolean 
     if (!session && (pathname === '/api/ledger' || pathname === '/api/profile'))
       return route.fulfill({ status: 401, json: { error: 'Session expired' } });
     if (pathname === '/api/ledger' && request.method() === 'POST') {
+      if (options.postOutcome === "unconfirmed") { posts++; return route.abort('failed'); }
       try { current = validateLedger(request.postDataJSON().data, { source: 'web', previous: { trips: [current] } }).trips[0]; }
       catch (error) { return route.fulfill({ status: 400, json: { error: String(error) } }); }
       posts++;
+      if (options.postOutcome === "committed-no-response") { revision++; return route.abort('failed'); }
       return route.fulfill({ json: { data: { trips: [current] }, revision: ++revision }, headers: { 'X-TripTab-Account': 'owner' } });
     }
     const json = pathname === '/api/ledger' ? { data: { trips: [current] }, revision }
@@ -241,4 +243,26 @@ test('TT-07: a previously authenticated tab cannot recreate drafts by opening an
   await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Stale tab must not persist this');
   expect(await page.evaluate(key => localStorage.getItem(key), draftKey)).toBeNull();
   expect(state.posts).toBe(0);
+});
+
+test('OPUS-08: a lost response after commit confirms the saved expense without a second POST', async ({ page }) => {
+  const state = await fixtures(page, base, { postOutcome: "committed-no-response" });
+  await page.goto('/expenses');
+  await enter(page, 'Late train', '18.00');
+  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(1);
+  expect(state.trip.expenses.filter(value => value.title === 'Late train')).toHaveLength(1);
+  await expect(page.getByText('Couldn’t confirm whether this saved.', { exact: false })).toHaveCount(0);
+});
+
+test('OPUS-08: an unconfirmed write preserves the entered values and is not automatically replayed', async ({ page }) => {
+  const state = await fixtures(page, base, { postOutcome: "unconfirmed" });
+  await page.goto('/expenses');
+  await enter(page, 'Late train', '18.00');
+  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(page.locator('.editor').getByRole('alert').filter({ hasText: 'Couldn’t confirm whether this saved.' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Late train');
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.00');
+  expect(state.posts).toBe(1);
 });

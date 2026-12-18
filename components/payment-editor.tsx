@@ -18,6 +18,7 @@ export type PaymentEditorProps = {
   trip: Trip;
   initial: Payment;
   busy: boolean;
+  checkingSave?: boolean;
   error?: string;
   restoredFrom?: RestorationInfo;
   restoreOpener?: () => HTMLElement | null;
@@ -35,7 +36,7 @@ function amountInMinorUnits(value: string, currency: string): number {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, restoreOpener, onClose, onSave }: PaymentEditorProps) {
+export default function PaymentEditor({ trip, initial, busy, checkingSave, error, restoredFrom, restoreOpener, onClose, onSave }: PaymentEditorProps) {
   const id = useId();
   const footerRef = useStickyFooterReveal(".payment-editor");
   const [paymentId] = useState(initial.id);
@@ -209,6 +210,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
               </label>
             </>
           )}
+          {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
           {(localError || error) && <p className="error" role="alert">{localError || error}</p>}
           <div className="payment-actions" ref={footerRef}>
             {review && <button type="button" className="quiet" disabled={locked} onClick={() => { setReview(null); setLocalError(""); }}>{uiText("Edit details")}</button>}

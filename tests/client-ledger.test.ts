@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rebaseLedger, equalFinancialValue, hasNewMatchingPayment } from '../lib/client-ledger';
+import { rebaseLedger, equalFinancialValue, hasNewMatchingPayment, ledgerWriteIsReflected } from '../lib/client-ledger';
 import type { Ledger } from '../lib/model';
 const base: Ledger = { trips: [{ id: 't', name: 'Trip', currency: 'GBP', members: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], expenses: [{ id: 'e', title: 'Dinner', date: '2026-10-04', time: '19:00', timezone: 'Europe/London', currency: 'GBP', payer: 'a', items: [{ id: 'i', name: 'Dinner', amount: 1000, members: ['a','b'] }], tax: 0, tip: 0, discount: 0 }], payments: [], drafts: [] }] };
 test('unrelated changes rebase without losing the open expense entry', () => {
@@ -80,4 +80,37 @@ test('matching-payment checks stay within the same trip, sender, recipient, amou
   const remote = structuredClone(base);
   remote.trips.push({ ...structuredClone(base.trips[0]), id: 'other-trip', payments: [{ ...payment, id: 'other-transfer' }] });
   assert.equal(hasNewMatchingPayment(base, local, remote), false);
+});
+
+test('a confirmed read looks for the exact write by stable identity, not an equal amount alone', () => {
+  const proposed = structuredClone(base);
+  const payment = { id: 'write-id', from: 'b', to: 'a', amount: 250, date: '2026-10-04' };
+  proposed.trips[0].payments.push(payment);
+  const current = structuredClone(base);
+  current.trips[0].payments.push({ ...payment, id: 'someone-elses-write' });
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), false);
+  current.trips[0].payments.push({ ...payment, amount: 251 });
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), false);
+  current.trips[0].payments[1] = payment;
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), true);
+  assert.equal(ledgerWriteIsReflected(base, base, current), false);
+});
+
+test('a read cannot confirm a partially reflected write', () => {
+  const proposed = structuredClone(base), current = structuredClone(base);
+  proposed.trips[0].name = 'New';
+  proposed.trips[0].expenses[0].title = 'Supper';
+  current.trips[0].name = 'New';
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), false);
+  current.trips[0].expenses[0].title = 'Supper';
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), true);
+});
+
+test('an unrelated revision cannot confirm an unreflected reorder', () => {
+  const proposed = structuredClone(base), current = structuredClone(base);
+  proposed.trips[0].members.reverse();
+  current.trips[0].name = 'A concurrent edit';
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), false);
+  current.trips[0].members.reverse();
+  assert.equal(ledgerWriteIsReflected(base, proposed, current), true);
 });
