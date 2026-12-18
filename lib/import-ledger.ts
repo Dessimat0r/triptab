@@ -126,9 +126,18 @@ function exactExpense(
   });
 }
 
-export type ImportPreview = { trips: Trip[]; notes: string[] };
+export type ImportPreview = { trips: Trip[]; notes: string[]; confirmCsvTravellers?: boolean };
+type SharedByChoice = 'one' | 'separate';
+export type CsvParticipantCell = { row: number; input: string };
+export class CsvParticipantMappingRequired extends Error {
+  constructor(readonly cells: CsvParticipantCell[]) {
+    super('Choose how to read each ambiguous Shared by cell.');
+    this.name = 'CsvParticipantMappingRequired';
+  }
+}
 /** Imports are new holidays. No source account, payment destination or photo is adopted. */
-export function previewImport(text: string, filename: string): ImportPreview {
+export function previewImport(text: string, filename: string,
+  sharedByChoices: Partial<Record<number, SharedByChoice>> = {}): ImportPreview {
   const json = filename.toLowerCase().endsWith('.json') || text.trimStart().startsWith('{');
   if (json) {
     if (new TextEncoder().encode(text).byteLength > TRIPTAB_EXPORT_FILE_BYTES)
@@ -219,6 +228,15 @@ export function previewImport(text: string, filename: string): ImportPreview {
       : [],
   );
   const wide = !triptab && !normalized.includes('paidby');
+  if (!triptab && !wide) {
+    const unresolved = rows.slice(1).flatMap((row, index) => {
+      const input = get(row, 'sharedby', 'participants');
+      const number = index + 2;
+      const choice = sharedByChoices[number];
+      return input.includes(',') && choice !== 'one' && choice !== 'separate' ? [{ row: number, input }] : [];
+    });
+    if (unresolved.length) throw new CsvParticipantMappingRequired(unresolved);
+  }
   const known = new Set([
     'date',
     'description',
@@ -335,8 +353,9 @@ export function previewImport(text: string, filename: string): ImportPreview {
       );
     } else {
       payer = member(get(row, 'paidby'));
-      const shared = get(row, 'sharedby', 'participants')
-        .split(/[;|]/)
+      const cell = get(row, 'sharedby', 'participants');
+      const choice = sharedByChoices[index + 1];
+      const shared = (choice === 'one' ? [cell] : cell.split(choice === 'separate' ? /[;,|]/ : /[;|]/))
         .map((value) => value.trim())
         .filter(Boolean);
       if (!shared.length)
@@ -378,6 +397,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
   return {
     trips: validateLedger({ trips: [trip] }, { preserveCalculationRules: true })
       .trips,
+    confirmCsvTravellers: true,
     notes: [
       triptab
         ? 'CSV restores settlement amounts and each traveller’s exact share as one line per expense. Use JSON to keep original item detail, traveller names and receipt currencies.'

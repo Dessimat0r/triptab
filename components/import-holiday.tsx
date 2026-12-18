@@ -1,10 +1,11 @@
 'use client';
 import { t as uiText } from '@/lib/ui-language';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import ModalA11y from './modal-accessibility';
-import { previewImport, type ImportPreview } from '@/lib/import-ledger';
+import { CsvParticipantMappingRequired, previewImport, type CsvParticipantCell, type ImportPreview } from '@/lib/import-ledger';
 import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES } from '@/lib/import-export-limits';
+import { expenseShares } from '@/lib/model';
 import { tripSummary } from '@/lib/trip-insights';
 import { formatMoney } from '@/lib/money-format';
 import { financialFormatHeaders } from '@/lib/financial-format';
@@ -22,7 +23,26 @@ export default function ImportHoliday({
     [selected, setSelected] = useState(0),
     [memberId, setMemberId] = useState(''),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [fileDraft, setFileDraft] = useState<{ text: string; name: string } | null>(null),
+    [mappingCells, setMappingCells] = useState<CsvParticipantCell[]>([]),
+    [mappings, setMappings] = useState<Partial<Record<number, 'one' | 'separate'>>>({}),
+    [confirmedTravellers, setConfirmedTravellers] = useState(false),
+    [mappingPage, setMappingPage] = useState(0),
+    [expensePage, setExpensePage] = useState(0);
+  const fileRead = useRef(0);
+  const pageSize = 20;
+  function readPreview(source: { text: string; name: string }, choices: typeof mappings) {
+    try {
+      setPreview(previewImport(source.text, source.name, choices));
+      setMappingCells([]);
+      setSelected(0);
+      setExpensePage(0);
+    } catch (cause) {
+      if (cause instanceof CsvParticipantMappingRequired) setMappingCells(cause.cells);
+      else setError(cause instanceof Error ? cause.message : 'The file could not be read.');
+    }
+  }
   const trip = preview?.trips[selected],
     summary = trip ? tripSummary(trip) : null;
   return (
@@ -52,6 +72,12 @@ export default function ImportHoliday({
             disabled={busy}
             onChange={async (event) => {
               const file = event.target.files?.[0];
+              const attempt = ++fileRead.current;
+              setFileDraft(null);
+              setMappingCells([]);
+              setMappings({});
+              setMappingPage(0);
+              setConfirmedTravellers(false);
               setError('');
               setPreview(null);
               setMemberId('');
@@ -59,9 +85,12 @@ export default function ImportHoliday({
               try {
                 if (file.size > TRIPTAB_EXPORT_FILE_BYTES)
                   throw Error('Import files must be no larger than 8 MiB.');
-                setPreview(previewImport(await file.text(), file.name));
-                setSelected(0);
+                const source = { text: await file.text(), name: file.name };
+                if (attempt !== fileRead.current) return;
+                setFileDraft(source);
+                readPreview(source, {});
               } catch (cause) {
+                if (attempt !== fileRead.current) return;
                 setError(
                   cause instanceof Error
                     ? cause.message
@@ -71,11 +100,34 @@ export default function ImportHoliday({
             }}
           />
         </label>
+        {fileDraft && mappingCells.length > 0 && <section aria-label={uiText('Resolve ambiguous travellers')}>
+          <h3>{uiText('Resolve ambiguous travellers')}</h3>
+          {mappingCells.slice(mappingPage * pageSize, (mappingPage + 1) * pageSize).map(cell => <label key={cell.row}>
+            {uiText('Shared by on row')} {cell.row}: {cell.input}
+            <select value={mappings[cell.row] ?? ''} onChange={(event) => {
+              const choice = event.target.value;
+              setMappings(previous => ({ ...previous, [cell.row]: choice === 'one' || choice === 'separate' ? choice : undefined }));
+            }}>
+              <option value="">{uiText('Choose how to read this cell')}</option>
+              <option value="one">{uiText('Keep as one traveller name')}</option>
+              <option value="separate">{uiText('Split into separate travellers')}</option>
+            </select>
+          </label>)}
+          {mappingCells.length > pageSize && <div className="action-row">
+            <button type="button" className="quiet" disabled={!mappingPage} onClick={() => setMappingPage(page => page - 1)}>{uiText('Previous suggestions')}</button>
+            <button type="button" className="quiet" disabled={(mappingPage + 1) * pageSize >= mappingCells.length} onClick={() => setMappingPage(page => page + 1)}>{uiText('Next suggestions')}</button>
+          </div>}
+          <button type="button" className="quiet" disabled={mappingCells.some(cell => !mappings[cell.row])} onClick={() => {
+            setError('');
+            readPreview(fileDraft, mappings);
+          }}>{uiText('Preview these allocations')}</button>
+        </section>}
         {trip && (
           <form
             className="repeat-expense-form"
             onSubmit={async (event) => {
               event.preventDefault();
+              if (preview?.confirmCsvTravellers && !confirmedTravellers) return;
               setBusy(true);
               setError('');
               try {
@@ -112,6 +164,8 @@ export default function ImportHoliday({
                   value={selected}
                   onChange={(event) => {
                     setSelected(Number(event.target.value));
+                    setExpensePage(0);
+                    setConfirmedTravellers(false);
                     setMemberId('');
                   }}
                 >
@@ -149,12 +203,33 @@ export default function ImportHoliday({
                   ))}
               </select>
             </label>
+            {preview?.confirmCsvTravellers && <>
+              <details>
+                <summary>{uiText('Review expense shares')}</summary>
+                {trip.expenses.slice(expensePage * pageSize, (expensePage + 1) * pageSize).map(entry => {
+                  const shares = expenseShares(entry, trip.members, trip.currency);
+                  return <article key={entry.id}>
+                    <strong>{entry.title}</strong> · {entry.date}
+                    <ul>{trip.members.map((member, index) => shares[index] > 0
+                      ? <li key={member.id}>{member.name}: {formatMoney(shares[index], trip.currency)}</li> : null)}</ul>
+                  </article>;
+                })}
+                <div className="action-row">
+                  <button type="button" className="quiet" disabled={!expensePage} onClick={() => setExpensePage(page => page - 1)}>{uiText('Previous expenses')}</button>
+                  <button type="button" className="quiet" disabled={(expensePage + 1) * pageSize >= trip.expenses.length} onClick={() => setExpensePage(page => page + 1)}>{uiText('Next expenses')}</button>
+                </div>
+              </details>
+              <label className="checkrow"><input type="checkbox" checked={confirmedTravellers} onChange={(event) => setConfirmedTravellers(event.target.checked)} />
+                {uiText('Create the listed travellers')}
+              </label>
+              <ul aria-label={uiText('Travellers to create')}>{trip.members.map(member => <li key={member.id}>{member.name}</li>)}</ul>
+            </>}
             {preview!.notes.map((note) => (
               <p className="footnote" key={note}>
                 {note}
               </p>
             ))}
-            <button className="primary wide" disabled={busy || !memberId}>
+            <button className="primary wide" disabled={busy || !memberId || (!!preview?.confirmCsvTravellers && !confirmedTravellers)}>
               {busy ? uiText('Importing…') : uiText('Create imported holiday')}
             </button>
           </form>
