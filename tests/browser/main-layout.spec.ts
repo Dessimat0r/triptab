@@ -380,3 +380,57 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test('the first Tab shows the skip link and Enter focuses the main landmark', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  await expect(page.locator('.expenses-list, .expense').first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await expect(skip).toBeFocused();
+  const box = await skip.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveURL(/\/expenses$/);
+});
+
+test('bill tabs use the full mobile navigation width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page, { ...trip, kind: 'bill' } as typeof trip);
+  await page.goto('/expenses');
+  const navigation = page.getByRole('navigation', { name: 'Bill sections' });
+  await expect(navigation.getByRole('link')).toHaveCount(2);
+  const boxes = await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getBoundingClientRect().width));
+  expect(Math.min(...boxes)).toBeGreaterThan(165);
+  expect(Math.abs(boxes[0] - boxes[1])).toBeLessThanOrEqual(1);
+});
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+  test(`secondary headings and section links fit the first phone screen at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await fixtures(page);
+    for (const [path, title] of [
+      ['/balances', 'Spending'], ['/receipts', 'Receipt inbox'],
+      ['/travellers', 'Your travellers'], ['/history', 'Activity'],
+    ]) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      const heading = page.getByRole('heading', { name: title, exact: true });
+      const navigation = page.locator('.tabs');
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(navigation).toBeInViewport({ ratio: 1 });
+      const selected = navigation.locator('[aria-current="page"]');
+      await expect(selected).toHaveCount(1);
+      await expect(selected).toBeInViewport({ ratio: 1 });
+      if (viewport.width <= 700) {
+        const head = (await heading.boundingBox())!;
+        const nav = (await navigation.boundingBox())!;
+        expect(head.y + head.height).toBeLessThanOrEqual(nav.y);
+      }
+      await noOverflow(page);
+    }
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Total trip spend', { exact: true })).toBeVisible();
+  });
+}

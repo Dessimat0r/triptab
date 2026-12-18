@@ -309,6 +309,24 @@ small {
   background: #def1fa;
   color: var(--label);
 }
+.skip-to-content {
+  position: fixed;
+  z-index: 100;
+  inset-block-start: max(12px, env(safe-area-inset-top));
+  inset-inline-start: 12px;
+  max-inline-size: calc(100% - 24px);
+  padding: 12px 16px;
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  background: var(--surface);
+  transform: translateY(calc(-100% - max(12px, env(safe-area-inset-top)) - 8px));
+}
+.skip-to-content:focus {
+  transform: none;
+}
+#trip-main {
+  scroll-margin-block-start: calc(65px + env(safe-area-inset-top));
+}
 .workspace {
   margin-left: 248px;
   width: calc(100% - 248px);
@@ -1768,6 +1786,9 @@ footer {
     gap: 2px;
     box-shadow: 0 -3px 15px #18203b06;
   }
+  .tabs.tabs--bill {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .tabs :is(button, a) {
     padding: 7px 0;
     border: 0;
@@ -2816,4 +2837,32 @@ input.amount-invalid {
 .moneyinput:has(.amount-limit-error) {
   flex: 1 1 100%;
   width: 100%;
+}
+
+/* Keep the active section near the top of a short phone screen. The holiday
+   overview is still available on Expenses; notices and actions stay visible. */
+@media (max-width: 700px), (max-width: 900px) and (max-height: 480px) {
+  #trip-main[data-compact-overview] { padding-block-start: var(--space-4); }
+  #trip-main[data-compact-overview] .page-heading { margin-block-end: var(--space-3); }
+  #trip-main[data-compact-overview] .page-heading .eyebrow,
+  #trip-main[data-compact-overview] .page-heading .overview-context,
+  #trip-main[data-compact-overview] > .stats { display: none; }
+  #trip-main[data-compact-overview] .page-heading h1 { font-size: var(--text-xl); }
+  #trip-main[data-compact-overview] > .content-grid { margin-block-start: var(--space-3); }
+  #trip-main[data-compact-overview] > .offline-capture { padding-block: var(--space-2); margin-block-end: var(--space-2); }
+  #trip-main[data-compact-overview] > .offline-capture h3 { margin-block-end: var(--space-1); }
+  #trip-main[data-compact-overview] > .offline-capture .footnote { margin-block: var(--space-1); }
+}
+@media (max-width: 359px) {
+  #trip-main[data-compact-overview] .expense-entry-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+  #trip-main[data-compact-overview] .expense-entry-actions button { padding-inline: var(--space-2); }
+}
+@media (min-width: 701px) and (max-width: 900px) and (max-height: 480px) {
+  .workspace:has(> #trip-main[data-compact-overview]) > .topbar { height: 56px; }
+  #trip-main[data-compact-overview] { padding-block-start: var(--space-2); }
+  #trip-main[data-compact-overview] > .tabs { margin-block: var(--space-2); }
 }
