@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { compareReconciliationCaptures } from '../scripts/compare-reconciliation';
+import { loadClass } from './oracle/corpus';
+import { validateLedger } from '../lib/model';
 import { captureReconciliationBaseline } from '../scripts/reconcile';
 
 const metadata = { asOf: '2026-12-18T12:00:00.000Z', calculationCommit: 'a'.repeat(40) };
@@ -55,6 +57,7 @@ test('pinned baseline preserves stored ordering and current member results, with
   assert.deepEqual(saved.previousAcceptanceUnknown, ['expense', 'missing-fx']);
   assert.deepEqual(trailer, { type: 'complete', trips: 1, entries: 2, currentResultUnavailable: 1, previousAcceptanceUnknown: 2,
     settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
+    namedRounding: { 'same-currency': { scored: 0, flagged: 0, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 } },
     sha256: createHash('sha256').update(lines.slice(0, -1).join('\n') + '\n').digest('hex') });
   assert.equal(summary.sha256, trailer.sha256);
 });
@@ -109,4 +112,19 @@ test('the comparator reads captures emitted directly from two synthetic SQLite r
   const result = compareReconciliationCaptures(output, output + '.candidate');
   assert.equal(result.match,true);
   assert.equal(result.comparableEntries,1);
+});
+
+test('includes only private per-member F2 distances and aggregate scope counts', t => {
+  const fixture = loadClass('review-f2').find(f => f.id === 'review-f2/1001/1193')!;
+  const saved = validateLedger({ trips: [fixture.trip] }).trips[0];
+  const { input, output } = setup(t, [[saved.id, 0, JSON.stringify(saved)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.namedRounding, {
+    'same-currency': { scored: 1, flagged: 1, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 },
+  });
+  const row = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
+  assert.deepEqual(row.findings.namedRounding, [{
+    expenseId: saved.expenses[0].id, status: 'scored', scope: 'same-currency',
+    findings: saved.members.map(({ id }) => ({ memberId: id, distanceToAdmissibleHundredths: 1 })),
+  }]);
 });
