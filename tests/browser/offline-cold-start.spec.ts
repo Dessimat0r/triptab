@@ -483,3 +483,33 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(cold)).toBe(protectedRecord);
   } finally { await proxy.close(); }
 });
+
+for (const granted of [true, false]) {
+  test(`offline opt-in reports persistence ${granted ? 'granted' : 'refused'} without blocking capture`, async ({ page, baseURL }) => {
+    const preview = await disconnectablePreview(baseURL!);
+    try {
+      await page.addInitScript((result) => {
+        const key = '__triptabPersistenceCalls';
+        Reflect.set(window, key, 0);
+        Object.defineProperty(navigator.storage, 'persist', {
+          configurable: true,
+          value: async () => { Reflect.set(window, key, Reflect.get(window, key) + 1); return result; },
+        });
+      }, granted);
+      await page.goto(preview.url('/travellers'));
+      const enable = page.getByRole('button', { name: 'Enable on this device' });
+      await expect(enable).toBeVisible();
+      const calls = () => page.evaluate(() => Reflect.get(window, '__triptabPersistenceCalls'));
+      expect(await calls()).toBe(0);
+      await enable.click();
+      await expect(page.getByRole('link', { name: 'Open capture form' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: granted ? 'granted persistent storage' : 'did not grant persistent storage' })).toBeVisible();
+      expect(await calls()).toBe(1);
+      await page.getByRole('button', { name: 'Disable on this device' }).click();
+      await expect(enable).toBeVisible();
+      expect(await calls()).toBe(1);
+    } finally {
+      await preview.close();
+    }
+  });
+}
