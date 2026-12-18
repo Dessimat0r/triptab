@@ -9,7 +9,7 @@ declare global {
   interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> }
 }
 const origin = 'http://127.0.0.1:18794';
-const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry' };
+const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry', accountEpoch: null };
 const draft = {
   version: 1 as const, kind: 'new' as const, id: scope.entryId, currency: 'GBP',
   fields: { from: 'one', to: 'two', amountText: '1000000.01', date: '2026-12-18', time: '', timezone: '', method: '', note: 'Fictional payment' },
@@ -117,4 +117,70 @@ test('only one parallel checkpoint wins and discard cannot erase a newer edit or
   expect(steps.retained).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
   expect(steps.discarded).toMatchObject({ status: 'current', value: expect.stringMatching(/^vacant:/) });
   expect(steps.after).toMatchObject({ status: 'current', value: { draft: null } });
+});
+
+
+test('explicit logout clears all payment drafts for only that account and fences other tabs even after the same account signs in', async ({ page, context }) => {
+  await open(page);
+  const second = await context.newPage();
+  await open(second);
+  const otherTrip = { ...scope, tripId: 'another-trip' };
+  const otherAccount = { ...scope, accountId: 'account-with-same-prefix' };
+  const unused = { ...scope, entryId: 'never-written' };
+  await page.evaluate(async ({ scope, otherTrip, otherAccount, draft }) => {
+    const store = window.paymentDraftTest;
+    const saved = await Promise.all([scope, otherTrip, otherAccount].map(key => store.checkpointPaymentDraft(key, null, draft, () => true)));
+    if (saved.some(result => result.status !== 'current')) throw Error('Fixture drafts not created');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('drafts', 'readwrite');
+      tx.objectStore('drafts').put('legacy expense', 'triptab:unsaved-entry:v2:account:trip');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  }, { scope, otherTrip, otherAccount, draft });
+
+  const raced = await Promise.all([
+    page.evaluate(({ scope, draft }) => window.paymentDraftTest.checkpointPaymentDraft(scope, null, draft, () => true),
+      { scope: unused, draft: { ...draft, id: unused.entryId } }),
+    second.evaluate(scope => window.paymentDraftTest.clearSignedOutPaymentDrafts(scope.accountId, scope.accountEpoch), scope),
+  ]);
+  expect(raced[1].status).toBe('current');
+
+  const result = await page.evaluate(async ({ scope, otherTrip, otherAccount, unused, draft }) => {
+    const store = window.paymentDraftTest;
+    const renewed = await store.capturePaymentDraftEpoch(scope.accountId, () => true);
+    if (renewed.status !== 'current' || !renewed.value) throw Error('Logout did not rotate epoch');
+    const newScope = { ...scope, accountEpoch: renewed.value };
+    const purged = await Promise.all([scope, otherTrip, unused].map(key => store.readPaymentDraft({ ...key, accountEpoch: renewed.value }, () => true)));
+    const oldRead = await store.readPaymentDraft(scope, () => true);
+    const oldWrite = await store.checkpointPaymentDraft(unused, null, { ...draft, id: unused.entryId }, () => true);
+    const signedInWrite = await store.checkpointPaymentDraft(newScope, null, draft, () => true);
+    const replayedLogout = await store.clearSignedOutPaymentDrafts(scope.accountId, scope.accountEpoch);
+    const signedInDraft = await store.readPaymentDraft(newScope, () => true);
+    const other = await store.readPaymentDraft(otherAccount, () => true);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const legacy = await new Promise<unknown>((resolve, reject) => {
+      const read = db.transaction('drafts').objectStore('drafts').get('triptab:unsaved-entry:v2:account:trip');
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+    db.close();
+    return { purged, oldRead, oldWrite, signedInWrite, replayedLogout, signedInDraft, other, legacy };
+  }, { scope, otherTrip, otherAccount, unused, draft });
+  expect(result.purged).toEqual(Array(3).fill({ status: 'current', value: { revision: null, draft: null } }));
+  expect([result.oldRead, result.oldWrite, result.replayedLogout]).toEqual(Array(3).fill({ status: 'stale' }));
+  expect(result.signedInWrite.status).toBe('current');
+  expect(result.signedInDraft).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
+  expect(result.other).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
+  expect(result.legacy).toBe('legacy expense');
 });
