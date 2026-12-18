@@ -406,3 +406,31 @@ test('bill tabs use the full mobile navigation width', async ({ page }) => {
   expect(Math.min(...boxes)).toBeGreaterThan(165);
   expect(Math.abs(boxes[0] - boxes[1])).toBeLessThanOrEqual(1);
 });
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+  test(`secondary headings and section links fit the first phone screen at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await fixtures(page);
+    for (const [path, title] of [
+      ['/balances', 'Spending'], ['/receipts', 'Receipt inbox'],
+      ['/travellers', 'Your travellers'], ['/history', 'Activity'],
+    ]) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      const heading = page.getByRole('heading', { name: title, exact: true });
+      const navigation = page.locator('.tabs');
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(navigation).toBeInViewport({ ratio: 1 });
+      const selected = navigation.locator('[aria-current="page"]');
+      await expect(selected).toHaveCount(1);
+      await expect(selected).toBeInViewport({ ratio: 1 });
+      if (viewport.width <= 700) {
+        const head = (await heading.boundingBox())!;
+        const nav = (await navigation.boundingBox())!;
+        expect(head.y + head.height).toBeLessThanOrEqual(nav.y);
+      }
+      await noOverflow(page);
+    }
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Total trip spend', { exact: true })).toBeVisible();
+  });
+}

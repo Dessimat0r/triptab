@@ -3522,7 +3522,7 @@ export default function Home({ children }: { children: ReactNode }) {
           </button>
           <small className="muted topbar-status">{uiText("Updates automatically")}</small>
         </header>
-        <main id="trip-main" tabIndex={-1}>
+        <main id="trip-main" tabIndex={-1} data-compact-overview={trip && view !== "expenses" ? "" : undefined}>
           {process.env.NEXT_PUBLIC_TRIPTAB_ENVIRONMENT === "staging" && <p className="connection-banner" role="status">{uiText("Testing site · Trips and receipt photos here are separate from the live app.")}{profile?.id && <button type="button" className="quiet" disabled={loading || saving || !!editing || !!paymentEditor} onClick={async () => {
               const sample = sampleTrip(profile);
               if (await save({ trips: [...ledger.trips, sample] })) { setSelected(sample.id); setView("expenses"); }
@@ -3595,7 +3595,7 @@ export default function Home({ children }: { children: ReactNode }) {
             <div>
               <span className="eyebrow">{uiText(trip && isBill(trip) ? "BILL" : "HOLIDAY LEDGER")}</span>
               <h1>{trip?.name || uiText("Every trip starts together.")}</h1>
-              <p>
+              <p className="overview-context">
                 {trip
                   ? isBill(trip) ? uiText("{value0} people · {value1}", { value0: trip.members.length, value1: calculationError ? uiText("Unavailable") : money(spent, trip.currency) }) : uiText("{value0} travellers · Settle in {value1}{value2}", { value0: trip.members.length, value1: trip.currency, value2: trip.startDate ? " · " + formatCalendarDate(trip.startDate, { year: false }) : "" })
                   : uiText("Create a holiday, add your people, and keep the tabs fair.")}

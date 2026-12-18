@@ -2838,3 +2838,31 @@ input.amount-invalid {
   flex: 1 1 100%;
   width: 100%;
 }
+
+/* Keep the active section near the top of a short phone screen. The holiday
+   overview is still available on Expenses; notices and actions stay visible. */
+@media (max-width: 700px), (max-width: 900px) and (max-height: 480px) {
+  #trip-main[data-compact-overview] { padding-block-start: var(--space-4); }
+  #trip-main[data-compact-overview] .page-heading { margin-block-end: var(--space-3); }
+  #trip-main[data-compact-overview] .page-heading .eyebrow,
+  #trip-main[data-compact-overview] .page-heading .overview-context,
+  #trip-main[data-compact-overview] > .stats { display: none; }
+  #trip-main[data-compact-overview] .page-heading h1 { font-size: var(--text-xl); }
+  #trip-main[data-compact-overview] > .content-grid { margin-block-start: var(--space-3); }
+  #trip-main[data-compact-overview] > .offline-capture { padding-block: var(--space-2); margin-block-end: var(--space-2); }
+  #trip-main[data-compact-overview] > .offline-capture h3 { margin-block-end: var(--space-1); }
+  #trip-main[data-compact-overview] > .offline-capture .footnote { margin-block: var(--space-1); }
+}
+@media (max-width: 359px) {
+  #trip-main[data-compact-overview] .expense-entry-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+  #trip-main[data-compact-overview] .expense-entry-actions button { padding-inline: var(--space-2); }
+}
+@media (min-width: 701px) and (max-width: 900px) and (max-height: 480px) {
+  .workspace:has(> #trip-main[data-compact-overview]) > .topbar { height: 56px; }
+  #trip-main[data-compact-overview] { padding-block-start: var(--space-2); }
+  #trip-main[data-compact-overview] > .tabs { margin-block: var(--space-2); }
+}
