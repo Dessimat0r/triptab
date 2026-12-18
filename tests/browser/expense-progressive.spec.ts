@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
-import { expenseShares, type Ledger } from '../../lib/model';
+import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
 
 // One editor layout for every route: 1 Purchase, 2 Split, 3 Check & save.
 // The fixture matches docs/audit/expense-progressive-audit-2026-10-08.md:
@@ -22,17 +22,29 @@ const draft = {
   items: lines.map(([id, name, amount]) => ({ id, name, nameLanguage: 'pt', amount, members: [],
     scanSource: { observedText: name.toUpperCase(), confidence: id === 'i5' ? 'low' : 'high' } })),
   receiptScan: { version: 1, printedCurrency: 'EUR', printedTotal: 11030, status: 'needs-review', warnings: [{ code: 'low-confidence', itemId: 'i5' }] },
-};
-const trip = { id: 'audit-trip', ownerId: 'owner', name: 'Lisbon', currency: 'GBP', receiptLanguage: 'pt', members, expenses: [], payments: [], drafts: [draft] };
+} satisfies Draft;
+const trip: Trip = { id: 'audit-trip', ownerId: 'owner', name: 'Lisbon', currency: 'GBP', receiptLanguage: 'pt', members, expenses: [], payments: [], drafts: [draft] };
 
-async function fixtures(page: Page, options: { ai?: boolean; fixtureTrip?: typeof trip } = {}) {
+async function fixtures(page: Page, options: { ai?: boolean; fixtureTrip?: Trip; validateSave?: boolean } = {}) {
   const ai = options.ai ?? true;
+  let currentTrip = options.fixtureTrip ?? trip;
+  let revision = 1;
   await page.route('**/api/**', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname;
     if (pathname === '/api/receipt' && request.method() === 'GET') return route.fulfill({ contentType: 'image/png', path: photo });
     if (pathname === '/api/fx') return route.fulfill({ json: { rate: 0.8612, asOf: '2026-10-07' } });
-    if (pathname === '/api/ledger' && request.method() === 'POST') return route.fulfill({ status: 409, json: { error: 'fixture' } });
-    const json = pathname === '/api/ledger' ? { data: { trips: [options.fixtureTrip ?? trip] }, revision: 1 }
+    if (pathname === '/api/ledger' && request.method() === 'POST') {
+      if (!options.validateSave) return route.fulfill({ status: 409, json: { error: 'fixture' } });
+      try {
+        [currentTrip] = validateLedger(request.postDataJSON().data,
+          { source: 'web', previous: { trips: [currentTrip] } }).trips;
+      } catch (error) {
+        return route.fulfill({ status: 400, json: { error: String(error) } });
+      }
+      return route.fulfill({ json: { data: { trips: [currentTrip] }, revision: ++revision },
+        headers: { 'X-TripTab-Account': 'owner' } });
+    }
+    const json = pathname === '/api/ledger' ? { data: { trips: [currentTrip] }, revision }
       : pathname === '/api/profile' ? { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' }
       : pathname === '/api/receipt/ai-status' ? { configured: ai, connected: ai, provider: 'api', eligible: ai, manageable: false, siwcAvailable: false }
       : pathname === '/api/trip-language' ? { accountId: 'owner', tripId: trip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
@@ -179,7 +191,7 @@ test.describe('dark mode', () => {
 
 test('J3 long scanned receipt assigns three contiguous buyer groups with exact shares', async ({ page }) => {
   const j3Amounts = Array.from({ length: 45 }, (_, i) => 99 + ((i * 137) % 900));
-  const j3Trip = {
+  const j3Trip: Trip = {
     ...trip,
     members: [{ id: 'alice', name: 'Alice', userId: 'owner' }, { id: 'bob', name: 'Bob' }, { id: 'cara', name: 'Cara' }],
     drafts: [{
@@ -190,7 +202,7 @@ test('J3 long scanned receipt assigns three contiguous buyer groups with exact s
       receiptScan: { ...draft.receiptScan, printedCurrency: 'GBP', printedTotal: 23985, warnings: [] },
     }],
   };
-  await fixtures(page, { fixtureTrip: j3Trip });
+  await fixtures(page, { fixtureTrip: j3Trip, validateSave: true });
   // This represents the post-recognition state; no file upload/provider call is made.
   await page.goto('/expenses?receiptDraft=audit-draft&receiptTrip=audit-trip');
   const editor = page.locator('.editor');
@@ -219,9 +231,15 @@ test('J3 long scanned receipt assigns three contiguous buyer groups with exact s
   // Invalid ranges cannot mutate anything.
   await range.getByRole('textbox', { name: 'Last line' }).fill('46');
   await expect(range.getByRole('button', { name: 'Assign selected lines' })).toBeDisabled();
-  const posted = page.waitForRequest(request => new URL(request.url()).pathname === '/api/ledger' && request.method() === 'POST');
-  await editor.getByRole('button', { name: 'Save expense', exact: true }).click();
-  const saved = ((await posted).postDataJSON().data as Ledger).trips[0];
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === '/api/ledger' && r.request().method() === 'POST'),
+    editor.getByRole('button', { name: 'Save expense', exact: true }).click(),
+  ]);
+  const result = await response.json();
+  expect(response.status(), result.error).toBe(200);
+  await expect(editor).toHaveCount(0);
+  const saved: Trip = result.data.trips[0];
+  expect(saved.drafts).toHaveLength(0);
   const expense = saved.expenses.find(value => value.title === 'Supermarket')!;
   expect(expense.items.map(item => item.amount)).toEqual(j3Amounts);
   expect(expense.items.map(item => item.members)).toEqual(j3Amounts.map((_, i) => [i < 15 ? 'alice' : i < 30 ? 'bob' : 'cara']));
