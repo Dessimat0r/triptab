@@ -49,7 +49,7 @@ async function access<T>(
 }
 
 export function readPaymentDraft(scope: Scope, isCurrent: () => boolean) {
-  return access(scope, isCurrent, false, (slot, _put, captured) => {
+  return access<Slot>(scope, isCurrent, false, (slot, _put, captured) => {
     if (slot.draft) {
       const { ownership, entry } = slot.draft;
       if (ownership.accountId !== captured.accountId || ownership.tripId !== captured.tripId
@@ -60,10 +60,10 @@ export function readPaymentDraft(scope: Scope, isCurrent: () => boolean) {
   });
 }
 
-export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | null, draft: unknown, isCurrent: () => boolean) {
+export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | null, draft: unknown, isCurrent: () => boolean): Promise<Result<string>> {
   const entry = parsePaymentRecoveryDraft(draft);
-  if (!entry || entry.id !== scope.entryId) return Promise.resolve({ status: 'stale' } as const);
-  return access(scope, isCurrent, true, (slot, put, captured) => {
+  if (!entry || entry.id !== scope.entryId) return Promise.resolve({ status: 'stale' });
+  return access<string>(scope, isCurrent, true, (slot, put, captured) => {
     if (slot.revision !== expectedRevision) return { status: 'stale' };
     const revision = 'generation:' + crypto.randomUUID();
     put({ revision, draft: { savedAt: new Date().toISOString(), entry, ownership: { ...captured, revision } } });
@@ -77,7 +77,7 @@ export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | 
  * Save acknowledgements and sign-out are deliberately not wired in this slice.
  */
 export function discardPaymentDraft(scope: Scope, expectedRevision: string, isCurrent: () => boolean) {
-  return access(scope, isCurrent, true, (slot, put) => {
+  return access<string>(scope, isCurrent, true, (slot, put) => {
     if (!slot.draft || slot.revision !== expectedRevision) return { status: 'stale' };
     const revision = 'vacant:' + crypto.randomUUID();
     put({ revision, draft: null });

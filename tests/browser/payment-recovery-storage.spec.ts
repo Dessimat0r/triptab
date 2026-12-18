@@ -5,7 +5,9 @@ import { build } from 'vite';
 let harness: string;
 type Store = typeof import('../../lib/payment-recovery-storage');
 type Recovery = typeof import('../../lib/payment-recovery');
-type TestWindow = Window & { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> };
+declare global {
+  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> }
+}
 const origin = 'http://127.0.0.1:18794';
 const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry' };
 const draft = {
@@ -53,14 +55,14 @@ test('payment checkpoint survives closing the page, without sharing or replacing
       tx.onabort = () => reject(tx.error);
     });
     db.close();
-    return (window as TestWindow).paymentDraftTest.checkpointPaymentDraft(scope, null, draft, () => true);
+    return window.paymentDraftTest.checkpointPaymentDraft(scope, null, draft, () => true);
   }, { scope, draft });
   expect(first.status).toBe('current');
   await page.close();
   const reopened = await context.newPage();
   await open(reopened);
   const resumed = await reopened.evaluate(async scope => {
-    const store = (window as TestWindow).paymentDraftTest;
+    const store = window.paymentDraftTest;
     const same = await store.readPaymentDraft(scope, () => true);
     const mismatches = await Promise.all([
       { ...scope, accountId: 'other' }, { ...scope, tripId: 'other' }, { ...scope, entryId: 'other' },
@@ -93,11 +95,11 @@ test('only one parallel checkpoint wins and discard cannot erase a newer edit or
   const second = await context.newPage();
   await open(second);
   const results = await Promise.all([page, second].map((tab, i) => tab.evaluate(({ scope, draft, i }) =>
-    (window as TestWindow).paymentDraftTest.checkpointPaymentDraft(scope, null, { ...draft, fields: { ...draft.fields, note: 'Tab ' + i } }, () => true),
+    window.paymentDraftTest.checkpointPaymentDraft(scope, null, { ...draft, fields: { ...draft.fields, note: 'Tab ' + i } }, () => true),
   { scope, draft, i })));
   expect(results.map(result => result.status).sort()).toEqual(['current', 'stale']);
   const steps = await second.evaluate(async ({ scope, draft, results }) => {
-    const store = (window as TestWindow).paymentDraftTest;
+    const store = window.paymentDraftTest;
     const winner = results.find(result => result.status === 'current');
     if (winner?.status !== 'current') throw new Error('No winner');
     const updated = await store.checkpointPaymentDraft(scope, winner.value, draft, () => true);
