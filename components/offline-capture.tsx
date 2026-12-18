@@ -173,24 +173,35 @@ export default function OfflineCapture({
               },
             }),
           });
-          const body = (await response.json()) as {
-            error?: string;
-            receiptId?: string;
-          };
+          const body = (await response.json().catch(() => null)) as {
+            error?: unknown;
+            saved?: unknown;
+            receiptId?: unknown;
+          } | null;
+          const error = typeof body?.error === 'string' ? body.error : undefined;
+          const receiptId = body?.receiptId;
           if (refusedFinancialFormat(response)) stale.current = true;
           // Any refusal, a 426 included, leaves this entry queued: it is deleted only after the server saved it.
-          if (response.status === 409 && (body.error === 'This holiday is unavailable or archived. Restore it before syncing.'
-            || body.error === 'This queued entry was already saved with different details. Review it before discarding the pending copy.')) {
-            blocked ||= body.error;
+          if (response.status === 409 && (error === 'This holiday is unavailable or archived. Restore it before syncing.'
+            || error === 'This queued entry was already saved with different details. Review it before discarding the pending copy.')) {
+            blocked ||= error;
             continue;
           }
           if (!response.ok)
-            throw Error(body.error || 'The queued expense could not be synced.');
+            throw Error(error || 'The queued expense could not be synced.');
+          // A proxy or interrupted response can return 2xx without confirming
+          // the write. Retain the entry and photo until the server acknowledges
+          // the stable expense ID's save and any expected receipt attachment.
+          if (body?.saved !== true
+            || (receiptId !== undefined && (typeof receiptId !== 'string' || !receiptId.trim()))
+            || (queued.receiptId && receiptId === undefined)) {
+            throw Error('TripTab didn’t confirm this expense synced. It’s still on this device.');
+          }
           saved++;
           // The server may have saved an older version while another tab edited
           // this row. Never delete a newer local edit with that acknowledgement.
           await store.remove(queued);
-          if (queued.receiptId && body.receiptId !== queued.receiptId)
+          if (queued.receiptId && receiptId !== queued.receiptId)
             await fetch(
               `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
               { method: 'DELETE', headers: { 'X-TripTab-Account': accountId } },

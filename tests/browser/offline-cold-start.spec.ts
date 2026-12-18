@@ -33,10 +33,11 @@ const offlineAssets = [
 
 const syncFailure = 'Synthetic sync failure (503)';
 
-function syntheticApi(failSync: boolean) {
+function syntheticApi(failSync: boolean, malformedAck: boolean) {
   const current: Trip = structuredClone(trip);
   const posts: { accountId: string; tripId: string; expense: Expense }[] = [];
   const ledgerWrites: string[] = [];
+  const receiptRequests: string[] = [];
   let revision = 1;
   async function respond(req: IncomingMessage, res: ServerResponse, path: string) {
     let json: unknown = { events: [], notifications: [], items: [] };
@@ -54,10 +55,15 @@ function syntheticApi(failSync: boolean) {
           : 'This queued entry was already saved with different details. Review it before discarding the pending copy.' }));
         return;
       }
-      current.expenses.push(body.expense);
-      revision++;
-      json = { saved: true };
+      const existing = current.expenses.find(expense => expense.id === body.expense.id);
+      if (!existing) {
+        current.expenses.push(body.expense);
+        revision++;
+      }
+      json = malformedAck ? { receiptId: 'uploaded-photo' }
+        : { saved: true, receiptId: (existing ?? body.expense).receiptId };
     } else if (path === '/api/receipt') {
+      if (req.method === 'POST' || req.method === 'DELETE') receiptRequests.push(req.method);
       json = { receiptId: 'uploaded-photo' };
     } else if (path === '/api/ledger') {
       if (req.method !== 'GET') ledgerWrites.push(req.method ?? '');
@@ -74,10 +80,10 @@ function syntheticApi(failSync: boolean) {
       ...(path === '/api/ledger' ? { 'X-TripTab-Account': accountId } : {}) });
     res.end(JSON.stringify(json));
   }
-  return { posts, ledgerWrites, respond };
+  return { posts, ledgerWrites, receiptRequests, respond, repairAcknowledgement() { malformedAck = false; } };
 }
 
-async function disconnectablePreview(baseURL: string, failSync = false) {
+async function disconnectablePreview(baseURL: string, failSync = false, malformedAck = false) {
   function localUpstream(url: string) {
     const upstream = new URL(url);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
@@ -85,7 +91,7 @@ async function disconnectablePreview(baseURL: string, failSync = false) {
     return upstream;
   }
   let upstream = localUpstream(baseURL);
-  const api = syntheticApi(failSync);
+  const api = syntheticApi(failSync, malformedAck);
   const server = createServer((incoming, response) => {
     const target = upstream;
     const pathname = new URL(incoming.url ?? '/', target).pathname;
@@ -137,6 +143,8 @@ async function disconnectablePreview(baseURL: string, failSync = false) {
     selectBundle(url: string) { upstream = localUpstream(url); },
     posts: api.posts,
     ledgerWrites: api.ledgerWrites,
+    receiptRequests: api.receiptRequests,
+    repairAcknowledgement: api.repairAcknowledgement,
     url: (pathname: string) => `http://127.0.0.1:${port}${pathname}`,
     // Stop the origin and drain its sockets instead of resetting individual
     // requests. This leaves the browser online and the service worker active,
@@ -330,6 +338,35 @@ test('local save announces its result inside a short viewport', async ({ page, b
     await expect(status).toBeInViewport({ ratio: 1 });
     expect(preview.posts).toEqual([]);
     expect((await queued(page))[0].photo).toBe(photoBytes);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('malformed successful acknowledgement retains offline expense and photo until a stable-ID retry is confirmed', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!, false, true);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await saveCapture(page);
+    const [original] = await queued(page);
+    await preview.setReachable(true);
+    await page.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('status').filter({ hasText: 'TripTab didn’t confirm this expense synced.' })).toBeVisible();
+    expect(await queued(page)).toEqual([expect.objectContaining({
+      id: original.id, photo: photoBytes, receiptId: 'uploaded-photo',
+    })]);
+    expect(preview.posts[0].expense.id).toBe(original.expense.id);
+    expect(preview.receiptRequests).toEqual(['POST']);
+
+    preview.repairAcknowledgement();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('status').filter({ hasText: '1 expense synced.' })).toBeVisible();
+    await expect.poll(() => queued(page)).toEqual([]);
+    expect(preview.posts.length).toBeGreaterThanOrEqual(2);
+    for (const post of preview.posts) expect(post).toEqual(preview.posts[0]);
+    expect(preview.receiptRequests).toEqual(['POST']);
+    await expect(page.getByText(title, { exact: true })).toHaveCount(1);
   } finally {
     await preview.close();
   }
