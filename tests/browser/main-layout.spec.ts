@@ -380,3 +380,31 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test('blank holiday and traveller names are announced and focus their input without a write', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page);
+  let posts = 0;
+  await page.route('**/api/ledger', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts++;
+    return route.fulfill({status: 422, json:{error:'Unexpected save'}});
+  });
+  await page.goto('/travellers');
+  for (const [name, action, message] of [
+    ['New traveller name', 'Add', 'Enter a traveller name between 1 and 50 characters.'],
+    ['Traveller 2 name', 'Save traveller 2 name', 'Enter a traveller name between 1 and 50 characters.'],
+    ['Holiday name', 'Save holiday details', 'Enter a holiday name between 1 and 100 characters.'],
+  ]) {
+    const input = page.getByRole('textbox', {name, exact:true});
+    await input.fill('   ');
+    await page.getByRole('button', {name:action, exact:true}).click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('aria-invalid','true');
+    await expect(input).toHaveAccessibleDescription(new RegExp(message.replace('.', '\\.')));
+    await expect(page.getByRole('alert').filter({hasText:message})).toBeVisible();
+    await input.fill('Valid name');
+    await expect(input).not.toHaveAttribute('aria-invalid','true');
+  }
+  expect(posts).toBe(0);
+});
