@@ -133,7 +133,10 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     const names = ids.map(id => entry.items.find(item => item.id === id)?.name).filter(Boolean).join(', ');
     const printedLine = scan?.sourceLines?.find(line => line.lineIndex === warning.lineIndex
       && (warning.observedText === undefined || line.observedText === warning.observedText));
-    return [{ printedLine, key: `${warning.code}:${index}`, code: warning.code, message: `${message}${names ? `: ${names}` : ''}`, ids, warning, observedText: warning.observedText, lineIndex: warning.lineIndex }];
+    const competingLines = scan?.sourceLines?.filter(line => line.lineIndex === warning.lineIndex
+      && (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
+      && (!line.mappedTo || line.mappedTo === 'unmapped')) ?? [];
+    return [{ printedLine, canLink: competingLines.length === 1, key: `${warning.code}:${index}`, code: warning.code, message: `${message}${names ? `: ${names}` : ''}`, ids, warning, observedText: warning.observedText, lineIndex: warning.lineIndex }];
   });
   if (!points.length && !fxWarning && !mismatch) return null;
   return <>{mismatch && <div className="receipt-difference" id="expense-receipt-difference" role="status">
@@ -158,7 +161,7 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
       {point.observedText && <small>{uiText("Printed: ")}{point.observedText}</small>}
       {point.ids.map(id => <button key={id} type="button" className="quiet" onClick={() => focusExpenseTarget(`expense-item-${id}`, "input[required]")}>{uiText("Check ")}{entry.items.find(item => item.id === id)?.name || uiText('item')}</button>)}
       {point.lineIndex !== undefined && <small>{uiText("Receipt line ")}{point.lineIndex + 1}</small>}
-      {onApplyLine && point.code === "unmapped-adjustment" && point.lineIndex !== undefined && <button type="button" className="quiet"
+      {onApplyLine && point.canLink && point.code === "unmapped-adjustment" && point.lineIndex !== undefined && <button type="button" className="quiet"
         onClick={() => onApplyLine({ lineIndex: point.lineIndex!, observedText: point.observedText, amount: point.printedLine?.amount ?? undefined })}>
         {uiText((point.printedLine?.amount ?? 0) > 0 ? "Apply as charge" : "Apply as discount")}</button>}
       {onChange && point.code === "unmapped-adjustment" && <button type="button" className="quiet"

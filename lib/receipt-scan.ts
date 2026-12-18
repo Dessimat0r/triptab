@@ -183,7 +183,15 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     if (line !== undefined) sourceGroups.set(line, [...(sourceGroups.get(line) || []), item.id]);
   }
   const warnings: ReceiptScanWarning[] = [];
-  const appliedLines = new Set((entry.adjustments ?? []).flatMap(adjustment => adjustment.sourceLineIndex === undefined ? [] : [adjustment.sourceLineIndex]));
+  const unmappedLines = (scan.sourceLines ?? []).filter(line =>
+    (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
+    && (!line.mappedTo || line.mappedTo === 'unmapped'));
+  const occurrences = new Map<number, number>();
+  for (const line of unmappedLines) if (line.lineIndex !== undefined)
+    occurrences.set(line.lineIndex, (occurrences.get(line.lineIndex) ?? 0) + 1);
+  const appliedLines = new Set((entry.adjustments ?? []).flatMap(adjustment =>
+    adjustment.sourceLineIndex !== undefined && occurrences.get(adjustment.sourceLineIndex) === 1
+      ? [adjustment.sourceLineIndex] : []));
   const add = (warning: ReceiptScanWarning) => {
     if (!warnings.some(candidate => warningKey(candidate) === warningKey(warning))) warnings.push(warning);
   };
@@ -206,7 +214,11 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
       if (!item.name.trim()) continue;
       if (item.name.trim() && item.fieldSources?.name === 'user') continue;
     }
-    add(warning);
+    if (warning.code === 'unmapped-adjustment' && warning.lineIndex !== undefined && warning.observedText === undefined
+      && occurrences.get(warning.lineIndex) === 1) {
+      const observedText = unmappedLines.find(line => line.lineIndex === warning.lineIndex)?.observedText;
+      add(observedText === undefined ? warning : { ...warning, observedText });
+    } else add(warning);
   }
   let incomplete = !entry.items.length;
   for (const item of entry.items) {
@@ -397,7 +409,10 @@ export function canConfirmReceiptWarning(entry: ScannableReceipt, warning: Recei
 
 function pointKey(warning: ReceiptScanWarning): string {
   const ids = [...new Set(warning.itemId ? [warning.itemId] : warning.itemIds || [])].sort();
-  const evidence = ids.length || warning.lineIndex !== undefined ? undefined : warning.observedText;
+  // A rescan can reuse an ordinal for two different money observations.
+  // Keep those descriptions distinct so one explicit decision cannot hide both.
+  const evidence = ids.length || (warning.lineIndex !== undefined && warning.code !== 'unmapped-adjustment')
+    ? undefined : warning.observedText;
   return JSON.stringify([warning.code, ids, warning.lineIndex, evidence]);
 }
 

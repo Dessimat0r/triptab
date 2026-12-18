@@ -98,3 +98,13 @@ test('review evidence de-duplicates points by physical line or item and never si
   assert.match(receiptScanSaveError(reviewed)!, /unresolved printed adjustment/);
   assert.equal(receiptScanSaveError(excludeReceiptAdjustment(reviewed, receiptReviewPoints(reviewed)[0])), null);
 });
+
+test('two printed money observations sharing an ordinal require independent decisions', () => {
+  const entry = receipt();
+  entry.receiptScan!.sourceLines!.push({ lineIndex: 3, observedText: 'Store credit -1.00', amount: -100, kind: 'adjustment', mappedTo: 'unmapped' });
+  const points = receiptReviewPoints(entry);
+  assert.equal(points.length, 2);
+  const reviewed = excludeReceiptAdjustment(entry, points[0]);
+  assert.deepEqual(receiptReviewPoints(reviewed).map(point => point.observedText), ['Store credit -1.00']);
+  assert.match(receiptScanSaveError(reviewed)!, /unresolved printed adjustment/);
+});
