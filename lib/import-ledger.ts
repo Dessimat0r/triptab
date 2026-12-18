@@ -2,6 +2,8 @@ import { RequestError } from './request-body';
 import { parseWithIssueLimit } from './bounded-validation';
 import {
   CURRENCIES,
+  currencyQuantum,
+  NATIVE_SETTLEMENT_RULE,
   expenseSchema,
   tripSchema,
   validateLedger,
@@ -103,7 +105,7 @@ function exactExpense(
     currency,
     payer,
     source: 'manual',
-    adjustmentAllocation: 'receipt-total',
+    adjustmentAllocation: currencyQuantum(currency) > 1 ? NATIVE_SETTLEMENT_RULE : 'receipt-total',
     tax: 0,
     tip: 0,
     discount: 0,
@@ -268,6 +270,14 @@ export function previewImport(text: string, filename: string): ImportPreview {
         'CSV imports need one settlement currency. Use a TripTab JSON export to preserve multiple receipt currencies.',
       );
     currency = code;
+    const quantum = currencyQuantum(code);
+    const requireRecordableAmount = (value: number, label: string) => {
+      if (!Number.isSafeInteger(value))
+        throw Error(`Row ${index + 1}: ${label} is not a valid amount.`);
+      if (value % quantum)
+        throw Error(`Row ${index + 1}: ${label} must use whole ${code} units.`);
+      return value;
+    };
     if (triptab && get(row, 'recordtype') === 'payment') {
       payments.push({
         id: newId(),
@@ -275,7 +285,7 @@ export function previewImport(text: string, filename: string): ImportPreview {
         ...timing,
         from: member(get(row, 'from')),
         to: member(get(row, 'to')),
-        amount: Number(get(row, 'settlementamounthundredths')),
+        amount: requireRecordableAmount(Number(get(row, 'settlementamounthundredths')), 'the payment amount'),
         method: get(row, 'paymentmethod') || undefined,
         note: get(row, 'note') || undefined,
       });
@@ -287,9 +297,9 @@ export function previewImport(text: string, filename: string): ImportPreview {
       throw Error(
         `Row ${index + 1} needs review in the source holiday before importing.`,
       );
-    const amount = triptab
+    const amount = requireRecordableAmount(triptab
       ? Number(get(row, 'settlementamounthundredths'))
-      : hundredths(get(row, 'cost', 'amount'));
+      : hundredths(get(row, 'cost', 'amount')), 'the expense amount');
     let payer: string,
       allocations: Record<string, number> = {};
     if (triptab) {
@@ -334,14 +344,16 @@ export function previewImport(text: string, filename: string): ImportPreview {
           `Row ${index + 1}: list Shared by travellers separated with semicolons.`,
         );
       const ids = [...new Set(shared.map(member))];
+      const units = amount / quantum;
       allocations = Object.fromEntries(
         ids.map((id, index) => [
           id,
-          Math.floor(amount / ids.length) +
-            (index < amount % ids.length ? 1 : 0),
+          (Math.floor(units / ids.length) +
+            (index < units % ids.length ? 1 : 0)) * quantum,
         ]),
       );
     }
+    for (const share of Object.values(allocations)) requireRecordableAmount(share, 'every traveller’s share');
     expenses.push({
       ...exactExpense(
         title || 'Imported expense',

@@ -167,3 +167,18 @@ test('TripTab JSON preserves bill kind and applies bill validation on import', (
   const csv = previewImport('Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.00,GBP,Alice,Alice;Bob', 'bill.csv').trips[0];
   assert.equal(csv.kind ?? 'holiday', 'holiday');
 });
+
+test('whole-unit CSV imports split in native units and reject unrecordable amounts by row', () => {
+  const basic = 'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,1000,JPY,Alice,Alice;Bob;Ceri';
+  const trip = previewImport(basic, 'japan.csv').trips[0];
+  assert.equal(trip.expenses[0].adjustmentAllocation, 'native-settlement-v2');
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, trip.currency), [33400, 33300, 33300]);
+  assert.throws(() => previewImport(basic.replace(',1000,JPY', ',1234.56,JPY'), 'japan.csv'), /Row 2: the expense amount must use whole JPY units/);
+  const splitwise = 'Date,Description,Cost,Currency,Alice,Bob\n2026-10-10,Dinner,1000,JPY,500.50,-500.50';
+  assert.throws(() => previewImport(splitwise, 'japan.csv'), /Row 2: every traveller’s share must use whole JPY units/);
+  const native = 'record_type,title,transaction_date_local,settlement_currency,settlement_amount_hundredths,paid_by,from,to,Alice_cost_share_hundredths,Bob_cost_share_hundredths';
+  const expense = 'expense,Dinner,2026-10-10,JPY,100000,Alice,,,50001,49999';
+  const payment = 'payment,,2026-10-10,JPY,10001,,Alice,Bob,,';
+  assert.throws(() => previewImport([native, expense].join('\n'), 'japan.csv'), /Row 2: every traveller’s share must use whole JPY units/);
+  assert.throws(() => previewImport([native, payment].join('\n'), 'japan.csv'), /Row 2: the payment amount must use whole JPY units/);
+});
