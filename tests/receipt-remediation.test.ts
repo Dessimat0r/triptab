@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { auditHistoricalReceipts } from '../lib/historical-receipt-audit';
-import { acknowledgeReceiptDifference, acknowledgeReceiptReview, receiptScanFingerprint, receiptScanSaveError, reconcileReceiptScan } from '../lib/receipt-scan';
+import { acknowledgeReceiptDifference, acknowledgeReceiptReview, receiptScanFingerprint, receiptScanSaveError, reconcileReceiptScan, excludeReceiptAdjustment, receiptReviewPoints } from '../lib/receipt-scan';
 import { expenseShares, total, validateLedger, type Expense, type Ledger } from '../lib/model';
 
 function receipt(): Expense {
@@ -11,20 +11,23 @@ function receipt(): Expense {
     receiptScan: { version: 1, printedTotal: 450, printedCurrency: 'GBP', status: 'matched', warnings: [],
       sourceLines: [{ lineIndex: 3, observedText: 'BOGOF -3.00', amount: -300, kind: 'adjustment', mappedTo: 'unmapped' }] } };
 }
+function decision(expense = receipt()) { return excludeReceiptAdjustment(expense, receiptReviewPoints(expense)[0]); }
 function ledger(expense = receipt()): Ledger { return { trips: [{ id: 'shopping', name: 'Shopping', currency: 'GBP', members: [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }], expenses: [expense], drafts: [], payments: [] }] }; }
 
 test('F-01 BOGOF 750 versus printed 450 cannot pass ordinary Save or a legacy reasonless acknowledgement', () => {
   const ordinary = acknowledgeReceiptReview(receipt());
   assert.equal(total(ordinary), 750);
-  assert.match(receiptScanSaveError(ordinary)!, /written reason/);
-  assert.throws(() => validateLedger(ledger(ordinary)), /written reason/);
-  const reasonless = { ...ordinary, receiptScan: { ...ordinary.receiptScan!, acknowledgement: { fingerprint: receiptScanFingerprint(ordinary) } } };
+  assert.match(receiptScanSaveError(ordinary)!, /unresolved printed adjustment/);
+  assert.throws(() => validateLedger(ledger(ordinary)), /unresolved printed adjustment/);
+  const considered = decision(ordinary);
+  assert.throws(() => validateLedger(ledger(considered)), /written reason/);
+  const reasonless = { ...considered, receiptScan: { ...considered.receiptScan!, acknowledgement: { fingerprint: receiptScanFingerprint(considered) } } };
   assert.throws(() => validateLedger(ledger(reasonless)), /written reason/);
 });
 
 test('F-01 explicit exception stores a trimmed reason and remains unreconciled; MCP cannot create it', () => {
   for (const invalid of ['', '  ', 'x'.repeat(501)]) assert.throws(() => acknowledgeReceiptDifference(receipt(), invalid));
-  const exception = acknowledgeReceiptDifference(receipt(), '  Missing qualifying items need investigation.  ');
+  const exception = acknowledgeReceiptDifference(decision(), '  Missing qualifying items need investigation.  ');
   const saved = validateLedger(ledger(exception));
   assert.equal(saved.trips[0].expenses[0].receiptScan!.acknowledgement!.reason, 'Missing qualifying items need investigation.');
   assert.equal(saved.trips[0].expenses[0].receiptScan!.status, 'needs-review');
@@ -34,7 +37,7 @@ test('F-01 explicit exception stores a trimmed reason and remains unreconciled; 
 });
 
 test('F-01 saved scan evidence cannot be discarded on editing or draft promotion', () => {
-  const previous = ledger(acknowledgeReceiptDifference(receipt(), 'Reviewed the difference.'));
+  const previous = ledger(acknowledgeReceiptDifference(decision(), 'Reviewed the difference.'));
   const stripped = structuredClone(previous); delete stripped.trips[0].expenses[0].receiptScan;
   assert.throws(() => validateLedger(stripped, { previous }), /Keep the saved receipt evidence/);
   const draft = { ...receipt(), id: 'draft', status: 'review' as const };
@@ -55,7 +58,7 @@ test('F-01 integer reconciliation property: every nonzero total difference requi
 test('historical report classifies evidence without modifying any financial result or its input', () => {
   const original = ledger();
   const known = receipt(); known.id = 'known';
-  const acknowledged = acknowledgeReceiptDifference(receipt(), 'Old agreed exception.'); acknowledged.id = 'acknowledged';
+  const acknowledged = acknowledgeReceiptDifference(decision(), 'Old agreed exception.'); acknowledged.id = 'acknowledged';
   const potential = receipt(); potential.id = 'potential'; potential.receiptScan!.printedTotal = 750;
   const unknown = receipt(); unknown.id = 'unknown'; unknown.receiptScan!.printedTotal = null;
   const refund = receipt(); refund.id = 'refund'; refund.receiptScan!.printedTotal = 750;
@@ -79,4 +82,19 @@ test('historical report treats a promotion applied as a scoped discount as accou
   const fixed: Expense = { ...receipt(), id: 'fixed', adjustments: [{ id: 'bogof', kind: 'discount', amount: 300, scope: { type: 'items', itemIds: ['p1', 'p2'] }, sourceLineIndex: 3, source: 'user' }] };
   const report = auditHistoricalReceipts({ trips: [{ ...ledger().trips[0], expenses: [validateLedger(ledger(fixed)).trips[0].expenses[0]] }] });
   assert.equal(report.length, 0, 'a reconciled, discount-applied receipt is clean');
+});
+
+test('review evidence de-duplicates points by physical line or item and never silently excludes printed money', () => {
+  const entry = receipt();
+  entry.receiptScan!.printedTotal = 750;
+  entry.receiptScan!.warnings = [
+    { code: 'low-confidence', itemId: 'milk', observedText: 'Text A' },
+    { code: 'low-confidence', itemId: 'milk', observedText: 'Text B' },
+    { code: 'unmapped-adjustment', lineIndex: 3, observedText: 'BOGOF -3.00' },
+  ];
+  assert.deepEqual(receiptReviewPoints(entry).map(point => point.code), ['low-confidence', 'unmapped-adjustment']);
+  const reviewed = acknowledgeReceiptReview(entry);
+  assert.deepEqual([...new Set(reviewed.receiptScan!.warnings.filter(point => point.resolved).map(point => point.code))], ['low-confidence']);
+  assert.match(receiptScanSaveError(reviewed)!, /unresolved printed adjustment/);
+  assert.equal(receiptScanSaveError(excludeReceiptAdjustment(reviewed, receiptReviewPoints(reviewed)[0])), null);
 });

@@ -183,6 +183,7 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     if (line !== undefined) sourceGroups.set(line, [...(sourceGroups.get(line) || []), item.id]);
   }
   const warnings: ReceiptScanWarning[] = [];
+  const appliedLines = new Set((entry.adjustments ?? []).flatMap(adjustment => adjustment.sourceLineIndex === undefined ? [] : [adjustment.sourceLineIndex]));
   const add = (warning: ReceiptScanWarning) => {
     if (!warnings.some(candidate => warningKey(candidate) === warningKey(warning))) warnings.push(warning);
   };
@@ -195,7 +196,8 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     if (warning.code === 'unmapped-adjustment' && warning.lineIndex !== undefined) {
       const lines = scan.sourceLines?.filter(candidate => warning.observedText
         ? candidate.observedText === warning.observedText : candidate.lineIndex === warning.lineIndex) || [];
-      if (lines.length && lines.every(line => line.mappedTo && line.mappedTo !== 'unmapped')) continue;
+      if ((lines.length && lines.every(line => line.mappedTo && line.mappedTo !== 'unmapped'))
+        || (appliedLines.has(warning.lineIndex) && lines.some(line => line.lineIndex === warning.lineIndex))) continue;
     }
     if (warning.code === 'ambiguous-currency' && !entry.currency) continue;
     if (warning.code === 'ambiguous-currency' && entry.currency && entry.fieldSources?.currency === 'user') continue;
@@ -255,7 +257,6 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
   if (scan.printedSubtotal !== undefined && scan.printedSubtotal !== null && calculatedSubtotal !== scan.printedSubtotal && !netPrintedSubtotal) {
     add({ code: 'subtotal-mismatch', difference: calculatedSubtotal - scan.printedSubtotal });
   }
-  const appliedLines = new Set((entry.adjustments ?? []).flatMap(adjustment => adjustment.sourceLineIndex === undefined ? [] : [adjustment.sourceLineIndex]));
   for (const line of scan.sourceLines || []) {
     if ((line.kind !== 'adjustment' && !(typeof line.amount === 'number' && line.amount < 0))
       || (line.mappedTo && line.mappedTo !== 'unmapped')
@@ -335,6 +336,7 @@ export function receiptScanFingerprint(entry: ScannableReceipt): string {
 }
 
 /** The save error for an unexplained printed-total difference; its correction lives in Check & save. */
+export const RECEIPT_ADJUSTMENT_REVIEW_ERROR = 'Apply each unresolved printed adjustment or mark it as not part of this bill.';
 export const RECEIPT_DIFFERENCE_ERROR = 'The itemised amounts do not match the printed receipt. Correct them or use Save anyway with a written reason explaining why you reviewed this difference.';
 
 export function receiptScanSaveError(entry: ScannableReceipt, options: {
@@ -358,6 +360,8 @@ export function receiptScanSaveError(entry: ScannableReceipt, options: {
   }
   const unresolved = scan.warnings.filter(warning => !warning.resolved && warning.code !== 'unassigned-item'
     && !(missingTotal && warning.code === 'missing-printed-total'));
+  if (unresolved.some(warning => warning.code === 'unmapped-adjustment'))
+    return RECEIPT_ADJUSTMENT_REVIEW_ERROR;
   const uncertainties = unresolved.filter(warning => warning.code !== 'subtotal-mismatch' && warning.code !== 'total-mismatch');
   if (uncertainties.length) return 'Review and resolve the receipt scan warnings before saving.';
   if (!unresolved.length) return null;
@@ -386,20 +390,45 @@ export const RESOLVABLE_SCAN_WARNINGS: ReadonlySet<string> = new Set(['uncertain
 export function canConfirmReceiptWarning(entry: ScannableReceipt, warning: ReceiptScanWarning): boolean {
   if (warning.resolved) return false;
   if (warning.code === 'ambiguous-currency') return !!entry.currency;
-  if (warning.code === 'uncertain-description' && warning.itemId && !entry.items.find(item => item.id === warning.itemId)?.name.trim()) return false;
+  if (warning.code === 'uncertain-description' && (warning.itemId ? [warning.itemId] : warning.itemIds || [])
+    .some(id => !entry.items.find(item => item.id === id)?.name.trim())) return false;
   return RESOLVABLE_SCAN_WARNINGS.has(warning.code) || warning.code === 'missing-printed-total';
+}
+
+function pointKey(warning: ReceiptScanWarning): string {
+  const ids = [...new Set(warning.itemId ? [warning.itemId] : warning.itemIds || [])].sort();
+  const evidence = ids.length || warning.lineIndex !== undefined ? undefined : warning.observedText;
+  return JSON.stringify([warning.code, ids, warning.lineIndex, evidence]);
+}
+
+/** Single presentation and audit identity for every actionable review point. */
+export function receiptReviewPoints(entry: ScannableReceipt): ReceiptScanWarning[] {
+  const scan = reconcileReceiptScan(entry);
+  const seen = new Set<string>();
+  return (scan?.warnings ?? []).filter(warning => {
+    if (!canConfirmReceiptWarning(entry, warning)) return false;
+    if (warning.code === 'missing-printed-total' && scan?.missingTotalAcknowledgement?.fingerprint === receiptScanFingerprint(entry)) return false;
+    const key = pointKey(warning);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** A separate explicit human disposition for a printed adjustment, not a total exception. */
+export function excludeReceiptAdjustment<T extends ScannableReceipt>(entry: T, point: ReceiptScanWarning): T {
+  const scan = reconcileReceiptScan(entry);
+  if (!scan || point.code !== 'unmapped-adjustment') return entry;
+  const key = pointKey(point);
+  if (!scan.warnings.some(warning => !warning.resolved && pointKey(warning) === key)) return entry;
+  return { ...entry, receiptScan: { ...scan, warnings: scan.warnings.map(warning => pointKey(warning) === key
+    ? { ...warning, resolved: true as const }
+    : warning) } };
 }
 
 /** Number of acknowledgeable points in the final human confirmation. */
 export function pendingReviewActions(entry: ScannableReceipt): number {
-  const scan = reconcileReceiptScan(entry);
-  if (!scan) return 0;
-  const fingerprint = receiptScanFingerprint(entry);
-  const checkable = scan.warnings.filter(warning => RESOLVABLE_SCAN_WARNINGS.has(warning.code) && canConfirmReceiptWarning(entry, warning)).length;
-  const missingTotal = (scan.printedTotal === null || scan.printedTotal === undefined)
-    && scan.missingTotalAcknowledgement?.fingerprint !== fingerprint ? 1 : 0;
-  const currency = entry.currency && scan.warnings.some(warning => !warning.resolved && warning.code === 'ambiguous-currency') ? 1 : 0;
-  return checkable + missingTotal + currency;
+  return receiptReviewPoints(entry).length;
 }
 
 /**
@@ -414,7 +443,7 @@ export function acknowledgeReceiptReview<T extends ScannableReceipt>(entry: T): 
   if (!entry.receiptScan || !scan) return entry;
   const exception = scan.acknowledgement?.reason && scan.acknowledgement.fingerprint === receiptScanFingerprint(entry)
     ? scan.acknowledgement : undefined;
-  const warnings = scan.warnings.map(warning => RESOLVABLE_SCAN_WARNINGS.has(warning.code) && canConfirmReceiptWarning(entry, warning) ? { ...warning, resolved: true as const } : warning);
+  const warnings = scan.warnings.map(warning => warning.code !== 'unmapped-adjustment' && RESOLVABLE_SCAN_WARNINGS.has(warning.code) && canConfirmReceiptWarning(entry, warning) ? { ...warning, resolved: true as const } : warning);
   const currencyConfirmed = entry.currency && scan.warnings.some(warning => !warning.resolved && warning.code === 'ambiguous-currency');
   const resolved: T = { ...entry, ...(currencyConfirmed ? { fieldSources: { ...entry.fieldSources, currency: 'user' as const } } : {}), receiptScan: { ...entry.receiptScan, warnings, acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
   const fingerprint = receiptScanFingerprint(resolved);
@@ -429,10 +458,9 @@ export function acknowledgeReceiptReview<T extends ScannableReceipt>(entry: T): 
 export function acknowledgeReceiptDifference<T extends ScannableReceipt>(entry: T, reason: string): T {
   const written = reason.trim();
   if (!written || written.length > 500) throw new Error('Explain the receipt difference in 1–500 characters.');
-  const reviewed = acknowledgeReceiptReview(entry);
-  if (!reviewed.receiptScan) throw new Error('No receipt evidence to review.');
-  return { ...reviewed, receiptScan: { ...reviewed.receiptScan,
-    acknowledgement: { fingerprint: receiptScanFingerprint(reviewed), reason: written } } };
+  if (!entry.receiptScan) throw new Error('No receipt evidence to review.');
+  return { ...entry, receiptScan: { ...entry.receiptScan,
+    acknowledgement: { fingerprint: receiptScanFingerprint(entry), reason: written } } };
 }
 
 /**

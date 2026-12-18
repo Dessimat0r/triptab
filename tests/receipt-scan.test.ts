@@ -165,7 +165,7 @@ test('unmapped negative adjustments remain source evidence and block Save until 
   assert.equal(result.sourceLines?.[0].amount, -200);
   assert.equal(result.status, 'needs-review');
   assert.ok(result.warnings.some(warning => warning.code === 'unmapped-adjustment'));
-  assert.match(receiptScanSaveError(entry)!, /warnings/);
+  assert.match(receiptScanSaveError(entry)!, /unresolved printed adjustment/);
   const reviewed = draft({ receiptScan: { ...result, warnings: result.warnings.map(warning => ({ ...warning, resolved: true })) } });
   assert.equal(reconcileReceiptScan(reviewed)!.status, 'matched');
   assert.throws(() => validateLedger({ trips: [holiday([], [reviewed])] }, { source: 'mcp' }), /person/);
@@ -173,7 +173,7 @@ test('unmapped negative adjustments remain source evidence and block Save until 
   for (const kind of [undefined, 'other' as const]) {
     const uncertainKind = draft({ receiptScan: scan({ sourceLines: [{ amount: -200, kind, observedText: 'Unclear -2,00' }] }) });
     assert.ok(reconcileReceiptScan(uncertainKind)!.warnings.some(warning => warning.code === 'unmapped-adjustment'));
-    assert.match(receiptScanSaveError(uncertainKind)!, /warnings/);
+    assert.match(receiptScanSaveError(uncertainKind)!, /unresolved printed adjustment/);
   }
 });
 
