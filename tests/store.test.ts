@@ -2229,16 +2229,16 @@ test('first approved bill scan may adopt currency only while consuming its sole 
 test('F-01 persistence rejects silent BOGOF mismatch and records a reasoned exception without touching payments', async () => {
   const database = await storage();
   let state = await create(database);
-  const { acknowledgeReceiptReview, acknowledgeReceiptDifference } = await import('../lib/receipt-scan');
+  const { acknowledgeReceiptReview, acknowledgeReceiptDifference, excludeReceiptAdjustment, receiptReviewPoints } = await import('../lib/receipt-scan');
   const entry = { ...dinner(), items: [{ id: 'p1', name: 'Pringles', amount: 300, members: ['a'] },
     { id: 'p2', name: 'Pringles', amount: 300, members: ['a'] }, { id: 'milk', name: 'Milk', amount: 150, members: ['a', 'b'] }],
     receiptScan: { version: 1 as const, printedTotal: 450, printedCurrency: 'GBP', status: 'matched' as const, warnings: [],
       sourceLines: [{ lineIndex: 3, observedText: 'BOGOF -3.00', amount: -300, kind: 'adjustment' as const, mappedTo: 'unmapped' as const }] } };
   state.data.trips[0].expenses = [acknowledgeReceiptReview(entry)];
   const before = database.sqlite.prepare('SELECT data FROM trips').get()?.data;
-  await assert.rejects(store.writeLedger(actor, state.data, state.revision), /written reason/);
+  await assert.rejects(store.writeLedger(actor, state.data, state.revision), /unresolved printed adjustment/);
   assert.equal(database.sqlite.prepare('SELECT data FROM trips').get()?.data, before);
-  state.data.trips[0].expenses = [acknowledgeReceiptDifference(entry, 'Owner is reviewing the qualifying promotion.')];
+  state.data.trips[0].expenses = [acknowledgeReceiptDifference(excludeReceiptAdjustment(entry, receiptReviewPoints(entry)[0]), 'Owner is reviewing the qualifying promotion.')];
   state = await store.writeLedger(actor, state.data, state.revision);
   const saved = state.data.trips[0].expenses[0];
   assert.equal(saved.receiptScan?.calculatedTotal, 750);
