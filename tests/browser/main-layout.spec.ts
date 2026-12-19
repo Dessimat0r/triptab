@@ -455,3 +455,43 @@ test('desktop section navigation stays reachable after scrolling the expense lis
   await expect(page).toHaveURL(/\/balances$/);
   await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
 });
+
+test('phone section labels remain readable and tappable at 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  const navigation = page.locator('#trip-main > .tabs');
+  const links = navigation.getByRole('link');
+  await expect(links).toHaveCount(5);
+
+  // Scale the label text only, not the viewport or touch targets. This is a
+  // deterministic text-resize check, separate from OS/device font settings.
+  await page.addStyleTag({ content: '#trip-main > .tabs a > span:not(.badge) { font-size: 200%; }' });
+  const measurements = await links.evaluateAll(anchors => anchors.map(anchor => {
+    const label = anchor.querySelector('span:not(.badge)')!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const box = anchor.getBoundingClientRect();
+    const nav = anchor.closest('nav')!.getBoundingClientRect();
+    return {
+      label: label.textContent,
+      scale: parseFloat(getComputedStyle(label).fontSize) / parseFloat(getComputedStyle(anchor).fontSize),
+      fits: Array.from(range.getClientRects()).every(rect =>
+        rect.width > 0 && rect.left >= Math.max(0, box.left, nav.left) - 1 &&
+        rect.right <= Math.min(innerWidth, box.right, nav.right) + 1 &&
+        rect.top >= Math.max(0, box.top, nav.top) - 1 &&
+        rect.bottom <= Math.min(innerHeight, box.bottom, nav.bottom) + 1
+      ),
+      reachable: anchor.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+    };
+  }));
+  for (const measurement of measurements) {
+    expect(measurement.scale, measurement.label ?? '').toBeCloseTo(2);
+    expect(measurement.fits, measurement.label ?? '').toBe(true);
+    expect(measurement.reachable, measurement.label ?? '').toBe(true);
+  }
+  await noOverflow(page);
+  await navigation.getByRole('link', { name: 'Balances', exact: true }).click();
+  await expect(page).toHaveURL(/\/balances$/);
+  await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
+});
