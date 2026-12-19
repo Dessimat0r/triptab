@@ -208,7 +208,12 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
         || (appliedLines.has(warning.lineIndex) && lines.some(line => line.lineIndex === warning.lineIndex))) continue;
     }
     if (warning.code === 'ambiguous-currency' && !entry.currency) continue;
-    if (warning.code === 'ambiguous-currency' && !warning.resolved && entry.fieldSources?.currency === 'user') continue;
+    if (warning.code === 'ambiguous-currency' && !warning.resolved && entry.fieldSources?.currency === 'user') {
+      // Picking a currency explicitly resolves the ambiguity without erasing
+      // the original observation. A different printed currency still blocks.
+      add({ ...warning, resolved: true });
+      continue;
+    }
     if (warning.code === 'uncertain-description' && warning.itemId) {
       const item = items.get(warning.itemId)!;
       if (!item.name.trim()) continue;
