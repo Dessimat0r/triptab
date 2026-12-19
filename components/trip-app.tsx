@@ -17,6 +17,10 @@ import ModalA11y, { useModalLayer } from "@/components/modal-accessibility";
 import { useStickyFooterReveal } from "@/components/editor-footer-reveal";
 import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useConfirmation } from "@/components/confirmation-dialog";
+import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
+import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
+import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
+import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
 import TripControls, { ArchivedHolidays, runTripAction, type TripAction } from "@/components/trip-controls";
 import OfflineCapture from "@/components/offline-capture";
@@ -372,6 +376,8 @@ function Amount({
  * manual rate is. Discount and charge records, including their order and
  * manual allocations, are their work too (R04).
  */
+type PaymentDraftPage = Extract<Awaited<ReturnType<typeof listPaymentDrafts>>, { status: "current" }>["value"];
+
 type EditorWork = Pick<ReceiptEditor, "title" | "payer" | "currency" | "items" | "tax" | "tip" | "discount" | "adjustments" | "percentages" | "bankAmount" | "fx" | "date" | "time" | "timezone" | "location" | "icon" | "receiptId" | "receiptScan" | "fieldSources">;
 function editorWorkValue(entry: EditorWork) {
   const { title, payer, currency, items, tax, tip, discount, percentages, bankAmount, fx, date, time, timezone, location, icon, receiptId, receiptScan, fieldSources } = entry;
@@ -480,7 +486,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [adjustmentDraftStatus, setAdjustmentDraftStatus] = useState<AdjustmentDraftStatus | null>(null),
     [mergeChoices, setMergeChoices] = useState<Record<string, MergeChoice>>({}),
     [mergeNotice, setMergeNotice] = useState<string[] | null>(null),
-    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo; opener?: HTMLElement; openerAccountId?: string } | null>(null),
+    [paymentEditor, setPaymentEditor] = useState<{ entry: Payment; original?: Payment; tripId: string; key: string; restoredFrom?: RestorationInfo; opener?: HTMLElement; openerAccountId?: string; checkpoint?: ReturnType<typeof paymentEditorCheckpoint>; initialFields?: PaymentRecoveryFields; openedFor?: () => boolean } | null>(null),
     [restoration, setRestoration] = useState<RestorationInfo | null>(null),
     [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false),
     [statement, setStatement] = useState(""),
@@ -518,6 +524,14 @@ export default function Home({ children }: { children: ReactNode }) {
   const draftLedgerAccount = useRef("");
   const savedExpenseWrite = useRef<SavedExpenseEditOwnership | null>(null);
   const savedExpenseDraftSession = useRef<SavedExpenseDraftSession | null>(null);
+  const [paymentDraftPicker, setPaymentDraftPicker] = useState<{
+    accountId: string; tripId: string; current: () => boolean; opener: HTMLElement;
+    accountEpoch?: string | null; page?: PaymentDraftPage; message?: string; busy: boolean;
+  } | null>(null);
+  const pickerAction = useRef(false);
+  const activePaymentEditor = useRef(paymentEditor);
+  const paymentOpenRequest = useRef(0);
+  useLayoutEffect(() => { activePaymentEditor.current = paymentEditor; }, [paymentEditor]);
   const savedExpenseOpened = useRef<{ accountId: string; tripId: string; expenseId: string } | null>(null);
   const resumedExpense = useRef<{ accountId: string; tripId: string; expenseId: string } | null>(null);
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
@@ -2155,14 +2169,102 @@ export default function Home({ children }: { children: ReactNode }) {
       if (request === fxRequest.current) setFxLoading(false);
     }
   }
+  function closePaymentDraftPicker(restoreFocus = true) {
+    const opener = restoreFocus && paymentDraftPicker?.current() ? paymentDraftPicker.opener : undefined;
+    paymentOpenRequest.current++;
+    setPaymentDraftPicker(null);
+    if (opener?.isConnected) requestAnimationFrame(() => { if (opener.isConnected) opener.focus(); });
+  }
+
+  async function showPaymentDrafts(opener: HTMLElement) {
+    if (!trip || !profile?.id || saving || loading || activePaymentEditor.current || pickerAction.current) return;
+    const request = ++paymentOpenRequest.current;
+    const accountId = profile.id;
+    const tripId = trip.id;
+    const session = savedExpenseDraftSession.current;
+    const scopeCurrent = () => recoveryMounted.current && displayedTripId.current === tripId
+      && activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+      && savedExpenseDraftSession.current === session
+      && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId);
+    const current = () => request === paymentOpenRequest.current && scopeCurrent() && !activePaymentEditor.current;
+    if (!current()) return;
+    const picker = { accountId, tripId, current, opener, busy: true };
+    setPaymentDraftPicker(picker);
+    const epoch = await capturePaymentDraftEpoch(accountId, current);
+    if (!current()) return;
+    if (epoch.status !== "current") {
+      setPaymentDraftPicker({ ...picker, busy: false, message: "Payment drafts could not be read on this device." });
+      return;
+    }
+    await readPaymentDraftPage({ ...picker, accountEpoch: epoch.value }, null);
+  }
+
+  async function readPaymentDraftPage(picker: NonNullable<typeof paymentDraftPicker>, after: string | null) {
+    if (!picker.current() || picker.accountEpoch === undefined || pickerAction.current) return;
+    pickerAction.current = true;
+    setPaymentDraftPicker({ ...picker, busy: true, message: undefined });
+    const { accountId, tripId, accountEpoch, current } = picker;
+    try {
+      const result = await listPaymentDrafts({ accountId, tripId, accountEpoch }, after, current);
+      if (!current()) return;
+      setPaymentDraftPicker({ ...picker, busy: false, page: result.status === "current" ? result.value : undefined,
+        message: result.status === "current" ? undefined : "Payment drafts could not be read on this device." });
+    } finally { pickerAction.current = false; }
+  }
+
+  async function resumePaymentFromPicker(picker: NonNullable<typeof paymentDraftPicker>, selection: PaymentDraftPage["drafts"][number]) {
+    const { accountId, tripId, accountEpoch, current, opener } = picker;
+    if (!current() || accountEpoch === undefined || pickerAction.current || saving || loading) return;
+    pickerAction.current = true;
+    setPaymentDraftPicker({ ...picker, busy: true, message: undefined });
+    try {
+      // Refresh the display snapshot, then accept a separate exact-account
+      // authorisation read only if it agrees with the current UI revision.
+      const fresh = await load({ fresh: true });
+      if (!current()) return;
+      const refreshed = fresh?.data.trips.find(value => value.id === tripId);
+      const scope = { accountId, tripId, accountEpoch, entryId: selection.entryId };
+      const resume = fresh && refreshed && await preparePaymentDraftResume({
+        scope, revision: selection.revision, isCurrent: current,
+        minimumLedgerRevision: () => latestSnapshot.current.revision,
+        matchesLedgerRevision: value => value === latestSnapshot.current.revision && value === fresh.revision,
+      });
+      if (!current()) return;
+      if (!resume || resume.status !== "fresh-entry" || !fresh || !refreshed || latestSnapshot.current.revision !== fresh.revision) {
+        setPaymentDraftPicker({ ...picker, busy: false,
+          message: "This payment draft could not be reopened. It is still on this device." });
+        return;
+      }
+      const key = uid();
+      const session = savedExpenseDraftSession.current;
+      const openedFor = () => recoveryMounted.current && activePaymentEditor.current?.key === key
+        && activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+        && displayedTripId.current === tripId && savedExpenseDraftSession.current === session
+        && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
+        && latestSnapshot.current.data.trips.some(value => value.id === tripId && value.currency === refreshed.currency);
+      const { fields, original } = resume;
+      setPaymentEditor({
+        entry: original ?? { id: resume.id, from: fields.from, to: fields.to, amount: 0, date: fields.date },
+        original, initialFields: fields, tripId, key, opener, openerAccountId: accountId, openedFor,
+        checkpoint: paymentEditorCheckpoint(scope, refreshed.currency, openedFor, original, { accountEpoch, revision: selection.revision }),
+      });
+      closePaymentDraftPicker(false);
+      setError("");
+    } finally { pickerAction.current = false; }
+  }
+
   async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement) {
-    if (!trip || saving || loading) return;
+    if (!trip || saving || loading || activePaymentEditor.current) return;
+    const request = ++paymentOpenRequest.current;
     const focused = document.activeElement;
     const trigger = opener ?? (focused instanceof HTMLElement && focused !== document.body ? focused : undefined);
     const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
+    const session = savedExpenseDraftSession.current;
     const fresh = await load();
-    if (activeProfile.current?.id !== openerAccountId) return;
+    if (request !== paymentOpenRequest.current || activePaymentEditor.current
+      || displayedTripId.current !== tripId || activeProfile.current?.id !== openerAccountId
+      || savedExpenseDraftSession.current !== session) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
     const original = existing && current.payments.find(value => value.id === existing.id);
@@ -2179,7 +2281,20 @@ export default function Home({ children }: { children: ReactNode }) {
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
     const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
-    setPaymentEditor({ entry: structuredClone(entry), original: original && structuredClone(original), tripId: current.id, key: uid(), opener: trigger, openerAccountId });
+    const key = uid();
+    const openedFor = () => !!openerAccountId && recoveryMounted.current
+      && activePaymentEditor.current?.key === key && activeProfile.current?.id === openerAccountId
+      && draftLedgerAccount.current === openerAccountId && displayedTripId.current === tripId
+      && savedExpenseDraftSession.current === session
+      && savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)
+      && latestSnapshot.current.data.trips.some(value => value.id === tripId && value.currency === current.currency);
+    const capturedOriginal = original && structuredClone(original);
+    const checkpoint = openerAccountId && draftLedgerAccount.current === openerAccountId
+      && savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)
+      ? paymentEditorCheckpoint({ accountId: openerAccountId, tripId, entryId: entry.id }, current.currency, openedFor, capturedOriginal)
+      : undefined;
+    setPaymentEditor({ entry: structuredClone(entry), original: capturedOriginal, tripId, key, opener: trigger, openerAccountId,
+      ...(checkpoint ? { checkpoint, openedFor } : {}) });
     setError("");
   }
   async function savePayment(payment: Payment) {
@@ -2189,19 +2304,34 @@ export default function Home({ children }: { children: ReactNode }) {
     const draftSession = savedExpenseDraftSession.current;
     const isCurrent = () => !!accountId && activeProfile.current?.id === accountId
       && displayedTripId.current === trip.id && savedExpenseDraftSession.current === draftSession
-      && (!draftSession || savedExpenseDraftSessionIsCurrent(safeStorage(), draftSession, accountId));
+      && (!draftSession || savedExpenseDraftSessionIsCurrent(safeStorage(), draftSession, accountId))
+      && (paymentEditor.openedFor?.() ?? true);
     if (!accountId || !isCurrent()) return false;
     const current = trip.payments.find(value => value.id === payment.id);
     if (current && !paymentEditor.original) { setError("This payment is already recorded. Your details are still here; close this form and review its current version from Balances."); return false; }
     if (paymentEditor.original && !current) { setError("This payment was removed. Your entered details are still here; record it as a new payment if needed."); return false; }
     if (paymentEditor.original && !equalSavedValue(paymentEditor.original, current)) {
+      if (paymentEditor.initialFields) {
+        setError("The saved payment changed. Your draft has not been recorded.");
+        return false;
+      }
       if (!await confirm({ title: "Compare changed payment", message: `The saved payment changed to ${name(current!.from)} paid ${name(current!.to)} ${money(current!.amount, trip.currency)} on ${current!.date}. Your version records ${name(payment.from)} paid ${name(payment.to)} ${money(payment.amount, trip.currency)} on ${payment.date}. Replace the saved payment with your version?`, confirmLabel: "Replace saved payment" })) return false;
     }
     const saved = await updateTrip(
       { ...trip, payments: current ? trip.payments.map(value => value.id === payment.id ? payment : value) : [...trip.payments, payment] },
       { accountId, tripId: trip.id, currency: trip.currency, payment, isCurrent },
     );
-    if (saved) setPaymentEditor(value => value?.key === paymentEditor.key ? null : value);
+    if (saved) {
+      // updateTrip accepted this exact payment. Storage failure must not
+      // turn an already recorded payment into an invitation to submit again.
+      const cleanup = paymentEditor.checkpoint?.clear();
+      if (cleanup) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { await Promise.race([cleanup, new Promise<void>(resolve => { timer = setTimeout(resolve, 750); })]); }
+        finally { clearTimeout(timer); }
+      }
+      setPaymentEditor(value => value?.key === paymentEditor.key ? null : value);
+    }
     return saved;
   }
   /**
@@ -3766,6 +3896,8 @@ export default function Home({ children }: { children: ReactNode }) {
               </div>
             </>
           )}
+          {trip && profile && !auth && !formatRefused && <button type="button" className="quiet"
+            disabled={saving || loading || !!paymentEditor} onClick={event => void showPaymentDrafts(event.currentTarget)}>{uiText("Recover a payment draft")}</button>}
           <footer>
             <span>{uiText("TripTab")}</span>
             <span role="status" aria-live="polite">
@@ -3778,12 +3910,36 @@ export default function Home({ children }: { children: ReactNode }) {
           </footer>
         </main>
       </div>
+      {paymentDraftPicker?.current() && <ModalA11y className="overlay" onClose={() => closePaymentDraftPicker()}>
+        <section className="modal small" role="dialog" aria-modal="true" aria-labelledby="payment-drafts-title">
+          <div className="modalheading">
+            <h2 id="payment-drafts-title">{uiText("Payment drafts on this device")}</h2>
+            <button type="button" className="iconbutton" aria-label={uiText("Close")} onClick={() => closePaymentDraftPicker()}>×</button>
+          </div>
+          {paymentDraftPicker.busy && <p role="status">{uiText("Checking payment drafts…")}</p>}
+          {paymentDraftPicker.message && <p role="alert">{uiText(paymentDraftPicker.message)}</p>}
+          {paymentDraftPicker.page && <>
+            {paymentDraftPicker.page.drafts.length ? <ul>
+              {paymentDraftPicker.page.drafts.map((item, index) => <li key={item.entryId}>
+                <button type="button" className="quiet" disabled={paymentDraftPicker.busy}
+                  onClick={() => void resumePaymentFromPicker(paymentDraftPicker, item)}>
+                  {uiText("Reopen draft")} {index + 1} · {new Date(item.savedAt).toLocaleString()}
+                </button>
+              </li>)}
+            </ul> : <p>{uiText(paymentDraftPicker.page.afterEntryId ? "No drafts on this page." : "No payment drafts found.")}</p>}
+            {paymentDraftPicker.page.afterEntryId && <button type="button" className="quiet" disabled={paymentDraftPicker.busy}
+              onClick={() => void readPaymentDraftPage(paymentDraftPicker, paymentDraftPicker.page!.afterEntryId)}>{uiText("Next page")}</button>}
+          </>}
+        </section>
+      </ModalA11y>}
       {paymentEditor && trip?.id === paymentEditor.tripId && <PaymentEditor key={paymentEditor.key} trip={trip} initial={paymentEditor.entry} restoredFrom={paymentEditor.restoredFrom} restoreOpener={() => {
         if (!paymentEditor.opener || activeProfile.current?.id !== paymentEditor.openerAccountId) return null;
         if (paymentEditor.opener.isConnected) return paymentEditor.opener;
         const openerKey = paymentEditor.opener.dataset.paymentOpener;
         return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
-      }} busy={saving || loading} error={error} onClose={() => setPaymentEditor(value => value?.key === paymentEditor.key ? null : value)} onSave={savePayment} />}
+      }} busy={saving || loading} error={error} recovery={paymentEditor.checkpoint && {
+        initialFields: paymentEditor.initialFields, onChange: paymentEditor.checkpoint.write, onDiscard: paymentEditor.checkpoint.clear,
+      }} onClose={() => setPaymentEditor(value => value?.key === paymentEditor.key ? null : value)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
       {summaryOpen && trip && <TripSummary trip={trip} onClose={() => setSummaryOpen(false)} />}
       {repeatOpen && trip && trip.expenses.some(expense => expense.id === repeatOpen) && <RepeatExpenseDialog trip={trip} expense={trip.expenses.find(expense => expense.id === repeatOpen)!} busy={saving}

@@ -2,7 +2,7 @@
 import { t as uiText } from "@/lib/ui-language";
 
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { localDate } from "@/lib/dates";
@@ -26,8 +26,8 @@ export type PaymentEditorProps = {
   recovery?: {
     /** Only passed for a checkpoint that has been authorised and revalidated. */
     initialFields?: PaymentRecoveryFields;
-    onChange: (fields: PaymentRecoveryFields) => void;
-    /** Close only after this checkout's exact checkpoint was discarded. */
+    onChange: (fields: PaymentRecoveryFields) => void | Promise<boolean>;
+    /** Close only after this editor's exact checkpoint was discarded. */
     onDiscard: () => Promise<boolean>;
   };
   onSave: (payment: Payment) => Promise<boolean>;
@@ -60,11 +60,18 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   // Only raw field changes may checkpoint; Review never does.
   const dirty = resumed || (Object.keys(fields) as (keyof PaymentRecoveryFields)[])
     .some(key => fields[key] !== openedFields[key]);
+  const writeRequest = useRef(0);
+  const [checkpointWarning, setCheckpointWarning] = useState(false);
   function change(key: keyof PaymentRecoveryFields, value: string) {
     if (fields[key] === value) return;
     const next = { ...fields, [key]: value };
     setFields(next);
-    recovery?.onChange(next);
+    const request = ++writeRequest.current;
+    void Promise.resolve(recovery?.onChange(next)).then(result => {
+      if (request === writeRequest.current) setCheckpointWarning(result === false);
+    }, () => {
+      if (request === writeRequest.current) setCheckpointWarning(true);
+    });
   }
   useBeforeUnload(dirty);
   const { confirm, confirming, dialog: discardDialog } = useConfirmation(paymentId);
@@ -235,6 +242,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
               </label>
             </>
           )}
+          {checkpointWarning && <p className="payment-warning" role="status">{uiText("This payment draft could not be backed up on this device. Your changes are still in this form.")}</p>}
           {(localError || error) && <p className="error" role="alert">{localError || error}</p>}
           <div className="payment-actions" ref={footerRef}>
             {review && <button type="button" className="quiet" disabled={locked} onClick={() => { setReview(null); setLocalError(""); }}>{uiText("Edit details")}</button>}

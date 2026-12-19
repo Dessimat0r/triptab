@@ -4654,5 +4654,77 @@
     "Cargo",
     "Frais",
     "Gebühr"
+  ],
+  [
+    "This payment draft could not be backed up on this device. Your changes are still in this form.",
+    "No se pudo guardar una copia de este borrador de pago en este dispositivo. Tus cambios siguen en el formulario.",
+    "Ce brouillon de paiement n’a pas pu être sauvegardé sur cet appareil. Vos modifications restent dans ce formulaire.",
+    "Dieser Zahlungsentwurf konnte auf diesem Gerät nicht gesichert werden. Ihre Änderungen stehen noch in diesem Formular."
+  ],
+  [
+    "Payment draft recovered. Review the details before recording it.",
+    "Se recuperó el borrador de pago. Revisa los datos antes de registrarlo.",
+    "Brouillon de paiement récupéré. Vérifiez les détails avant de l’enregistrer.",
+    "Zahlungsentwurf wiederhergestellt. Prüfen Sie die Angaben, bevor Sie die Zahlung erfassen."
+  ],
+  [
+    "TripTab could not discard this payment draft. Your details are still here.",
+    "TripTab no pudo descartar este borrador de pago. Tus datos siguen aquí.",
+    "TripTab n’a pas pu supprimer ce brouillon de paiement. Vos données sont toujours ici.",
+    "TripTab konnte diesen Zahlungsentwurf nicht verwerfen. Ihre Angaben sind noch hier."
+  ],
+  [
+    "Recover a payment draft",
+    "Recuperar un borrador de pago",
+    "Récupérer un brouillon de paiement",
+    "Einen Zahlungsentwurf wiederherstellen"
+  ],
+  [
+    "Payment drafts on this device",
+    "Borradores de pago en este dispositivo",
+    "Brouillons de paiement sur cet appareil",
+    "Zahlungsentwürfe auf diesem Gerät"
+  ],
+  [
+    "Reopen draft",
+    "Reabrir borrador",
+    "Rouvrir le brouillon",
+    "Entwurf erneut öffnen"
+  ],
+  [
+    "Checking payment drafts…",
+    "Comprobando los borradores de pago…",
+    "Vérification des brouillons de paiement…",
+    "Zahlungsentwürfe werden geprüft…"
+  ],
+  [
+    "Payment drafts could not be read on this device.",
+    "No se han podido leer los borradores de pago en este dispositivo.",
+    "Impossible de lire les brouillons de paiement sur cet appareil.",
+    "Die Zahlungsentwürfe auf diesem Gerät konnten nicht gelesen werden."
+  ],
+  [
+    "This payment draft could not be reopened. It is still on this device.",
+    "No se ha podido reabrir este borrador de pago. Sigue en este dispositivo.",
+    "Impossible de rouvrir ce brouillon de paiement. Il est toujours sur cet appareil.",
+    "Dieser Zahlungsentwurf konnte nicht geöffnet werden. Er ist noch auf diesem Gerät."
+  ],
+  [
+    "No drafts on this page.",
+    "No hay borradores en esta página.",
+    "Aucun brouillon sur cette page.",
+    "Keine Entwürfe auf dieser Seite."
+  ],
+  [
+    "No payment drafts found.",
+    "No se han encontrado borradores de pago.",
+    "Aucun brouillon de paiement trouvé.",
+    "Keine Zahlungsentwürfe gefunden."
+  ],
+  [
+    "The saved payment changed. Your draft has not been recorded.",
+    "El pago guardado cambió. Tu borrador no se ha registrado.",
+    "Le paiement enregistré a changé. Votre brouillon n’a pas été enregistré.",
+    "Die gespeicherte Zahlung wurde geändert. Dein Entwurf wurde nicht verbucht."
   ]
 ]
