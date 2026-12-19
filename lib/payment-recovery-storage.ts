@@ -48,20 +48,22 @@ export async function capturePaymentDraftEpoch(accountId: string, isCurrent: () 
  * delete only that account's payment slots in one transaction: even a tab
  * that observed an unused slot before logout cannot republish after it.
  * Caller must await success, then obtain a fresh epoch on the next sign-in.
- * This is deliberately not wired into account or payment UI yet.
  */
-export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpoch: Epoch): Promise<Result<void>> {
-  if (!accountId) return { status: 'stale' };
+export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpoch: Epoch, signal?: AbortSignal): Promise<Result<void>> {
+  if (!accountId || signal?.aborted) return { status: 'stale' };
   try {
     const db = await openRecovery();
     try {
+      if (signal?.aborted) return { status: 'unavailable' };
       return await new Promise<Result<void>>(resolve => {
         const tx = db.transaction(RECOVERY_STORE, 'readwrite', { durability: 'strict' });
         const store = tx.objectStore(RECOVERY_STORE);
         const read = store.get(epochKey(accountId));
         let result: Result<void> = { status: 'stale' };
-        tx.oncomplete = () => resolve(result);
-        tx.onabort = () => resolve({ status: 'unavailable' });
+        const abort = () => { try { tx.abort(); } catch { /* Already finished. */ } };
+        signal?.addEventListener('abort', abort, { once: true });
+        tx.oncomplete = () => { signal?.removeEventListener('abort', abort); resolve(result); };
+        tx.onabort = () => { signal?.removeEventListener('abort', abort); resolve({ status: 'unavailable' }); };
         read.onsuccess = () => {
           try {
             if (readEpoch(read.result) !== expectedEpoch) return;

@@ -4536,6 +4536,12 @@ export default function Home({ children }: { children: ReactNode }) {
           key={profile?.id || "anonymous"}
           profile={profile}
           trips={ledger.trips}
+          capturePaymentDraftSessionGuard={(accountId) => {
+            const session = savedExpenseDraftSession.current;
+            return () => activeProfile.current?.id === accountId &&
+              savedExpenseDraftSession.current === session &&
+              savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId);
+          }}
           onClose={() => setAccount(false)}
           onSaved={(p) => {
             if (activeProfile.current?.id !== p.id) return;
