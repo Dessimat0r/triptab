@@ -135,6 +135,9 @@ for (const edits of [false, true]) test(`the footer reveals ambiguous currency, 
   await expect(page.locator('.receipt-scan-review input[type=checkbox]')).toHaveCount(0);
   await expect(summary.getByRole('button', {name:/I checked|Confirm/})).toHaveCount(0);
   if (edits) {
+    await save(page).click();
+    await expect(summary.getByRole('heading')).toBeFocused();
+    expect(state.posts).toBe(0);
     // A one-line receipt shows its line's price as the single amount.
     await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('43.10');
     await page.getByText('Check or correct printed totals', { exact: true }).click();
@@ -151,6 +154,8 @@ for (const edits of [false, true]) test(`the footer reveals ambiguous currency, 
   await save(page).click(); await expect(page.locator('.editor')).toHaveCount(0);
   const expense = state.trip.expenses[0]; expect(state.posts).toBe(1);
   expect(expense.receiptScan?.warnings).toContainEqual(expect.objectContaining({ code: 'low-confidence', itemId: 'coffee', resolved: true }));
+  expect(expense.receiptScan?.warnings).toContainEqual({ code: 'ambiguous-currency', resolved: true });
+  expect(expense.items.map(item => item.amount)).toEqual([edits ? 4310 : 4210]);
   expect(expense.receiptScan?.missingTotalAcknowledgement?.fingerprint).toBe(receiptScanFingerprint(expense));
   expect(expense.fieldSources?.currency).toBe('user'); expect(expense.receiptScan?.printedTotal).toBeNull();
   if (!edits) expect(await clicks(page)).toEqual(['Confirm & save expense', 'Confirm & save expense']);
