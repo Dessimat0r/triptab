@@ -5,8 +5,9 @@ import { build } from 'vite';
 let harness: string;
 type Store = typeof import('../../lib/payment-recovery-storage');
 type Recovery = typeof import('../../lib/payment-recovery');
+type Resume = typeof import('../../lib/payment-recovery-resume');
 declare global {
-  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> }
+  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> & Resume }
 }
 const origin = 'http://127.0.0.1:18794';
 const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry', accountEpoch: null };
@@ -216,4 +217,33 @@ test('discovers only the current trip drafts without exposing contents, includin
   } });
   expect(result.guarded).toEqual({ status: 'stale' });
   expect(result.afterLogout).toEqual({ status: 'stale' });
+});
+
+test('resumes the selected native checkpoint only after a fresh authenticated request and never submits a payment', async ({ page }) => {
+  await open(page);
+  const stored = await page.evaluate(({ scope, draft }) =>
+    window.paymentDraftTest.checkpointPaymentDraft(scope, null, draft, () => true), { scope, draft });
+  if (stored.status !== 'current') throw Error('Fixture draft unavailable');
+  await page.reload();
+  const methods: string[] = [];
+  await page.route(origin + '/api/ledger', async route => {
+    methods.push(route.request().method());
+    await route.fulfill({
+      json: { revision: 9, data: { trips: [{ id: scope.tripId, currency: 'GBP',
+        members: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], payments: [] }] } },
+      headers: { 'X-TripTab-Account': scope.accountId, 'Cache-Control': 'private, no-store' },
+    });
+  });
+  const resume = () => page.evaluate(({ scope, revision }) => window.paymentDraftTest.preparePaymentDraftResume({
+    scope, revision, isCurrent: () => true, minimumLedgerRevision: () => 8,
+  }), { scope, revision: stored.value });
+  expect(await resume()).toEqual({ status: 'fresh-entry', id: scope.entryId, fields: draft.fields });
+  await page.route(origin + '/api/ledger', async route => {
+    methods.push(route.request().method());
+    await route.abort('internetdisconnected');
+  });
+  expect(await resume()).toEqual({ status: 'unavailable' });
+  const retained = await page.evaluate(scope => window.paymentDraftTest.readPaymentDraft(scope, () => true), scope);
+  expect(retained).toMatchObject({ status: 'current', value: { revision: stored.value, draft: { entry: draft } } });
+  expect(methods).toEqual(['GET', 'GET']);
 });
