@@ -8,6 +8,12 @@ import { currencyQuantum, expenseShares, expenseTotal, parseStoredTrip, type Exp
 import { classifyNamedRounding } from './reconcile-f2';
 import { diagnoseExpense, DiagnosticTotals, type Diagnostic } from './reconcile-diagnostics';
 
+/** Diagnostic distance only. A nearest unit is not an authorised correction. */
+function distanceToRecordableAmount(amount: number, quantum: number): number {
+  const remainder = Math.abs(amount % quantum);
+  return Math.min(remainder, quantum - remainder);
+}
+
 function currentAllocation(expense: Expense, trip: Trip) {
   try {
     if (!trip.members.some(member => member.id === expense.payer)) return null;
@@ -109,13 +115,16 @@ export function captureReconciliationBaseline(input: string, output: string, met
             return [];
           }
           const totalOutOfQuantum = current.total % quantum !== 0;
-          const memberIdsOutOfQuantum = current.shares.filter(({ amount }) => amount % quantum !== 0)
-            .map(({ memberId }) => memberId);
+          const affectedShares = current.shares.map(({ memberId, amount }) => ({
+            memberId, distance: distanceToRecordableAmount(amount, quantum),
+          })).filter(({ distance }) => distance !== 0);
+          const memberIdsOutOfQuantum = affectedShares.map(({ memberId }) => memberId);
           if (!totalOutOfQuantum && !memberIdsOutOfQuantum.length) return [];
           memberIdsOutOfQuantum.forEach(memberId => affectedMembers.add(memberId));
           diagnostics.push({
             defect: 'OPUS-02', entryId: inputs.id, status: 'flagged', reason: 'sub-unit-expense-allocation',
             memberIds: memberIdsOutOfQuantum,
+            distances: affectedShares.map(({ distance }) => distance),
           });
           return [{ expenseId: inputs.id, totalOutOfQuantum, memberIdsOutOfQuantum }];
         });
@@ -125,7 +134,10 @@ export function captureReconciliationBaseline(input: string, output: string, met
           summary.settlementPrecisionMemberTripPairs += affectedMembers.size;
         }
         const paymentPrecision: Diagnostic[] = trip.payments.filter(payment => payment.amount % quantum !== 0).map(payment => ({
-          defect: 'OPUS-02', entryId: payment.id, status: 'flagged', reason: 'sub-unit-recorded-payment', memberIds: [payment.from, payment.to],
+          defect: 'OPUS-02', entryId: payment.id, status: 'flagged', reason: 'sub-unit-recorded-payment',
+          memberIds: [payment.from, payment.to],
+          // A sub-unit transfer affects each endpoint by the same magnitude.
+          distances: [payment.from, payment.to].map(() => distanceToRecordableAmount(payment.amount, quantum)),
         }));
         const delimiterMemberIds = trip.members.filter(member => /[,;|]/.test(member.name)).map(member => member.id);
         totals.addTrip(trip.currency, [...diagnostics, ...paymentPrecision]);
