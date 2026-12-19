@@ -2866,3 +2866,15 @@ input.amount-invalid {
   #trip-main[data-compact-overview] { padding-block-start: var(--space-2); }
   #trip-main[data-compact-overview] > .tabs { margin-block: var(--space-2); }
 }
+
+/* Keep the section switcher reachable while scrolling long desktop lists.
+   Phone navigation keeps its existing fixed bottom placement. */
+@media (min-width: 901px) {
+  #trip-main > .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--surface);
+    padding-block-start: var(--space-2);
+  }
+}
