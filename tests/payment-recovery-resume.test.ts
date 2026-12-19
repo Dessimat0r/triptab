@@ -75,3 +75,13 @@ test('discards a stale restore result if a newer slot, ledger or session wins wh
     assert.equal(count, 2);
   }
 });
+
+test('a mounted chooser may require agreement with its displayed revision before reading details', async () => {
+  let localReads = 0;
+  const result = await preparePaymentDraftResume({ ...request, matchesLedgerRevision: observed => observed === 20 }, {
+    fetchLedger: async () => response(scope.accountId, [trip], 21),
+    readDraft: async () => { localReads++; return slot(); },
+  });
+  assert.deepEqual(result, notCurrent);
+  assert.equal(localReads, 0);
+});
