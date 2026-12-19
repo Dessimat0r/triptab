@@ -200,8 +200,8 @@ for (const scenario of ['old-record', 'foreign-account', 'lost-response', 'alrea
   });
 }
 
-async function localPaymentSlot(page: Page) {
-  return page.evaluate(async ({ ownerId, tripId }) => {
+async function localPaymentSlot(page: Page, entryId: string | null = 'existing') {
+  return page.evaluate(async ({ ownerId, tripId, entryId }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('triptab-manual-recovery', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('drafts');
@@ -210,13 +210,17 @@ async function localPaymentSlot(page: Page) {
     });
     try {
       return await new Promise<unknown>((resolve, reject) => {
-        const request = db.transaction('drafts').objectStore('drafts')
-          .get('triptab:unsaved-entry:typed:v1:' + JSON.stringify([ownerId, tripId, 'payment', 'existing']));
+        const store = db.transaction('drafts').objectStore('drafts');
+        const prefix = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify([ownerId, tripId, 'payment']).slice(0, -1) + ',';
+        // Only this synthetic account, trip and draft kind are in scope.
+        const request = entryId === null
+          ? store.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))
+          : store.get(prefix + JSON.stringify(entryId) + ']');
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
     } finally { db.close(); }
-  }, { ownerId, tripId: trip.id });
+  }, { ownerId, tripId: trip.id, entryId });
 }
 
 test('mounted editor checkpoints raw fields, keeps them after a failed save, and clears only on exact confirmation', async ({ page }) => {
@@ -329,4 +333,38 @@ test('resume with a failed or newer authorisation read leaves the draft untouche
     expect(await localPaymentSlot(page)).toEqual(checkpoint);
     expect(posts).toHaveLength(0);
   }
+});
+
+test('a recovered new payment retains its draft ID and does not replace an existing payment', async ({ page }) => {
+  const posts = await setup(page);
+  await openNew(page);
+  await amount(page).fill('4.25');
+  await note(page).fill('Synthetic new payment draft');
+  const fields = { amountText: '4.25', note: 'Synthetic new payment draft' };
+  await expect.poll(() => localPaymentSlot(page, null)).toEqual([
+    expect.objectContaining({ draft: expect.objectContaining({ entry: expect.objectContaining({ kind: 'new', fields: expect.objectContaining(fields) }) }) }),
+  ]);
+  const [savedDraft] = await localPaymentSlot(page, null) as { draft: { entry: { id: string } } }[];
+  const id = savedDraft.draft.entry.id;
+  expect(id).not.toBe('existing');
+  expect(posts).toHaveLength(0);
+  page.once('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover a payment draft', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Payment drafts on this device' })
+    .getByRole('button', { name: /^Reopen draft/ }).click();
+  await expect(amount(page)).toHaveValue('4.25');
+  await expect(note(page)).toHaveValue(fields.note);
+  await expect(editor(page).getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  await expect(editor(page)).toContainText('£4.25');
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+  expect(posts[0].trips[0].payments).toEqual([
+    trip.payments[0],
+    expect.objectContaining({ id, from: 'alex', to: 'sam', amount: 425, note: fields.note }),
+  ]);
+  await expect.poll(() => localPaymentSlot(page, id)).toMatchObject({ revision: expect.stringMatching(/^vacant:/), draft: null });
 });
