@@ -4654,5 +4654,23 @@
     "Cargo",
     "Frais",
     "Gebühr"
+  ],
+  [
+    "This payment draft could not be backed up on this device. Your changes are still in this form.",
+    "No se pudo guardar una copia de este borrador de pago en este dispositivo. Tus cambios siguen en el formulario.",
+    "Ce brouillon de paiement n’a pas pu être sauvegardé sur cet appareil. Vos modifications restent dans ce formulaire.",
+    "Dieser Zahlungsentwurf konnte auf diesem Gerät nicht gesichert werden. Ihre Änderungen stehen noch in diesem Formular."
+  ],
+  [
+    "Payment draft recovered. Review the details before recording it.",
+    "Se recuperó el borrador de pago. Revisa los datos antes de registrarlo.",
+    "Brouillon de paiement récupéré. Vérifiez les détails avant de l’enregistrer.",
+    "Zahlungsentwurf wiederhergestellt. Prüfen Sie die Angaben, bevor Sie die Zahlung erfassen."
+  ],
+  [
+    "TripTab could not discard this payment draft. Your details are still here.",
+    "TripTab no pudo descartar este borrador de pago. Tus datos siguen aquí.",
+    "TripTab n’a pas pu supprimer ce brouillon de paiement. Vos données sont toujours ici.",
+    "TripTab konnte diesen Zahlungsentwurf nicht verwerfen. Ihre Angaben sind noch hier."
   ]
 ]
