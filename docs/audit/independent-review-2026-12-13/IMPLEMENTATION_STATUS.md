@@ -145,6 +145,19 @@ Consolidated from [draft #154](https://github.com/Dessimat0r/triptab/pull/154). 
 
 The combined synthetic candidate (local tree `0fb2c030457e1bc13d76acfa181a004327912dd0`, evidence recorded in #154) covers #128/#150, #135 and #121/#133/#151. Build and TypeScript passed, with 39 receipt, discount and CSV cases in each of Chromium and WebKit, 113 focused regression/oracle cases, and 27 isolated backup/migration checks. A synthetic read-only baseline run matched capture digests and comparator results without changing the source SQLite file. This is not a release candidate or an authorised restore.
 
+### Review follow-up (19 December)
+
+The following changes respond to the source review, not just the previous all-green status. Earlier CI and combined-checkout evidence below applies to the heads stated there, not these newer heads.
+
+| Draft | Follow-up | Evidence |
+| --- | --- | --- |
+| [#150](https://github.com/Dessimat0r/triptab/pull/150) | Manual currency selection keeps the resolved ambiguity observation; a conflicting printed currency still blocks and old fingerprints remain valid. | `130edf37`: 36 focused tests passed; [exact CI](https://github.com/Dessimat0r/triptab/actions/runs/50537238764) running. |
+| [#151](https://github.com/Dessimat0r/triptab/pull/151) | Shows explicit mapping for known delimiter names and unfamiliar aliases; a generated report may preview up to 8 MiB while the compact POST remains capped at 2 MB. | `a24d0063`: 33 local tests passed, including an actual >2 MB export and isolated financial-copy route. Additional case-variant split review is in progress. |
+| [#152](https://github.com/Dessimat0r/triptab/pull/152) | Reports person-level distance to the nearest recordable unit for sub-unit historic expenses and recorded transfers, in currency hundredths. This measures impact, not a proposed financial correction. | `e804bb2`: eight focused SQLite tests passed, including unchanged source bytes; [exact CI](https://github.com/Dessimat0r/triptab/actions/runs/50537240810) running. |
+| [#153](https://github.com/Dessimat0r/triptab/pull/153) | Rejects corrupt or divergent active snapshots before retain/replace/remove; Undo preserves original calculation provenance and separately records restoration lineage. | `5cc638c7`: eight focused tests passed, including isolated D1 transaction and large-batch rollback; [exact CI](https://github.com/Dessimat0r/triptab/actions/runs/50537266160) running. The planner and reader are still dormant. |
+
+No merges, deployments, production data access or authorisation to activate sidecar reads or writes.
+
 ### Financial integration order
 
 1. Prove and ship compatible readers across ledger reads, browser, exports, invitations, settlements, offline sync and MCP. Include both previous bundle generations and coherent reads of a trusted pointer plus revision. Missing/stale data must have a protected outcome.
