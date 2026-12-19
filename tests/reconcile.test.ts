@@ -108,6 +108,25 @@ test('flags nonrecordable whole-unit per-person shares even when they cancel at 
   ]);
 });
 
+test('precision diagnostics quantify affected person amounts without changing the ledger', t => {
+  const recorded = {
+    ...trip, currency: 'JPY', expenses: [{
+      ...expense, currency: 'JPY', percentages: undefined,
+      items: [{ id: 'line', name: 'Meal', amount: 10100, members: ['a', 'b'] }],
+    }],
+    payments: [{ id: 'payment', from: 'a', to: 'b', amount: 5015, date: '2026-12-18' }],
+  };
+  const { input, output } = setup(t, [[recorded.id, 3, JSON.stringify(recorded)]]);
+  const before = readFileSync(input);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(readFileSync(input), before);
+  const stored = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
+  assert.deepEqual(stored.findings.diagnostics.find((row: { defect: string }) => row.defect === 'OPUS-02').distances, [50, 50]);
+  assert.deepEqual(stored.findings.paymentPrecision[0].distances, [15, 15]);
+  assert.deepEqual(summary.diagnostics['OPUS-02'], { trips: 1, entries: 2, memberTripPairs: 2, unscored: 0,
+    money: { JPY: { largest: 50, absoluteTotal: '130' } } });
+});
+
 test('the comparator reads captures emitted directly from two synthetic SQLite runs', t => {
   const payment = { id: 'settlement', from: 'a', to: 'b', amount: 50, date: '2026-12-18', note: 'keep this payment note private' };
   const saved = { ...trip, expenses: [expense], payments: [payment] };
