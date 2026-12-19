@@ -2508,6 +2508,25 @@ export default function Home({ children }: { children: ReactNode }) {
   const hasUnsavedExpenseWork = editorDirty || hasAmountDrafts || (!!editing && !!pendingAdjustment);
   useBeforeUnload(hasUnsavedExpenseWork);
   const editorFooterRef = useStickyFooterReveal();
+  const expenseErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error || receiptHistoryOpen) return;
+    const alert = expenseErrorRef.current;
+    const dialog = alert?.closest<HTMLElement>(".editor");
+    const footer = dialog?.querySelector<HTMLElement>(".editor-footer");
+    if (!alert || !dialog || !footer) return;
+    const frame = requestAnimationFrame(() => {
+      const area = dialog.getBoundingClientRect();
+      const rect = alert.getBoundingClientRect();
+      const top = area.top + 12;
+      const bottom = Math.min(area.bottom, footer.getBoundingClientRect().top) - 12;
+      if (!rect.height || bottom <= top) return;
+      // Never steal focus; make room above the sticky Save controls instead.
+      if (rect.top < top || rect.height > bottom - top) dialog.scrollTop += rect.top - top;
+      else if (rect.bottom > bottom) dialog.scrollTop += rect.bottom - bottom;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [error, editing?.id, receiptHistoryOpen]);
   useEffect(() => {
     if (!savedNotice) return;
     const timer = setTimeout(() => setSavedNotice(current => current === savedNotice ? null : current), 8000);
@@ -4335,11 +4354,9 @@ export default function Home({ children }: { children: ReactNode }) {
                   </section>
                 </div>
               </div>
-              {error && (
-                <div className="error" role="alert">
-                  {uiText(error)}
-                </div>
-              )}
+              <div ref={expenseErrorRef} className={error ? "error expense-editor-error" : "sr-only expense-editor-error"} role="alert" aria-atomic="true">
+                {error ? uiText(error) : null}
+              </div>
               {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
               {editorBaseline.current?.draftAccountId && !canMutateUnsavedEntries()
                 && <p className="connection-banner" role="status">{uiText("This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.")}</p>}
