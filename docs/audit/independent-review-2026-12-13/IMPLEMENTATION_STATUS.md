@@ -160,8 +160,12 @@ No merges, deployments, production data access or authorisation to activate side
 
 ### Approved merges (19 December, 20:58 UK)
 
-- #150 (receipt review stack), #151 (CSV import stack) and #152 (read-only diagnostics stack) passed their exact-head checks and were verified merged to `main` at `f623a12e`, `0851daef` and `51af5b65` respectively. [Combined main push CI](https://github.com/Dessimat0r/triptab/actions/runs/50538889211) pending.
-- #153 remains open and dormant. [Its exact-head CI rerun](https://github.com/Dessimat0r/triptab/actions/runs/50537266160) is in progress after WebKit closed its service worker context during the offline upgrade test. The rerun is not permission to merge #153. Nothing was deployed.
+- #150 (receipt review stack), #151 (CSV import stack) and #152 (read-only diagnostics stack) passed their exact-head checks and were verified merged to `main` at `f623a12e`, `0851daef` and `51af5b65` respectively. [Combined main push CI](https://github.com/Dessimat0r/triptab/actions/runs/50538889211) passed all six jobs.
+- #153 remains open and dormant. [The original rerun](https://github.com/Dessimat0r/triptab/actions/runs/50537266160) passed the offline upgrade case but hit a different WebKit payment confirmation timeout. The failing trace showed the fixed navigation intercepting the test click. `f0db3622` changes only the test: scroll the payment row above fixed navigation before dispatching the swipe, then tap the action and verify that confirming is required and cancelling makes no write. [Fresh exact-head CI](https://github.com/Dessimat0r/triptab/actions/runs/50541601077) is pending; neither the payment runtime nor the offline-upgrade test changed. Nothing was deployed.
+
+### New-payment recovery verification (19 December)
+
+- #149’s previously green mounted recovery cases resumed an existing payment. `a4b69319` adds a separate synthetic new-payment journey: reload an unsaved £4.25 entry, reopen it under its original ID, require a fresh Review and Confirm, post once without altering the previously recorded payment, and verify the checkpoint was cleared. Old green CI applies to `11619a88`; the new browser case is awaiting exact-head CI. The draft remains unmerged; this is not coverage for restoring a historical payment.
 
 ### Financial integration order
 
