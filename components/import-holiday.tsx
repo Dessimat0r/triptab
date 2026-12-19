@@ -3,7 +3,7 @@ import { t as uiText } from '@/lib/ui-language';
 
 import { useId, useRef, useState } from 'react';
 import ModalA11y from './modal-accessibility';
-import { CsvParticipantMappingRequired, previewImport, type CsvParticipantCell, type ImportPreview } from '@/lib/import-ledger';
+import { CsvParticipantMappingRequired, previewImport, type CsvParticipantCell, type ImportPreview, type SharedByChoice } from '@/lib/import-ledger';
 import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES } from '@/lib/import-export-limits';
 import { expenseShares } from '@/lib/model';
 import { tripSummary } from '@/lib/trip-insights';
@@ -26,7 +26,7 @@ export default function ImportHoliday({
     [error, setError] = useState(''),
     [fileDraft, setFileDraft] = useState<{ text: string; name: string } | null>(null),
     [mappingCells, setMappingCells] = useState<CsvParticipantCell[]>([]),
-    [mappings, setMappings] = useState<Partial<Record<number, 'one' | 'separate'>>>({}),
+    [mappings, setMappings] = useState<Partial<Record<number, SharedByChoice>>>({}),
     [confirmedTravellers, setConfirmedTravellers] = useState(false),
     [mappingPage, setMappingPage] = useState(0),
     [expensePage, setExpensePage] = useState(0);
@@ -109,8 +109,8 @@ export default function ImportHoliday({
               setMappings(previous => ({ ...previous, [cell.row]: choice === 'one' || choice === 'separate' ? choice : undefined }));
             }}>
               <option value="">{uiText('Choose how to read this cell')}</option>
-              <option value="one">{uiText('Keep as one traveller name')}</option>
-              <option value="separate">{uiText('Split into separate travellers')}</option>
+              <option value="one">{uiText(cell.canSplit ? 'Keep as one traveller name' : 'Use this traveller name')}</option>
+              {cell.canSplit && <option value="separate">{uiText('Split into separate travellers')}</option>}
             </select>
           </label>)}
           {mappingCells.length > pageSize && <div className="action-row">
