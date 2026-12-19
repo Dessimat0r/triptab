@@ -425,7 +425,12 @@ test('source evidence merging preserves repeated identical physical occurrences 
 test('the browser accepts a final acknowledgement and MCP cannot supply the same review', () => {
   const proposal=draft({fieldSources:{currency:'ai'},receiptScan:scan({printedTotal:null,warnings:[{code:'ambiguous-currency'},{code:'low-confidence',itemId:'coffee'}]})});
   const final=acknowledgeReceiptReview({...proposal,tax:40});
-  assert.doesNotThrow(()=>validateLedger({trips:[holiday([posted(final)])]},{source:'web'}));
+  const saved = validateLedger({trips:[holiday([posted(final)])]},{source:'web'}).trips[0].expenses[0];
+  assert.ok(saved.receiptScan?.warnings.some(warning => warning.code === 'ambiguous-currency' && warning.resolved));
+  const priorShape = structuredClone(saved);
+  priorShape.receiptScan!.warnings = priorShape.receiptScan!.warnings.filter(warning => warning.code !== 'ambiguous-currency');
+  assert.equal(receiptScanFingerprint(saved), receiptScanFingerprint(priorShape));
+  assert.equal(receiptScanSaveError(priorShape), null);
   assert.throws(()=>validateLedger({trips:[holiday([posted(final)])]},{source:'mcp'}),/reviewed.*person/);
   const currencyOnly=acknowledgeReceiptReview(draft({fieldSources:{currency:'ai'},receiptScan:scan({warnings:[{code:'ambiguous-currency'}]})}));
   assert.throws(()=>validateLedger({trips:[holiday([posted(currencyOnly)])]},{source:'mcp'}),/reviewed.*person/);

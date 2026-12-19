@@ -208,7 +208,7 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
         || (appliedLines.has(warning.lineIndex) && lines.some(line => line.lineIndex === warning.lineIndex))) continue;
     }
     if (warning.code === 'ambiguous-currency' && !entry.currency) continue;
-    if (warning.code === 'ambiguous-currency' && entry.currency && entry.fieldSources?.currency === 'user') continue;
+    if (warning.code === 'ambiguous-currency' && !warning.resolved && entry.fieldSources?.currency === 'user') continue;
     if (warning.code === 'uncertain-description' && warning.itemId) {
       const item = items.get(warning.itemId)!;
       if (!item.name.trim()) continue;
@@ -342,7 +342,11 @@ export function receiptScanFingerprint(entry: ScannableReceipt): string {
     fieldSources: Object.keys(financialSources).length ? financialSources : undefined,
     receiptScan: scan && { version: scan.version, printedCurrency: scan.printedCurrency, printedSubtotal: scan.printedSubtotal,
       printedTotal: scan.printedTotal, sourceLines: scan.sourceLines, fieldSources: scan.fieldSources,
-      warnings: scan.warnings.filter(warning => !generatedCodes.has(warning.code) && warning.code !== 'unassigned-item'),
+      // Currency confirmation already contributes its selected value and user
+      // provenance. Keep existing scan-v1 acknowledgements valid when retaining
+      // the resolved warning as audit evidence.
+      warnings: scan.warnings.filter(warning => !generatedCodes.has(warning.code)
+        && !(warning.code === 'ambiguous-currency' && entry.fieldSources?.currency === 'user')),
       imageIds: scan.imageIds, attemptId: scan.attemptId },
   }))}`;
 }
@@ -458,8 +462,12 @@ export function acknowledgeReceiptReview<T extends ScannableReceipt>(entry: T): 
   if (!entry.receiptScan || !scan) return entry;
   const exception = scan.acknowledgement?.reason && scan.acknowledgement.fingerprint === receiptScanFingerprint(entry)
     ? scan.acknowledgement : undefined;
-  const warnings = scan.warnings.map(warning => warning.code !== 'unmapped-adjustment' && RESOLVABLE_SCAN_WARNINGS.has(warning.code) && canConfirmReceiptWarning(entry, warning) ? { ...warning, resolved: true as const } : warning);
-  const currencyConfirmed = entry.currency && scan.warnings.some(warning => !warning.resolved && warning.code === 'ambiguous-currency');
+  const warnings = scan.warnings.map(warning => {
+    const footerPoint = warning.code === 'ambiguous-currency'
+      || (warning.code !== 'unmapped-adjustment' && RESOLVABLE_SCAN_WARNINGS.has(warning.code));
+    return footerPoint && canConfirmReceiptWarning(entry, warning) ? { ...warning, resolved: true as const } : warning;
+  });
+  const currencyConfirmed = scan.warnings.some(warning => warning.code === 'ambiguous-currency' && canConfirmReceiptWarning(entry, warning));
   const resolved: T = { ...entry, ...(currencyConfirmed ? { fieldSources: { ...entry.fieldSources, currency: 'user' as const } } : {}), receiptScan: { ...entry.receiptScan, warnings, acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
   const fingerprint = receiptScanFingerprint(resolved);
   const missingTotal = scan.printedTotal === null || scan.printedTotal === undefined;
