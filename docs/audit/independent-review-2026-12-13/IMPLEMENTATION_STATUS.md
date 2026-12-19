@@ -158,6 +158,11 @@ The following changes respond to the source review, not just the previous all-gr
 
 No merges, deployments, production data access or authorisation to activate sidecar reads or writes.
 
+### Approved merges (19 December, 20:58 UK)
+
+- #150 (receipt review stack), #151 (CSV import stack) and #152 (read-only diagnostics stack) passed their exact-head checks and were verified merged to `main` at `f623a12e`, `0851daef` and `51af5b65` respectively. [Combined main push CI](https://github.com/Dessimat0r/triptab/actions/runs/50538889211) pending.
+- #153 remains open and dormant. [Its exact-head CI rerun](https://github.com/Dessimat0r/triptab/actions/runs/50537266160) is in progress after WebKit closed its service worker context during the offline upgrade test. The rerun is not permission to merge #153. Nothing was deployed.
+
 ### Financial integration order
 
 1. Prove and ship compatible readers across ledger reads, browser, exports, invitations, settlements, offline sync and MCP. Include both previous bundle generations and coherent reads of a trusted pointer plus revision. Missing/stale data must have a protected outcome.
