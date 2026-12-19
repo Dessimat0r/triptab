@@ -5,9 +5,10 @@ import { build } from 'vite';
 let harness: string;
 type Store = typeof import('../../lib/payment-recovery-storage');
 type Recovery = typeof import('../../lib/payment-recovery');
+type Mount = typeof import('./fixtures/payment-draft-test-entry').mountPaymentEditor;
 type Resume = typeof import('../../lib/payment-recovery-resume');
 declare global {
-  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> & Resume }
+  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> & Resume & { mountPaymentEditor: Mount }; paymentEditorEvents: ReturnType<Mount> }
 }
 const origin = 'http://127.0.0.1:18794';
 const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry', accountEpoch: null };
@@ -19,10 +20,11 @@ const draft = {
 test.beforeAll(async () => {
   // Bundle the actual modules into the synthetic test page, not into a
   // production route. These checks use native IndexedDB in both engines.
-  const entry = fileURLToPath(new URL('./fixtures/payment-draft-test-entry.ts', import.meta.url));
+  const entry = fileURLToPath(new URL('./fixtures/payment-draft-test-entry.tsx', import.meta.url));
   const built = await build({
-    configFile: false, logLevel: 'error',
-    build: { write: false, minify: false, lib: { entry, name: 'paymentDraftTest', formats: ['iife'] } },
+    configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' }, define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    resolve: { alias: { '@': fileURLToPath(new URL('../../', import.meta.url)) } },
+    build: { write: false, minify: false, lib: { entry, name: 'PaymentDraftHarnessBundle', formats: ['iife'] } },
   });
   const result = Array.isArray(built) ? built[0] : built;
   if (!('output' in result)) throw new Error('missing browser harness');
@@ -246,4 +248,46 @@ test('resumes the selected native checkpoint only after a fresh authenticated re
   const retained = await page.evaluate(scope => window.paymentDraftTest.readPaymentDraft(scope, () => true), scope);
   expect(retained).toMatchObject({ status: 'current', value: { revision: stored.value, draft: { entry: draft } } });
   expect(methods).toEqual(['GET', 'GET']);
+});
+
+test('restored raw payment fields open in the mounted editor and require a new Review before Confirm', async ({ page }) => {
+  await open(page);
+  await page.evaluate(fields => {
+    window.paymentEditorEvents = window.paymentDraftTest.mountPaymentEditor(fields);
+  }, { ...draft.fields, amountText: '03,75', timezone: '' });
+  await expect(page.getByText('Payment draft recovered. Review the details before recording it.')).toBeVisible();
+  await expect(page.getByLabel('Amount (GBP)')).toHaveValue('03,75');
+  await expect(page.getByLabel('Timezone')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.paymentEditorEvents.changes)).toEqual([]);
+  await page.getByLabel('Note (optional)').fill('Changed after reload');
+  const changes = await page.evaluate(() => window.paymentEditorEvents.changes);
+  expect(changes).toEqual([{ ...draft.fields, amountText: '03,75', timezone: '', note: 'Changed after reload' }]);
+  await page.getByRole('button', { name: 'Review payment' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm payment' })).toBeVisible();
+  expect(await page.evaluate(() => window.paymentEditorEvents.saved)).toEqual([]);
+  expect(await page.evaluate(() => window.paymentEditorEvents.changes)).toEqual(changes);
+  await page.getByRole('button', { name: 'Confirm payment' }).click();
+  expect(await page.evaluate(() => window.paymentEditorEvents.saved)).toEqual([
+    { id: 'recovered', from: 'one', to: 'two', amount: 375, date: draft.fields.date, note: 'Changed after reload' },
+  ]);
+  expect(await page.evaluate(() => window.paymentEditorEvents.discards)).toBe(0);
+});
+
+test('a restored form keeps its raw fields open if exact discard cannot be confirmed', async ({ page }) => {
+  await open(page);
+  await page.evaluate(fields => {
+    window.paymentEditorEvents = window.paymentDraftTest.mountPaymentEditor(fields);
+  }, draft.fields);
+  await page.getByRole('button', { name: 'Close payment editor' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByText('TripTab could not discard this payment draft. Your details are still here.')).toBeVisible();
+  await expect(page.getByLabel('Amount (GBP)')).toHaveValue(draft.fields.amountText);
+  await page.evaluate(() => { window.paymentEditorEvents.allowDiscard = true; });
+  await page.getByRole('button', { name: 'Close payment editor' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByRole('button', { name: 'Close payment editor' })).toHaveCount(0);
+  expect(await page.evaluate(() => ({
+    discards: window.paymentEditorEvents.discards, closed: window.paymentEditorEvents.closed, saved: window.paymentEditorEvents.saved,
+  }))).toEqual({ discards: 2, closed: true, saved: [] });
 });
