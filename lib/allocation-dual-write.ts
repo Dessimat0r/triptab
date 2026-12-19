@@ -1,4 +1,4 @@
-import { readAllocationRevision, type AllocationRevisionPointer } from './allocation-revision';
+import { readAllocationRevision, type AllocationRevision, type AllocationRevisionPointer } from './allocation-revision';
 import { canonicalJson, sha256Hex } from './data-utils';
 import { expenseShares, expenseTotal, financialValue, total, type Expense, type Trip } from './model';
 
@@ -64,24 +64,44 @@ function newRevision(expense: Expense, trip: Trip, revision: number, provenance:
   return encodeRevision(trip.id, expense.id, revision, content);
 }
 
+function matchesAcceptedAllocation(record: AllocationRevision, expense: Expense, trip: Trip): boolean {
+  return record.payer === expense.payer && record.entryCurrency === expense.currency
+    && record.entryTotal === total(expense) && record.settlementCurrency === trip.currency
+    && record.rule === (expense.adjustmentAllocation ?? null)
+    && record.settlementTotal === expenseTotal(expense, trip.currency)
+    && nonzeroShares(record.shares) === nonzeroShares(expenseVector(expense, trip));
+}
+
+async function requireAcceptedRevision(row: AllocationRevisionRow, expense: Expense, trip: Trip): Promise<void> {
+  if (row.tripId !== trip.id || row.expenseId !== expense.id || row.content === null) {
+    throw new Error('Existing allocation revision is unavailable.');
+  }
+  const { content, ...pointer } = row;
+  const saved = await readAllocationRevision(pointer, content);
+  if (saved.status !== 'recorded') throw new Error('Existing allocation revision is unavailable.');
+  if (!matchesAcceptedAllocation(saved.record, expense, trip)) throw new Error('Existing allocation revision differs from the accepted ledger.');
+}
+
 async function restoredRevision(expense: Expense, trip: Trip, tombstone: RemovalRow, evidence: RestoreEvidence, provenance: SaveProvenance) {
   const { content, ...pointer } = evidence.original;
-  if (pointer.tripId !== trip.id || pointer.expenseId !== expense.id || pointer.revision !== tombstone.revision - 1
+  if (tombstone.sha256 !== null || !Number.isSafeInteger(tombstone.revision + 1) || tombstone.revision < 2
+    || pointer.tripId !== trip.id || pointer.expenseId !== expense.id || pointer.revision !== tombstone.revision - 1
     || evidence.beforeImage.id !== expense.id || canonicalJson(evidence.beforeImage) !== canonicalJson(expense)) {
     throw new Error('Allocation entry requires a verified restoration.');
   }
   const saved = await readAllocationRevision(pointer, content);
   // While clients still recompute, refuse an Undo when they would see a
   // different liability. Record the proven vector verbatim for safe restores.
-  if (saved.status !== 'recorded' || saved.record.payer !== expense.payer || saved.record.entryCurrency !== expense.currency
-    || saved.record.entryTotal !== total(expense) || saved.record.settlementCurrency !== trip.currency
-    || saved.record.settlementTotal !== expenseTotal(expense, trip.currency)
-    || nonzeroShares(saved.record.shares) !== nonzeroShares(expenseVector(expense, trip))) {
+  if (saved.status !== 'recorded' || !matchesAcceptedAllocation(saved.record, expense, trip)) {
     throw new Error('Restoring the expense would change its accepted allocation.');
   }
   const revision = tombstone.revision + 1;
   return encodeRevision(trip.id, expense.id, revision, JSON.stringify({
-    ...saved.record, revision, provenance: { ...provenance, origin: 'save' },
+    ...saved.record, revision, restoration: {
+      actorId: provenance.actorId, recordedAt: provenance.recordedAt,
+      operationCommit: provenance.calculationCommit, sourceTripRevision: provenance.sourceTripRevision,
+      restoredFromRevision: pointer.revision, restoredFromSha256: pointer.sha256,
+    },
   }));
 }
 
@@ -108,7 +128,10 @@ export async function planAllocationDualWrite(previous: Trip | null, next: Trip,
       rows.push(await restoredRevision(expense, next, recorded, evidence, provenance));
       continue;
     }
-    if (recorded && (!old || recorded.content === null)) throw new Error('Allocation entry requires a verified restoration.');
+    if (recorded) {
+      if (!old || !previous) throw new Error('Allocation entry requires a verified restoration.');
+      await requireAcceptedRevision(recorded, old, previous);
+    }
     const currentIntent = intent(expense);
     if (old && previous?.currency === next.currency && comparableIntent(old) === comparableIntent(expense)) {
       if ((rosterChanged || JSON.stringify(intent(old)) !== JSON.stringify(currentIntent))
@@ -119,9 +142,10 @@ export async function planAllocationDualWrite(previous: Trip | null, next: Trip,
     }
     rows.push(await newRevision(expense, next, (recorded?.revision ?? 0) + 1, provenance));
   }
-  for (const [id] of oldEntries) {
+  if (previous) for (const [id, old] of oldEntries) {
     const recorded = latest.get(id);
-    if (newIds.has(id) || !recorded?.content) continue;
+    if (newIds.has(id) || !recorded) continue;
+    await requireAcceptedRevision(recorded, old, previous);
     rows.push({ tripId: next.id, expenseId: id, revision: recorded.revision + 1, content: null, sha256: null });
   }
   return rows;

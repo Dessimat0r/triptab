@@ -43,6 +43,14 @@ const recordSchema = z.object({
     inputJson: z.string().min(2).max(MAX_RECORD_BYTES),
   }).strict().readonly(),
   provenance,
+  // Copying an existing vector is an Undo operation, not a new calculation.
+  restoration: z.object({
+    actorId: accountIdSchema, recordedAt: timestamp,
+    operationCommit: z.string().regex(/^[a-f0-9]{40}$/),
+    sourceTripRevision: z.number().int().safe().nonnegative(),
+    restoredFromRevision: positiveInteger,
+    restoredFromSha256: pointerSchema.shape.sha256,
+  }).strict().readonly().optional(),
 }).strict().readonly();
 
 export type AllocationRevisionPointer = z.infer<typeof pointerSchema>;
@@ -67,6 +75,8 @@ export async function readAllocationRevision(pointer: AllocationRevisionPointer 
     const record = decoded.data;
     if (record.tripId !== expected.data.tripId || record.expenseId !== expected.data.expenseId
       || record.revision !== expected.data.revision
+      || (record.restoration && (record.restoration.restoredFromRevision !== record.revision - 2
+        || record.restoration.recordedAt < record.provenance.recordedAt))
       || (record.entryCurrency === record.settlementCurrency && record.entryTotal !== record.settlementTotal)) return { status: 'unavailable' };
 
     const memberIds = new Set(record.shares.map(({ memberId }) => memberId));

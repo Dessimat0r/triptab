@@ -3,6 +3,7 @@ import test from 'node:test';
 import { allocationAppendsAfterTripCas, planAllocationDualWrite, type AllocationRevisionRow } from '../lib/allocation-dual-write';
 import { readActiveAllocationSidecar, readAllocationRevision } from '../lib/allocation-revision';
 import { expenseShares, validateLedger, type TravellerFinancialPreview, type Trip } from '../lib/model';
+import { sha256Hex } from '../lib/data-utils';
 import { installAllocationSidecar } from './helpers/allocation-sidecar';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 
@@ -103,9 +104,9 @@ test('isolated D1 dual writes are atomic with the trip CAS, including a zero-row
     const acceptedRow = winnerRows[0];
     assert.ok(acceptedRow.content);
     const trusted = new Map([['meal', { original: acceptedRow, beforeImage: winner.expenses[0] }]]);
-    const restored = await planAllocationDualWrite(removal, winner, await latest(), {
-      ...provenance, sourceTripRevision: postRace.revision + 1,
-    }, trusted);
+    const undo = { actorId: 'undo-owner', recordedAt: '2026-12-18T12:30:00.000Z',
+      calculationCommit: 'c'.repeat(40), sourceTripRevision: postRace.revision + 1 };
+    const restored = await planAllocationDualWrite(removal, winner, await latest(), undo, trusted);
     assert.equal(restored[0].revision, 4);
     assert.deepEqual(JSON.parse(restored[0].content!).shares, JSON.parse(acceptedRow.content).shares);
     assert.deepEqual(effects(await commit(winner, postRace.revision + 1, restored)), [1, 1]);
@@ -113,6 +114,12 @@ test('isolated D1 dual writes are atomic with the trip CAS, including a zero-row
     assert.equal(activeAgain.status, 'recorded');
     if (activeAgain.status !== 'recorded') throw new Error('Missing restored allocation.');
     assert.equal(activeAgain.record.revision, 4);
+    assert.deepEqual(activeAgain.record.provenance, JSON.parse(acceptedRow.content).provenance);
+    assert.deepEqual(activeAgain.record.restoration, {
+      actorId: undo.actorId, recordedAt: undo.recordedAt, operationCommit: undo.calculationCommit,
+      sourceTripRevision: undo.sourceTripRevision, restoredFromRevision: acceptedRow.revision,
+      restoredFromSha256: acceptedRow.sha256,
+    });
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM allocation_revision_events').first<{ count: number }>())?.count, 4);
     await assert.rejects(db.prepare('UPDATE allocation_revision_events SET sha256 = NULL WHERE revision = 1').run(), /immutable/);
 
@@ -209,4 +216,38 @@ test('a maximum-entry trip splits the append into bounded D1 values without part
   } finally {
     await fixture.dispose();
   }
+});
+
+test('existing snapshots fail closed on invalid or divergent evidence for retain, replace and remove', async () => {
+  const trip: Trip = {
+    id: 'trip', name: 'Synthetic', currency: 'GBP', members: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+    payments: [], drafts: [], expenses: [{
+      id: 'meal', title: 'Meal', currency: 'GBP', payer: 'a', date: '2026-10-15', time: '20:00', timezone: 'Europe/London',
+      items: [{ id: 'line', name: 'Item', members: ['a', 'b'], amount: 1001 }],
+      percentages: { a: 50, b: 50 }, tax: 0, tip: 0, discount: 0,
+    }],
+  };
+  const [accepted] = await planAllocationDualWrite(null, trip, new Map(), provenance);
+  assert.ok(accepted.content);
+  const record = JSON.parse(accepted.content);
+  const divergent = JSON.stringify({ ...record, shares: [{ memberId: 'a', amount: 500 }, { memberId: 'b', amount: 501 }] });
+  const titleEdit = structuredClone(trip);
+  titleEdit.expenses[0].title = 'Corrected name';
+  const amountEdit = structuredClone(titleEdit);
+  amountEdit.expenses[0].items[0].amount = 1101;
+  for (const [row, error] of [
+    [{ ...accepted, content: accepted.content + ' ' }, /revision is unavailable/],
+    [{ ...accepted, expenseId: 'different-expense' }, /verified restoration|revision is unavailable/],
+    [{ ...accepted, content: null, sha256: null }, /revision is unavailable/],
+    [{ ...accepted, content: divergent, sha256: await sha256Hex(divergent) }, /differs from the accepted ledger/],
+  ] as const) {
+    for (const next of [titleEdit, amountEdit, { ...trip, expenses: [] }]) {
+      await assert.rejects(planAllocationDualWrite(trip, next, new Map([['meal', row]]), provenance), error);
+    }
+  }
+  const good = new Map([['meal', accepted]]);
+  assert.deepEqual(await planAllocationDualWrite(trip, titleEdit, good, provenance), []);
+  assert.equal((await planAllocationDualWrite(trip, amountEdit, good, provenance))[0].revision, 2);
+  assert.deepEqual(await planAllocationDualWrite(trip, { ...trip, expenses: [] }, good, provenance),
+    [{ tripId: trip.id, expenseId: 'meal', revision: 2, content: null, sha256: null }]);
 });
