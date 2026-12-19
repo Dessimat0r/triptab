@@ -2,7 +2,9 @@ import * as storage from '../../../lib/payment-recovery-storage';
 import { reviewRecoveredPayment } from '../../../lib/payment-recovery';
 import { preparePaymentDraftResume } from '../../../lib/payment-recovery-resume';
 
-Object.assign(window, { paymentDraftTest: { ...storage, reviewRecoveredPayment, preparePaymentDraftResume, mountPaymentEditor } });
+import { preparePaymentDraftSignOut } from '../../../lib/payment-recovery-signout';
+
+Object.assign(window, { paymentDraftTest: { ...storage, reviewRecoveredPayment, preparePaymentDraftResume, preparePaymentDraftSignOut, mountPaymentEditor } });
 
 import { createRoot } from 'react-dom/client';
 import PaymentEditor from '../../../components/payment-editor';

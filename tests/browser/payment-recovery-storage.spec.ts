@@ -8,7 +8,7 @@ type Recovery = typeof import('../../lib/payment-recovery');
 type Mount = typeof import('./fixtures/payment-draft-test-entry').mountPaymentEditor;
 type Resume = typeof import('../../lib/payment-recovery-resume');
 declare global {
-  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> & Resume & { mountPaymentEditor: Mount }; paymentEditorEvents: ReturnType<Mount> }
+  interface Window { paymentDraftTest: Store & Pick<Recovery, 'reviewRecoveredPayment'> & Resume & typeof import('../../lib/payment-recovery-signout') & { mountPaymentEditor: Mount }; paymentEditorEvents: ReturnType<Mount> }
 }
 const origin = 'http://127.0.0.1:18794';
 const scope = { accountId: 'account', tripId: 'trip', entryId: 'entry', accountEpoch: null };
@@ -290,4 +290,42 @@ test('a restored form keeps its raw fields open if exact discard cannot be confi
   expect(await page.evaluate(() => ({
     discards: window.paymentEditorEvents.discards, closed: window.paymentEditorEvents.closed, saved: window.paymentEditorEvents.saved,
   }))).toEqual({ discards: 2, closed: true, saved: [] });
+});
+
+test('prepared sign-out cleans only after successful matching proof and a current browser session', async ({ page }) => {
+  await open(page);
+  const outcome = await page.evaluate(async ({ scope, draft }) => {
+    const store = window.paymentDraftTest;
+    const other = { ...scope, accountId: 'other' };
+    await store.checkpointPaymentDraft(scope, null, draft, () => true);
+    await store.checkpointPaymentDraft(other, null, draft, () => true);
+    const reply = (accountId: string, status = 200) =>
+      new Response(null, { status, headers: { 'X-TripTab-Account': accountId } });
+    const guard = () => true;
+    const result = [];
+    for (const [proof, status] of [['other', 200], [scope.accountId, 503]] as const) {
+      const clear = await store.preparePaymentDraftSignOut(scope.accountId, guard);
+      if (!clear) throw Error('Unable to prepare exact cleanup');
+      await clear(reply(proof, status));
+      result.push(await store.readPaymentDraft(scope, guard));
+    }
+    let current = true;
+    const stale = await store.preparePaymentDraftSignOut(scope.accountId, () => current);
+    if (!stale) throw Error('Unable to arm stale case');
+    current = false;
+    await stale(reply(scope.accountId));
+    result.push(await store.readPaymentDraft(scope, guard));
+    const clear = await store.preparePaymentDraftSignOut(scope.accountId, guard);
+    if (!clear) throw Error('Unable to arm valid case');
+    await clear(reply(scope.accountId));
+    const epoch = await store.capturePaymentDraftEpoch(scope.accountId, guard);
+    if (epoch.status !== 'current') throw Error('Epoch unavailable after logout');
+    return { result, old: await store.readPaymentDraft(scope, guard),
+      active: await store.readPaymentDraft({ ...scope, accountEpoch: epoch.value }, guard),
+      other: await store.readPaymentDraft(other, guard) };
+  }, { scope, draft });
+  for (const retained of outcome.result) expect(retained).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
+  expect(outcome.old).toEqual({ status: 'stale' });
+  expect(outcome.active).toMatchObject({ status: 'current', value: { draft: null } });
+  expect(outcome.other).toMatchObject({ status: 'current', value: { draft: { entry: draft } } });
 });
