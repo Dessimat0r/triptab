@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { ModuleKind, ScriptTarget } from 'typescript';
 import { hashToken } from '../lib/auth';
-import { expenseShares, type Trip } from '../lib/model';
+import { balances, expenseShares, settlements, type Trip } from '../lib/model';
 import { previewImport } from '../lib/import-ledger';
 import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, spreadsheetCell } from '../lib/financial-csv-copy';
 import type { ActivityEvent } from '../lib/store';
@@ -607,6 +607,8 @@ test('TripTab CSV round trips 200 records by traveller ID, with apostrophe-prefi
   }
   const withoutId = ({id: _id, ...record}: Trip['payments'][number]) => { void _id; return record; };
   assert.deepEqual(copy.payments.map(withoutId), trip.payments.map(withoutId));
+  assert.deepEqual(balances(copy), balances(trip));
+  assert.deepEqual(settlements(copy), settlements(trip));
   rows[1][marker] = JSON.stringify({...JSON.parse(rows[1][marker]), shares:[0,0,0]});
   const changed = rows.map(row => row.map(cell => '"' + cell.replaceAll('"','""') + '"').join(',')).join('\r\n');
   assert.throws(() => previewImport(changed, 'copy.csv'), /copy shares do not match/);

@@ -21,16 +21,19 @@ test('an ambiguous CSV cell requires an allocation choice and explicit traveller
   await page.getByRole('button', { name: 'Import holiday', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Import a holiday' });
   await dialog.getByLabel('Import file').setInputFiles({ name: 'receipt.csv', mimeType: 'text/csv', buffer: Buffer.from(
-    'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,"Alice,Bob"',
+    'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,"Alice,Bob"\n2026-10-11,Tea,2.00,GBP,Alice,Ceri',
   ) });
   const mapping = dialog.getByRole('combobox', { name: /Shared by on row 2/ });
   await expect(mapping).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Preview these allocations' })).toBeDisabled();
   await mapping.selectOption('separate');
+  await expect(dialog.getByRole('button', { name: 'Preview these allocations' })).toBeDisabled();
+  await dialog.getByRole('combobox', { name: /Shared by on row 3/ }).selectOption('one');
   await dialog.getByRole('button', { name: 'Preview these allocations' }).click();
   await dialog.getByText('Review expense shares', { exact: true }).click();
   await expect(dialog.getByText('Alice: £5.01', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Bob: £5.00', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Ceri: £2.00', { exact: true })).toBeVisible();
   await dialog.getByRole('combobox', { name: 'Which traveller are you?' }).selectOption({ label: 'Alice' });
   const create = dialog.getByRole('button', { name: 'Create imported holiday' });
   await expect(create).toBeDisabled();
@@ -38,5 +41,5 @@ test('an ambiguous CSV cell requires an allocation choice and explicit traveller
   await dialog.getByRole('checkbox', { name: 'Create the listed travellers' }).check();
   await create.click();
   await expect(dialog.getByRole('alert')).toContainText('Synthetic request received');
-  expect(submitted[0]?.trip.members.map(member => member.name)).toEqual(['Alice', 'Bob']);
+  expect(submitted[0]?.trip.members.map(member => member.name)).toEqual(['Alice', 'Bob', 'Ceri']);
 });

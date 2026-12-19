@@ -128,11 +128,12 @@ function exactExpense(
 }
 
 export type ImportPreview = { trips: Trip[]; notes: string[]; confirmCsvTravellers?: boolean };
-type SharedByChoice = 'one' | 'separate';
-export type CsvParticipantCell = { row: number; input: string };
+export type SharedByChoice = 'one' | 'separate';
+export type CsvParticipantCell = { row: number; input: string; canSplit: boolean };
+const splitNames = (input: string, delimiter: RegExp) => input.split(delimiter).map(name => name.trim()).filter(Boolean);
 export class CsvParticipantMappingRequired extends Error {
   constructor(readonly cells: CsvParticipantCell[]) {
-    super('Choose how to read each ambiguous Shared by cell.');
+    super('Choose how to read each ambiguous or unfamiliar Shared by cell.');
     this.name = 'CsvParticipantMappingRequired';
   }
 }
@@ -238,11 +239,18 @@ export function previewImport(text: string, filename: string,
   if (v2 && !triptab) throw Error('TripTab copy data requires a financial CSV.');
   const wide = !triptab && !normalized.includes('paidby');
   if (!triptab && !wide) {
+    const knownPayers = new Set(rows.slice(1).map(row => get(row, 'paidby')).filter(Boolean));
     const unresolved = rows.slice(1).flatMap((row, index) => {
       const input = get(row, 'sharedby', 'participants');
       const number = index + 2;
+      const names = splitNames(input, /[;,|]/);
+      if (!input || !names.length) return [];
+      const canSplit = names.length > 1;
+      const needsChoice = input.includes(',') || (canSplit && knownPayers.has(input))
+        || names.some(name => !knownPayers.has(name));
       const choice = sharedByChoices[number];
-      return input.includes(',') && choice !== 'one' && choice !== 'separate' ? [{ row: number, input }] : [];
+      return needsChoice && choice !== 'one' && !(canSplit && choice === 'separate')
+        ? [{ row: number, input, canSplit }] : [];
     });
     if (unresolved.length) throw new CsvParticipantMappingRequired(unresolved);
   }
@@ -309,6 +317,11 @@ export function previewImport(text: string, filename: string,
         throw Error(`Row ${index + 1}: ${label} must use whole ${code} units.`);
       return value;
     };
+    const settlementAmount = () => {
+      const input = get(row, 'settlementamounthundredths');
+      if (!/^\d+$/.test(input)) throw Error(`Row ${index + 1}: enter the settlement amount in integer hundredths.`);
+      return Number(input);
+    };
     const recordType = get(row, 'recordtype');
     if (v2 && recordType === 'expense' && get(row, 'calculationerror'))
       throw Error(`Row ${index + 1} needs review in the source holiday before importing.`);
@@ -336,7 +349,7 @@ export function previewImport(text: string, filename: string,
         ...timing,
         from: copy?.type === 'payment' ? copyTraveller(copy.from, raw(row, 'from')) : member(get(row, 'from')),
         to: copy?.type === 'payment' ? copyTraveller(copy.to, raw(row, 'to')) : member(get(row, 'to')),
-        amount: requireRecordableAmount(Number(get(row, 'settlementamounthundredths')), 'the payment amount'),
+        amount: requireRecordableAmount(settlementAmount(), 'the payment amount'),
         method: (v2 ? raw(row, 'paymentmethod') : get(row, 'paymentmethod')) || undefined,
         note: (v2 ? raw(row, 'note') : get(row, 'note')) || undefined,
       });
@@ -348,9 +361,13 @@ export function previewImport(text: string, filename: string,
       throw Error(
         `Row ${index + 1} needs review in the source holiday before importing.`,
       );
-    const amount = requireRecordableAmount(triptab
-      ? Number(get(row, 'settlementamounthundredths'))
-      : hundredths(get(row, 'cost', 'amount')), 'the expense amount');
+    let parsedAmount: number;
+    try { parsedAmount = triptab ? settlementAmount() : hundredths(get(row, 'cost', 'amount')); }
+    catch (error) {
+      if (triptab || !(error instanceof Error)) throw error;
+      throw Error(`Row ${index + 1}: ${error.message}`);
+    }
+    const amount = requireRecordableAmount(parsedAmount, 'the expense amount');
     let payer: string,
       allocations: Record<string, number> = {};
     if (copy?.type === 'expense') {
@@ -395,9 +412,7 @@ export function previewImport(text: string, filename: string,
       payer = member(get(row, 'paidby'));
       const cell = get(row, 'sharedby', 'participants');
       const choice = sharedByChoices[index + 1];
-      const shared = (choice === 'one' ? [cell] : cell.split(choice === 'separate' ? /[;,|]/ : /[;|]/))
-        .map((value) => value.trim())
-        .filter(Boolean);
+      const shared = choice === 'one' && cell ? [cell] : splitNames(cell, choice === 'separate' ? /[;,|]/ : /[;|]/);
       if (!shared.length)
         throw Error(
           `Row ${index + 1}: list Shared by travellers separated with semicolons.`,
