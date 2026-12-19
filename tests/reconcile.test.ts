@@ -55,7 +55,10 @@ test('pinned baseline preserves stored ordering and current member results, with
   assert.deepEqual(saved.entries[0].current, { total: 101, shares: [{ memberId: 'b', amount: 51 }, { memberId: 'a', amount: 50 }] });
   assert.equal(saved.entries[1].current, null);
   assert.deepEqual(saved.previousAcceptanceUnknown, ['expense', 'missing-fx']);
-  assert.deepEqual(trailer, { type: 'complete', trips: 1, entries: 2, currentResultUnavailable: 1, previousAcceptanceUnknown: 2,
+  const { diagnostics, ...capture } = trailer;
+  assert.deepEqual(diagnostics.F3, { trips: 1, entries: 1, memberTripPairs: 2, unscored: 1,
+    money: { GBP: { largest: 1, absoluteTotal: '2' } } });
+  assert.deepEqual(capture, { type: 'complete', trips: 1, entries: 2, currentResultUnavailable: 1, previousAcceptanceUnknown: 2,
     settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
     namedRounding: { 'same-currency': { scored: 0, flagged: 0, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 } },
     sha256: createHash('sha256').update(lines.slice(0, -1).join('\n') + '\n').digest('hex') });
@@ -106,12 +109,18 @@ test('flags nonrecordable whole-unit per-person shares even when they cancel at 
 });
 
 test('the comparator reads captures emitted directly from two synthetic SQLite runs', t => {
-  const { input, output } = setup(t, [['trip', 6, JSON.stringify({...trip,expenses:[expense]})]]);
+  const payment = { id: 'settlement', from: 'a', to: 'b', amount: 50, date: '2026-12-18', note: 'keep this payment note private' };
+  const saved = { ...trip, expenses: [expense], payments: [payment] };
+  const { input, output } = setup(t, [['trip', 6, JSON.stringify(saved)]]);
   captureReconciliationBaseline(input, output, metadata);
   captureReconciliationBaseline(input, output + '.candidate', {...metadata,calculationCommit:'b'.repeat(40)});
   const result = compareReconciliationCaptures(output, output + '.candidate');
   assert.equal(result.match,true);
   assert.equal(result.comparableEntries,1);
+  assert.doesNotMatch(readFileSync(output, 'utf8'), /keep this payment note/);
+  const changed = setup(t, [['trip', 6, JSON.stringify({ ...saved, payments: [{ ...payment, amount: 49 }] })]]);
+  captureReconciliationBaseline(changed.input, changed.output, metadata);
+  assert.equal(compareReconciliationCaptures(output, changed.output).differentTripInputs, 1);
 });
 
 test('includes only private per-member F2 distances and aggregate scope counts', t => {
@@ -127,4 +136,49 @@ test('includes only private per-member F2 distances and aggregate scope counts',
     expenseId: saved.expenses[0].id, status: 'scored', scope: 'same-currency',
     findings: saved.members.map(({ id }) => ({ memberId: id, distanceToAdmissibleHundredths: 1 })),
   }]);
+  assert.deepEqual(summary.diagnostics['F2-same-currency'], { trips: 1, entries: 1, memberTripPairs: 2, unscored: 0,
+    money: { GBP: { largest: 1, absoluteTotal: '2' } } });
+});
+
+test('synthetic baseline distinguishes equality candidates, known-date shares, and legacy receipt warnings', t => {
+  const curious = {
+    ...expense, id: 'equal', percentages: { a: 33.34, b: 33.33, c: 33.33 },
+    items: [{ id: 'line', name: 'Meal', amount: 60000, members: ['a', 'b', 'c'] }],
+  };
+  const legacy = {
+    ...curious, id: 'legacy', fieldSources: { date: 'default' },
+    receiptScan: { version: 1, status: 'matched', printedTotal: 60000, warnings: [
+      { code: 'unmapped-adjustment', lineIndex: 4, observedText: 'keep this receipt line private', resolved: true },
+    ] },
+  };
+  const copy = { ...trip, members: [
+    { id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }, { id: 'c', name: 'Ceri, Jr', leftOn: '2026-12-10' },
+  ], expenses: [curious, legacy] };
+  const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.diagnostics.F1, { trips: 1, entries: 2, memberTripPairs: 3, unscored: 0,
+    money: { GBP: { largest: 4, absoluteTotal: '16' } } });
+  assert.deepEqual(summary.diagnostics.F6, { trips: 1, entries: 1, memberTripPairs: 1, unscored: 1,
+    money: { GBP: { largest: 19998, absoluteTotal: '19998' } } });
+  assert.equal(summary.diagnostics.R01.entries, 1);
+  const raw = readFileSync(output, 'utf8');
+  assert.doesNotMatch(raw, /keep this receipt line private|Ceri/);
+  const report = JSON.parse(raw.split('\n')[1]);
+  assert.deepEqual(report.findings.delimiterMemberIds, ['c']);
+});
+
+test('a historical two-for-five offer reports the independent 51p displacement per buyer', t => {
+  const offer = {
+    ...expense, percentages: undefined, adjustmentAllocation: 'receipt-offers',
+    items: [350, 300, 280, 250].map((amount, index) => ({
+      id: `line-${index}`, name: 'Item', amount, members: [index < 2 ? 'b' : 'a'],
+    })),
+    adjustments: [{ id: 'deal', kind: 'discount', rule: { version: 1, buy: 2, benefit: 'price', value: 500 },
+      scope: { type: 'items', itemIds: ['line-0', 'line-1', 'line-2', 'line-3'] } }],
+  };
+  const copy = { ...trip, expenses: [offer] };
+  const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.diagnostics.D1, { trips: 1, entries: 1, memberTripPairs: 2, unscored: 0,
+    money: { GBP: { largest: 51, absoluteTotal: '102' } } });
 });

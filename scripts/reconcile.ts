@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { currencyQuantum, expenseShares, expenseTotal, parseStoredTrip, type Expense, type Trip } from '../lib/model';
 
 import { classifyNamedRounding } from './reconcile-f2';
+import { diagnoseExpense, DiagnosticTotals, type Diagnostic } from './reconcile-diagnostics';
 
 function currentAllocation(expense: Expense, trip: Trip) {
   try {
@@ -58,6 +59,7 @@ export function captureReconciliationBaseline(input: string, output: string, met
           foreign: { scored: 0, flagged: 0, unscored: 0 },
         },
       };
+      const totals = new DiagnosticTotals();
       write({ type: 'baseline', version: 1, ...metadata, interpretation: 'current-as-of', amounts: 'currency hundredths' });
       db.exec('BEGIN');
       for (const row of db.prepare('SELECT id, revision, data FROM trips ORDER BY id').iterate()) {
@@ -74,17 +76,25 @@ export function captureReconciliationBaseline(input: string, output: string, met
           summary.previousAcceptanceUnknown++;
           return { inputs: replayInputs(expense), current };
         });
+        const diagnostics = trip.expenses.flatMap((expense, index) => diagnoseExpense(expense, trip, entries[index].current));
         const namedRounding = trip.expenses.flatMap<{ expenseId: string } & Exclude<ReturnType<typeof classifyNamedRounding>, { status: 'not-applicable' }>>((expense, index) => {
           const result = classifyNamedRounding(expense, trip, entries[index].current);
           if (result.status === 'not-applicable') return [];
           const counts = summary.namedRounding[result.scope];
+          const defect = result.scope === 'same-currency' ? 'F2-same-currency' : 'F2-foreign';
           if (result.status === 'unscored') {
             counts.unscored++;
+            diagnostics.push({ defect, entryId: expense.id, status: 'unscored', reason: result.reason });
             return [{ expenseId: expense.id, ...result } as const];
           }
           counts.scored++;
           if (!result.findings.length) return [];
           counts.flagged++;
+          diagnostics.push({
+            defect, entryId: expense.id, status: 'flagged', reason: 'outside-exact-entitlement-bounds',
+            memberIds: result.findings.map(value => value.memberId),
+            distances: result.findings.map(value => value.distanceToAdmissibleHundredths),
+          });
           return [{ expenseId: expense.id, ...result } as const];
         });
         // OPUS-02 detection: examine each expense before opposing sub-unit shares
@@ -93,12 +103,20 @@ export function captureReconciliationBaseline(input: string, output: string, met
         const quantum = currencyQuantum(trip.currency);
         const affectedMembers = new Set<string>();
         const settlementPrecision = entries.flatMap(({ inputs, current }) => {
-          if (quantum === 1 || current === null) return [];
+          if (quantum === 1) return [];
+          if (current === null) {
+            diagnostics.push({ defect: 'OPUS-02', entryId: inputs.id, status: 'unscored', reason: 'current-unavailable' });
+            return [];
+          }
           const totalOutOfQuantum = current.total % quantum !== 0;
           const memberIdsOutOfQuantum = current.shares.filter(({ amount }) => amount % quantum !== 0)
             .map(({ memberId }) => memberId);
           if (!totalOutOfQuantum && !memberIdsOutOfQuantum.length) return [];
           memberIdsOutOfQuantum.forEach(memberId => affectedMembers.add(memberId));
+          diagnostics.push({
+            defect: 'OPUS-02', entryId: inputs.id, status: 'flagged', reason: 'sub-unit-expense-allocation',
+            memberIds: memberIdsOutOfQuantum,
+          });
           return [{ expenseId: inputs.id, totalOutOfQuantum, memberIdsOutOfQuantum }];
         });
         if (settlementPrecision.length) {
@@ -106,20 +124,27 @@ export function captureReconciliationBaseline(input: string, output: string, met
           summary.settlementPrecisionEntries += settlementPrecision.length;
           summary.settlementPrecisionMemberTripPairs += affectedMembers.size;
         }
+        const paymentPrecision: Diagnostic[] = trip.payments.filter(payment => payment.amount % quantum !== 0).map(payment => ({
+          defect: 'OPUS-02', entryId: payment.id, status: 'flagged', reason: 'sub-unit-recorded-payment', memberIds: [payment.from, payment.to],
+        }));
+        const delimiterMemberIds = trip.members.filter(member => /[,;|]/.test(member.name)).map(member => member.id);
+        totals.addTrip(trip.currency, [...diagnostics, ...paymentPrecision]);
         summary.trips++;
         write({
           type: 'trip', id: trip.id, revision: row.revision, currency: trip.currency,
           roster: trip.members.map(({ id, weight, joinedOn, leftOn, retired }) => ({ id, weight, joinedOn, leftOn, retired })),
-          entries, findings: { settlementPrecision, namedRounding },
+          payments: trip.payments.map(({ id, from, to, amount, date }) => ({ id, from, to, amount, date })),
+          entries, findings: { settlementPrecision, namedRounding, diagnostics, paymentPrecision, delimiterMemberIds },
           previousAcceptanceUnknown: trip.expenses.map(({ id }) => id),
         });
       }
       db.exec('COMMIT');
       const sha256 = digest.digest('hex');
+      const aggregate = { ...summary, diagnostics: totals.summary(), sha256 };
       // Consumers must require a final trailer and match this digest before use.
-      writeFileSync(fd, JSON.stringify({ type: 'complete', ...summary, sha256 }) + '\n');
+      writeFileSync(fd, JSON.stringify({ type: 'complete', ...aggregate }) + '\n');
       complete = true;
-      return { ...summary, sha256 };
+      return aggregate;
     } finally {
       try { closeSync(fd); } finally { if (!complete) unlinkSync(output); }
     }

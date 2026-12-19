@@ -20,6 +20,7 @@ const entry = z.object({
 const trip = z.object({
   type: z.literal('trip'), id: identifier, revision: counts, currency: z.string().length(3),
   roster: z.array(z.object({ id: identifier }).passthrough()), entries: z.array(entry),
+  payments: z.array(z.object({ id: identifier, from: identifier, to: identifier, amount: integer, date: z.string() })).optional(),
 });
 const trailer = z.object({
   type: z.literal('complete'), trips: counts, entries: counts, currentResultUnavailable: counts,
@@ -74,6 +75,7 @@ export function compareReconciliationCaptures(beforePath: string, afterPath: str
   for (const id of new Set([...before.trips.keys(), ...after.trips.keys()])) {
     const a = before.trips.get(id), b = after.trips.get(id);
     if (!a || !b || a.revision !== b.revision || a.currency !== b.currency || JSON.stringify(a.roster) !== JSON.stringify(b.roster)
+      || JSON.stringify(a.payments) !== JSON.stringify(b.payments)
       || JSON.stringify(a.entries.map(e => e.inputs.id)) !== JSON.stringify(b.entries.map(e => e.inputs.id))) {
       summary.differentTripInputs++;
       continue;
