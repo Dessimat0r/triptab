@@ -19,8 +19,9 @@ export function classifyNamedRounding(expense: Expense, trip: Pick<Trip, 'id' | 
   const unscored = (reason: UnscoredReason): NamedRoundingAssessment => ({ status: 'unscored', scope, reason });
 
   // No inference about printed-line ties, offer grouping, or mixed adjustment semantics.
-  if (!adjustments.every(adjustment => adjustment.scope.type === 'receipt'
-    && adjustment.amount !== undefined && adjustment.rule === undefined && adjustment.percent === undefined)) {
+  if (!adjustments.every(adjustment => adjustment.amount !== undefined && adjustment.rule === undefined
+    && adjustment.percent === undefined && (adjustment.scope.type === 'receipt'
+      || (!adjustment.memberSplit && adjustment.allocation !== undefined)))) {
     return unscored('unsupported-adjustments');
   }
   if (!current) return unscored('current-unavailable');

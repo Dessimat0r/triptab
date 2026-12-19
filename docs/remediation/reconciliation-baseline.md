@@ -17,9 +17,18 @@ The versioned JSONL header identifies the calculation revision and the date the 
 
 The OPUS-02 precision detector checks each expense result against the settlement currency's recorded-payment quantum before trip balances can hide opposing discrepancies. It lists sub-unit totals and affected member IDs in the private report, with trip, entry and distinct member-within-trip counts in stdout. A result that could not be calculated is counted separately and is not classified. A precision finding neither proves CSV import provenance nor specifies a correction.
 
-The F2 detector compares current shares against the independent package 2.1 rational reference. It flags members outside the floor/ceiling of exact combined entitlement and reports their distance to the nearest admissible amount, not a replacement allocation. It scores fixed receipt-level adjustments only, with recorded expense weights. Cases with unsupported adjustment semantics, missing current results, different totals, or sub-unit values are explicitly unscored. Same-currency and foreign counts are separate. The archived synthetic F2 corpus reproduces 36 same-currency and 191 foreign fixtures by ID; those are validation figures, not data from an actual deployment.
+The F2 detector compares current shares against the independent package 2.1 rational reference. It flags members outside the floor or ceiling of exact combined entitlement and reports their distance to the nearest admissible amount. It scores fixed receipt-level adjustments, including receipts with fixed item adjustments that already carry an explicit allocation. Cases with unsupported adjustment semantics, missing current results, different totals, or sub-unit values are explicitly unscored. Same-currency and foreign counts are separate. The archived synthetic F2 corpus reproduces 36 same-currency and 191 foreign findings by fixture ID.
 
-This implements capture and two detectors, not broader F2 coverage, the other defect classifiers, official operator baseline, revision verification/backfill, or read-path activation. Use only synthetic fixtures before an operator approves the isolated-copy exercise.
+The baseline also reports these observations.
+
+- F1 compares rounded equal-looking percentage maps to independent equal entitlements. The result is a candidate for review because stored percentages cannot establish intent.
+- F3 reverses stored whole-bill percentage keys in memory and measures changes by member ID. The original stored input and current result stay in the baseline.
+- F6 flags a positive whole-bill share outside the traveller's recorded attendance dates. A person can deliberately pay for an absent traveller. Default or unavailable dates or results are counted as unscored.
+- D1 reports multi-use offers the containment check would refuse. For a single custom offer with one portion per line, the independent oracle uses the groups that the current engine formed to measure per-person distances. Other offer cases retain the flag without an inferred monetary difference.
+- R01 lists entries with resolved warnings for printed money lines that lack a matching applied adjustment. It records only the expense identity and a reason code because historical evidence can include explicit exclusion.
+- OPUS-02 also flags sub-unit recorded payments and lists member IDs whose names contain common CSV separators. This does not establish how a historical row was imported.
+
+The completion record reports entries, trips, member counts within each trip, and unscored entries by finding. Where a difference can be measured, the largest per-person amount and the sum of absolute amounts are in currency hundredths, separately per currency. Only the private report has affected member and entry IDs. An authorised operator capture, rehearsed restore, revision coverage and every-consumer reconciliation are still required before activation.
 
 ## Compare expense shares from the same restored copy
 
@@ -34,7 +43,8 @@ node --import tsx scripts/compare-reconciliation.ts BASELINE.jsonl CANDIDATE.jso
 
 The command prints aggregate counts only. It rejects incomplete or corrupt
 captures, and checks each expense total **and each traveller's individual share**
-before declaring a match. It leaves changed input, missing allocations and
+before declaring a match. Updated captures also include the financial payment
+inputs, so a change in a recorded payment prevents a match. It leaves changed input, missing allocations and
 empty comparisons unverified. Exit 0 means the comparable expense vectors
 match with full coverage; exit 2 means a mismatch or incomplete coverage;
 exit 1 means invalid evidence. Input files are read-only and limited to 32 MiB
