@@ -7,6 +7,7 @@ import { ModuleKind, ScriptTarget } from 'typescript';
 import { hashToken } from '../lib/auth';
 import { balances, expenseShares, settlements, type Trip } from '../lib/model';
 import { previewImport } from '../lib/import-ledger';
+import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_REQUEST_BYTES } from '../lib/import-export-limits';
 import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, spreadsheetCell } from '../lib/financial-csv-copy';
 import type { ActivityEvent } from '../lib/store';
 import type { AccountAuditEvent } from '../lib/audit';
@@ -621,4 +622,28 @@ test('reversible spreadsheet protection does not strip literal apostrophes from 
   const legacy = ['date,description,currency,cost,paid by,shared by',
     '2026-10-04,\'Literal,GBP,10.00,Alice,Alice'].join('\n');
   assert.equal(previewImport(legacy,'legacy.csv').trips[0].expenses[0].title, "'Literal");
+});
+
+test('a large financial report can preview a compact copy without increasing the import request cap', async () => {
+  const database = await storage();
+  const trip = holiday('mine', 'owner');
+  const original = trip.expenses[0];
+  trip.expenses = Array.from({ length: 190 }, (_, i) => ({
+    ...original, id: `rich-expense-${i}`, bankAmount: undefined, receiptId: undefined, currency: 'GBP',
+    items: Array.from({ length: 120 }, (_, j) => ({
+      id: `line-${j}`, name: `Grocery item ${j} from the local shop`, amount: 100, members: ['a', 'b'],
+    })),
+  }));
+  database.sqlite.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip), trip.id);
+  const response = await route.GET(request('scope=trip&tripId=mine&format=csv'));
+  assert.equal(response.status, 200);
+  const report = await response.text();
+  const bytes = new TextEncoder().encode(report).byteLength;
+  assert.ok(bytes > TRIPTAB_IMPORT_REQUEST_BYTES && bytes <= TRIPTAB_EXPORT_FILE_BYTES);
+  const [copy] = previewImport(report, 'large-report.csv').trips;
+  assert.equal(copy.expenses.length, 190);
+  assert.ok(copy.expenses.every(entry => entry.items.length === 1));
+  assert.deepEqual(expenseShares(copy.expenses[0], copy.members, 'GBP'), [6000, 6000]);
+  assert.deepEqual(settlements(copy), settlements(trip));
+  requireImportRequestFits(JSON.stringify({ accountId: 'owner', memberId: 'a', trip: copy }));
 });

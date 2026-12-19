@@ -13,7 +13,7 @@ import {
   type Trip,
 } from './model';
 
-import { TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_PREVIEW_TRIPS, TRIPTAB_IMPORT_REQUEST_BYTES } from './import-export-limits';
+import { TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_PREVIEW_TRIPS } from './import-export-limits';
 const newId = () => crypto.randomUUID();
 const supported = (value: string): Currency => {
   const currency = value.trim().toUpperCase();
@@ -33,13 +33,24 @@ const hundredths = (value: string) => {
 
 /** Bounded RFC 4180 parser, including escaped quotes and multiline fields. */
 export function parseCsv(text: string): string[][] {
-  if (new TextEncoder().encode(text).byteLength > TRIPTAB_IMPORT_REQUEST_BYTES)
-    throw Error('CSV files must be no larger than 2 MB.');
+  // The downloadable report can contain item detail that is not sent in the
+  // compact financial copy. Keep this preview limit separate from the POST limit.
+  if (new TextEncoder().encode(text).byteLength > TRIPTAB_EXPORT_FILE_BYTES)
+    throw Error('TripTab CSV files must be no larger than 8 MiB.');
   const rows: string[][] = [];
   let row: string[] = [],
     field = '',
     quoted = false,
     closed = false;
+  const pushField = () => {
+    if (row.length >= 100) throw Error('This CSV has too many rows or columns.');
+    row.push(field);
+  };
+  const pushRow = () => {
+    if (!row.some((value) => value.trim())) return;
+    if (rows.length >= 2001) throw Error('This CSV has too many rows or columns.');
+    rows.push(row);
+  };
   text = text.replace(/^\uFEFF/, '');
   for (let index = 0; index < text.length; index++) {
     const character = text[index];
@@ -61,11 +72,11 @@ export function parseCsv(text: string): string[][] {
       continue;
     }
     if (character === ',' || character === '\n' || character === '\r') {
-      row.push(field);
+      pushField();
       field = '';
       closed = false;
       if (character !== ',') {
-        if (row.some((value) => value.trim())) rows.push(row);
+        pushRow();
         row = [];
         if (character === '\r' && text[index + 1] === '\n') index++;
       }
@@ -76,10 +87,8 @@ export function parseCsv(text: string): string[][] {
     if (!closed) field += character;
   }
   if (quoted) throw Error('A CSV quoted field is unfinished.');
-  row.push(field);
-  if (row.some((value) => value.trim())) rows.push(row);
-  if (rows.length > 2001 || rows.some((row) => row.length > 100))
-    throw Error('This CSV has too many rows or columns.');
+  pushField();
+  pushRow();
   return rows;
 }
 
@@ -128,8 +137,8 @@ function exactExpense(
 }
 
 export type ImportPreview = { trips: Trip[]; notes: string[]; confirmCsvTravellers?: boolean };
-export type SharedByChoice = 'one' | 'separate';
-export type CsvParticipantCell = { row: number; input: string; canSplit: boolean };
+export type SharedByChoice = 'one' | 'separate' | `existing:${string}`;
+export type CsvParticipantCell = { row: number; input: string; canSplit: boolean; existingTravellers: readonly string[] };
 const splitNames = (input: string, delimiter: RegExp) => input.split(delimiter).map(name => name.trim()).filter(Boolean);
 export class CsvParticipantMappingRequired extends Error {
   constructor(readonly cells: CsvParticipantCell[]) {
@@ -238,19 +247,28 @@ export function previewImport(text: string, filename: string,
   );
   if (v2 && !triptab) throw Error('TripTab copy data requires a financial CSV.');
   const wide = !triptab && !normalized.includes('paidby');
+  const sharedNamesByRow = new Map<number, string[]>();
   if (!triptab && !wide) {
     const knownPayers = new Set(rows.slice(1).map(row => get(row, 'paidby')).filter(Boolean));
-    const unresolved = rows.slice(1).flatMap((row, index) => {
+    if (knownPayers.size > 50) throw Error('Import no more than 50 travellers.');
+    const existingTravellers = [...knownPayers];
+    const unresolved: CsvParticipantCell[] = [];
+    rows.slice(1).forEach((row, index) => {
       const input = get(row, 'sharedby', 'participants');
       const number = index + 2;
       const names = splitNames(input, /[;,|]/);
-      if (!input || !names.length) return [];
+      if (!input || !names.length) return;
+      if (!/[;,|]/.test(input) && knownPayers.has(input)) {
+        sharedNamesByRow.set(number, [input]);
+        return;
+      }
       const canSplit = names.length > 1;
-      const needsChoice = input.includes(',') || (canSplit && knownPayers.has(input))
-        || names.some(name => !knownPayers.has(name));
       const choice = sharedByChoices[number];
-      return needsChoice && choice !== 'one' && !(canSplit && choice === 'separate')
-        ? [{ row: number, input, canSplit }] : [];
+      const existing = choice?.startsWith('existing:') ? choice.slice('existing:'.length) : undefined;
+      if (choice === 'one') sharedNamesByRow.set(number, [input]);
+      else if (canSplit && choice === 'separate') sharedNamesByRow.set(number, names);
+      else if (existing !== undefined && knownPayers.has(existing)) sharedNamesByRow.set(number, [existing]);
+      else unresolved.push({ row: number, input, canSplit, existingTravellers });
     });
     if (unresolved.length) throw new CsvParticipantMappingRequired(unresolved);
   }
@@ -410,9 +428,7 @@ export function previewImport(text: string, filename: string,
       );
     } else {
       payer = member(get(row, 'paidby'));
-      const cell = get(row, 'sharedby', 'participants');
-      const choice = sharedByChoices[index + 1];
-      const shared = choice === 'one' && cell ? [cell] : splitNames(cell, choice === 'separate' ? /[;,|]/ : /[;|]/);
+      const shared = sharedNamesByRow.get(index + 1) ?? [];
       if (!shared.length)
         throw Error(
           `Row ${index + 1}: list Shared by travellers separated with semicolons.`,

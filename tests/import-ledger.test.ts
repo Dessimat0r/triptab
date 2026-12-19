@@ -23,8 +23,8 @@ test('JSON account export previews more than 50 bills, one selected trip at a ti
   assert.match(preview.notes[0], /saved offer rules and language preferences are excluded/);
 });
 
-test('large JSON previews do not relax either CSV or upload limits', () => {
-  assert.throws(() => previewImport('x'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES + 1), 'trips.csv'), /CSV.*2 MB/);
+test('CSV and JSON previews use the export limit without relaxing upload limits', () => {
+  assert.throws(() => previewImport('x'.repeat(TRIPTAB_EXPORT_FILE_BYTES + 1), 'trips.csv'), /CSV.*8 MiB/);
   assert.throws(() => previewImport(' '.repeat(TRIPTAB_EXPORT_FILE_BYTES + 1), 'trips.json'), /JSON.*8 MiB/);
   assert.throws(() => requireImportRequestFits('£'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES / 2 + 1)), /selected trip is too large/);
 });
@@ -209,4 +209,27 @@ test('an unfamiliar single name needs an explicit literal choice', () => {
   const [trip] = preview.trips;
   assert.deepEqual(trip.members.map(member => member.name), ['Alice', 'Ceri']);
   assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [0, 1001]);
+});
+
+test('CSV preview still bounds row and column counts', () => {
+  assert.throws(() => parseCsv('x,'.repeat(100) + 'x'), /too many rows or columns/);
+  assert.throws(() => parseCsv('row\n'.repeat(2002)), /too many rows or columns/);
+});
+
+test('delimiter choices remain explicit with known payers and a case alias can map to an existing traveller', () => {
+  for (const delimiter of [';', '|', ',']) {
+    const csv = [
+      'Date,Description,Amount,Currency,Paid by,Shared by',
+      `2026-10-10,Dinner,10.01,GBP,Alice,"Alice${delimiter}Bob"`,
+      '2026-10-11,Tea,2.00,GBP,Bob,alice',
+    ].join('\n');
+    const unresolved = (row: number) => (error: unknown) => error instanceof CsvParticipantMappingRequired
+      && error.cells.some(cell => cell.row === row);
+    assert.throws(() => previewImport(csv, 'known.csv', { 3: 'existing:Alice' }), unresolved(2));
+    assert.throws(() => previewImport(csv, 'known.csv', { 2: 'separate', 3: 'existing:Carol' }), unresolved(3));
+    const [trip] = previewImport(csv, 'known.csv', { 2: 'separate', 3: 'existing:Alice' }).trips;
+    assert.deepEqual(trip.members.map(member => member.name), ['Alice', 'Bob']);
+    assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [501, 500]);
+    assert.deepEqual(expenseShares(trip.expenses[1], trip.members, 'GBP'), [200, 0]);
+  }
 });

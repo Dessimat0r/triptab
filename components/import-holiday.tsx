@@ -106,11 +106,17 @@ export default function ImportHoliday({
             {uiText('Shared by on row')} {cell.row}: {cell.input}
             <select value={mappings[cell.row] ?? ''} onChange={(event) => {
               const choice = event.target.value;
-              setMappings(previous => ({ ...previous, [cell.row]: choice === 'one' || choice === 'separate' ? choice : undefined }));
+              const existing = cell.existingTravellers.find(name => choice === `existing:${name}`);
+              const mapping: SharedByChoice | undefined = existing !== undefined ? `existing:${existing}`
+                : choice === 'one' || (choice === 'separate' && cell.canSplit) ? choice : undefined;
+              setMappings(previous => ({ ...previous, [cell.row]: mapping }));
             }}>
               <option value="">{uiText('Choose how to read this cell')}</option>
               <option value="one">{uiText(cell.canSplit ? 'Keep as one traveller name' : 'Use this traveller name')}</option>
               {cell.canSplit && <option value="separate">{uiText('Split into separate travellers')}</option>}
+              {cell.existingTravellers.map(name => <option key={name} value={`existing:${name}`}>
+                {uiText('Use existing traveller: {value0}', { value0: name })}
+              </option>)}
             </select>
           </label>)}
           {mappingCells.length > pageSize && <div className="action-row">
