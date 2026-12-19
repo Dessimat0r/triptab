@@ -14,6 +14,7 @@ type ResumeRequest = {
   isCurrent: () => boolean;
   /** Most recent revision observed by this app session (may advance during the read). */
   minimumLedgerRevision: () => number;
+  matchesLedgerRevision?: (revision: number) => boolean;
 };
 
 const notCurrent = { status: 'blocked', reason: 'not-current' } as const;
@@ -38,7 +39,8 @@ export async function preparePaymentDraftResume(
     if (!isCurrent()) return notCurrent;
     const ledgerRevision = body && typeof body === 'object' && 'revision' in body ? body.revision : undefined;
     const revisionIsCurrent = () => isCurrent() && typeof ledgerRevision === 'number'
-      && Number.isSafeInteger(ledgerRevision) && ledgerRevision >= 0 && ledgerRevision >= minimumLedgerRevision();
+      && Number.isSafeInteger(ledgerRevision) && ledgerRevision >= 0 && ledgerRevision >= minimumLedgerRevision()
+      && (request.matchesLedgerRevision?.(ledgerRevision) ?? true);
     if (!revisionIsCurrent()) return notCurrent;
     const data = body && typeof body === 'object' && 'data' in body ? body.data : undefined;
     const trips = data && typeof data === 'object' && 'trips' in data ? data.trips : undefined;

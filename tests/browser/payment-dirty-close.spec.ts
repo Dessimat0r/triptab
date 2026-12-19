@@ -272,3 +272,61 @@ test('a page reload retains a typed payment draft without opening Review or post
   expect(await localPaymentSlot(page)).toEqual(checkpoint);
   expect(posts).toHaveLength(0);
 });
+
+test('reload and choose an existing payment draft, then review and record it exactly once', async ({ page }) => {
+  const posts = await setup(page);
+  await openExisting(page);
+  await amount(page).fill('03,75');
+  await note(page).fill('Synthetic draft note');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { amountText: '03,75', note: 'Synthetic draft note' } } } });
+  page.once('dialog', dialog => void dialog.accept());
+  await page.reload();
+
+  const launcher = page.getByRole('button', { name: 'Recover a payment draft', exact: true });
+  await launcher.click();
+  const picker = page.getByRole('dialog', { name: 'Payment drafts on this device' });
+  await expect(picker.getByRole('button', { name: /^Reopen draft/ })).toBeVisible();
+  await expect(picker).not.toContainText('Synthetic draft note');
+  await picker.getByRole('button', { name: /^Reopen draft/ }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(amount(page)).toHaveValue('03,75');
+  await expect(note(page)).toHaveValue('Synthetic draft note');
+  await expect(editor(page).getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  await expect(editor(page)).toContainText('£3.75');
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+  expect(posts).toHaveLength(1);
+  expect(posts[0].trips[0].payments).toEqual([expect.objectContaining({ id: 'existing', amount: 375, note: 'Synthetic draft note' })]);
+  expect(await localPaymentSlot(page)).toMatchObject({ revision: expect.stringMatching(/^vacant:/), draft: null });
+});
+
+test('resume with a failed or newer authorisation read leaves the draft untouched', async ({ page }) => {
+  const posts = await setup(page);
+  await openExisting(page);
+  await amount(page).fill('03,75');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { amountText: '03,75' } } } });
+  const checkpoint = await localPaymentSlot(page);
+  page.once('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover a payment draft', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Payment drafts on this device' });
+  const reopen = picker.getByRole('button', { name: /^Reopen draft/ });
+  await expect(reopen).toBeVisible();
+  let reads = 0;
+  await page.route('**/api/ledger', async route => {
+    if (route.request().method() !== 'GET' || ++reads % 2 === 1) return route.fallback();
+    if (reads === 2) return route.abort('internetdisconnected');
+    return route.fulfill({ headers: { 'X-TripTab-Account': ownerId }, json: { data: { trips: [trip] }, revision: 2 } });
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await reopen.click();
+    await expect(picker.getByRole('alert')).toContainText('It is still on this device.');
+    await expect(editor(page)).toHaveCount(0);
+    expect(await localPaymentSlot(page)).toEqual(checkpoint);
+    expect(posts).toHaveLength(0);
+  }
+});
