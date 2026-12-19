@@ -434,3 +434,24 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }
     await expect(page.getByText('Total trip spend', { exact: true })).toBeVisible();
   });
 }
+
+test('desktop section navigation stays reachable after scrolling the expense list', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  await expect(page.locator('.expense')).toHaveCount(20);
+  const navigation = page.locator('#trip-main > .tabs');
+  const balances = navigation.getByRole('link', { name: 'Balances' });
+  await expect(balances).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700);
+  await expect(balances).toBeInViewport({ ratio: 1 });
+  const linkIsClickable = await balances.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  expect(linkIsClickable).toBe(true);
+  await balances.click();
+  await expect(page).toHaveURL(/\/balances$/);
+  await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
+});
