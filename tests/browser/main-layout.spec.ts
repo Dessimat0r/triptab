@@ -380,3 +380,36 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test('a rejected expense save announces the error above the sticky footer and preserves edits', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await fixtures(page);
+  const message = 'The server could not save this expense. Your edits are still here.';
+  let attempts = 0;
+  await page.route('**/api/ledger', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    attempts++;
+    await route.fulfill({ status: 422, json: { error: message } });
+  });
+  await page.goto('/expenses');
+  await page.locator('[data-entry-id="e-0"] .expense-open').click();
+  const editor = page.getByRole('dialog');
+  const name = editor.getByRole('textbox', { name: 'Expense name' });
+  await name.fill('Dinner by the harbour, corrected');
+  const alert = editor.locator('.expense-editor-error');
+  await expect(alert).toHaveAttribute('role', 'alert');
+  await expect(alert).toHaveAttribute('aria-atomic', 'true');
+  await expect(alert).toHaveText('');
+  await editor.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(alert).toHaveText(message);
+  await expect.poll(() => alert.evaluate(element => {
+    const dialog = element.closest('.editor')!;
+    const footer = dialog.querySelector('.editor-footer')!;
+    const box = element.getBoundingClientRect();
+    return box.height > 0 && box.top >= Math.max(0, dialog.getBoundingClientRect().top)
+      && box.bottom <= Math.min(window.innerHeight, footer.getBoundingClientRect().top) + 1;
+  })).toBe(true);
+  await expect(name).toHaveValue('Dinner by the harbour, corrected');
+  await expect(editor.getByRole('button', { name: 'Save expense', exact: true })).toBeEnabled();
+  expect(attempts).toBe(1);
+});
