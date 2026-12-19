@@ -21,6 +21,22 @@ Missing pointers, missing records, wrong version/identity/digest, invalid proven
 
 `lib/allocation-dual-write.ts` prepares immutable save records after validation and rule stamping. It stores input JSON in calculator order. Equivalent edits keep their current revision. The planner refuses an equivalent reordering if the legacy calculator would move a share. New or financially changed expenses can append a revision using the existing calculation.
 
-The D1 test installs an append-only event table in an isolated previous-schema Worker fixture. The latest event supplies the pointer. A deletion appends a tombstone, so the previous revision stays available as evidence but stops being active. Undo requires the server's exact deletion before-image and last verified allocation. Undo reuses the stored vector and refuses it if the current legacy read would differ. Ordinary reuse of a deleted ID is refused by the prototype. The test places the append directly after the trip compare-and-set in one D1 batch. SQLite gates the append on the one-row trip mutation. A rejected insert aborts the batch and leaves the trip and pointer in their previous state.
+The D1 test installs an append-only event table in an isolated previous-schema Worker fixture. The latest event supplies the pointer. A deletion appends a tombstone, so the previous revision stays available as evidence but stops being active. Undo requires the server's exact deletion before-image and last verified allocation. Undo reuses the stored vector and refuses it if the current legacy read would differ. Ordinary reuse of a deleted ID is refused by the prototype. The append statements run consecutively after the trip compare-and-set in its D1 batch. The first requires one changed trip row, and subsequent statements require the expected count from the preceding append. Each bound JSON value stays under the existing storage budget. A 1,000-expense, 50-traveller fixture proves that a stale CAS writes nothing, that a failure in the last chunk rolls back earlier chunks, and that a successful batch records all revisions.
 
-The fixture SQL lives outside `drizzle/`. No application route calls the planner or reads a sidecar. Before any integration, validate target D1 statement and value limits against maximum-sized ledgers, cover old-client saves and every reader with previous and immediately preceding bundles, and define verified restore, removal and retention handling for the sidecar. Integrate with each existing write shape in its CAS batch and verify runtime consistency while reads still recompute. Backfill, reconciliation, the writer fence, authoritative reads and F4 guard relaxation each require their own evidence in sequence.
+The fixture SQL lives outside `drizzle/`. Before integrating the planner or reader into runtime routes, verify hosted D1 batch limits on the candidate, repeat compatibility with the actual prior rollout bundles, and define backup, restore, removal and retention handling. Integrate with each existing write shape in its CAS batch and verify runtime consistency while reads still recompute. Backfill, reconciliation, the writer fence, authoritative reads and F4 guard relaxation each require their own evidence in sequence.
+
+## Compatible-reader evidence
+
+The internal D1 reader obtains the latest event and its digest in one query. A tombstone makes the result unavailable. The original record remains immutable. The app still serves its existing format-5 projection, including after an older editor saves a title change.
+
+An isolated browser fixture stores a real sidecar for the BOGOF receipt with 375 and 75 hundredths assigned to the two member IDs. It verifies the exact £3.75 settlement, a metadata-only save through the standard ledger route, unchanged sidecar record, and the same per-member amounts through the export and MCP routes. Native D1 coverage also exercises invitation preview and acceptance, and idempotent offline sync with an existing revision.
+
+Run the browser fixture against the current bundle and two pinned local format-5 builds. The rehearsal used main `102e756` and its first parent `26ff67c`. The separate format-4 client in CI still exercises the established HTTP 426 fence. The current format-5 case runs by default in CI. Set both local URLs to rerun all three cases.
+
+```sh
+TRIPTAB_ALLOCATION_PREVIOUS_URL=http://127.0.0.1:8881 \
+TRIPTAB_ALLOCATION_EARLIER_URL=http://127.0.0.1:8882 \
+  npm run test:layout -- --project=chromium --project=webkit cached-client.spec.ts --grep 'format-5 client'
+```
+
+Record the actual prior rollout bundles again when staging has a deployment candidate. The fixture covers the existing projection with a populated sidecar. It leaves reader rollout, authoritative reads, D1/R2 restore rehearsal and physical-device acceptance open.

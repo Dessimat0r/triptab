@@ -12,6 +12,8 @@ type RevisionRow = AllocationRevisionPointer & { content: string };
 type RemovalRow = Omit<AllocationRevisionPointer, 'sha256'> & { sha256: null; content: null };
 export type AllocationRevisionRow = RevisionRow | RemovalRow;
 type RestoreEvidence = { beforeImage: Expense; original: RevisionRow };
+// Use the same headroom as stored trip JSON below D1's 2 MB value limit.
+const MAX_APPEND_BIND_BYTES = 1_900_000;
 
 function expenseVector(expense: Expense, trip: Trip) {
   const amounts = expenseShares(expense, trip.members, trip.currency);
@@ -125,15 +127,34 @@ export async function planAllocationDualWrite(previous: Trip | null, next: Trip,
   return rows;
 }
 
-/** Append immediately after the one-row trip CAS within the same D1 batch.
- * SQLite's changes() observes that statement even when the revision trigger
- * ran. A failed append aborts the batch, including the trip write.
+/** Place these statements consecutively immediately after the one-row trip CAS
+ * in the same D1 batch. The first observes the CAS via changes(), even if its
+ * triggers ran. Each later statement requires the preceding chunk's full
+ * count. An insert failure aborts the batch, including all earlier chunks.
  */
-export function allocationAppendAfterTripCas(database: D1Database, rows: readonly AllocationRevisionRow[]): D1PreparedStatement {
-  return database.prepare(`
-    INSERT INTO allocation_revision_events (trip_id, expense_id, revision, sha256, content)
-    SELECT json_extract(value, '$.tripId'), json_extract(value, '$.expenseId'),
-      json_extract(value, '$.revision'), json_extract(value, '$.sha256'), json_extract(value, '$.content')
-    FROM json_each(?) WHERE changes() = 1
-  `).bind(JSON.stringify(rows));
+export function allocationAppendsAfterTripCas(database: D1Database, rows: readonly AllocationRevisionRow[]): D1PreparedStatement[] {
+  const encoder = new TextEncoder();
+  const statements: D1PreparedStatement[] = [];
+  let chunk: string[] = [], chunkBytes = 2, requiredChanges = 1;
+  const append = () => {
+    statements.push(database.prepare(`
+      INSERT INTO allocation_revision_events (trip_id, expense_id, revision, sha256, content)
+      SELECT json_extract(value, '$.tripId'), json_extract(value, '$.expenseId'),
+        json_extract(value, '$.revision'), json_extract(value, '$.sha256'), json_extract(value, '$.content')
+      FROM json_each(?) WHERE changes() = ?
+    `).bind(`[${chunk.join(',')}]`, requiredChanges));
+    requiredChanges = chunk.length;
+    chunk = [];
+    chunkBytes = 2;
+  };
+  for (const row of rows) {
+    const json = JSON.stringify(row);
+    const bytes = encoder.encode(json).byteLength;
+    if (bytes + 2 > MAX_APPEND_BIND_BYTES) throw new Error('Allocation revision exceeds the storage value limit.');
+    if (chunkBytes + bytes + (chunk.length ? 1 : 0) > MAX_APPEND_BIND_BYTES) append();
+    chunkBytes += bytes + (chunk.length ? 1 : 0);
+    chunk.push(json);
+  }
+  if (chunk.length) append();
+  return statements;
 }

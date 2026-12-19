@@ -85,3 +85,15 @@ export async function readAllocationRevision(pointer: AllocationRevisionPointer 
     return { status: 'unavailable' };
   }
 }
+
+/** Read the latest sidecar event using one coherent storage query. A removal
+ * means the old record is inactive, even though its immutable history remains.
+ * Callers must authorise the trip before invoking this internal reader.
+ */
+export async function readActiveAllocationSidecar(database: D1Database, tripId: string, expenseId: string): Promise<AllocationRevisionRead> {
+  const row = await database.prepare(`
+    SELECT revision, sha256, content FROM latest_allocation_revision WHERE trip_id = ? AND expense_id = ?
+  `).bind(tripId, expenseId).first<{ revision: number; sha256: string | null; content: string | null }>();
+  if (!row || row.sha256 === null || row.content === null) return { status: 'unavailable' };
+  return readAllocationRevision({ tripId, expenseId, revision: row.revision, sha256: row.sha256 }, row.content);
+}
