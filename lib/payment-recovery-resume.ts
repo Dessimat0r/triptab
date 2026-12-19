@@ -34,13 +34,14 @@ export async function preparePaymentDraftResume(
     if (!isCurrent()) return notCurrent;
     if (response.status !== 200) return unavailable;
     if (response.headers.get('X-TripTab-Account') !== scope.accountId) return notCurrent;
-    const body = await response.json();
+    const body: unknown = await response.json();
     if (!isCurrent()) return notCurrent;
-    const ledgerRevision: unknown = body?.revision;
+    const ledgerRevision = body && typeof body === 'object' && 'revision' in body ? body.revision : undefined;
     const revisionIsCurrent = () => isCurrent() && typeof ledgerRevision === 'number'
       && Number.isSafeInteger(ledgerRevision) && ledgerRevision >= 0 && ledgerRevision >= minimumLedgerRevision();
     if (!revisionIsCurrent()) return notCurrent;
-    const trips: unknown = body?.data?.trips;
+    const data = body && typeof body === 'object' && 'data' in body ? body.data : undefined;
+    const trips = data && typeof data === 'object' && 'trips' in data ? data.trips : undefined;
     if (!Array.isArray(trips)) return unavailable;
     const matches = trips.filter(trip => trip?.id === scope.tripId);
     if (matches.length !== 1) return notCurrent;
