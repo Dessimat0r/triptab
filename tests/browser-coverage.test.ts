@@ -41,6 +41,9 @@ function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omit
       suites: [{ suites: [{ specs: matrix.map((entry, i) => ({
         file: 'tests/browser/example.spec.ts', title: `Case ${i}`, tests: [entry],
       })).map((spec, i) => {
+        if (spec.tests[0].projectName === 'mobile-webkit') return {
+          ...spec, file: 'tests/browser/mobile-webkit.spec.ts', title: 'iPhone touch navigation opens and closes the expense editor',
+        };
         if (omitRequired) return spec;
         const named = required[i < 3 ? i : i === 398 ? 3 : -1];
         return named ? { ...spec, file: 'tests/browser/' + named[0], title: named[1] } : spec;
@@ -54,13 +57,14 @@ function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omit
 const matrix = (engine: string) => [
   ...Array.from({ length: 398 }, () => candidate(engine)),
   ...Array.from({ length: 6 }, () => candidate(`offline-${engine}`)),
+  ...(engine === 'webkit' ? [candidate('mobile-webkit')] : []),
 ];
 
 test('browser gate accepts both complete engine matrices, including dedicated offline projects', () => {
   for (const engine of ['chromium', 'webkit']) {
     const result = check(matrix(engine), engine);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /404 passed/);
+    assert.match(result.stdout, engine === 'webkit' ? /405 passed.*mobile-webkit: 1/ : /404 passed/);
   }
 });
 
@@ -85,4 +89,10 @@ test('browser gate rejects a full suite missing the named previous-bundle cases'
   const result = check(matrix('chromium'), 'chromium', true);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Required previous-bundle case missing/);
+});
+
+test('desktop and offline WebKit results cannot substitute for the touch run', () => {
+  const result = check(matrix('webkit').slice(0, 404), 'webkit');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Required iPhone WebKit emulation case missing/);
 });

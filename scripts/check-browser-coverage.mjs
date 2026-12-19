@@ -6,6 +6,7 @@ if (!file || !['chromium', 'webkit'].includes(engine)) {
 }
 const report = JSON.parse(readFileSync(file, 'utf8'));
 const projects = new Map([[engine, 0], [`offline-${engine}`, 0]]);
+if (engine === 'webkit') projects.set('mobile-webkit', 0);
 const required = [
   [
     'cached-client.spec.ts',
@@ -53,6 +54,11 @@ for (const [path, title, project] of required) {
   if (!passed.has(JSON.stringify([path, title, projectName]))) {
     throw new Error(`Required previous-bundle case missing: ${projectName} / ${title}`);
   }
+}
+if (engine === 'webkit' && !passed.has(JSON.stringify([
+  'mobile-webkit.spec.ts', 'iPhone touch navigation opens and closes the expense editor', 'mobile-webkit',
+]))) {
+  throw new Error('Required iPhone WebKit emulation case missing');
 }
 const total = [...projects.values()].reduce((sum, count) => sum + count, 0);
 // Baseline: exact merged package 1.1 head, Actions run 50061009433.

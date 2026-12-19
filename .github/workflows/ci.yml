@@ -177,7 +177,11 @@ jobs:
           TRIPTAB_OFFER_VISUAL_AUDIT: '1'
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-acceptance.json
         # Retain the measured two-worker default for each complete engine suite.
-        run: npm run test:layout -- --project=${{ matrix.browser }} --project=offline-${{ matrix.browser }} --reporter=line,json
+        run: |
+          projects=(--project=${{ matrix.browser }} --project=offline-${{ matrix.browser }})
+          if [ "${{ matrix.browser }}" = webkit ]; then projects+=(--project=mobile-webkit); fi
+          npm run test:layout -- "${projects[@]}" --reporter=line,json
+        shell: bash
       - name: Require complete browser acceptance coverage
         run: node scripts/check-browser-coverage.mjs test-results/browser-acceptance.json ${{ matrix.browser }}
       - name: Upload receipt offer visual audit
