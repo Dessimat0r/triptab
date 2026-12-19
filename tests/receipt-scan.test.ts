@@ -151,7 +151,14 @@ test('ambiguous currency remains nullable and cannot post despite matching numer
 
 test('confirming currency resolves ambiguous symbol evidence but cannot hide a different printed currency', () => {
   const entry = draft({ fieldSources: { currency: 'user' }, receiptScan: scan({ warnings: [{ code: 'ambiguous-currency' }] }) });
-  assert.equal(reconcileReceiptScan(entry)!.status, 'matched');
+  const checked = reconcileReceiptScan(entry)!;
+  assert.equal(checked.status, 'matched');
+  assert.deepEqual(checked.warnings, [{ code: 'ambiguous-currency', resolved: true }]);
+  const saved = validateLedger({ trips: [holiday([posted(entry)])] }, { source: 'web' }).trips[0].expenses[0];
+  assert.deepEqual(saved.receiptScan?.warnings, checked.warnings);
+  assert.equal(saved.fieldSources?.currency, 'user');
+  const withoutHistoricalWarning = { ...entry, receiptScan: { ...entry.receiptScan!, warnings: [] } };
+  assert.equal(receiptScanFingerprint(entry), receiptScanFingerprint(withoutHistoricalWarning));
   const wrongCurrency = { ...entry, currency: 'GBP' as const };
   const result = reconcileReceiptScan(wrongCurrency)!;
   assert.equal(result.status, 'needs-review');
