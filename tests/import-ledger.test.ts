@@ -233,3 +233,19 @@ test('delimiter choices remain explicit with known payers and a case alias can m
     assert.deepEqual(expenseShares(trip.expenses[1], trip.members, 'GBP'), [200, 0]);
   }
 });
+
+test('a case-conflicting alias cannot create a second traveller or sneak through a split', () => {
+  const source = [
+    'Date,Description,Amount,Currency,Paid by,Shared by',
+    '2026-10-10,Dinner,10.01,GBP,Alice,alice;Bob',
+    '2026-10-11,Tea,2.00,GBP,Bob,alice',
+  ].join('\n');
+  assert.throws(() => previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'one' }), (error) =>
+    error instanceof CsvParticipantMappingRequired
+    && error.cells.length === 2 && error.cells[0].splitAliases[0].options[0] === 'Alice' && !error.cells[1].canKeep);
+  assert.throws(() => previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'existing:Alice' }, { 2: { 0: 'Bob' } }),
+    CsvParticipantMappingRequired);
+  const [trip] = previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'existing:Alice' }, { 2: { 0: 'Alice' } }).trips;
+  assert.deepEqual(trip.members.map(person => person.name), ['Alice', 'Bob']);
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [501, 500]);
+});

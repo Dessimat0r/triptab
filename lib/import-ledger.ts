@@ -138,7 +138,15 @@ function exactExpense(
 
 export type ImportPreview = { trips: Trip[]; notes: string[]; confirmCsvTravellers?: boolean };
 export type SharedByChoice = 'one' | 'separate' | `existing:${string}`;
-export type CsvParticipantCell = { row: number; input: string; canSplit: boolean; existingTravellers: readonly string[] };
+export type SharedBySplitAliases = Partial<Record<number, Partial<Record<number, string>>>>;
+export type CsvParticipantCell = {
+  row: number;
+  input: string;
+  canSplit: boolean;
+  canKeep: boolean;
+  existingTravellers: readonly string[];
+  splitAliases: readonly { index: number; input: string; options: readonly string[] }[];
+};
 const splitNames = (input: string, delimiter: RegExp) => input.split(delimiter).map(name => name.trim()).filter(Boolean);
 export class CsvParticipantMappingRequired extends Error {
   constructor(readonly cells: CsvParticipantCell[]) {
@@ -148,7 +156,8 @@ export class CsvParticipantMappingRequired extends Error {
 }
 /** Imports are new holidays. No source account, payment destination or photo is adopted. */
 export function previewImport(text: string, filename: string,
-  sharedByChoices: Partial<Record<number, SharedByChoice>> = {}): ImportPreview {
+  sharedByChoices: Partial<Record<number, SharedByChoice>> = {},
+  sharedBySplitAliases: SharedBySplitAliases = {}): ImportPreview {
   const json = filename.toLowerCase().endsWith('.json') || text.trimStart().startsWith('{');
   if (json) {
     if (new TextEncoder().encode(text).byteLength > TRIPTAB_EXPORT_FILE_BYTES)
@@ -252,6 +261,12 @@ export function previewImport(text: string, filename: string,
     const knownPayers = new Set(rows.slice(1).map(row => get(row, 'paidby')).filter(Boolean));
     if (knownPayers.size > 50) throw Error('Import no more than 50 travellers.');
     const existingTravellers = [...knownPayers];
+    const payerNamesByCase = new Map<string, string[]>();
+    for (const name of existingTravellers) {
+      const lower = name.toLowerCase();
+      payerNamesByCase.set(lower, [...(payerNamesByCase.get(lower) ?? []), name]);
+    }
+    const aliasOptions = (name: string) => knownPayers.has(name) ? [] : payerNamesByCase.get(name.toLowerCase()) ?? [];
     const unresolved: CsvParticipantCell[] = [];
     rows.slice(1).forEach((row, index) => {
       const input = get(row, 'sharedby', 'participants');
@@ -263,12 +278,28 @@ export function previewImport(text: string, filename: string,
         return;
       }
       const canSplit = names.length > 1;
+      const canKeep = !aliasOptions(input).length;
+      const splitAliases = names.flatMap((name, index) => {
+        const options = aliasOptions(name);
+        return options.length ? [{ index, input: name, options }] : [];
+      });
+      const splitChoices = sharedBySplitAliases[number];
+      const splitValid = canSplit && splitAliases.every(({ index, options }) => {
+        const mapped = splitChoices?.[index];
+        return mapped !== undefined && options.includes(mapped);
+      });
       const choice = sharedByChoices[number];
       const existing = choice?.startsWith('existing:') ? choice.slice('existing:'.length) : undefined;
-      if (choice === 'one') sharedNamesByRow.set(number, [input]);
-      else if (canSplit && choice === 'separate') sharedNamesByRow.set(number, names);
-      else if (existing !== undefined && knownPayers.has(existing)) sharedNamesByRow.set(number, [existing]);
-      else unresolved.push({ row: number, input, canSplit, existingTravellers });
+      if (choice === 'one' && canKeep) sharedNamesByRow.set(number, [input]);
+      else if (choice === 'separate' && splitValid) {
+        const selected = [...names];
+        for (const { index } of splitAliases) {
+          const mapped = splitChoices?.[index];
+          if (mapped !== undefined) selected[index] = mapped;
+        }
+        sharedNamesByRow.set(number, selected);
+      } else if (existing !== undefined && knownPayers.has(existing)) sharedNamesByRow.set(number, [existing]);
+      else unresolved.push({ row: number, input, canSplit, canKeep, existingTravellers, splitAliases });
     });
     if (unresolved.length) throw new CsvParticipantMappingRequired(unresolved);
   }

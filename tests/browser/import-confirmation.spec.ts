@@ -21,7 +21,7 @@ test('an ambiguous CSV cell requires an allocation choice and explicit traveller
   await page.getByRole('button', { name: 'Import holiday', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Import a holiday' });
   await dialog.getByLabel('Import file').setInputFiles({ name: 'receipt.csv', mimeType: 'text/csv', buffer: Buffer.from(
-    'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,"Alice,Bob"\n2026-10-11,Tea,2.00,GBP,Alice,Ceri\n2026-10-12,Bus,3.00,GBP,Bob,alice',
+    'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,"Alice,Bob"\n2026-10-11,Tea,2.00,GBP,Alice,Ceri\n2026-10-12,Bus,3.00,GBP,Bob,alice\n2026-10-13,Bread,8.00,GBP,Bob,alice;Bob',
   ) });
   const mapping = dialog.getByRole('combobox', { name: /Shared by on row 2/ });
   await expect(mapping).toBeVisible();
@@ -32,13 +32,19 @@ test('an ambiguous CSV cell requires an allocation choice and explicit traveller
   const alias = dialog.getByRole('combobox', { name: /Shared by on row 4/ });
   await expect(alias.getByRole('option', { name: 'Split into separate travellers' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Preview these allocations' })).toBeDisabled();
+  await expect(alias.getByRole('option', { name: 'Use this traveller name' })).toHaveCount(0);
   await alias.selectOption({ label: 'Use existing traveller: Alice' });
+  await dialog.getByRole('combobox', { name: /Shared by on row 5/ }).selectOption('separate');
+  await expect(dialog.getByRole('button', { name: 'Preview these allocations' })).toBeDisabled();
+  await dialog.getByRole('combobox', { name: 'Match alice on row 5' }).selectOption({ label: 'Alice' });
   await dialog.getByRole('button', { name: 'Preview these allocations' }).click();
   await dialog.getByText('Review expense shares', { exact: true }).click();
   await expect(dialog.getByText('Alice: £5.01', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Bob: £5.00', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Ceri: £2.00', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Alice: £3.00', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Alice: £4.00', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Bob: £4.00', { exact: true })).toBeVisible();
   await dialog.getByRole('combobox', { name: 'Which traveller are you?' }).selectOption({ label: 'Alice' });
   const create = dialog.getByRole('button', { name: 'Create imported holiday' });
   await expect(create).toBeDisabled();

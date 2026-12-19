@@ -3,7 +3,7 @@ import { t as uiText } from '@/lib/ui-language';
 
 import { useId, useRef, useState } from 'react';
 import ModalA11y from './modal-accessibility';
-import { CsvParticipantMappingRequired, previewImport, type CsvParticipantCell, type ImportPreview, type SharedByChoice } from '@/lib/import-ledger';
+import { CsvParticipantMappingRequired, previewImport, type CsvParticipantCell, type ImportPreview, type SharedByChoice, type SharedBySplitAliases } from '@/lib/import-ledger';
 import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES } from '@/lib/import-export-limits';
 import { expenseShares } from '@/lib/model';
 import { tripSummary } from '@/lib/trip-insights';
@@ -27,14 +27,15 @@ export default function ImportHoliday({
     [fileDraft, setFileDraft] = useState<{ text: string; name: string } | null>(null),
     [mappingCells, setMappingCells] = useState<CsvParticipantCell[]>([]),
     [mappings, setMappings] = useState<Partial<Record<number, SharedByChoice>>>({}),
+    [splitAliases, setSplitAliases] = useState<SharedBySplitAliases>({}),
     [confirmedTravellers, setConfirmedTravellers] = useState(false),
     [mappingPage, setMappingPage] = useState(0),
     [expensePage, setExpensePage] = useState(0);
   const fileRead = useRef(0);
   const pageSize = 20;
-  function readPreview(source: { text: string; name: string }, choices: typeof mappings) {
+  function readPreview(source: { text: string; name: string }, choices: typeof mappings, aliases: SharedBySplitAliases) {
     try {
-      setPreview(previewImport(source.text, source.name, choices));
+      setPreview(previewImport(source.text, source.name, choices, aliases));
       setMappingCells([]);
       setSelected(0);
       setExpensePage(0);
@@ -76,6 +77,7 @@ export default function ImportHoliday({
               setFileDraft(null);
               setMappingCells([]);
               setMappings({});
+              setSplitAliases({});
               setMappingPage(0);
               setConfirmedTravellers(false);
               setError('');
@@ -88,7 +90,7 @@ export default function ImportHoliday({
                 const source = { text: await file.text(), name: file.name };
                 if (attempt !== fileRead.current) return;
                 setFileDraft(source);
-                readPreview(source, {});
+                readPreview(source, {}, {});
               } catch (cause) {
                 if (attempt !== fileRead.current) return;
                 setError(
@@ -102,30 +104,45 @@ export default function ImportHoliday({
         </label>
         {fileDraft && mappingCells.length > 0 && <section aria-label={uiText('Resolve ambiguous travellers')}>
           <h3>{uiText('Resolve ambiguous travellers')}</h3>
-          {mappingCells.slice(mappingPage * pageSize, (mappingPage + 1) * pageSize).map(cell => <label key={cell.row}>
+          {mappingCells.slice(mappingPage * pageSize, (mappingPage + 1) * pageSize).map(cell => <div key={cell.row}>
+          <label>
             {uiText('Shared by on row')} {cell.row}: {cell.input}
             <select value={mappings[cell.row] ?? ''} onChange={(event) => {
               const choice = event.target.value;
               const existing = cell.existingTravellers.find(name => choice === `existing:${name}`);
               const mapping: SharedByChoice | undefined = existing !== undefined ? `existing:${existing}`
-                : choice === 'one' || (choice === 'separate' && cell.canSplit) ? choice : undefined;
+                : (choice === 'one' && cell.canKeep) || (choice === 'separate' && cell.canSplit) ? choice : undefined;
               setMappings(previous => ({ ...previous, [cell.row]: mapping }));
             }}>
               <option value="">{uiText('Choose how to read this cell')}</option>
-              <option value="one">{uiText(cell.canSplit ? 'Keep as one traveller name' : 'Use this traveller name')}</option>
+              {cell.canKeep && <option value="one">{uiText(cell.canSplit ? 'Keep as one traveller name' : 'Use this traveller name')}</option>}
               {cell.canSplit && <option value="separate">{uiText('Split into separate travellers')}</option>}
               {cell.existingTravellers.map(name => <option key={name} value={`existing:${name}`}>
                 {uiText('Use existing traveller: {value0}', { value0: name })}
               </option>)}
             </select>
+          </label>
+          {mappings[cell.row] === 'separate' && cell.splitAliases.map(alias => <label key={alias.index}>
+            {uiText('Match {value0} on row {value1}', { value0: alias.input, value1: cell.row })}
+            <select value={splitAliases[cell.row]?.[alias.index] ?? ''} onChange={event => {
+              const value = event.target.value;
+              setSplitAliases(previous => ({
+                ...previous, [cell.row]: { ...previous[cell.row], [alias.index]: alias.options.find(option => option === value) },
+              }));
+            }}>
+              <option value="">{uiText('Choose an existing traveller')}</option>
+              {alias.options.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
           </label>)}
+          </div>)}
           {mappingCells.length > pageSize && <div className="action-row">
             <button type="button" className="quiet" disabled={!mappingPage} onClick={() => setMappingPage(page => page - 1)}>{uiText('Previous suggestions')}</button>
             <button type="button" className="quiet" disabled={(mappingPage + 1) * pageSize >= mappingCells.length} onClick={() => setMappingPage(page => page + 1)}>{uiText('Next suggestions')}</button>
           </div>}
-          <button type="button" className="quiet" disabled={mappingCells.some(cell => !mappings[cell.row])} onClick={() => {
+          <button type="button" className="quiet" disabled={mappingCells.some(cell => !mappings[cell.row] || (mappings[cell.row] === 'separate'
+            && cell.splitAliases.some(alias => !splitAliases[cell.row]?.[alias.index])))} onClick={() => {
             setError('');
-            readPreview(fileDraft, mappings);
+            readPreview(fileDraft, mappings, splitAliases);
           }}>{uiText('Preview these allocations')}</button>
         </section>}
         {trip && (
