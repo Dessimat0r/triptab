@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
@@ -148,6 +149,44 @@ for (const theme of ['light', 'dark'] as const) {
     for (const path of ['/expenses', '/receipts', '/balances', '/travellers', '/history']) {
       await page.goto(path); await page.locator('.tabs').waitFor();
       await page.addStyleTag({ content: 'html { font-size: 200%; }' }); await noOverflow(page);
+    }
+  });
+}
+
+const accessibilityScreens = [
+  { path: '/expenses', ready: '.expense' },
+  { path: '/receipts', ready: '.draft' },
+  { path: '/balances', ready: '.payment' },
+  { path: '/travellers', ready: '.member-identity' },
+  { path: '/history', ready: '.activity-event' },
+] as const;
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`WCAG A/AA in ${colorScheme} mode`, () => {
+    test.use({ colorScheme });
+    for (const { path, ready } of accessibilityScreens) {
+      test(`axe audits the loaded ${path} screen`, async ({ page }, testInfo) => {
+        await fixtures(page);
+        await page.goto(path);
+        await expect(page.locator('.tabs')).toBeVisible();
+        await expect(page.locator(ready).first()).toBeVisible();
+        expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme === 'dark');
+
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        expect(result.passes.length, 'axe must exercise rules on the loaded page').toBeGreaterThan(0);
+        if (result.violations.length || result.incomplete.length) {
+          await testInfo.attach('axe-findings', {
+            body: JSON.stringify({ violations: result.violations, manualReview: result.incomplete }, null, 2),
+            contentType: 'application/json',
+          });
+        }
+        expect(result.violations.map(rule => ({
+          id: rule.id,
+          targets: rule.nodes.map(node => node.target),
+        }))).toEqual([]);
+      });
     }
   });
 }

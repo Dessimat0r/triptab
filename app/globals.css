@@ -197,6 +197,9 @@ small {
   font-weight: 400;
   margin-top: 3px;
 }
+.tripnav button.active small {
+  color: var(--label);
+}
 .tripicon {
   width: 32px;
   height: 32px;
