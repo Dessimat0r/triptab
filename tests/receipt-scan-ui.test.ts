@@ -113,7 +113,12 @@ test('an unmapped adjustment is named with its printed evidence for the final co
   const ui=render(value);assert.match(ui.text,/Review its scope and add the appropriate adjustment; keep original item prices/);
   assert.match(ui.text,/A discount, refund or charge needs checking/);assert.match(ui.text,/Item coupon -1,00/);assert.match(ui.text,/line 9/);
   assert.equal(ui.elements.filter(element=>element.type==='button').length,0);assert.equal(ui.changed,undefined);
-  assert(scan.receiptScanSaveError(value));assert.equal(scan.receiptScanSaveError(scan.acknowledgeReceiptReview(value)),null);
+  assert(scan.receiptScanSaveError(value));
+  assert.match(scan.receiptScanSaveError(scan.acknowledgeReceiptReview(value))!, /unresolved printed adjustment/);
+  const point = scan.receiptReviewPoints(value)[0];
+  const explicit = scan.excludeReceiptAdjustment(value, point);
+  assert.equal(scan.receiptScanSaveError(explicit), null);
+  assert.equal(explicit.receiptScan!.warnings[0].resolved, true);
 });
 
 test('correcting printed total requires a value from the photo and records user provenance', () => {
