@@ -2,10 +2,11 @@
 import { t as uiText } from "@/lib/ui-language";
 
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { localDate } from "@/lib/dates";
+import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 import { useBeforeUnload } from "@/hooks/use-before-unload";
@@ -22,6 +23,13 @@ export type PaymentEditorProps = {
   restoredFrom?: RestorationInfo;
   restoreOpener?: () => HTMLElement | null;
   onClose: () => void;
+  recovery?: {
+    /** Only passed for a checkpoint that has been authorised and revalidated. */
+    initialFields?: PaymentRecoveryFields;
+    onChange: (fields: PaymentRecoveryFields) => void | Promise<boolean>;
+    /** Close only after this editor's exact checkpoint was discarded. */
+    onDiscard: () => Promise<boolean>;
+  };
   onSave: (payment: Payment) => Promise<boolean>;
 };
 
@@ -35,23 +43,36 @@ function amountInMinorUnits(value: string, currency: string): number {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, restoreOpener, onClose, onSave }: PaymentEditorProps) {
+export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, restoreOpener, onClose, recovery, onSave }: PaymentEditorProps) {
   const id = useId();
   const footerRef = useStickyFooterReveal(".payment-editor");
   const [paymentId] = useState(initial.id);
-  const [from, setFrom] = useState(initial.from);
-  const [to, setTo] = useState(initial.to);
-  const [amount, setAmount] = useState(initial.amount ? (initial.amount / 100).toFixed(2) : "");
-  const [date, setDate] = useState(() => initial.date || localDate());
-  const [time, setTime] = useState(initial.time || "");
-  const [timezone, setTimezone] = useState(() => initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London");
-  const [method, setMethod] = useState(initial.method || "");
-  const [note, setNote] = useState(initial.note || "");
-  // Compare the raw fields (including invalid input) with the form as opened.
-  // Review stores a validated snapshot but doesn't save or reset these fields.
-  const fields = [from, to, amount, date, time, timezone, method, note];
+  const [fields, setFields] = useState<PaymentRecoveryFields>(() => recovery?.initialFields ?? {
+    from: initial.from, to: initial.to, amountText: initial.amount ? (initial.amount / 100).toFixed(2) : "",
+    date: initial.date || localDate(), time: initial.time || "",
+    timezone: initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London",
+    method: initial.method || "", note: initial.note || "",
+  });
+  const { from, to, amountText: amount, date, time, timezone, method, note } = fields;
   const [openedFields] = useState(fields);
-  const dirty = fields.some((value, index) => value !== openedFields[index]);
+  const [resumed] = useState(() => !!recovery?.initialFields);
+  // A recovered form is still unsaved even before the first additional edit.
+  // Only raw field changes may checkpoint; Review never does.
+  const dirty = resumed || (Object.keys(fields) as (keyof PaymentRecoveryFields)[])
+    .some(key => fields[key] !== openedFields[key]);
+  const writeRequest = useRef(0);
+  const [checkpointWarning, setCheckpointWarning] = useState(false);
+  function change(key: keyof PaymentRecoveryFields, value: string) {
+    if (fields[key] === value) return;
+    const next = { ...fields, [key]: value };
+    setFields(next);
+    const request = ++writeRequest.current;
+    void Promise.resolve(recovery?.onChange(next)).then(result => {
+      if (request === writeRequest.current) setCheckpointWarning(result === false);
+    }, () => {
+      if (request === writeRequest.current) setCheckpointWarning(true);
+    });
+  }
   useBeforeUnload(dirty);
   const { confirm, confirming, dialog: discardDialog } = useConfirmation(paymentId);
   const [discardApproved, setDiscardApproved] = useState(false);
@@ -63,7 +84,8 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const [review, setReview] = useState<Payment | null>(null);
   const [localError, setLocalError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const locked = busy || submitting;
+  const [discarding, setDiscarding] = useState(false);
+  const locked = busy || submitting || discarding;
   // The typed text stays as typed; Review is refused while it is above the limit.
   const amountOverLimit = amountTextProblem(amount) === "limit";
   const existing = trip.payments.some(payment => payment.id === paymentId);
@@ -72,12 +94,22 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
 
   async function requestClose() {
     if (locked) return;
-    if (!dirty) { onClose(); return; }
-    if (await confirm({
+    if (!dirty && !recovery) { onClose(); return; }
+    if (dirty && !await confirm({
       title: "Discard unsaved changes?",
       message: "These payment changes haven’t been saved. Closing now loses what you entered.",
       confirmLabel: "Discard changes", cancelLabel: "Keep editing", destructive: true,
-    })) setDiscardApproved(true);
+    })) return;
+    if (recovery) {
+      setDiscarding(true);
+      try {
+        if (!await recovery.onDiscard()) throw Error("TripTab could not discard this payment draft. Your details are still here.");
+      } catch {
+        setLocalError(uiText("TripTab could not discard this payment draft. Your details are still here."));
+        return;
+      } finally { setDiscarding(false); }
+    }
+    setDiscardApproved(true);
   }
 
   function validate(payment: Payment): Payment {
@@ -136,6 +168,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
           <button type="button" className="iconbutton" aria-label={uiText("Close payment editor")} disabled={locked} onClick={() => void requestClose()}><X /></button>
         </div>
         {restoredFrom && <RestorationNotice info={restoredFrom} />}
+        {resumed && <p className="footnote" role="status">{uiText("Payment draft recovered. Review the details before recording it.")}</p>}
         <form onSubmit={async event => {
           event.preventDefault();
           if (locked) return;
@@ -180,35 +213,36 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
           ) : (
             <>
               <div className="fieldpair">
-                <label htmlFor={`${id}-from`}>{uiText("Paid by")}<select id={`${id}-from`} value={from} disabled={locked} onChange={event => setFrom(event.target.value)} required>
+                <label htmlFor={`${id}-from`}>{uiText("Paid by")}<select id={`${id}-from`} value={from} disabled={locked} onChange={event => change("from", event.target.value)} required>
                     <option value="">{uiText("Choose a traveller")}</option>
                     {trip.members.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}
                   </select>
                 </label>
-                <label htmlFor={`${id}-to`}>{uiText("Paid to")}<select id={`${id}-to`} value={to} disabled={locked} onChange={event => setTo(event.target.value)} required>
+                <label htmlFor={`${id}-to`}>{uiText("Paid to")}<select id={`${id}-to`} value={to} disabled={locked} onChange={event => change("to", event.target.value)} required>
                     <option value="">{uiText("Choose a traveller")}</option>
                     {trip.members.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}
                   </select>
                 </label>
               </div>
               <label htmlFor={`${id}-amount`}>{uiText("Amount (")}{trip.currency})
-                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder="0.00" aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => setAmount(event.target.value)} />
+                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder="0.00" aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => change("amountText", event.target.value)} />
               </label>
               {amountOverLimit && <span id={`${id}-amount-limit`} className="amount-limit-error" role="alert">{amountLimitMessage(trip.currency)}</span>}
               <div className="fieldpair fieldpair--keep">
-                <label htmlFor={`${id}-date`}>{uiText("Date")}<input id={`${id}-date`} type="date" value={date} disabled={locked} required onChange={event => setDate(event.target.value)} />
+                <label htmlFor={`${id}-date`}>{uiText("Date")}<input id={`${id}-date`} type="date" value={date} disabled={locked} required onChange={event => change("date", event.target.value)} />
                 </label>
-                <label htmlFor={`${id}-time`}>{uiText("Time (optional)")}<input id={`${id}-time`} type="time" value={time} disabled={locked} onChange={event => setTime(event.target.value)} />
+                <label htmlFor={`${id}-time`}>{uiText("Time (optional)")}<input id={`${id}-time`} type="time" value={time} disabled={locked} onChange={event => change("time", event.target.value)} />
                 </label>
               </div>
-              <label htmlFor={`${id}-timezone`}>{uiText("Timezone")}<input id={`${id}-timezone`} value={timezone} disabled={locked} maxLength={100} placeholder={uiText("Europe/London")} required={!!time} onChange={event => setTimezone(event.target.value)} />
+              <label htmlFor={`${id}-timezone`}>{uiText("Timezone")}<input id={`${id}-timezone`} value={timezone} disabled={locked} maxLength={100} placeholder={uiText("Europe/London")} required={!!time} onChange={event => change("timezone", event.target.value)} />
               </label>
-              <label htmlFor={`${id}-method`}>{uiText("Payment method (optional)")}<input id={`${id}-method`} value={method} disabled={locked} maxLength={80} placeholder={uiText("Bank transfer, cash…")} onChange={event => setMethod(event.target.value)} />
+              <label htmlFor={`${id}-method`}>{uiText("Payment method (optional)")}<input id={`${id}-method`} value={method} disabled={locked} maxLength={80} placeholder={uiText("Bank transfer, cash…")} onChange={event => change("method", event.target.value)} />
               </label>
-              <label htmlFor={`${id}-note`}>{uiText("Note (optional)")}<textarea id={`${id}-note`} autoComplete="off" value={note} disabled={locked} maxLength={500} rows={3} placeholder={uiText("Add any useful details")} onChange={event => setNote(event.target.value)} />
+              <label htmlFor={`${id}-note`}>{uiText("Note (optional)")}<textarea id={`${id}-note`} autoComplete="off" value={note} disabled={locked} maxLength={500} rows={3} placeholder={uiText("Add any useful details")} onChange={event => change("note", event.target.value)} />
               </label>
             </>
           )}
+          {checkpointWarning && <p className="payment-warning" role="status">{uiText("This payment draft could not be backed up on this device. Your changes are still in this form.")}</p>}
           {(localError || error) && <p className="error" role="alert">{localError || error}</p>}
           <div className="payment-actions" ref={footerRef}>
             {review && <button type="button" className="quiet" disabled={locked} onClick={() => { setReview(null); setLocalError(""); }}>{uiText("Edit details")}</button>}

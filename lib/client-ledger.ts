@@ -1,9 +1,18 @@
 import { canonicalJson } from './data-utils';
-import type { Ledger, Trip } from './model';
+import type { Ledger, Payment, Trip } from './model';
 
 export type LedgerConflict = { tripId: string; entityType: string; entityId: string };
 
 export function equalSavedValue(a: unknown, b: unknown) { return canonicalJson(a, 'undefined') === canonicalJson(b, 'undefined'); }
+/** Exact authoritative readback for a reviewed payment, never a similar transfer. */
+export function acknowledgesPayment(data: Ledger | undefined, tripId: string, currency: string, payment: Payment) {
+  if (!Array.isArray(data?.trips)) return false;
+  const trip = data.trips.find(entry => entry?.id === tripId);
+  if (!trip || trip.currency !== currency || !Array.isArray(trip.payments)) return false;
+  const matches = trip.payments.filter(entry => entry?.id === payment.id);
+  return matches.length === 1 && equalSavedValue(matches[0], payment);
+}
+
 export function equalFinancialValue(a: unknown, b: unknown) {
   const omitConversation = (value: unknown) => {
     if (!value || typeof value !== 'object') return value;

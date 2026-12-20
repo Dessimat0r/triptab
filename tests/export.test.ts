@@ -5,7 +5,10 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { ModuleKind, ScriptTarget } from 'typescript';
 import { hashToken } from '../lib/auth';
-import type { Trip } from '../lib/model';
+import { balances, expenseShares, settlements, type Trip } from '../lib/model';
+import { previewImport } from '../lib/import-ledger';
+import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_REQUEST_BYTES } from '../lib/import-export-limits';
+import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, spreadsheetCell } from '../lib/financial-csv-copy';
 import type { ActivityEvent } from '../lib/store';
 import type { AccountAuditEvent } from '../lib/audit';
 
@@ -63,6 +66,7 @@ const store = await import(storeUrl) as typeof import('../lib/store');
 const routeSource = await readFile(new URL('../app/api/export/route.ts', import.meta.url), 'utf8');
 const routeCompiled = transpileWithSharedImports(routeSource, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText
   .replace("'@/lib/store'", JSON.stringify(storeUrl))
+  .replace("'@/lib/financial-csv-copy'", JSON.stringify(new URL('../lib/financial-csv-copy.ts', import.meta.url).href))
   .replace("'@/lib/model'", JSON.stringify(new URL('../lib/model.ts', import.meta.url).href));
 const route = await import('data:text/javascript;base64,' + Buffer.from(routeCompiled).toString('base64')) as { GET(request: Request): Promise<Response> };
 const accountRouteSource = await readFile(new URL('../app/api/account-activity/route.ts', import.meta.url), 'utf8');
@@ -330,8 +334,8 @@ test('real saved receipt purchased quantities, units, memory and item conversati
 
   const financialRows = parseCsv(await (await route.GET(request('scope=trip&tripId=mine&format=csv'))).text());
   const header = financialRows[0];
-  assert.deepEqual(header.slice(-9,-6), ['item_details_json', 'receipt_scan_json', 'field_sources_json'], 'scan evidence appends without moving existing financial columns');
-  assert.deepEqual(header.slice(-2), ['adjustments_json', 'calculation_rule'], 'discount records append last (F-02)');
+  assert.deepEqual(header.slice(-10,-7), ['item_details_json', 'receipt_scan_json', 'field_sources_json'], 'scan evidence appends without moving existing financial columns');
+  assert.deepEqual(header.slice(-3,-1), ['adjustments_json', 'calculation_rule'], 'discount records append last (F-02)');
   assert.equal(header[8], 'receipt_amount');
   assert.equal(header[27], 'Alice_cost_share_hundredths');
   assert.ok(financialRows.every(row => row.length === header.length));
@@ -560,9 +564,86 @@ test('bill exports retain kind in JSON and label every financial CSV row', async
   const snapshot = await json<Snapshot>(await route.GET(request('scope=trip&tripId=mine')));
   assert.equal(snapshot.data.trips[0].kind, 'bill');
   const rows = parseCsv(await (await route.GET(request('scope=trip&tripId=mine&format=csv'))).text());
-  assert.equal(rows[0].at(-3), 'kind', 'kind appends after the existing columns');
+  assert.equal(rows[0].at(-4), 'kind', 'kind appends after the existing columns');
   assert.equal(rows[0][0], 'record_type');
-  assert.ok(rows.slice(1).every(row => row.at(-3) === 'bill'));
+  assert.ok(rows.slice(1).every(row => row.at(-4) === 'bill'));
   const legacy = parseCsv(await (await route.GET(request('scope=trip&tripId=shared&format=csv', 'joined'))).text());
-  assert.ok(legacy.slice(1).every(row => row.at(-3) === 'holiday'));
+  assert.ok(legacy.slice(1).every(row => row.at(-4) === 'holiday'));
+});
+
+test('TripTab CSV round trips 200 records by traveller ID, with apostrophe-prefixed and delimiter-containing names', async () => {
+  const database = await storage();
+  const trip = holiday('mine', 'owner');
+  trip.members = [{ id:'a', name:"'Sam, Lee" }, { id:'b', name:"Sam, Lee" }, { id:'c', name:'=Third' }];
+  const original = trip.expenses[0], payment = trip.payments[0];
+  trip.expenses = Array.from({length:190}, (_, i) => ({
+    ...original, id:`expense-${i}`, title:i % 2 ? `'Dinner, "${i}"` : `=Dinner ${i}`,
+    currency:'GBP', bankAmount:undefined, receiptId:undefined, payer:i % 2 ? 'a' : 'b',
+    items:[{id:'one', name:'Meal', amount:2500+i, members:[i % 2 ? 'a' : 'b']},
+      {id:'two', name:'Coffee', amount:201, members:['b','c']}],
+  }));
+  trip.payments = Array.from({length:10}, (_, i) => ({
+    ...payment, id:`payment-${i}`, from:i % 2 ? 'a' : 'b', to:i % 2 ? 'b' : 'a',
+    note:`'Note ${i}, "quoted"\nnext line`, method:'@cash',
+  }));
+  database.sqlite.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip), trip.id);
+  const response = await route.GET(request('scope=trip&tripId=mine&format=csv'));
+  assert.equal(response.status, 200);
+  const source = await response.text();
+  const rows = parseCsv(source);
+  const marker = rows[0].indexOf(FINANCIAL_COPY_COLUMN);
+  assert.deepEqual(JSON.parse(rows[1][marker]).members, trip.members);
+  assert.equal(rows[2][rows[0].indexOf('title')], "''Dinner, \"1\"");
+  const copy = previewImport(source, 'copy.csv').trips[0];
+  assert.notEqual(copy.id, trip.id);
+  assert.deepEqual(copy.members, trip.members);
+  const byId = (journey: Trip, index: number) => Object.fromEntries(
+    expenseShares(journey.expenses[index], journey.members, journey.currency).map((amount, i) => [journey.members[i].id, amount]),
+  );
+  assert.equal(copy.expenses.length, trip.expenses.length);
+  for (const [i, item] of trip.expenses.entries()) {
+    assert.equal(copy.expenses[i].title, item.title);
+    assert.equal(copy.expenses[i].payer, item.payer);
+    assert.deepEqual(byId(copy, i), byId(trip, i));
+  }
+  const withoutId = ({id: _id, ...record}: Trip['payments'][number]) => { void _id; return record; };
+  assert.deepEqual(copy.payments.map(withoutId), trip.payments.map(withoutId));
+  assert.deepEqual(balances(copy), balances(trip));
+  assert.deepEqual(settlements(copy), settlements(trip));
+  rows[1][marker] = JSON.stringify({...JSON.parse(rows[1][marker]), shares:[0,0,0]});
+  const changed = rows.map(row => row.map(cell => '"' + cell.replaceAll('"','""') + '"').join(',')).join('\r\n');
+  assert.throws(() => previewImport(changed, 'copy.csv'), /copy shares do not match/);
+});
+
+test('reversible spreadsheet protection does not strip literal apostrophes from unmarked CSVs', () => {
+  for (const original of ['', "'Ordinary", "''Already doubled", "'=literal", '=formula', '\tword', '  +formula', '@mention', 'quote,"\r\nmore', '\uFEFF@value']) {
+    assert.equal(decodeFinancialCopyCell(spreadsheetCell(original, true)), original);
+  }
+  const legacy = ['date,description,currency,cost,paid by,shared by',
+    '2026-10-04,\'Literal,GBP,10.00,Alice,Alice'].join('\n');
+  assert.equal(previewImport(legacy,'legacy.csv').trips[0].expenses[0].title, "'Literal");
+});
+
+test('a large financial report can preview a compact copy without increasing the import request cap', async () => {
+  const database = await storage();
+  const trip = holiday('mine', 'owner');
+  const original = trip.expenses[0];
+  trip.expenses = Array.from({ length: 190 }, (_, i) => ({
+    ...original, id: `rich-expense-${i}`, bankAmount: undefined, receiptId: undefined, currency: 'GBP',
+    items: Array.from({ length: 120 }, (_, j) => ({
+      id: `line-${j}`, name: `Grocery item ${j} from the local shop`, amount: 100, members: ['a', 'b'],
+    })),
+  }));
+  database.sqlite.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip), trip.id);
+  const response = await route.GET(request('scope=trip&tripId=mine&format=csv'));
+  assert.equal(response.status, 200);
+  const report = await response.text();
+  const bytes = new TextEncoder().encode(report).byteLength;
+  assert.ok(bytes > TRIPTAB_IMPORT_REQUEST_BYTES && bytes <= TRIPTAB_EXPORT_FILE_BYTES);
+  const [copy] = previewImport(report, 'large-report.csv').trips;
+  assert.equal(copy.expenses.length, 190);
+  assert.ok(copy.expenses.every(entry => entry.items.length === 1));
+  assert.deepEqual(expenseShares(copy.expenses[0], copy.members, 'GBP'), [6000, 6000]);
+  assert.deepEqual(settlements(copy), settlements(trip));
+  requireImportRequestFits(JSON.stringify({ accountId: 'owner', memberId: 'a', trip: copy }));
 });
