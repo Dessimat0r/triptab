@@ -1297,8 +1297,8 @@
   }
   /* Clear the home indicator, unless the keyboard already covers it. */
   .editor-footer {
-    padding: var(--space-3) var(--space-4)
-      calc(var(--space-3) + max(0px, env(safe-area-inset-bottom) - var(--keyboard-inset, 0px)));
+    padding: var(--space-2) var(--space-4)
+      calc(var(--space-2) + max(0px, env(safe-area-inset-bottom) - var(--keyboard-inset, 0px)));
   }
   /* Keep the scrollable form usable when Total and Save use large text. */
   .editor-footer {
