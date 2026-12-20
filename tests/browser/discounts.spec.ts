@@ -209,7 +209,7 @@ test('scan R1: the BOGOF line becomes a discount on both Pringles, reconciles, a
   await expect(page.locator('.editor-footer-total')).toContainText('Preview only: £4.50');
   await save(page).click();
   await expect(add).toBeFocused();
-  await expect(page.locator('.editor-footer').getByRole('group', { name: 'Before you can save' }))
+  await expect(page.locator('.editor').getByRole('group', { name: 'Before you can save' }))
     .toContainText('Apply or cancel the discount before saving');
   expect(state.posts).toBe(0);
   await add.click();
@@ -302,7 +302,7 @@ test('an untouched charge form does not block Save, and an invalid charge can be
   const form = discounts(page).locator('.adjustment-form');
   await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Service');
   await save(page).click();
-  await expect(page.locator('.editor-footer').getByRole('group', { name: 'Before you can save' }))
+  await expect(page.locator('.editor').getByRole('group', { name: 'Before you can save' }))
     .toContainText('Apply or cancel the charge before saving');
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
   expect(state.posts).toBe(0);
