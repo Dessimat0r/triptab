@@ -1082,7 +1082,10 @@
 .editor form > .error {
   margin: var(--space-3) var(--space-5);
 }
-/* The checklist takes the full footer width so totals and Save keep their row. */
+/* Blocker guidance scrolls with the form, separate from its sticky actions. */
+.editor .save-checklist:not(:empty) {
+  padding: var(--space-3) var(--space-4);
+}
 .save-checklist {
   display: flex;
   flex: 1 1 100%;
@@ -1130,13 +1133,6 @@
   border-radius: var(--radius-s);
   white-space: normal;
   line-height: 1.35;
-}
-
-/* With room to spare, the next correction shares the row with Total and Save. */
-@media (min-width: 720px) {
-  .editor-footer > .save-checklist {
-    flex: 1 1 260px;
-  }
 }
 
 /* ── Receipt photo dialog ───────────────────────────────────────────────── */
@@ -1304,12 +1300,21 @@
     padding: var(--space-3) var(--space-4)
       calc(var(--space-3) + max(0px, env(safe-area-inset-bottom) - var(--keyboard-inset, 0px)));
   }
-  /* Total and Save share one row even on a 320px phone. */
-  .editor-footer > div:not(.save-checklist) {
-    flex: 1 1 96px;
+  /* Keep the scrollable form usable when Total and Save use large text. */
+  .editor-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .editor-footer-total > :is(small, strong) {
+    display: block;
+    line-height: 1.1;
   }
   .editor-footer strong {
     font-size: 1.3rem;
+  }
+  .editor .footer-actions button {
+    line-height: 1.15;
   }
   .footer-actions {
     gap: 6px;
