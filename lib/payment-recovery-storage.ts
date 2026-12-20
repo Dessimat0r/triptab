@@ -1,0 +1,225 @@
+import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
+import { parsePaymentRecoveryDraft, type PaymentRecoveryDraft } from './payment-recovery';
+import type { UnsavedEntryOwnership } from './unsaved-entry';
+
+type Identity = Readonly<{ accountId: string; tripId: string; entryId: string }>;
+type Epoch = string | null;
+type Scope = Identity & Readonly<{ accountEpoch: Epoch }>;
+type RecordValue = { savedAt: string; entry: PaymentRecoveryDraft; ownership: UnsavedEntryOwnership };
+type Slot = { revision: string | null; draft: RecordValue | null };
+type Result<T> = { status: 'current'; value: T } | { status: 'stale' | 'unavailable' };
+const empty: Slot = { revision: null, draft: null };
+
+// Use the existing object store without a schema upgrade. This namespace
+// cannot match the old expense key, even with identical account/trip/ID.
+const slotNamespace = 'triptab:unsaved-entry:typed:v1:';
+const slotKey = ({ accountId, tripId, entryId }: Identity) =>
+  slotNamespace + JSON.stringify([accountId, tripId, 'payment', entryId]);
+const epochKey = (accountId: string) => 'triptab:payment-draft-account-epoch:v1:' + JSON.stringify(accountId);
+
+function readEpoch(value: unknown): Epoch {
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || !/^epoch:[0-9a-f-]{36}$/.test(value)) throw Error('Invalid payment draft epoch');
+  return value;
+}
+
+/** Capture once per editor/session, under its own signed-in account guard. */
+export async function capturePaymentDraftEpoch(accountId: string, isCurrent: () => boolean): Promise<Result<Epoch>> {
+  if (!accountId || !isCurrent()) return { status: 'stale' };
+  try {
+    const db = await openRecovery();
+    try {
+      const result = await new Promise<Result<Epoch>>(resolve => {
+        const tx = db.transaction(RECOVERY_STORE);
+        const request = tx.objectStore(RECOVERY_STORE).get(epochKey(accountId));
+        tx.oncomplete = () => {
+          try { resolve({ status: 'current', value: readEpoch(request.result) }); }
+          catch { resolve({ status: 'unavailable' }); }
+        };
+        tx.onabort = () => resolve({ status: 'unavailable' });
+      });
+      return isCurrent() ? result : { status: 'stale' };
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
+/**
+ * For an explicit successful sign-out only, not expiry. Rotate the epoch and
+ * delete only that account's payment slots in one transaction: even a tab
+ * that observed an unused slot before logout cannot republish after it.
+ * Caller must await success, then obtain a fresh epoch on the next sign-in.
+ */
+export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpoch: Epoch, signal?: AbortSignal): Promise<Result<void>> {
+  if (!accountId || signal?.aborted) return { status: 'stale' };
+  try {
+    const db = await openRecovery();
+    try {
+      if (signal?.aborted) return { status: 'unavailable' };
+      return await new Promise<Result<void>>(resolve => {
+        const tx = db.transaction(RECOVERY_STORE, 'readwrite', { durability: 'strict' });
+        const store = tx.objectStore(RECOVERY_STORE);
+        const read = store.get(epochKey(accountId));
+        let result: Result<void> = { status: 'stale' };
+        const abort = () => { try { tx.abort(); } catch { /* Already finished. */ } };
+        signal?.addEventListener('abort', abort, { once: true });
+        tx.oncomplete = () => { signal?.removeEventListener('abort', abort); resolve(result); };
+        tx.onabort = () => { signal?.removeEventListener('abort', abort); resolve({ status: 'unavailable' }); };
+        read.onsuccess = () => {
+          try {
+            if (readEpoch(read.result) !== expectedEpoch) return;
+            const accountTupleStart = slotNamespace + JSON.stringify([accountId]).slice(0, -1);
+            // The character after the full quoted account must be a comma.
+            // Its next code point gives an exclusive bound for the delimiter.
+            store.delete(IDBKeyRange.bound(accountTupleStart + ',', accountTupleStart + '-', false, true));
+            store.put('epoch:' + crypto.randomUUID(), epochKey(accountId));
+            result = { status: 'current', value: undefined };
+          } catch { tx.abort(); }
+        };
+      });
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
+async function access<T>(
+  scope: Scope, isCurrent: () => boolean, write: boolean,
+  action: (slot: Slot, put: (slot: Slot) => void, scope: Scope) => Result<T>,
+): Promise<Result<T>> {
+  const keyScope = { ...scope };
+  if ([keyScope.accountId, keyScope.tripId, keyScope.entryId].some(id => !id)) return { status: 'stale' };
+  try {
+    if (!isCurrent()) return { status: 'stale' };
+    const db = await openRecovery();
+    try {
+      const result = await new Promise<Result<T>>((resolve) => {
+        const transaction = write
+          ? db.transaction(RECOVERY_STORE, 'readwrite', { durability: 'strict' })
+          : db.transaction(RECOVERY_STORE);
+        const store = transaction.objectStore(RECOVERY_STORE);
+        const key = slotKey(keyScope);
+        const epoch = store.get(epochKey(keyScope.accountId));
+        const read = store.get(key);
+        let value: Result<T> = { status: 'unavailable' };
+        transaction.oncomplete = () => resolve(value);
+        transaction.onabort = () => resolve({ status: 'unavailable' });
+        read.onsuccess = () => {
+          try {
+            if (!isCurrent() || readEpoch(epoch.result) !== keyScope.accountEpoch) {
+              value = { status: 'stale' };
+              return;
+            }
+            value = action(read.result ?? empty, next => { store.put(next, key); }, keyScope);
+          } catch { transaction.abort(); }
+        };
+      });
+      return isCurrent() ? result : { status: 'stale' };
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
+export function readPaymentDraft(scope: Scope, isCurrent: () => boolean) {
+  return access<Slot>(scope, isCurrent, false, (slot, _put, captured) => {
+    if (slot.draft) {
+      const { ownership, entry } = slot.draft;
+      if (ownership.accountId !== captured.accountId || ownership.tripId !== captured.tripId
+        || ownership.entryId !== captured.entryId || ownership.revision !== slot.revision
+        || parsePaymentRecoveryDraft(entry)?.id !== captured.entryId) return { status: 'unavailable' };
+    }
+    return { status: 'current', value: slot };
+  });
+}
+
+type TripScope = Omit<Scope, 'entryId'>;
+type DraftSummary = Readonly<{ entryId: string; savedAt: string; revision: string }>;
+type DraftPage = Readonly<{ drafts: readonly DraftSummary[]; afterEntryId: string | null }>;
+const discoveryPageSize = 25;
+
+/**
+ * Read one bounded page for an authenticated account and trip. Return only
+ * chooser metadata; restoring still requires reading and validating the exact
+ * selected revision separately. An empty page can have more keys (vacancies).
+ */
+export async function listPaymentDrafts(
+  scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean,
+): Promise<Result<DraftPage>> {
+  const captured = { ...scope };
+  if (!captured.accountId || !captured.tripId || !isCurrent()) return { status: 'stale' };
+  const tuple = [captured.accountId, captured.tripId, 'payment'];
+  const start = slotNamespace + JSON.stringify(tuple).slice(0, -1);
+  try {
+    const db = await openRecovery();
+    try {
+      const result = await new Promise<Result<DraftPage>>(resolve => {
+        const tx = db.transaction(RECOVERY_STORE);
+        const store = tx.objectStore(RECOVERY_STORE);
+        const epoch = store.get(epochKey(captured.accountId));
+        const drafts: DraftSummary[] = [];
+        let value: Result<DraftPage> = { status: 'stale' };
+        tx.oncomplete = () => resolve(value);
+        tx.onabort = () => resolve({ status: 'unavailable' });
+        epoch.onsuccess = () => {
+          try {
+            if (!isCurrent() || readEpoch(epoch.result) !== captured.accountEpoch) return;
+            const lower = afterEntryId === null ? start + ',' : slotKey({ ...captured, entryId: afterEntryId });
+            const request = store.openCursor(IDBKeyRange.bound(lower, start + '-', afterEntryId !== null, true));
+            let count = 0;
+            let last: string | null = null;
+            request.onsuccess = () => {
+              try {
+                if (!isCurrent()) return;
+                const cursor = request.result;
+                if (!cursor) { value = { status: 'current', value: { drafts, afterEntryId: null } }; return; }
+                if (count === discoveryPageSize) {
+                  value = { status: 'current', value: { drafts, afterEntryId: last } };
+                  return;
+                }
+                if (typeof cursor.key !== 'string') throw Error('Invalid draft key');
+                const key = JSON.parse(cursor.key.slice(slotNamespace.length));
+                const entryId: unknown = Array.isArray(key) ? key[3] : undefined;
+                if (typeof entryId !== 'string' || !entryId
+                  || slotKey({ ...captured, entryId }) !== cursor.key) throw Error('Invalid draft key');
+                count++;
+                last = entryId;
+                const slot: Slot = cursor.value;
+                const draft = slot?.draft;
+                if (draft && typeof slot.revision === 'string' && slot.revision
+                  && draft.ownership?.accountId === captured.accountId && draft.ownership.tripId === captured.tripId
+                  && draft.ownership.entryId === entryId && draft.ownership.revision === slot.revision
+                  && parsePaymentRecoveryDraft(draft.entry)?.id === entryId
+                  && typeof draft.savedAt === 'string' && Number.isFinite(Date.parse(draft.savedAt))) {
+                  drafts.push({ entryId, savedAt: draft.savedAt, revision: slot.revision });
+                }
+                cursor.continue();
+              } catch { tx.abort(); }
+            };
+          } catch { tx.abort(); }
+        };
+      });
+      return isCurrent() ? result : { status: 'stale' };
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
+export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | null, draft: unknown, isCurrent: () => boolean): Promise<Result<string>> {
+  const entry = parsePaymentRecoveryDraft(draft);
+  if (!entry || entry.id !== scope.entryId) return Promise.resolve({ status: 'stale' });
+  return access<string>(scope, isCurrent, true, (slot, put, captured) => {
+    if (slot.revision !== expectedRevision) return { status: 'stale' };
+    const revision = 'generation:' + crypto.randomUUID();
+    put({ revision, draft: { savedAt: new Date().toISOString(), entry, ownership: { accountId: captured.accountId, tripId: captured.tripId, entryId: captured.entryId, revision } } });
+    return { status: 'current', value: revision };
+  });
+}
+
+/**
+ * Clear only the explicitly discarded version. Retain a vacancy revision so
+ * a tab that read the never-used slot cannot republish after a discard.
+ * Save acknowledgements and sign-out are deliberately not wired in this slice.
+ */
+export function discardPaymentDraft(scope: Scope, expectedRevision: string, isCurrent: () => boolean) {
+  return access<string>(scope, isCurrent, true, (slot, put) => {
+    if (!slot.draft || slot.revision !== expectedRevision) return { status: 'stale' };
+    const revision = 'vacant:' + crypto.randomUUID();
+    put({ revision, draft: null });
+    return { status: 'current', value: revision };
+  });
+}
