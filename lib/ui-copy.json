@@ -1,4 +1,10 @@
 [
+  ["Only this person","Solo esta persona","Cette personne uniquement","Nur diese Person"],
+  ["Only this person on line {value0}","Solo esta persona en la línea {value0}","Cette personne uniquement à la ligne {value0}","Nur diese Person in Zeile {value0}"],
+  ["Same as line above","Igual que la línea anterior","Comme à la ligne précédente","Wie in der Zeile darüber"],
+  ["No travellers selected","No se han seleccionado viajeros","Aucun voyageur sélectionné","Keine Reisenden ausgewählt"],
+  ["{value0} +{value1}","{value0} +{value1}","{value0} +{value1}","{value0} +{value1}"],
+  ["Everyone","Todos","Tout le monde","Alle"],
   [
     "ChatGPT sign-in",
     "Inicio de sesión con ChatGPT",
