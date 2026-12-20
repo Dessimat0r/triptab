@@ -206,7 +206,8 @@ test('scan R1: the BOGOF line becomes a discount on both Pringles, reconciles, a
   await expect(form).toContainText('Pringles £1.50, Pringles £1.50');
   await expect(form.locator('.adjustment-preview')).toContainText('New total £4.50');
   await expect(form.locator('.adjustment-preview')).toContainText('Alice −£3.00');
-  await expect(page.locator('.editor-footer-total')).toContainText('Preview only: £4.50');
+  await expect(page.locator('.editor').locator('.editor-review-totals')).toContainText('Preview only: £4.50');
+  await expect(page.locator('.editor-footer-total')).toContainText('£7.50');
   await save(page).click();
   await expect(add).toBeFocused();
   await expect(page.locator('.editor').getByRole('group', { name: 'Before you can save' }))
