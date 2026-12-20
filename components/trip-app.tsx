@@ -4430,13 +4430,16 @@ export default function Home({ children }: { children: ReactNode }) {
               }>{uiText("Check recovered amounts")}</button>}
               <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
                 hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
+              {!amountLimitProblems.length && (pendingAdjustmentTotal !== null || (convertedTotal && "amount" in convertedTotal)) &&
+                <div className="editor-review-totals">
+                  {pendingAdjustmentTotal !== null && !amountLimitProblems.length && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
+                  {convertedTotal && "amount" in convertedTotal && !amountLimitProblems.length && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
+                </div>}
               <div className="editor-footer" ref={editorFooterRef}>
                 <div className="expense-save-announcement sr-only" role="alert" aria-atomic="true">{saveAnnouncement && <span key={saveAnnouncement.id}>{saveAnnouncement.message}</span>}</div>
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
                   <strong>{editorOriginalTotal === null || amountLimitProblems.length ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
-                  {pendingAdjustmentTotal !== null && !amountLimitProblems.length && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
-                  {convertedTotal && "amount" in convertedTotal && !amountLimitProblems.length && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
                 </div>
                 <div className="footer-actions">
                   {trip.expenses.some((e) => e.id === editing.id) && (

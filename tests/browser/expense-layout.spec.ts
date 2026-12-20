@@ -490,6 +490,14 @@ test.describe('expense editor at 200% text on a small phone', () => {
       expect(geometry.height).toBeGreaterThan(0);
       expect(geometry.height).toBeLessThanOrEqual(geometry.viewportHeight / 4);
       expect(geometry.clippedActions).toEqual([]);
+      if (mode === 'receipt') {
+        // The conversion is still available in the scrollable review, not
+        // hidden or squeezed into the sticky amount and action row.
+        const converted = editor.locator('.editor-review-totals');
+        await expect(converted).toContainText('£21.25');
+        await converted.scrollIntoViewIfNeeded();
+        await expect(converted).toBeInViewport();
+      }
     });
   }
 });

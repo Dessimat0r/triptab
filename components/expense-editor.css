@@ -1055,6 +1055,13 @@
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
+.editor-review-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  color: var(--muted);
+}
 .editor-footer-total {
   min-width: 0;
 }
@@ -1303,7 +1310,7 @@
   /* Keep the scrollable form usable when Total and Save use large text. */
   .editor-footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: center;
   }
   .editor-footer-total > :is(small, strong) {
@@ -1315,6 +1322,7 @@
   }
   .editor .footer-actions button {
     line-height: 1.15;
+    padding-inline: 0.55em;
   }
   .footer-actions {
     gap: 6px;
