@@ -1,3 +1,4 @@
+import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
 import { equalSavedValue } from './client-ledger';
@@ -90,20 +91,7 @@ async function readLegacyEntry<T extends { id: string }>(storage: Storage | unde
   return storage.getItem(legacyKey) === raw ? recovered(value, accountId, tripId, revision) : null;
 }
 
-const RECOVERY_DB = 'triptab-manual-recovery';
-const RECOVERY_STORE = 'drafts';
 const RECOVERY_CHANNEL = 'triptab-manual-recovery';
-
-function openRecovery(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open(RECOVERY_DB, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore(RECOVERY_STORE);
-    open.onerror = () => reject(open.error);
-    let blocked = false;
-    open.onblocked = () => { blocked = true; reject(new Error('Recovery database is blocked')); };
-    open.onsuccess = () => { if (blocked) open.result.close(); else resolve(open.result); };
-  });
-}
 
 /** Perform the read and conditional mutation in the same native transaction. */
 async function transact<T>(storage: Storage | undefined, scope: Pick<UnsavedEntryOwnership, 'accountId' | 'tripId'>,

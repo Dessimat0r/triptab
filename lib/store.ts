@@ -730,8 +730,16 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       firstMember.userId = id;
       if (profile) {
         firstMember.email = profile.email;
-        firstMember.name = profile.display_name.slice(0, 50);
-        for(const other of trip.members)if(other.id!==firstMember.id&&other.name.trim().toLowerCase()===firstMember.name.trim().toLowerCase())other.name=`${other.name.slice(0,44)} (${trip.members.indexOf(other)+1})`;
+        // An import already has deliberate trip-local names. Account linking
+        // should not rename the selected traveller or any other source row.
+        if (!chosen) {
+          firstMember.name = profile.display_name.slice(0, 50);
+          for (const other of trip.members) {
+            if (other.id !== firstMember.id && other.name.trim().toLowerCase() === firstMember.name.trim().toLowerCase()) {
+              other.name = `${other.name.slice(0,44)} (${trip.members.indexOf(other)+1})`;
+            }
+          }
+        }
       }
     }
     stampPaymentDetails(trip, previousTrips.get(trip.id), { id, memberId: stored ? links.find(link => link.user_id === id)?.member_id : ownerMembers.get(trip.id),

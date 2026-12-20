@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { compareReconciliationCaptures } from '../scripts/compare-reconciliation';
+import { loadClass } from './oracle/corpus';
+import { validateLedger } from '../lib/model';
+import { captureReconciliationBaseline } from '../scripts/reconcile';
+
+const metadata = { asOf: '2026-12-18T12:00:00.000Z', calculationCommit: 'a'.repeat(40) };
+const expense = {
+  id: 'expense', title: 'keep this receipt description private', date: '2026-12-18',
+  currency: 'GBP', payer: 'b',
+  items: [{ id: 'line', name: 'keep this item name private', amount: 101, members: ['a', 'b'], units: { total: 2, allocations: { a: 1, b: 1 }, label: 'keep this unit label private' } }],
+  percentages: { b: 50, a: 50 }, tax: 0, tip: 0, discount: 0,
+};
+const trip = {
+  id: 'trip', name: 'keep this trip name private', currency: 'GBP', drafts: [], payments: [],
+  members: [{ id: 'b', name: 'keep this member name private', weight: 2 }, { id: 'a', name: 'Alice' }],
+  expenses: [expense, { ...expense, id: 'missing-fx', currency: 'EUR' }],
+};
+
+function setup(t: { after(callback: () => void): void }, rows: [string, number, string][] = [['trip', 6, JSON.stringify(trip)]]) {
+  const directory = mkdtempSync(join(tmpdir(), 'triptab-baseline-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'copy.sqlite');
+  const output = join(directory, 'baseline.jsonl');
+  const db = new DatabaseSync(input);
+  try {
+    db.exec('CREATE TABLE trips (id TEXT PRIMARY KEY, revision INTEGER, data TEXT)');
+    for (const row of rows) db.prepare('INSERT INTO trips VALUES (?, ?, ?)').run(...row);
+  } finally { db.close(); }
+  return { input, output };
+}
+
+test('pinned baseline preserves stored ordering and current member results, without claiming prior acceptance', t => {
+  const { input, output } = setup(t);
+  const before = readFileSync(input);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(readFileSync(input), before);
+  assert.equal(statSync(output).mode & 0o777, 0o600);
+  const raw = readFileSync(output, 'utf8');
+  assert.doesNotMatch(raw, /keep this/);
+  const lines = raw.trimEnd().split('\n');
+  const [header, saved, trailer] = lines.map(line => JSON.parse(line));
+  assert.deepEqual(header, { type: 'baseline', version: 1, ...metadata, interpretation: 'current-as-of', amounts: 'currency hundredths' });
+  assert.equal(saved.revision, 6);
+  assert.deepEqual(saved.roster, [{ id: 'b', weight: 2 }, { id: 'a' }]);
+  assert.deepEqual(Object.keys(saved.entries[0].inputs.percentages), ['b', 'a']);
+  assert.deepEqual(saved.entries[0].inputs.items[0].members, ['a', 'b']);
+  assert.deepEqual(saved.entries[0].inputs.items[0].units, { total: 2, allocations: { a: 1, b: 1 } });
+  assert.deepEqual(saved.entries[0].current, { total: 101, shares: [{ memberId: 'b', amount: 51 }, { memberId: 'a', amount: 50 }] });
+  assert.equal(saved.entries[1].current, null);
+  assert.deepEqual(saved.previousAcceptanceUnknown, ['expense', 'missing-fx']);
+  const { diagnostics, ...capture } = trailer;
+  assert.deepEqual(diagnostics.F3, { trips: 1, entries: 1, memberTripPairs: 2, unscored: 1,
+    money: { GBP: { largest: 1, absoluteTotal: '2' } } });
+  assert.deepEqual(capture, { type: 'complete', trips: 1, entries: 2, currentResultUnavailable: 1, previousAcceptanceUnknown: 2,
+    settlementPrecisionTrips: 0, settlementPrecisionEntries: 0, settlementPrecisionMemberTripPairs: 0,
+    namedRounding: { 'same-currency': { scored: 0, flagged: 0, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 } },
+    sha256: createHash('sha256').update(lines.slice(0, -1).join('\n') + '\n').digest('hex') });
+  assert.equal(summary.sha256, trailer.sha256);
+});
+
+test('bad rows do not leave a complete-looking baseline and existing files are never overwritten', t => {
+  const { input, output } = setup(t, [['trip', 6, JSON.stringify(trip)], ['zzz', 0, '{malformed']]);
+  assert.throws(() => captureReconciliationBaseline(input, output, metadata));
+  assert.equal(existsSync(output), false);
+  writeFileSync(output, 'existing file');
+  assert.throws(() => captureReconciliationBaseline(input, output, metadata), { code: 'EEXIST' });
+  assert.equal(readFileSync(output, 'utf8'), 'existing file');
+  assert.throws(() => captureReconciliationBaseline(input, input, metadata), { code: 'EEXIST' });
+});
+
+test('flags nonrecordable whole-unit per-person shares even when they cancel at trip level', t => {
+  const amounts = (id: string, amount: number, payer = 'a') => ({
+    ...expense, id, payer, currency: 'JPY', percentages: undefined,
+    items: [{ id: 'line', name: 'Item', amount, members: ['a', 'b'] }],
+  });
+  const yenTrip = {
+    ...trip, id: 'yen-trip', currency: 'JPY',
+    // Two ¥101.00 equal splits paid by opposite people have zero combined
+    // balance, but each expense still allocates ¥50.50 to each person.
+    expenses: [amounts('paid-by-a', 10100), amounts('paid-by-b', 10100, 'b'), amounts('whole-shares', 10200), amounts('whole-shares-other-payer', 10200, 'b')],
+  };
+  const { input, output } = setup(t, [
+    ['trip', 6, JSON.stringify(trip)], ['yen-trip', 7, JSON.stringify(yenTrip)],
+  ]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.equal(summary.settlementPrecisionTrips, 1);
+  assert.equal(summary.settlementPrecisionEntries, 2);
+  assert.equal(summary.settlementPrecisionMemberTripPairs, 2);
+  const [, pounds, yen] = readFileSync(output, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(pounds.findings.settlementPrecision, []);
+  assert.deepEqual(yen.entries[0].current.shares, [{ memberId: 'b', amount: 5050 }, { memberId: 'a', amount: 5050 }]);
+  let netForA = 0;
+  for (const { current, inputs } of yen.entries) {
+    if (inputs.payer === 'a') netForA += current.total;
+    netForA -= current.shares.find(({ memberId }: { memberId: string }) => memberId === 'a').amount;
+  }
+  assert.equal(netForA, 0);
+  assert.deepEqual(yen.findings.settlementPrecision, [
+    { expenseId: 'paid-by-a', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
+    { expenseId: 'paid-by-b', totalOutOfQuantum: false, memberIdsOutOfQuantum: ['b', 'a'] },
+  ]);
+});
+
+test('precision diagnostics quantify affected person amounts without changing the ledger', t => {
+  const recorded = {
+    ...trip, currency: 'JPY', expenses: [{
+      ...expense, currency: 'JPY', percentages: undefined,
+      items: [{ id: 'line', name: 'Meal', amount: 10100, members: ['a', 'b'] }],
+    }],
+    payments: [{ id: 'payment', from: 'a', to: 'b', amount: 5015, date: '2026-12-18' }],
+  };
+  const { input, output } = setup(t, [[recorded.id, 3, JSON.stringify(recorded)]]);
+  const before = readFileSync(input);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(readFileSync(input), before);
+  const stored = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
+  assert.deepEqual(stored.findings.diagnostics.find((row: { defect: string }) => row.defect === 'OPUS-02').distances, [50, 50]);
+  assert.deepEqual(stored.findings.paymentPrecision[0].distances, [15, 15]);
+  assert.deepEqual(summary.diagnostics['OPUS-02'], { trips: 1, entries: 2, memberTripPairs: 2, unscored: 0,
+    money: { JPY: { largest: 50, absoluteTotal: '130' } } });
+});
+
+test('the comparator reads captures emitted directly from two synthetic SQLite runs', t => {
+  const payment = { id: 'settlement', from: 'a', to: 'b', amount: 50, date: '2026-12-18', note: 'keep this payment note private' };
+  const saved = { ...trip, expenses: [expense], payments: [payment] };
+  const { input, output } = setup(t, [['trip', 6, JSON.stringify(saved)]]);
+  captureReconciliationBaseline(input, output, metadata);
+  captureReconciliationBaseline(input, output + '.candidate', {...metadata,calculationCommit:'b'.repeat(40)});
+  const result = compareReconciliationCaptures(output, output + '.candidate');
+  assert.equal(result.match,true);
+  assert.equal(result.comparableEntries,1);
+  assert.doesNotMatch(readFileSync(output, 'utf8'), /keep this payment note/);
+  const changed = setup(t, [['trip', 6, JSON.stringify({ ...saved, payments: [{ ...payment, amount: 49 }] })]]);
+  captureReconciliationBaseline(changed.input, changed.output, metadata);
+  assert.equal(compareReconciliationCaptures(output, changed.output).differentTripInputs, 1);
+});
+
+test('includes only private per-member F2 distances and aggregate scope counts', t => {
+  const fixture = loadClass('review-f2').find(f => f.id === 'review-f2/1001/1193')!;
+  const saved = validateLedger({ trips: [fixture.trip] }).trips[0];
+  const { input, output } = setup(t, [[saved.id, 0, JSON.stringify(saved)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.namedRounding, {
+    'same-currency': { scored: 1, flagged: 1, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 },
+  });
+  const row = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
+  assert.deepEqual(row.findings.namedRounding, [{
+    expenseId: saved.expenses[0].id, status: 'scored', scope: 'same-currency',
+    findings: saved.members.map(({ id }) => ({ memberId: id, distanceToAdmissibleHundredths: 1 })),
+  }]);
+  assert.deepEqual(summary.diagnostics['F2-same-currency'], { trips: 1, entries: 1, memberTripPairs: 2, unscored: 0,
+    money: { GBP: { largest: 1, absoluteTotal: '2' } } });
+});
+
+test('synthetic baseline distinguishes equality candidates, known-date shares, and legacy receipt warnings', t => {
+  const curious = {
+    ...expense, id: 'equal', percentages: { a: 33.34, b: 33.33, c: 33.33 },
+    items: [{ id: 'line', name: 'Meal', amount: 60000, members: ['a', 'b', 'c'] }],
+  };
+  const legacy = {
+    ...curious, id: 'legacy', fieldSources: { date: 'default' },
+    receiptScan: { version: 1, status: 'matched', printedTotal: 60000, warnings: [
+      { code: 'unmapped-adjustment', lineIndex: 4, observedText: 'keep this receipt line private', resolved: true },
+    ] },
+  };
+  const copy = { ...trip, members: [
+    { id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }, { id: 'c', name: 'Ceri, Jr', leftOn: '2026-12-10' },
+  ], expenses: [curious, legacy] };
+  const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.diagnostics.F1, { trips: 1, entries: 2, memberTripPairs: 3, unscored: 0,
+    money: { GBP: { largest: 4, absoluteTotal: '16' } } });
+  assert.deepEqual(summary.diagnostics.F6, { trips: 1, entries: 1, memberTripPairs: 1, unscored: 1,
+    money: { GBP: { largest: 19998, absoluteTotal: '19998' } } });
+  assert.equal(summary.diagnostics.R01.entries, 1);
+  const raw = readFileSync(output, 'utf8');
+  assert.doesNotMatch(raw, /keep this receipt line private|Ceri/);
+  const report = JSON.parse(raw.split('\n')[1]);
+  assert.deepEqual(report.findings.delimiterMemberIds, ['c']);
+});
+
+test('a historical two-for-five offer reports the independent 51p displacement per buyer', t => {
+  const offer = {
+    ...expense, percentages: undefined, adjustmentAllocation: 'receipt-offers',
+    items: [350, 300, 280, 250].map((amount, index) => ({
+      id: `line-${index}`, name: 'Item', amount, members: [index < 2 ? 'b' : 'a'],
+    })),
+    adjustments: [{ id: 'deal', kind: 'discount', rule: { version: 1, buy: 2, benefit: 'price', value: 500 },
+      scope: { type: 'items', itemIds: ['line-0', 'line-1', 'line-2', 'line-3'] } }],
+  };
+  const copy = { ...trip, expenses: [offer] };
+  const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.deepEqual(summary.diagnostics.D1, { trips: 1, entries: 1, memberTripPairs: 2, unscored: 0,
+    money: { GBP: { largest: 51, absoluteTotal: '102' } } });
+});

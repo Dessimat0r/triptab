@@ -8,6 +8,8 @@ import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
 import AccountSecurity from "./account-security";
 import { clearOfflineContext } from "@/lib/offline-store";
+import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from "@/lib/payment-logout-account";
+import { preparePaymentDraftSignOut } from "@/lib/payment-recovery-signout";
 import { clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
 import DataExport from "./data-export";
 import AccountActivityPanel from "./account-activity-panel";
@@ -53,11 +55,13 @@ export default function AccountPanel({
   onClose,
   onSaved,
   trips = [],
+  capturePaymentDraftSessionGuard,
 }: {
   profile: Profile | null;
   onClose: () => void;
   onSaved: (p: Profile) => void;
   trips?: Pick<Trip, "id" | "name">[];
+  capturePaymentDraftSessionGuard: (accountId: string) => () => boolean;
 }) {
   const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
   const [activityRefresh, setActivityRefresh] = useState(0);
@@ -171,14 +175,21 @@ export default function AccountPanel({
                 setAccountBusy(true);
                 setAccountError("");
                 try {
+                  const cleanup = await preparePaymentDraftSignOut(profile.id, capturePaymentDraftSessionGuard(profile.id));
                   const response = await fetch("/api/auth", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                      "Content-Type": "application/json",
+                      ...(cleanup ? { [PAYMENT_LOGOUT_ACCOUNT_HEADER]: profile.id } : {}),
+                    },
                     body: JSON.stringify({ action: "logout" }),
                   });
                   if (!response.ok) throw Error("Unable to sign out.");
+                  // Start exact-epoch cleanup before locally fencing the old editor session.
+                  const paymentCleanup = cleanup?.(response);
                   try { rememberActiveTrip(window.localStorage, profile.id, ""); } catch { /* Storage is optional. */ }
                   clearAccountSavedExpenseEdits(profile.id);
+                  await paymentCleanup;
                   await clearBrowserNotifications().catch(() => {});
                   await clearOfflineContext().catch(() => {});
                   const destination =

@@ -12,7 +12,7 @@ import { mergeExpenseEdits } from '../lib/expense-merge';
 import { clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent } from '../lib/unsaved-entry';
 import { buildReceiptPrompt } from '../lib/receipt-chatgpt';
 import { isBlankApartFromPersonalDetails, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, type ReceiptEditor } from '../lib/receipt-processing';
-import { acknowledgeReceiptDifference, acknowledgeReceiptReview, RECEIPT_DIFFERENCE_ERROR, receiptScanSaveError } from '../lib/receipt-scan';
+import { acknowledgeReceiptDifference, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, RECEIPT_DIFFERENCE_ERROR, receiptScanSaveError } from '../lib/receipt-scan';
 import { expenseSaveBlockers, visibleExpenseBlockers } from '../lib/expense-readiness';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { financialFormatHeaders, refusedFinancialFormat } from '../lib/financial-format';
@@ -48,7 +48,13 @@ const controllerSource = `return function createController(initial, boundary) {
   const clipboard = [], requests = [];
   const navigator = {clipboard:{writeText:async value=>{if(clipboardFailure)throw Error('Blocked clipboard');clipboard.push(value)}}};
   const receiptSession={current:0}, receiptSessionScope={current:{accountId:'owner',tripId:trip.id}}, initialReceiptReview={current:null}, reviewedReceipt={current:null}, blankReceiptEditor={current:null};
-  const editorDraftBinding={current:null};
+  const editorDraftBinding={current:null}, shownReceiptReview={current:undefined};
+  let reviewRequired = false;
+  const manualFxWarning = undefined, reviewFrames = [];
+  const heading = {isConnected:true, scrollIntoView(){}, focus(){document.activeElement=this}};
+  const document = {activeElement:null, getElementById(id){return id==='expense-receipt-confirmation' ? heading : null}};
+  const requestAnimationFrame = next => {reviewFrames.push(next)};
+  const completeReviewFrame = () => {for(const next of reviewFrames.splice(0))next()};
   const amountLimitProblems=[],amountDrafts={},hasAmountDrafts=false,setAmountDraftState=()=>{};let fxLoading=false;const fxRequest={current:0};const setFxLoading=next=>{fxLoading=next};
   const activeReceiptEditor={current:null};
   const receiptProcessRequest={current:0},receiptProcessInFlight={current:false};
@@ -59,7 +65,7 @@ const controllerSource = `return function createController(initial, boundary) {
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
   const latestSnapshot = {current:{data:{trips:[trip]},revision:0}};
-  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,EXACT_FX_RULE,stampCalculationRules,prepareCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,expenseSchema,acknowledgeReceiptReview,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor,clearSavedExpenseEditIfCurrent,savedExpenseDraftSessionIsCurrent} = boundary;
+  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,EXACT_FX_RULE,stampCalculationRules,prepareCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,expenseSchema,acknowledgeReceiptReview,pendingReviewActions,receiptScanFingerprint,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor,clearSavedExpenseEditIfCurrent,savedExpenseDraftSessionIsCurrent} = boundary;
   const uid = boundary.uid, today = () => '2026-10-04', localTime = () => '12:00';
   const money = (amount, currency) => currency+' '+amount/100;
   const previewTotal = entry => total(entry);
@@ -67,7 +73,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const confirm = async () => true;
   const load = async () => ({data:{trips:[trip]},revision:updates.length});
   const setPaymentEditor = () => {};
-  const setEditing = next => {editing = typeof next === 'function' ? next(editing) : next;if(commitLayout)activeReceiptEditor.current=editing};
+  const setEditing = next => {editing = typeof next === 'function' ? next(editing) : next;reviewRequired=!!editing&&pendingReviewActions(editing)>0;if(commitLayout)activeReceiptEditor.current=editing};
   const setError = next => {error=next};
   const setProcessedReceipt = next => {processedReceipt=typeof next === 'function' ? next(processedReceipt) : next};
   const fetch = async (url,options) => {
@@ -113,7 +119,7 @@ const controllerSource = `return function createController(initial, boundary) {
   }
   ${handlers.replaceAll('billEditorExpense || editing', 'billPreview().expense || editing').replaceAll('billEditorTrip || trip', 'billPreview().trip || trip')}
   return {${names.join(',')},get editing(){return editing},get trip(){return trip},get blockers(){return editing?expenseSaveBlockers(editing,trip):[]},get error(){return error},get conflictState(){return editorConflict},get mergeNotice(){return mergeNotice},get fxError(){return fxError},get fxLoading(){return fxLoading},get referenceRate(){return referenceRate},get updates(){return updates},get baseline(){return editorBaseline.current},get processed(){return processedReceipt},
-    edit(next){editing={...editing,...next};activeReceiptEditor.current=editing},remote(next,revision=updates.length){trip=structuredClone(next);latestSnapshot.current={data:{trips:[trip]},revision}},
+    completeReviewFrame, edit(next){setEditing({...editing,...next});activeReceiptEditor.current=editing},remote(next,revision=updates.length){trip=structuredClone(next);latestSnapshot.current={data:{trips:[trip]},revision}},
     get prompt(){return receiptPrompt},get handoffError(){return receiptHandoffError},get clipboard(){return clipboard},get requests(){return requests},get processing(){return receiptProcessing},get itemized(){return receiptItemized},get pending(){return receiptPending},get uploading(){return uploading},get connecting(){return receiptAIConnecting},
     network(next){network=next},clipboardUnavailable(){clipboardFailure=true},persistenceFailure(){failSave=true},persistenceRecovered(){failSave=false},
     aiConnected(){receiptAI={accountId:profile.id,configured:true,connected:true,provider:'api',eligible:true,manageable:true,siwcAvailable:false}},
@@ -131,6 +137,7 @@ type Controller = {
   editorIsCurrent(): boolean; resetReceiptReview(): void;
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
   submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
+  completeReviewFrame():void;
   reviewProcessedReceipt():void;
   closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
   upload(file:File,options?:{notes:string;location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}}):Promise<void>;deferLayout():void;view:string;help:boolean;
@@ -146,7 +153,7 @@ type Controller = {
   restoring(): void; restoration: unknown;
 };
 const createController = new Function(compiled)() as (initial: Trip, boundary: object) => Controller;
-const controller = (trip: Trip) => createController(trip, { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
+const controller = (trip: Trip) => createController(trip, { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
 const stamp = '2026-10-04T12:00:00Z';
 const question: ReceiptMessage = { id: 'question', role: 'user', text: 'Check the replacement image', createdAt: stamp };
 const reply: ReceiptMessage = { id: 'reply', role: 'assistant', replyTo: question.id, text: 'Reviewed replacement image', createdAt: stamp };
@@ -783,6 +790,23 @@ test('concurrent AI status requests share one read, but a settings change reques
   replies[0](state(false)); await Promise.all([first,focus]);
   replies[1](state(true)); await changed;
   assert.equal(editor.ai?.connected,true);
+});
+
+test('the extracted save handler waits for the review to be shown before posting', async () => {
+  const initial = blankTrip();
+  const draft: Draft = { ...posted, id: 'uncertain-draft', status: 'review', receiptScan: {
+    version: 1, printedCurrency: 'GBP', printedTotal: null, status: 'incomplete', warnings: [],
+  } };
+  initial.drafts = [draft];
+  const editor = controller(initial);
+  editor.openDraft(draft);
+  await submit(editor);
+  await submit(editor);
+  assert.equal(editor.updates.length, 0, 'synchronous repeated submissions cannot acknowledge unseen evidence');
+  editor.completeReviewFrame();
+  await submit(editor);
+  assert.equal(editor.updates.length, 1);
+  assert.ok(editor.trip.expenses[0].receiptScan?.missingTotalAcknowledgement?.fingerprint);
 });
 
 test('confirmation at submit time preserves the selected currency, bank amount and rate', () => {

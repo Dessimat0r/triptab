@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rebaseLedger, equalFinancialValue, hasNewMatchingPayment } from '../lib/client-ledger';
+import { acknowledgesPayment, rebaseLedger, equalFinancialValue, hasNewMatchingPayment } from '../lib/client-ledger';
 import type { Ledger } from '../lib/model';
 const base: Ledger = { trips: [{ id: 't', name: 'Trip', currency: 'GBP', members: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], expenses: [{ id: 'e', title: 'Dinner', date: '2026-10-04', time: '19:00', timezone: 'Europe/London', currency: 'GBP', payer: 'a', items: [{ id: 'i', name: 'Dinner', amount: 1000, members: ['a','b'] }], tax: 0, tip: 0, discount: 0 }], payments: [], drafts: [] }] };
 test('unrelated changes rebase without losing the open expense entry', () => {
@@ -80,4 +80,21 @@ test('matching-payment checks stay within the same trip, sender, recipient, amou
   const remote = structuredClone(base);
   remote.trips.push({ ...structuredClone(base.trips[0]), id: 'other-trip', payments: [{ ...payment, id: 'other-transfer' }] });
   assert.equal(hasNewMatchingPayment(base, local, remote), false);
+});
+
+
+test('payment acknowledgement requires the exact trip, currency, payment ID and all reviewed fields', () => {
+  const reviewed = { id: 'p', from: 'a', to: 'b', amount: 200, date: '2026-10-04', note: 'Reviewed' };
+  const ledger = structuredClone(base);
+  const trip = ledger.trips[0];
+  trip.payments = [reviewed];
+  assert.equal(acknowledgesPayment(ledger, trip.id, 'GBP', reviewed), true);
+  assert.equal(acknowledgesPayment(undefined, trip.id, 'GBP', reviewed), false);
+  assert.equal(acknowledgesPayment(ledger, 'other', 'GBP', reviewed), false);
+  assert.equal(acknowledgesPayment(ledger, trip.id, 'EUR', reviewed), false);
+  for (const change of [{ id: 'other' }, { amount: 201 }, { note: 'Different' }]) {
+    assert.equal(acknowledgesPayment(ledger, trip.id, 'GBP', { ...reviewed, ...change }), false);
+  }
+  trip.payments = [reviewed, reviewed];
+  assert.equal(acknowledgesPayment(ledger, trip.id, 'GBP', reviewed), false);
 });
