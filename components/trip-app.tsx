@@ -3592,6 +3592,11 @@ export default function Home({ children }: { children: ReactNode }) {
   })(editing, trip) : null;
   return (
     <div className="shell">
+      <a className="skip-to-content" href="#trip-main" tabIndex={menu && narrow ? -1 : undefined}
+        inert={menu && narrow} onClick={event => {
+          const main = document.getElementById("trip-main");
+          if (main) { event.preventDefault(); main.focus(); }
+        }}>{uiText("Skip to content")}</a>
       <aside
         ref={sidebarRef}
         role={menu && narrow ? "dialog" : undefined}
@@ -3712,7 +3717,7 @@ export default function Home({ children }: { children: ReactNode }) {
           </button>
           <small className="muted topbar-status">{uiText("Updates automatically")}</small>
         </header>
-        <main>
+        <main id="trip-main" tabIndex={-1} data-compact-overview={trip && view !== "expenses" ? "" : undefined}>
           {process.env.NEXT_PUBLIC_TRIPTAB_ENVIRONMENT === "staging" && <p className="connection-banner" role="status">{uiText("Testing site · Trips and receipt photos here are separate from the live app.")}{profile?.id && <button type="button" className="quiet" disabled={loading || saving || !!editing || !!paymentEditor} onClick={async () => {
               const sample = sampleTrip(profile);
               if (await save({ trips: [...ledger.trips, sample] })) { setSelected(sample.id); setView("expenses"); }
@@ -3785,7 +3790,7 @@ export default function Home({ children }: { children: ReactNode }) {
             <div>
               <span className="eyebrow">{uiText(trip && isBill(trip) ? "BILL" : "HOLIDAY LEDGER")}</span>
               <h1>{trip?.name || uiText("Every trip starts together.")}</h1>
-              <p>
+              <p className="overview-context">
                 {trip
                   ? isBill(trip) ? uiText("{value0} people · {value1}", { value0: trip.members.length, value1: calculationError ? uiText("Unavailable") : money(spent, trip.currency) }) : uiText("{value0} travellers · Settle in {value1}{value2}", { value0: trip.members.length, value1: trip.currency, value2: trip.startDate ? " · " + formatCalendarDate(trip.startDate, { year: false }) : "" })
                   : uiText("Create a holiday, add your people, and keep the tabs fair.")}
@@ -4641,18 +4646,21 @@ export default function Home({ children }: { children: ReactNode }) {
                   {amountReview.total && !totalMatches && <p role="status">{uiText("The totals differ. Check the amounts above.")}</p>}
                 </>}
               </fieldset>}
+              {verifyRecoveredAmounts && !hasAmountDrafts && <button type="button" className="quiet" onClick={event =>
+                event.currentTarget.closest("form")?.querySelector<HTMLInputElement>(".recovery-review input:not(:checked)")?.focus()
+              }>{uiText("Check recovered amounts")}</button>}
+              <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
+                hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
+              {!amountLimitProblems.length && (pendingAdjustmentTotal !== null || (convertedTotal && "amount" in convertedTotal)) &&
+                <div className="editor-review-totals">
+                  {pendingAdjustmentTotal !== null && !amountLimitProblems.length && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
+                  {convertedTotal && "amount" in convertedTotal && !amountLimitProblems.length && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
+                </div>}
               <div className="editor-footer" ref={editorFooterRef}>
                 <div className="expense-save-announcement sr-only" role="alert" aria-atomic="true">{saveAnnouncement && <span key={saveAnnouncement.id}>{saveAnnouncement.message}</span>}</div>
-                {verifyRecoveredAmounts && !hasAmountDrafts && <button type="button" className="quiet" onClick={event =>
-                  event.currentTarget.closest("form")?.querySelector<HTMLInputElement>(".recovery-review input:not(:checked)")?.focus()
-                }>{uiText("Check recovered amounts")}</button>}
-                <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
-                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
                   <strong>{editorOriginalTotal === null || amountLimitProblems.length ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
-                  {pendingAdjustmentTotal !== null && !amountLimitProblems.length && <small>{uiText("Preview only: {value0}", { value0: receiptMoney(pendingAdjustmentTotal, editing.currency) })}</small>}
-                  {convertedTotal && "amount" in convertedTotal && !amountLimitProblems.length && <small>{money(convertedTotal.amount, trip.currency)}{uiText(" to split")}</small>}
                 </div>
                 <div className="footer-actions">
                   {trip.expenses.some((e) => e.id === editing.id) && (
