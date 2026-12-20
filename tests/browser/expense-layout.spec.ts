@@ -458,3 +458,38 @@ test.describe('phone keyboard', () => {
     await expect(dialog).toBeVisible();
   });
 });
+
+test.describe('expense editor at 200% text on a small phone', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+
+  for (const mode of ['manual', 'receipt'] as const) {
+    test(`${mode} footer leaves at least three quarters of the viewport`, async ({ page }) => {
+      await fixtures(page);
+      await page.goto(mode === 'receipt' ? '/expenses?receiptDraft=layout-draft&receiptTrip=layout-trip' : '/expenses');
+      if (mode === 'manual') await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+      const editor = page.locator('.editor');
+      const footer = editor.locator('.editor-footer');
+      await expect(footer).toBeVisible();
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.fontSize = `${parseFloat(getComputedStyle(root).fontSize) * 2}px`;
+      });
+      await expect(footer).toBeInViewport({ ratio: 0.99 });
+      const geometry = await footer.evaluate(element => {
+        const footerBounds = element.getBoundingClientRect();
+        return {
+          height: footerBounds.height,
+          viewportHeight: visualViewport?.height ?? innerHeight,
+          clippedActions: Array.from(element.querySelectorAll('button')).filter(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.width > 0 && (rect.left < Math.max(0, footerBounds.left) - 1 ||
+              rect.right > Math.min(innerWidth, footerBounds.right) + 1);
+          }).map(button => button.textContent),
+        };
+      });
+      expect(geometry.height).toBeGreaterThan(0);
+      expect(geometry.height).toBeLessThanOrEqual(geometry.viewportHeight / 4);
+      expect(geometry.clippedActions).toEqual([]);
+    });
+  }
+});
