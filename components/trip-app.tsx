@@ -4425,13 +4425,13 @@ export default function Home({ children }: { children: ReactNode }) {
                   {amountReview.total && !totalMatches && <p role="status">{uiText("The totals differ. Check the amounts above.")}</p>}
                 </>}
               </fieldset>}
+              {verifyRecoveredAmounts && !hasAmountDrafts && <button type="button" className="quiet" onClick={event =>
+                event.currentTarget.closest("form")?.querySelector<HTMLInputElement>(".recovery-review input:not(:checked)")?.focus()
+              }>{uiText("Check recovered amounts")}</button>}
+              <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
+                hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
               <div className="editor-footer" ref={editorFooterRef}>
                 <div className="expense-save-announcement sr-only" role="alert" aria-atomic="true">{saveAnnouncement && <span key={saveAnnouncement.id}>{saveAnnouncement.message}</span>}</div>
-                {verifyRecoveredAmounts && !hasAmountDrafts && <button type="button" className="quiet" onClick={event =>
-                  event.currentTarget.closest("form")?.querySelector<HTMLInputElement>(".recovery-review input:not(:checked)")?.focus()
-                }>{uiText("Check recovered amounts")}</button>}
-                <SaveChecklist key={editing.id} blockers={visibleBlockers} attempted={saveAttempted}
-                  hidden={quickMode === "manual" && !editing.draftId && !trip.expenses.some(expense => expense.id === editing.id) && !saveAttempted && !uploading && !receiptProcessing && !offline && !editorConflict && !pendingAdjustment} />
                 <div className="editor-footer-total">
                   <small>{uiText("Total")}</small>
                   <strong>{editorOriginalTotal === null || amountLimitProblems.length ? uiText("Incomplete") : !editing.items.length ? uiText("Not processed") : receiptMoney(editorOriginalTotal, editing.currency)}</strong>
