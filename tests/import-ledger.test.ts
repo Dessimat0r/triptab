@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCsv, previewImport } from '../lib/import-ledger';
+import { CsvParticipantMappingRequired, parseCsv, previewImport } from '../lib/import-ledger';
 import { expenseShares, balances, type Trip } from '../lib/model';
 import { requireImportRequestFits, TRIPTAB_EXPORT_FILE_BYTES, TRIPTAB_IMPORT_REQUEST_BYTES } from '../lib/import-export-limits';
 
@@ -23,8 +23,8 @@ test('JSON account export previews more than 50 bills, one selected trip at a ti
   assert.match(preview.notes[0], /saved offer rules and language preferences are excluded/);
 });
 
-test('large JSON previews do not relax either CSV or upload limits', () => {
-  assert.throws(() => previewImport('x'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES + 1), 'trips.csv'), /CSV.*2 MB/);
+test('CSV and JSON previews use the export limit without relaxing upload limits', () => {
+  assert.throws(() => previewImport('x'.repeat(TRIPTAB_EXPORT_FILE_BYTES + 1), 'trips.csv'), /CSV.*8 MiB/);
   assert.throws(() => previewImport(' '.repeat(TRIPTAB_EXPORT_FILE_BYTES + 1), 'trips.json'), /JSON.*8 MiB/);
   assert.throws(() => requireImportRequestFits('£'.repeat(TRIPTAB_IMPORT_REQUEST_BYTES / 2 + 1)), /selected trip is too large/);
 });
@@ -58,6 +58,7 @@ test('basic CSV and Splitwise net columns preserve exact shares without inventin
   const a = previewImport(
     'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,Alice;Bob',
     'trip.csv',
+    { 2: 'separate' },
   ).trips[0];
   assert.deepEqual(
     expenseShares(a.expenses[0], a.members, a.currency),
@@ -164,6 +165,87 @@ test('TripTab JSON preserves bill kind and applies bill validation on import', (
   for (const extra of [{ startDate: '2026-10-10' }, { budget: 100 }, { members: [{ id: 'a', name: 'Alice', weight: 2 }] }]) {
     assert.throws(() => previewImport(input({ ...bill, ...extra }), 'bill.json'), /Bills don’t/);
   }
-  const csv = previewImport('Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.00,GBP,Alice,Alice;Bob', 'bill.csv').trips[0];
+  const csv = previewImport('Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.00,GBP,Alice,Alice;Bob', 'bill.csv', { 2: 'separate' }).trips[0];
   assert.equal(csv.kind ?? 'holiday', 'holiday');
+});
+
+test('whole-unit CSV imports split in native units and reject unrecordable amounts by row', () => {
+  const basic = 'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,1000,JPY,Alice,Alice;Bob;Ceri';
+  const trip = previewImport(basic, 'japan.csv', { 2: 'separate' }).trips[0];
+  assert.equal(trip.expenses[0].adjustmentAllocation, 'native-settlement-v2');
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, trip.currency), [33400, 33300, 33300]);
+  assert.throws(() => previewImport(basic.replace(',1000,JPY', ',1234.56,JPY'), 'japan.csv', { 2: 'separate' }), /Row 2: the expense amount must use whole JPY units/);
+  assert.throws(() => previewImport(basic.replace(',1000,JPY', ',1234.567,JPY'), 'japan.csv', { 2: 'separate' }), /Row 2: Enter a positive amount/);
+  const splitwise = 'Date,Description,Cost,Currency,Alice,Bob\n2026-10-10,Dinner,1000,JPY,500.50,-500.50';
+  assert.throws(() => previewImport(splitwise, 'japan.csv'), /Row 2: every traveller’s share must use whole JPY units/);
+  const native = 'record_type,title,transaction_date_local,settlement_currency,settlement_amount_hundredths,paid_by,from,to,Alice_cost_share_hundredths,Bob_cost_share_hundredths';
+  const expense = 'expense,Dinner,2026-10-10,JPY,100000,Alice,,,50001,49999';
+  const payment = 'payment,,2026-10-10,JPY,10001,,Alice,Bob,,';
+  assert.throws(() => previewImport([native, expense].join('\n'), 'japan.csv'), /Row 2: every traveller’s share must use whole JPY units/);
+  assert.throws(() => previewImport([native, payment].join('\n'), 'japan.csv'), /Row 2: the payment amount must use whole JPY units/);
+});
+
+test('ambiguous CSV names are never assigned without a row-level decision', () => {
+  const csv = 'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,"Alice,Bob"';
+  assert.throws(() => previewImport(csv, 'split.csv'), (error) => error instanceof CsvParticipantMappingRequired
+    && error.cells[0].row === 2 && error.cells[0].input === 'Alice,Bob');
+  const split = previewImport(csv, 'split.csv', { 2: 'separate' });
+  assert.equal(split.confirmCsvTravellers, true);
+  assert.deepEqual(split.trips[0].members.map(member => member.name), ['Alice', 'Bob']);
+  assert.deepEqual(expenseShares(split.trips[0].expenses[0], split.trips[0].members, 'GBP'), [501, 500]);
+  const single = previewImport(csv, 'split.csv', { 2: 'one' });
+  assert.deepEqual(single.trips[0].members.map(member => member.name), ['Alice', 'Alice,Bob']);
+  assert.deepEqual(expenseShares(single.trips[0].expenses[0], single.trips[0].members, 'GBP'), [0, 1001]);
+});
+
+test('an unfamiliar single name needs an explicit literal choice', () => {
+  const csv = 'Date,Description,Amount,Currency,Paid by,Shared by\n2026-10-10,Dinner,10.01,GBP,Alice,Ceri';
+  for (const choices of [undefined, { 2: 'separate' }] as const) {
+    assert.throws(() => previewImport(csv, 'split.csv', choices), (error) => error instanceof CsvParticipantMappingRequired
+      && error.cells[0].row === 2 && error.cells[0].input === 'Ceri' && !error.cells[0].canSplit);
+  }
+  const preview = previewImport(csv, 'split.csv', { 2: 'one' });
+  assert.equal(preview.confirmCsvTravellers, true);
+  const [trip] = preview.trips;
+  assert.deepEqual(trip.members.map(member => member.name), ['Alice', 'Ceri']);
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [0, 1001]);
+});
+
+test('CSV preview still bounds row and column counts', () => {
+  assert.throws(() => parseCsv('x,'.repeat(100) + 'x'), /too many rows or columns/);
+  assert.throws(() => parseCsv('row\n'.repeat(2002)), /too many rows or columns/);
+});
+
+test('delimiter choices remain explicit with known payers and a case alias can map to an existing traveller', () => {
+  for (const delimiter of [';', '|', ',']) {
+    const csv = [
+      'Date,Description,Amount,Currency,Paid by,Shared by',
+      `2026-10-10,Dinner,10.01,GBP,Alice,"Alice${delimiter}Bob"`,
+      '2026-10-11,Tea,2.00,GBP,Bob,alice',
+    ].join('\n');
+    const unresolved = (row: number) => (error: unknown) => error instanceof CsvParticipantMappingRequired
+      && error.cells.some(cell => cell.row === row);
+    assert.throws(() => previewImport(csv, 'known.csv', { 3: 'existing:Alice' }), unresolved(2));
+    assert.throws(() => previewImport(csv, 'known.csv', { 2: 'separate', 3: 'existing:Carol' }), unresolved(3));
+    const [trip] = previewImport(csv, 'known.csv', { 2: 'separate', 3: 'existing:Alice' }).trips;
+    assert.deepEqual(trip.members.map(member => member.name), ['Alice', 'Bob']);
+    assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [501, 500]);
+    assert.deepEqual(expenseShares(trip.expenses[1], trip.members, 'GBP'), [200, 0]);
+  }
+});
+
+test('a case-conflicting alias cannot create a second traveller or sneak through a split', () => {
+  const source = [
+    'Date,Description,Amount,Currency,Paid by,Shared by',
+    '2026-10-10,Dinner,10.01,GBP,Alice,alice;Bob',
+    '2026-10-11,Tea,2.00,GBP,Bob,alice',
+  ].join('\n');
+  assert.throws(() => previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'one' }), (error) =>
+    error instanceof CsvParticipantMappingRequired
+    && error.cells.length === 2 && error.cells[0].splitAliases[0].options[0] === 'Alice' && !error.cells[1].canKeep);
+  assert.throws(() => previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'existing:Alice' }, { 2: { 0: 'Bob' } }),
+    CsvParticipantMappingRequired);
+  const [trip] = previewImport(source, 'aliases.csv', { 2: 'separate', 3: 'existing:Alice' }, { 2: { 0: 'Alice' } }).trips;
+  assert.deepEqual(trip.members.map(person => person.name), ['Alice', 'Bob']);
+  assert.deepEqual(expenseShares(trip.expenses[0], trip.members, 'GBP'), [501, 500]);
 });

@@ -1,5 +1,6 @@
 import { decodeJsonBody, jsonObject, RequestError } from '@/lib/request-body';
 import { sitePolicy } from '@/lib/site-access';
+import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from '@/lib/payment-logout-account';
 import { env } from 'cloudflare:workers';
 import { AuthError, authFailure, performAuthAction, readAuthState, resolveIdentity, signedOutAuthResult } from '@/lib/auth';
 import { configuredMailer } from '@/lib/email';
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
     if (switched) await revokeBrowserPush(request, previousActor!);
     const headers = new Headers(PRIVATE_HEADERS);
     if (result.cookie) headers.append('Set-Cookie', result.cookie);
+    // Acknowledge only the caller's expected actor, never disclose a different identity.
+    if (logoutRequest && previousActor && previousActor === request.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER)) {
+      headers.set(PAYMENT_LOGOUT_ACCOUNT_HEADER, previousActor);
+    }
     for (const value of result.additionalCookies || []) headers.append('Set-Cookie', value);
     if (details.action === 'logout' || switched) headers.append('Set-Cookie', await browserPushCookie(request));
     return Response.json(result.notice ? { ...result.state, notice: result.notice } : result.state, { headers });

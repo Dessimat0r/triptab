@@ -151,7 +151,14 @@ test('ambiguous currency remains nullable and cannot post despite matching numer
 
 test('confirming currency resolves ambiguous symbol evidence but cannot hide a different printed currency', () => {
   const entry = draft({ fieldSources: { currency: 'user' }, receiptScan: scan({ warnings: [{ code: 'ambiguous-currency' }] }) });
-  assert.equal(reconcileReceiptScan(entry)!.status, 'matched');
+  const checked = reconcileReceiptScan(entry)!;
+  assert.equal(checked.status, 'matched');
+  assert.deepEqual(checked.warnings, [{ code: 'ambiguous-currency', resolved: true }]);
+  const saved = validateLedger({ trips: [holiday([posted(entry)])] }, { source: 'web' }).trips[0].expenses[0];
+  assert.deepEqual(saved.receiptScan?.warnings, checked.warnings);
+  assert.equal(saved.fieldSources?.currency, 'user');
+  const withoutHistoricalWarning = { ...entry, receiptScan: { ...entry.receiptScan!, warnings: [] } };
+  assert.equal(receiptScanFingerprint(entry), receiptScanFingerprint(withoutHistoricalWarning));
   const wrongCurrency = { ...entry, currency: 'GBP' as const };
   const result = reconcileReceiptScan(wrongCurrency)!;
   assert.equal(result.status, 'needs-review');
@@ -165,7 +172,7 @@ test('unmapped negative adjustments remain source evidence and block Save until 
   assert.equal(result.sourceLines?.[0].amount, -200);
   assert.equal(result.status, 'needs-review');
   assert.ok(result.warnings.some(warning => warning.code === 'unmapped-adjustment'));
-  assert.match(receiptScanSaveError(entry)!, /warnings/);
+  assert.match(receiptScanSaveError(entry)!, /unresolved printed adjustment/);
   const reviewed = draft({ receiptScan: { ...result, warnings: result.warnings.map(warning => ({ ...warning, resolved: true })) } });
   assert.equal(reconcileReceiptScan(reviewed)!.status, 'matched');
   assert.throws(() => validateLedger({ trips: [holiday([], [reviewed])] }, { source: 'mcp' }), /person/);
@@ -173,7 +180,7 @@ test('unmapped negative adjustments remain source evidence and block Save until 
   for (const kind of [undefined, 'other' as const]) {
     const uncertainKind = draft({ receiptScan: scan({ sourceLines: [{ amount: -200, kind, observedText: 'Unclear -2,00' }] }) });
     assert.ok(reconcileReceiptScan(uncertainKind)!.warnings.some(warning => warning.code === 'unmapped-adjustment'));
-    assert.match(receiptScanSaveError(uncertainKind)!, /warnings/);
+    assert.match(receiptScanSaveError(uncertainKind)!, /unresolved printed adjustment/);
   }
 });
 
@@ -425,7 +432,12 @@ test('source evidence merging preserves repeated identical physical occurrences 
 test('the browser accepts a final acknowledgement and MCP cannot supply the same review', () => {
   const proposal=draft({fieldSources:{currency:'ai'},receiptScan:scan({printedTotal:null,warnings:[{code:'ambiguous-currency'},{code:'low-confidence',itemId:'coffee'}]})});
   const final=acknowledgeReceiptReview({...proposal,tax:40});
-  assert.doesNotThrow(()=>validateLedger({trips:[holiday([posted(final)])]},{source:'web'}));
+  const saved = validateLedger({trips:[holiday([posted(final)])]},{source:'web'}).trips[0].expenses[0];
+  assert.ok(saved.receiptScan?.warnings.some(warning => warning.code === 'ambiguous-currency' && warning.resolved));
+  const priorShape = structuredClone(saved);
+  priorShape.receiptScan!.warnings = priorShape.receiptScan!.warnings.filter(warning => warning.code !== 'ambiguous-currency');
+  assert.equal(receiptScanFingerprint(saved), receiptScanFingerprint(priorShape));
+  assert.equal(receiptScanSaveError(priorShape), null);
   assert.throws(()=>validateLedger({trips:[holiday([posted(final)])]},{source:'mcp'}),/reviewed.*person/);
   const currencyOnly=acknowledgeReceiptReview(draft({fieldSources:{currency:'ai'},receiptScan:scan({warnings:[{code:'ambiguous-currency'}]})}));
   assert.throws(()=>validateLedger({trips:[holiday([posted(currencyOnly)])]},{source:'mcp'}),/reviewed.*person/);

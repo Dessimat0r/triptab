@@ -7,7 +7,7 @@ import { focusExpenseTarget } from "@/components/expense-quick-review";
 import { CURRENCIES } from "@/lib/model";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
-import { acknowledgeReceiptDifference, canConfirmReceiptWarning, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
+import { acknowledgeReceiptDifference, canConfirmReceiptWarning, excludeReceiptAdjustment, receiptReviewPoints, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
 import { formatMoney } from "@/lib/money-format";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
@@ -111,7 +111,7 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
   entry: ReceiptEditor; fxWarning?: string; onChange?: (entry: ReceiptEditor) => void;
   /** Open the discount form, prefilled with the unexplained difference. */
   onAdjustment?: (kind: "discount" | "charge", amount?: number) => void;
-  /** Turn an unmapped printed discount line into a discount record. */
+  /** Open the adjustment form for an unmapped printed money line. */
   onApplyLine?: (line: { lineIndex: number; observedText?: string; amount?: number }) => void;
 }) {
   const [reason, setReason] = useState("");
@@ -119,7 +119,7 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
   const mismatch = scan?.warnings.find(warning => warning.code === "total-mismatch")
     ?? scan?.warnings.find(warning => warning.code === "subtotal-mismatch");
   const accepted = !!scan?.acknowledgement?.reason && scan.acknowledgement.fingerprint === receiptScanFingerprint(entry);
-  const warnings = scan?.warnings.filter(warning => canConfirmReceiptWarning(entry, warning)) || [];
+  const warnings = receiptReviewPoints(entry);
   const amount = receiptEditorTotal(entry);
   const points = warnings.flatMap((warning, index) => {
     const ids = warning.itemId ? [warning.itemId] : warning.itemIds || [];
@@ -131,7 +131,12 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     else if (resolvable.has(warning.code)) message = warning.code === "unmapped-adjustment" ? warningNames[warning.code] : receiptWarningLabel(warning.code);
     else return [];
     const names = ids.map(id => entry.items.find(item => item.id === id)?.name).filter(Boolean).join(', ');
-    return [{ key: `${warning.code}:${index}`, code: warning.code, message: `${message}${names ? `: ${names}` : ''}`, ids, observedText: warning.observedText, lineIndex: warning.lineIndex }];
+    const printedLine = scan?.sourceLines?.find(line => line.lineIndex === warning.lineIndex
+      && (warning.observedText === undefined || line.observedText === warning.observedText));
+    const competingLines = scan?.sourceLines?.filter(line => line.lineIndex === warning.lineIndex
+      && (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
+      && (!line.mappedTo || line.mappedTo === 'unmapped')) ?? [];
+    return [{ printedLine, canLink: competingLines.length === 1, key: `${warning.code}:${index}`, code: warning.code, message: `${message}${names ? `: ${names}` : ''}`, ids, warning, observedText: warning.observedText, lineIndex: warning.lineIndex }];
   });
   if (!points.length && !fxWarning && !mismatch) return null;
   return <>{mismatch && <div className="receipt-difference" id="expense-receipt-difference" role="status">
@@ -148,17 +153,19 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
       <button type="button" className="quiet" disabled={!reason.trim()} onClick={() => onChange(acknowledgeReceiptDifference(entry, reason))}>{uiText("Accept this difference with my reason")}</button>
     </details>}
   </div>}
-  {(!!points.length || !!fxWarning) && <section className="receipt-review-summary" aria-label={uiText("Confirm when saving")}>
-    <h4>{uiText("Confirm when saving")}</h4>
-    <p>{uiText("Check these details against the receipt. Confirm & save expense accepts the itemised amount and these points.")}</p>
+  {(!!points.length || !!fxWarning) && <section id="expense-receipt-review-points" className="receipt-review-summary" aria-label={uiText("Confirm when saving")}>
+    <h4 id="expense-receipt-confirmation" tabIndex={-1}>{uiText("Confirm when saving")}</h4>
+    <p>{uiText("Check these details against the receipt before confirming the itemised amount. Printed adjustments need their own decision.")}</p>
     <ul>{points.map(point => <li key={point.key}>
       <span>{point.message}</span>
       {point.observedText && <small>{uiText("Printed: ")}{point.observedText}</small>}
       {point.ids.map(id => <button key={id} type="button" className="quiet" onClick={() => focusExpenseTarget(`expense-item-${id}`, "input[required]")}>{uiText("Check ")}{entry.items.find(item => item.id === id)?.name || uiText('item')}</button>)}
       {point.lineIndex !== undefined && <small>{uiText("Receipt line ")}{point.lineIndex + 1}</small>}
-      {onApplyLine && point.code === "unmapped-adjustment" && point.lineIndex !== undefined && <button type="button" className="quiet"
-        onClick={() => onApplyLine({ lineIndex: point.lineIndex!, observedText: point.observedText, amount: scan?.sourceLines?.find(line => line.lineIndex === point.lineIndex)?.amount ?? undefined })}>
-        {uiText("Apply as discount")}</button>}
+      {onApplyLine && point.canLink && point.code === "unmapped-adjustment" && point.lineIndex !== undefined && <button type="button" className="quiet"
+        onClick={() => onApplyLine({ lineIndex: point.lineIndex!, observedText: point.observedText, amount: point.printedLine?.amount ?? undefined })}>
+        {uiText((point.printedLine?.amount ?? 0) > 0 ? "Apply as charge" : "Apply as discount")}</button>}
+      {onChange && point.code === "unmapped-adjustment" && <button type="button" className="quiet"
+        onClick={() => onChange(excludeReceiptAdjustment(entry, point.warning))}>{uiText("Not part of this bill")}</button>}
     </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "input[type=number]")}>{uiText("Check rate")}</button></li>}</ul>
   </section>}</>;
 }

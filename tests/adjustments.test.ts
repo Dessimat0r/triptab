@@ -127,7 +127,7 @@ test('property: shares always sum to the total and an item discount never change
 });
 
 test('acceptance F-01/F-02: a scanned BOGOF line applied as a scoped discount reconciles without any exception', async () => {
-  const { RECEIPT_DIFFERENCE_ERROR, acknowledgeReceiptReview, receiptScanSaveError } = await import('../lib/receipt-scan');
+  const { RECEIPT_ADJUSTMENT_REVIEW_ERROR, RECEIPT_DIFFERENCE_ERROR, acknowledgeReceiptReview, excludeReceiptAdjustment, receiptReviewPoints, receiptScanSaveError } = await import('../lib/receipt-scan');
   const scan = { version: 1 as const, printedTotal: 450, printedCurrency: 'GBP', status: 'needs-review' as const, warnings: [],
     sourceLines: [{ lineIndex: 3, observedText: 'BOGOF PRINGLES -3.00', amount: -300, kind: 'adjustment' as const, mappedTo: 'unmapped' as const }] };
   const stored = saved(receipt({ receiptScan: scan })).expenses[0];
@@ -137,8 +137,11 @@ test('acceptance F-01/F-02: a scanned BOGOF line applied as a scoped discount re
   assert.deepEqual(stored.receiptScan?.warnings, []);
   // Negative case: without the discount the £3.00 difference blocks ordinary Save.
   const missing = acknowledgeReceiptReview(receipt({ adjustments: [], receiptScan: scan }));
-  assert.equal(receiptScanSaveError(missing), RECEIPT_DIFFERENCE_ERROR);
-  assert.throws(() => saved(missing), /do not match the printed receipt/);
+  assert.equal(receiptScanSaveError(missing), RECEIPT_ADJUSTMENT_REVIEW_ERROR);
+  assert.throws(() => saved(missing), /unresolved printed adjustment/);
+  const excluded = excludeReceiptAdjustment(missing, receiptReviewPoints(missing)[0]);
+  assert.equal(receiptScanSaveError(excluded), RECEIPT_DIFFERENCE_ERROR);
+  assert.throws(() => saved(excluded), /do not match the printed receipt/);
 });
 
 test('a TripTab JSON backup with discount records imports with the same totals and shares', async () => {
