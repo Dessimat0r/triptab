@@ -49,9 +49,9 @@ export default function InterfaceLanguage({
           }}
         >
           <option value="en">English</option>
-          <option value="es">Español</option>
-          <option value="fr">Français</option>
-          <option value="de">Deutsch</option>
+          <option value="es">Español (beta)</option>
+          <option value="fr">Français (bêta)</option>
+          <option value="de">Deutsch (Beta)</option>
         </select>
       </label>
       {value !== 'en' && (
