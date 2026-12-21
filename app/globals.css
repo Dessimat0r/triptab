@@ -1099,7 +1099,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   }
   .stats {
     /* Let increased text size stack the visible cards instead of splitting digits. */
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
     gap: 10px;
   }
   .stat {
