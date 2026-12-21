@@ -152,6 +152,25 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`outstanding total uses the neutral summary style in ${theme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await fixtures(page);
+    await page.goto('/expenses');
+    const spend = page.locator('.stat').filter({ hasText: 'Total trip spend' });
+    const outstanding = page.locator('.stat').filter({ hasText: 'Still to settle' });
+    await expect(outstanding.locator('strong')).toBeVisible();
+    await expect(outstanding.locator('small')).toContainText(/suggested payments?/);
+    const colors = (card: typeof spend) => card.evaluate(element => {
+      const style = getComputedStyle(element);
+      const label = element.querySelector('span')!;
+      return [style.backgroundColor, style.borderColor, getComputedStyle(label).color];
+    });
+    expect(await colors(outstanding)).toEqual(await colors(spend));
+  });
+}
+
 for (const theme of ['light', 'dark'] as const) for (const viewport of [320, 1440]) {
   test(`readable words and text contrast across tabs in ${theme} at ${viewport}px`, async ({ page }) => {
     await page.setViewportSize({ width: viewport, height: 900 });
