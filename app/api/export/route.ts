@@ -1,3 +1,4 @@
+import { FINANCIAL_COPY_COLUMN, spreadsheetCell, type FinancialCsvCopy } from '@/lib/financial-csv-copy';
 import { db, failure, owner, readActivity, RequestError } from '@/lib/store';
 import { expenseShares, expenseTotal, decodeStoredTrip, total, type Trip } from '@/lib/model';
 import { decodeStoredTripLanguagePreferences, type TripLanguagePreferences } from '@/lib/receipt-languages';
@@ -14,14 +15,14 @@ const ACCESS = '(t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip
 type ProfileRow = { id: string; email: string; display_name: string; created_at: string };
 type TripRow = { id: string; owner: string; data: string };
 
-function csvCell(value: unknown): string {
+function csvCell(value: unknown, reversible: boolean): string {
   let text = value === null || value === undefined ? '' : String(value);
   // Quoting handles CSV structure; a leading apostrophe separately prevents
   // spreadsheet formula execution, including formulas hidden behind whitespace.
-  if (typeof value !== 'number' && (/^[=+\-@]/.test(text.trimStart()) || /^[\t\r\n]/.test(text))) text = "'" + text;
+  if (typeof value !== 'number') text = spreadsheetCell(text, reversible);
   return `"${text.replaceAll('"', '""')}"`;
 }
-function csv(rows: unknown[][]): string { return rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+function csv(rows: unknown[][], reversible = false): string { return rows.map(row => row.map(value => csvCell(value, reversible)).join(',')).join('\r\n') + '\r\n'; }
 function decimal(amount: number | undefined): string | undefined { return amount === undefined ? undefined : (amount / 100).toFixed(2); }
 function utc(value: string): string { return new Date(value).toISOString(); }
 
@@ -51,8 +52,9 @@ function financialCsv(trip: Trip): string {
     'receipt_location', 'receipt_location_source', 'receipt_location_hint_json',
     'kind',
     // Appended so earlier columns keep their positions (F-02).
-    'adjustments_json', 'calculation_rule',
+    'adjustments_json', 'calculation_rule', FINANCIAL_COPY_COLUMN,
   ]];
+  const copyRoster = () => rows.length === 1 ? { members: trip.members.map(({ id, name }) => ({ id, name })) } : {};
   for (const expense of trip.expenses) {
     let original: number | undefined;
     let converted: number | undefined;
@@ -73,6 +75,7 @@ function financialCsv(trip: Trip): string {
       expense.location?.label, expense.location?.source, expense.locationHint ? JSON.stringify(expense.locationHint) : '',
       trip.kind ?? 'holiday',
       expense.adjustments?.length ? JSON.stringify(expense.adjustments) : '', expense.adjustmentAllocation ?? '',
+      JSON.stringify({ ...copyRoster(), type: 'expense', payer: expense.payer, shares } satisfies FinancialCsvCopy),
     ]);
   }
   for (const payment of trip.payments) {
@@ -81,9 +84,10 @@ function financialCsv(trip: Trip): string {
       '', '', '', trip.currency, payment.amount, decimal(payment.amount), '', name(payment.from), name(payment.to), payment.method, payment.note,
       '', '', '', '', '', '', '', '', '', '', ...trip.members.map(() => ''), '', '', '', '', '', '',
       trip.kind ?? 'holiday', '', '',
+      JSON.stringify({ ...copyRoster(), type: 'payment', from: payment.from, to: payment.to } satisfies FinancialCsvCopy),
     ]);
   }
-  return csv(rows);
+  return csv(rows, true);
 }
 
 async function snapshots(actor: string, tripId?: string): Promise<Trip[]> {

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { ModuleKind, ScriptTarget } from 'typescript';
+import { RequestError } from '../lib/request-body';
 import { ledgerEtag, ledgerTagMatches, readLedgerFreshness } from '../lib/ledger-freshness';
 
 const sqlite = new DatabaseSync(':memory:');
@@ -32,6 +33,7 @@ const database = {
 } as unknown as D1Database;
 let authenticated = true;
 let snapshotCalls = 0;
+let bodyReads = 0;
 const boundary = {
   db: () => database,
   ensureProfile: async () => { if (!authenticated) throw Error('UNAUTHORIZED'); return { id: 'bob' }; },
@@ -53,8 +55,12 @@ const boundary = {
   },
   // F-16: per-trip saves use the same snapshot path; this body sends no tripRevisions.
   writeTrips: async () => { throw Error('unexpected per-trip save'); },
-  sameOrigin: () => {}, readBoundedBody: async () => new TextEncoder().encode(JSON.stringify({ data: { trips: [] }, revision: 19 })),
-  failure: () => Response.json({ error: 'Sign in' }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } }),
+  sameOrigin: () => {}, readBoundedBody: async () => {
+    bodyReads++;
+    return new TextEncoder().encode(JSON.stringify({ data: { trips: [] }, revision: 19 }));
+  },
+  failure: (error: unknown) => Response.json({ error: error instanceof RequestError ? error.message : 'Sign in' },
+    { status: error instanceof RequestError ? error.status : 401, headers: { 'Cache-Control': 'private, no-store' } }),
 };
 Object.defineProperty(globalThis, Symbol.for('triptab.freshness-boundary'), { value: boundary, configurable: true });
 const boundaryUrl = 'data:text/javascript;base64,' + Buffer.from(`const boundary=globalThis[Symbol.for('triptab.freshness-boundary')]; export const {db,ensureProfile,profileWriteAuthorization,readLedgerSnapshot,writeLedger,writeTrips,sameOrigin,readBoundedBody,failure}=boundary;`).toString('base64');
@@ -162,13 +168,28 @@ test('every successful ledger response identifies its authenticated account inde
     { handler: POST, method: 'POST', expected: 200, conditional: false },
   ];
   for (const { handler, method, expected, conditional } of cases) {
-    const headers: Record<string, string> = { 'X-TripTab-Account': 'client-forged-account' };
+    const headers: Record<string, string> = { 'X-TripTab-Account': method === 'POST' ? 'bob' : 'unrelated-account' };
     if (conditional) headers['If-None-Match'] = etag;
     const response = await handler(declaredRequest('https://triptab.test/api/ledger', { method, headers }));
     assert.equal(response.status, expected, `${method} ${expected}`);
     assert.equal(response.headers.get('x-triptab-account'), 'bob', `${method} ${expected} must use the authenticated profile`);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
+});
+test('scoped POST refuses a mismatched account before reading the body or writing', async () => {
+  authenticated = true;
+  const reads = bodyReads;
+  const calls = snapshotCalls;
+  for (const account of ['unrelated-account', '']) {
+    const response = await POST(declaredRequest('https://triptab.test/api/ledger', {
+      method: 'POST', headers: { 'X-TripTab-Account': account },
+    }));
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('x-triptab-account'), null);
+    assert.equal(response.headers.get('etag'), null);
+  }
+  assert.equal(bodyReads, reads);
+  assert.equal(snapshotCalls, calls);
 });
 test('anonymous GET, HEAD and POST reveal no freshness or account metadata', async () => {
   authenticated = false;

@@ -1,3 +1,4 @@
+import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from '../lib/payment-logout-account';
 import * as requestBody from '../lib/request-body';
 import { transpileWithSharedImports } from './helpers/transpile';
 import assert from 'node:assert/strict';
@@ -77,6 +78,7 @@ async function logoutRoute(database: SQLiteD1, revokePush = async () => {}) {
   }).outputText;
   const loaded = { exports: {} as { POST(request: Request): Promise<Response> } };
   new Function('require', 'module', 'exports', compiled)((name: string) => {
+    if (name === '@/lib/payment-logout-account') return { PAYMENT_LOGOUT_ACCOUNT_HEADER };
     if (name === '@/lib/site-access') return { sitePolicy: {} };
     if (name === '@/lib/request-body') return requestBody;
     if (name === '@/lib/email') return emailModule;
@@ -88,9 +90,9 @@ async function logoutRoute(database: SQLiteD1, revokePush = async () => {}) {
   }, loaded, loaded.exports);
   return loaded.exports;
 }
-function logoutPost(cookie?: string, origin = 'https://triptab.test') {
+function logoutPost(cookie?: string, origin = 'https://triptab.test', account?: string) {
   return new Request('https://triptab.test/api/auth', { method: 'POST', headers: {
-    origin, 'content-type': 'application/json', ...(cookie ? { cookie: cookie.split(';')[0] } : {}),
+    origin, 'content-type': 'application/json', ...(account ? { [PAYMENT_LOGOUT_ACCOUNT_HEADER]: account } : {}), ...(cookie ? { cookie: cookie.split(';')[0] } : {}),
   }, body: JSON.stringify({ action: 'logout' }) });
 }
 
@@ -476,6 +478,7 @@ test('HTTP auth endpoint enforces same origin, JSON, body bounds and private res
   const compiled = transpileWithSharedImports(source, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText
     .replace("'cloudflare:workers'", JSON.stringify('data:text/javascript,export const env={}'))
     .replace("'@/lib/auth'", JSON.stringify(new URL('../lib/auth.ts', import.meta.url).href))
+    .replace("'@/lib/payment-logout-account'", JSON.stringify(new URL('../lib/payment-logout-account.ts', import.meta.url).href))
     .replace("'@/lib/notifications'", JSON.stringify(notificationsURL))
     .replace("'@/lib/store'", JSON.stringify(storeURL));
   const route = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')) as { POST(value: Request): Promise<Response>; GET(value: Request): Promise<Response> };
@@ -675,4 +678,21 @@ test('unexpected auth diagnostics and responses never copy exception messages or
     const value = JSON.stringify(await response.json());
     for (const secret of ['private@example.com', 'super private', 'private-session-token']) assert.ok(!value.includes(secret));
   } finally { console.error = original; }
+});
+
+test('logout acknowledges local payment cleanup only for an exact resolved account', async () => {
+  const database = await storage();
+  const route = await logoutRoute(database);
+  const local = await register(database);
+  const id = local.state.profile!.id;
+  const response = await route.POST(logoutPost(local.cookie, 'https://triptab.test', id));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), id);
+  const expired = await route.POST(logoutPost(local.cookie, 'https://triptab.test', id));
+  assert.equal(expired.status, 200);
+  assert.equal(expired.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
+  const other = await register(database, 'other@example.test');
+  const mismatch = await route.POST(logoutPost(other.cookie, 'https://triptab.test', id));
+  assert.equal(mismatch.status, 200);
+  assert.equal(mismatch.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
 });
