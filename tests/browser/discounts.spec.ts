@@ -235,7 +235,7 @@ test('scan R1: the BOGOF line becomes a discount on both Pringles, reconciles, a
 test('a missed discount added by hand as 50% of the Pringles, then removed, blocks Save again', async ({ page }) => {
   const state = await fixtures(page);
   await open(page);
-  await page.locator('#expense-receipt-difference').getByRole('button', { name: 'Add or correct a discount', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
   const form = discounts(page).locator('.adjustment-form');
   await form.getByRole('radio', { name: 'Percent' }).check();
   await form.getByRole('textbox', { name: 'Discount percent' }).fill('50');
@@ -249,7 +249,7 @@ test('a missed discount added by hand as 50% of the Pringles, then removed, bloc
   await save(page).click();
   expect(state.posts).toBe(0);
   // Add it again with a manual split giving the whole saving to the second bag.
-  await page.locator('#expense-receipt-difference').getByRole('button', { name: 'Add or correct a discount', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
   for (const box of await form.locator('.adjustment-items').getByRole('checkbox').all()) {
     if ((await box.locator('xpath=..').textContent())?.includes('Pringles')) await box.check();
   }
@@ -259,6 +259,7 @@ test('a missed discount added by hand as 50% of the Pringles, then removed, bloc
   await form.getByRole('button', { name: 'Add', exact: true }).click();
   await save(page).click();
   await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses[0].adjustments?.[0].sourceLineIndex).toBe(3);
   expect(state.trip.expenses[0].adjustments?.[0].allocation).toEqual({ p1: 0, p2: 300 });
   expect(expenseShares(state.trip.expenses[0], members, 'GBP')).toEqual([375, 75]);
 });
