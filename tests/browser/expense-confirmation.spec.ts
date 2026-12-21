@@ -125,7 +125,7 @@ test('an allocated saved draft takes Review and Save', async ({ page }) => {
   expect(await clicks(page)).toEqual(['Review', 'Save expense']); expect(state.posts).toBe(1);
 });
 
-for (const edits of [false, true]) test(`one confirmation covers ambiguous currency, missing total and uncertain lines${edits ? ' after edits' : ''}`, async ({ page }) => {
+for (const edits of [false, true]) test(`the footer reveals ambiguous currency, missing total and uncertain lines before confirmation${edits ? ' after edits' : ''}`, async ({ page }) => {
   const draft = proposal({ receiptScan: { version: 1, printedTotal: null, printedCurrency: 'EUR', status: 'incomplete', warnings: [{ code: 'ambiguous-currency' }] },
     items: [{ id: 'coffee', name: 'Coffee', amount: 4210, members: ['gary'], scanSource: { confidence: 'low', observedText: 'Coffee 42.10', lineIndex: 0 } }] });
   const state = await fixtures(page, { draft }); await openDraft(page);
@@ -135,6 +135,9 @@ for (const edits of [false, true]) test(`one confirmation covers ambiguous curre
   await expect(page.locator('.receipt-scan-review input[type=checkbox]')).toHaveCount(0);
   await expect(summary.getByRole('button', {name:/I checked|Confirm/})).toHaveCount(0);
   if (edits) {
+    await save(page).click();
+    await expect(summary.getByRole('heading')).toBeFocused();
+    expect(state.posts).toBe(0);
     // A one-line receipt shows its line's price as the single amount.
     await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('43.10');
     await page.getByText('Check or correct printed totals', { exact: true }).click();
@@ -145,11 +148,17 @@ for (const edits of [false, true]) test(`one confirmation covers ambiguous curre
     await page.getByRole('button', { name: 'Accept this difference with my reason', exact: true }).click();
   }
   await expect(save(page)).toHaveText('Confirm & save expense');
+  await save(page).click();
+  await expect(summary.getByRole('heading')).toBeFocused();
+  expect(state.posts).toBe(0);
   await save(page).click(); await expect(page.locator('.editor')).toHaveCount(0);
   const expense = state.trip.expenses[0]; expect(state.posts).toBe(1);
+  expect(expense.receiptScan?.warnings).toContainEqual(expect.objectContaining({ code: 'low-confidence', itemId: 'coffee', resolved: true }));
+  expect(expense.receiptScan?.warnings).toContainEqual({ code: 'ambiguous-currency', resolved: true });
+  expect(expense.items.map(item => item.amount)).toEqual([edits ? 4310 : 4210]);
   expect(expense.receiptScan?.missingTotalAcknowledgement?.fingerprint).toBe(receiptScanFingerprint(expense));
   expect(expense.fieldSources?.currency).toBe('user'); expect(expense.receiptScan?.printedTotal).toBeNull();
-  if (!edits) expect(await clicks(page)).toEqual(['Confirm & save expense']);
+  if (!edits) expect(await clicks(page)).toEqual(['Confirm & save expense', 'Confirm & save expense']);
 });
 
 test('F-01 a 750 versus 450 receipt blocks ordinary Save and requires a written, auditable exception', async ({ page }) => {
@@ -161,6 +170,10 @@ test('F-01 a 750 versus 450 receipt blocks ordinary Save and requires a written,
   await expect(banner).toContainText('€3.00');
   await expect(page.locator('.receipt-scan-totals')).toContainText('€4.50');
   await expect(page.locator('.receipt-scan-totals')).toContainText('€7.50');
+  await save(page).click(); expect(state.posts).toBe(0);
+  const adjustment = page.getByRole('region', { name: 'Confirm when saving' });
+  await expect(adjustment).toContainText('BOGOF -3.00');
+  await adjustment.getByRole('button', { name: 'Not part of this bill' }).click();
   await save(page).click(); expect(state.posts).toBe(0);
   await banner.getByText('Save anyway with a written reason', { exact: true }).click();
   const accept = banner.getByRole('button', { name: 'Accept this difference with my reason', exact: true });
@@ -243,6 +256,9 @@ test('suspicious manual FX appears before Save and confirmation needs no modal',
   await expect(page.getByRole('spinbutton',{name:/1 GBP in EUR/})).toBeFocused();
   expect(page.url()).toBe(fxUrl); expect(await page.evaluate(()=>history.length)).toBe(fxHistory);
   await expect(save(page)).toHaveText('Confirm & save expense'); await save(page).click();
+  await expect(page.getByRole('region', { name: 'Confirm when saving' }).getByRole('heading')).toBeFocused();
+  expect(state.posts).toBe(0);
+  await save(page).click();
   await expect(page.locator('.editor')).toHaveCount(0); await expect(page.getByRole('dialog', { name: 'Check manual exchange rate' })).toHaveCount(0); expect(state.posts).toBe(1);
 });
 
