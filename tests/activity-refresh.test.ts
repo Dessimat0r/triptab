@@ -39,6 +39,9 @@ const controllerSource = `return function controller(fetch, draftHelpers) {
   const savedExpenseOpened = {current:null}, resumedExpense = {current:null}, activeReceiptEditor = {current:null};
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
+  const hasLedgerSnapshot = {current:false};
+  let initialLoadFailed = false;
+  const setInitialLoadFailed = next => {initialLoadFailed=next};
   // These extracted handlers run without a browser; exercise the real helpers' unavailable-storage contract.
   const safeStorage = () => undefined;
   let ledger = {trips: []}, revision = 0, activityRefreshKey = 0, loading = false, error = '', refreshError = '', auth = false, profile = {id: 'current-account'};
@@ -61,11 +64,11 @@ const controllerSource = `return function controller(fetch, draftHelpers) {
   const resetReceiptReview = () => {receiptResets++}, setEditing = next => {editing=next}, setReceiptAI = next => {receiptAI=next};
   ${callbacks}
   ${accountAuthenticated.getText(syntax)}
-  return {load,applySnapshot,accountAuthenticated,setError,get revision(){return revision},get ledger(){return ledger},get refreshKey(){return ${panelKeys[0]}},get panelKeys(){return [${panelKeys.join(',')}]},get loading(){return loading},get error(){return error},get refreshError(){return refreshError},get auth(){return auth},get profile(){return profile},get editing(){return editing},get receiptAI(){return receiptAI},get receiptResets(){return receiptResets},get inviteHandoff(){return inviteHandoff},get captureNotes(){return captureNotes},get uploadOpen(){return uploadOpen},get signals(){return signals},get profileRefreshes(){return profileRefreshes}};
+  return {load,applySnapshot,accountAuthenticated,setError,get revision(){return revision},get ledger(){return ledger},get refreshKey(){return ${panelKeys[0]}},get panelKeys(){return [${panelKeys.join(',')}]},get loading(){return loading},get error(){return error},get refreshError(){return refreshError},get initialLoadFailed(){return initialLoadFailed},get auth(){return auth},get profile(){return profile},get editing(){return editing},get receiptAI(){return receiptAI},get receiptResets(){return receiptResets},get inviteHandoff(){return inviteHandoff},get captureNotes(){return captureNotes},get uploadOpen(){return uploadOpen},get signals(){return signals},get profileRefreshes(){return profileRefreshes}};
 }`;
 const compiled = transpileModule(controllerSource, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
 type Snapshot = {data: Ledger; revision: number};
-type Controller = {load(options?: {background?: boolean;fresh?:boolean}): Promise<unknown>; applySnapshot(snapshot: Snapshot, etag?: string, invalidateRefresh?: boolean): boolean; accountAuthenticated(profile: object): Promise<void>; setError(message: string): void; revision: number; ledger: Ledger; refreshKey: string | number; panelKeys: (string | number)[]; loading: boolean; error: string; refreshError:string; auth: boolean; profile: {id: string} | null; editing:object|null;receiptAI:object|null;receiptResets:number;inviteHandoff:{token:string;accountId:string}|null;captureNotes:string;uploadOpen:boolean;signals:string[];profileRefreshes:string[]};
+type Controller = {load(options?: {background?: boolean;fresh?:boolean}): Promise<unknown>; applySnapshot(snapshot: Snapshot, etag?: string, invalidateRefresh?: boolean): boolean; accountAuthenticated(profile: object): Promise<void>; setError(message: string): void; revision: number; ledger: Ledger; refreshKey: string | number; panelKeys: (string | number)[]; loading: boolean; error: string; refreshError:string; initialLoadFailed:boolean; auth: boolean; profile: {id: string} | null; editing:object|null;receiptAI:object|null;receiptResets:number;inviteHandoff:{token:string;accountId:string}|null;captureNotes:string;uploadOpen:boolean;signals:string[];profileRefreshes:string[]};
 const draftHelpers = { bindSavedExpenseDraftSession, purgeUnavailableExpenseEdits, savedExpenseDraftSessionIsCurrent };
 const createController = new Function(compiled)() as (fetch: (url: string, options: RequestInit) => Promise<Response>, helpers: typeof draftHelpers) => Controller;
 const controller = (fetch: Parameters<typeof createController>[0]) => createController(fetch, draftHelpers);
@@ -246,7 +249,8 @@ test('a failed request clears the shared promise so a later refresh can retry', 
     return Promise.resolve(Response.json({data: {trips: []}, revision: 1}));
   });
   await editor.load();
-  assert.match(editor.error, /Network disconnected/);
+  assert.equal(editor.initialLoadFailed, true);
+  assert.equal(editor.error, '');
   await editor.load();
   assert.equal(requests, 2);
   assert.equal(editor.revision, 1);
@@ -343,6 +347,7 @@ test('background refresh failures show a separate stale-data message and success
     if (fail) throw Error('offline');
     return Response.json({data:{trips:[]},revision:2});
   });
+  editor.applySnapshot({data:{trips:[]},revision:1});
   editor.setError('Finish these item shares');
   await editor.load({background:true});
   assert.match(editor.refreshError,/last loaded amounts/);
@@ -386,4 +391,19 @@ test('a ledger carrying the authenticated account identity still updates inline'
   assert.equal(app.revision, 9);
   assert.deepEqual(app.signals, ['current-account']);
   assert.deepEqual(app.profileRefreshes, []);
+});
+
+test('initial failure is separate from a stale refresh and clears on retry', async () => {
+  let calls = 0;
+  const subject = controller(async () => {
+    calls++;
+    if (calls === 1) return Response.json({error:'Temporary failure'}, {status:503});
+    return Response.json({data:{trips:[]},revision:1});
+  });
+  await subject.load();
+  assert.equal(subject.initialLoadFailed, true);
+  assert.equal(subject.refreshError, '');
+  await subject.load();
+  assert.equal(subject.initialLoadFailed, false);
+  assert.equal(calls, 2);
 });
