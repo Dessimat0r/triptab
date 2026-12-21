@@ -13,6 +13,7 @@ import { useConfirmation } from './confirmation-dialog';
 import { prepareReceiptImage } from './receipt-capture';
 import { financialFormatHeaders, refusedFinancialFormat } from '@/lib/financial-format';
 import { formatMoney } from '@/lib/money-format';
+import { requestOfflinePersistence } from '@/lib/offline-persistence';
 
 export default function OfflineCapture({
   accountId,
@@ -32,9 +33,11 @@ export default function OfflineCapture({
   const [editing, setEditing] = useState<OfflineExpense | null>(null);
   const { confirm, confirming, dialog } = useConfirmation(accountId);
   const editingId = useRef<string | null>(null);
+  const toggling = useRef(false);
   const [enabled, setEnabled] = useState(false),
     [entries, setEntries] = useState<OfflineExpense[]>([]),
     [busy, setBusy] = useState(false),
+    [changingOffline, setChangingOffline] = useState(false),
     [message, setMessage] = useState('');
   const syncedCallback = useRef(onSynced);
   useEffect(() => {
@@ -275,8 +278,14 @@ export default function OfflineCapture({
       </p>
       <button
         className="quiet"
-        disabled={busy}
+        disabled={busy || changingOffline}
         onClick={async () => {
+          if (toggling.current) return;
+          toggling.current = true;
+          setChangingOffline(true);
+          // Call during the opt-in gesture, before opening IndexedDB. Browsers
+          // may require activation. Denial must not prevent local capture.
+          const persistence = enabled ? undefined : requestOfflinePersistence(navigator.storage);
           try {
             const store = await offlineStore();
             if (enabled) {
@@ -320,13 +329,20 @@ export default function OfflineCapture({
               });
               setEnabled(true);
             }
-            setMessage(
-              enabled
-                ? 'Offline capture disabled. Pending expenses are retained.'
-                : 'Offline capture enabled on this device.',
-            );
+            const storage = await persistence;
+            if (current.current !== accountId) return;
+            setMessage(enabled
+              ? 'Offline capture disabled. Pending expenses are retained.'
+              : storage === 'granted'
+                ? 'Offline capture enabled. The browser granted persistent storage. Clearing site data still removes unsynced entries.'
+                : storage === 'not-granted'
+                  ? 'Offline capture enabled. The browser did not grant persistent storage. Sync pending entries before relying on them.'
+                  : 'Offline capture enabled. Persistent storage is unavailable in this browser. Sync pending entries before relying on them.');
           } catch {
-            setMessage('This browser cannot enable offline capture.');
+            if (current.current === accountId) setMessage('This browser could not change offline capture.');
+          } finally {
+            toggling.current = false;
+            if (current.current === accountId) setChangingOffline(false);
           }
         }}
       >
