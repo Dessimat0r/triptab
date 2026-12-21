@@ -220,3 +220,9 @@ Gate A and Gate B still require one release candidate, the signed real-device ch
 ### 21 December: manual entry on an unread receipt
 
 - [R05 draft #130](https://github.com/Dessimat0r/triptab/pull/130) now includes current main `277b6f5c` at `ae0a1d501c9a9af465632e05c17b27b2b564dbdb`. Reconstructed the original editor and browser-test patch byte-for-byte, then replayed the same hunks on current main. GitHub confirmed zero behind and exactly two paths. The regression checks that adding rows to an unread receipt keeps itemised entry open, focuses each new row, and preserves the first entry when adding the second. Fresh CI pending; nothing merged or deployed.
+
+- [Exact-head CI for #130](https://github.com/Dessimat0r/triptab/actions/runs/50790569941) passed all six jobs at `ae0a1d501c9a9af465632e05c17b27b2b564dbdb`, including Chromium and WebKit. This verifies the unread-receipt editor scenario, not durable photo upload replay or physical devices. Draft only.
+
+### 21 December: holiday and traveller name validation
+
+- [#138](https://github.com/Dessimat0r/triptab/pull/138) was refreshed against main `277b6f5c` at `75dedaa5a71fbb01bc742cd67b8e76ed634fd1c1`. Reconstructed all three original patches byte-for-byte and replayed them on main; the candidate is zero behind and contains only the same three files and line counts. This preserves the validation/focus work over the merged payment recovery. Fresh exact-head CI is pending; no merge or deployment.
