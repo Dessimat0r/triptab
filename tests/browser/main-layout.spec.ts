@@ -380,3 +380,41 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+for (const locale of ['en', 'fr', 'de'] as const) {
+  for (const width of [320, 375, 390, 430]) {
+    test(`trip summary keeps full amounts readable in ${locale} at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(language => localStorage.setItem('triptab.ui-language', language), locale);
+      await fixtures(page, {
+        ...trip,
+        expenses: [{
+          ...expenses[0],
+          items: [{ id: 'large-total', name: 'Group accommodation', amount: 1250098, members: ids }],
+        }],
+        payments: [],
+      });
+      await page.goto('/expenses');
+      const expected = new Intl.NumberFormat(locale === 'en' ? 'en-GB' : locale, {
+        style: 'currency', currency: 'EUR',
+      }).format(12500.98);
+      const total = page.locator('.stats .stat').first().locator('strong');
+      await expect(total).toHaveText(expected);
+      const fontScale = await page.addStyleTag({ content: 'html { font-size: 100%; }' });
+      for (const scale of [100, 200]) {
+        await fontScale.evaluate((style, percent) => { style.textContent = `html { font-size: ${percent}%; }`; }, scale);
+        const amounts = await page.locator('.stats .stat:visible strong').evaluateAll(elements => elements.map(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { lineCount: range.getClientRects().length, overflow: el.scrollWidth - el.clientWidth };
+        }));
+        expect(amounts.length).toBeGreaterThanOrEqual(2);
+        for (const amount of amounts) {
+          expect(amount.lineCount).toBe(1);
+          expect(amount.overflow).toBeLessThanOrEqual(1);
+        }
+        await noOverflow(page);
+      }
+    });
+  }
+}

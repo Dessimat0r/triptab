@@ -433,6 +433,11 @@ main {
 }
 .stat strong {
   display: block;
+  /* Keep the locale’s grouping spaces and currency symbol with the value.
+     Exceptionally wide totals scroll inside the card, never the whole page. */
+  white-space: nowrap;
+  overflow-wrap: normal;
+  overflow-x: auto;
   font-size: 1.9rem;
   font-weight: 750;
   letter-spacing: -0.035em;
@@ -1093,7 +1098,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     font-size: 0.85rem;
   }
   .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Let increased text size stack the visible cards instead of splitting digits. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
     gap: 10px;
   }
   .stat {
