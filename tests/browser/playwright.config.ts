@@ -1,10 +1,11 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 const baseURL = process.env.TRIPTAB_LAYOUT_URL || 'http://127.0.0.1:8787';
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseURL).hostname)) {
   throw new Error('Layout tests require a local preview because API responses are fixtures.');
 }
 
+const mobileSpec = 'mobile-webkit.spec.ts';
 const offlineSpec = 'offline-cold-start.spec.ts';
 const chromium = {
   browserName: 'chromium' as const,
@@ -19,8 +20,9 @@ export default defineConfig({
   retries: 0,
   use: { baseURL, serviceWorkers: 'block', trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', testIgnore: offlineSpec, use: chromium },
-    { name: 'webkit', testIgnore: offlineSpec, use: { browserName: 'webkit' } },
+    { name: 'chromium', testIgnore: [offlineSpec, mobileSpec], use: chromium },
+    { name: 'webkit', testIgnore: [offlineSpec, mobileSpec], use: { browserName: 'webkit' } },
+    { name: 'mobile-webkit', testMatch: mobileSpec, use: { ...devices['iPhone 15'], browserName: 'webkit' } },
     { name: 'offline-chromium', testMatch: offlineSpec, use: { ...chromium, serviceWorkers: 'allow' } },
     { name: 'offline-webkit', testMatch: offlineSpec, use: { browserName: 'webkit', serviceWorkers: 'allow' } },
   ],
