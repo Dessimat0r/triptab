@@ -3876,7 +3876,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   </strong>
                   <small>{uiText("Actual shares depend on your items")}</small>
                 </div>
-                <div className="stat accent">
+                <div className="stat">
                   <span>{uiText("Still to settle ")}<Wallet size={17} />
                   </span>
                   <strong>
