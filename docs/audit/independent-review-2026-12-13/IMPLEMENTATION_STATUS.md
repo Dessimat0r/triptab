@@ -216,3 +216,7 @@ Gate A and Gate B still require one release candidate, the signed real-device ch
 ### 21 December: added tip on a receipt with printed service
 
 - [#129](https://github.com/Dessimat0r/triptab/pull/129) incorporates main `277b6f5c` at `293684ef23ee4b51069e24ebbadb495648d05089`. The exact two-file patch was reconstructed against its original base and applied unchanged onto the current receipt code, preserving newer confirmation changes. The regression distinguishes a proved printed service amount from a separate manual tip and checks the receipt total, saved total, allocation sum and rejection of incomplete, duplicated or mismatched evidence. [All six exact-head CI jobs passed](https://github.com/Dessimat0r/triptab/actions/runs/50752297121), including Chromium and WebKit. Draft only; nothing merged or deployed.
+
+### 21 December: manual entry on an unread receipt
+
+- [R05 draft #130](https://github.com/Dessimat0r/triptab/pull/130) now includes current main `277b6f5c` at `ae0a1d501c9a9af465632e05c17b27b2b564dbdb`. Reconstructed the original editor and browser-test patch byte-for-byte, then replayed the same hunks on current main. GitHub confirmed zero behind and exactly two paths. The regression checks that adding rows to an unread receipt keeps itemised entry open, focuses each new row, and preserves the first entry when adding the second. Fresh CI pending; nothing merged or deployed.
