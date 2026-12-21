@@ -226,3 +226,9 @@ Gate A and Gate B still require one release candidate, the signed real-device ch
 ### 21 December: holiday and traveller name validation
 
 - [#138](https://github.com/Dessimat0r/triptab/pull/138) was refreshed against main `277b6f5c` at `75dedaa5a71fbb01bc742cd67b8e76ed634fd1c1`. Reconstructed all three original patches byte-for-byte and replayed them on main; the candidate is zero behind and contains only the same three files and line counts. This preserves the validation/focus work over the merged payment recovery. Fresh exact-head CI is pending; no merge or deployment.
+
+### 21 December: interrupted offline receipt uploads
+
+- Draft [#159](https://github.com/Dessimat0r/triptab/pull/159) at `e6dfa575` implements the separate 4.2 first-upload replay fix, not just the later #134 expense acknowledgement. The local queue preserves the original photo and checkpoints the prepared upload bytes and attempt before sending. Account/trip-scoped D1 claims commit alongside the receipt and audit event before R2. Same-photo active replay returns the original ID; concurrent, retired or expired attempts do not create extra objects. The additive migration applied cleanly. **52 local receipt and PWA tests passed** (SQLite and synthetic R2). Added a cold browser reopen case after a lost response; [exact-head CI](https://github.com/Dessimat0r/triptab/actions/runs/50835266711) is running. Isolated D1/R2, stale bundles, and physical-device verification remain. No merge, deploy, or production access.
+
+- [#138 CI](https://github.com/Dessimat0r/triptab/actions/runs/50811222219) passed regression, oracle, quality and Chromium. One WebKit payment-row swipe timed out waiting for its confirmation. This is outside the changed name-validation files; causality is unverified. Requested one exact-head rerun of the failed jobs, without changing the draft.
