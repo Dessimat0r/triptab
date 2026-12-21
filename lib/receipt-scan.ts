@@ -157,15 +157,20 @@ export function receiptAmountBreakdown(entry: ScannableReceipt) {
     throw new Error('Receipt amounts must be integer hundredths');
   }
   const scan = entry.receiptScan;
-  // A manually added gratuity can be outside the photographed bill. Treat it
-  // that way only if the rest already matches the independent printed total,
-  // and no receipt evidence says this tip was printed. The expense always
-  // includes the tip, regardless of the basis used to compare the receipt.
-  const separateTip = entry.tip > 0 && entry.fieldSources?.tip === 'user'
+  // A person can add a gratuity to a printed service amount. Keep the
+  // proved printed portion in the receipt reconciliation, but include the
+  // entire amount in the expense. Unknown or repeated observations cannot
+  // establish which part of the recorded tip was already on the receipt.
+  const printedTips = scan?.sourceLines?.filter(line => line.mappedTo === 'tip') ?? [];
+  const reliableTip = printedTips.every(line => typeof line.amount === 'number' && line.amount >= 0)
+    && (printedTips.length < 2 || (printedTips.every(line => line.lineIndex !== undefined)
+      && new Set(printedTips.map(line => line.lineIndex)).size === printedTips.length));
+  const printedTip = printedTips.reduce((sum, line) => sum + (line.amount ?? 0), 0);
+  const extraTip = entry.tip - printedTip;
+  const separateTip = extraTip > 0 && reliableTip && entry.fieldSources?.tip === 'user'
     && scan?.printedTotal != null && !!entry.currency
     && (!scan.printedCurrency || scan.printedCurrency === entry.currency)
-    && !scan.sourceLines?.some(line => line.mappedTo === 'tip')
-    && calculatedTotal - entry.tip === scan.printedTotal ? entry.tip : 0;
+    && calculatedTotal - extraTip === scan.printedTotal ? extraTip : 0;
   return { calculatedSubtotal, calculatedTotal, receiptTotal: calculatedTotal - separateTip, separateTip, adjustedItems, adjusted };
 }
 

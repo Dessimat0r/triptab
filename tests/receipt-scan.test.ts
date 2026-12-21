@@ -58,6 +58,19 @@ test('printed tips still reconcile including the tip, and recorded tip evidence 
   assert.match(receiptScanSaveError(draft({ tip: 150, fieldSources: { tip: 'ai' } }))!, /do not match/);
 });
 
+test('a manual tip on top of printed service reconciles against the printed portion only', () => {
+  const printedService = { kind: 'adjustment', mappedTo: 'tip', amount: 375, lineIndex: 3 } as const;
+  const entry = draft({ tip: 575, fieldSources: { tip: 'user' }, receiptScan: scan({ printedTotal: 1125, sourceLines: [printedService] }) });
+  assert.equal(receiptScanSaveError(entry), null);
+  assert.equal(reconcileReceiptScan(entry)!.calculatedTotal, 1125);
+  const trip = validateLedger({ trips: [holiday([posted(entry)])] }, { source: 'web' }).trips[0];
+  assert.equal(total(trip.expenses[0]), 1325);
+  assert.equal(expenseShares(trip.expenses[0], trip.members, 'EUR').reduce((sum, amount) => sum + amount, 0), 1325);
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedTotal: 1126, sourceLines: [printedService] }) })!, /do not match/);
+  assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedTotal: 1125, sourceLines: [{ ...printedService, amount: null }] }) })!, /do not match/);
+  assert.match(receiptScanSaveError({ ...entry, tip: 950, receiptScan: scan({ printedTotal: 1500, sourceLines: [printedService, printedService] }) })!, /do not match/);
+});
+
 test('adding a tip does not waive a genuine difference or unavailable printed evidence', () => {
   const entry = draft({ tip: 150, fieldSources: { tip: 'user' } });
   assert.match(receiptScanSaveError({ ...entry, receiptScan: scan({ printedTotal: 751 }) })!, /do not match/);
