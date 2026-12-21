@@ -4446,21 +4446,21 @@ export default function Home({ children }: { children: ReactNode }) {
                         type="button"
                         className="quiet additem"
                         disabled={editing.items.length >= 200}
-                        onClick={() =>
+                        onClick={() => {
+                          const itemId = uid();
+                          pendingEditorFocus.current = { editorId: editing.id, target: expenseItemTarget(itemId), focus: "input[required]" };
+                          setEditorMode({ id: editing.id, itemised: true });
                           setEditing({
                             ...editing,
-                            items: [
-                              ...editing.items,
-                              {
-                                id: uid(),
-                                name: "",
-                                amount: 0,
-                                members: editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing)),
-                                splitMode: 'default',
-                              },
-                            ],
-                          })
-                        }
+                            items: [...editing.items, {
+                              id: itemId,
+                              name: "",
+                              amount: 0,
+                              members: editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing)),
+                              splitMode: 'default',
+                            }],
+                          });
+                        }}
                       >
                         <Plus size={16} aria-hidden="true" />{uiText(" Add item")}</button>}
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
