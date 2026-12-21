@@ -70,7 +70,7 @@ import TripSummary, { BudgetCard } from "@/components/trip-summary";
 import ImportHoliday from "@/components/import-holiday";
 import RepeatExpenseDialog from "@/components/repeat-expense-dialog";
 import TravellerOptions from "@/components/traveller-options";
-import TripDetails from "@/components/trip-details";
+import TripDetails, { AddTraveller } from "@/components/trip-details";
 import SettlementReminder from "@/components/settlement-reminder";
 import PaymentDetailsPanel, { SettlementPayActions } from "@/components/payment-details";
 import { ExpenseFilterBar, SpendingBreakdownPanel } from "@/components/expense-insights";
@@ -3337,40 +3337,9 @@ export default function Home({ children }: { children: ReactNode }) {
                             <span className={"member-status" + (m.userId ? " connected" : "")}>{m.userId ? uiText("Account connected") : uiText("Not linked")}</span>
                           </div>
                         )} />
-                        <form
-                          className="add-member"
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            const f = e.currentTarget;
-                            const n = (
-                              new FormData(f).get("name") as string
-                            ).trim();
-                            if (
-                              n &&
-                              (await updateTrip({
-                                ...trip,
-                                members: [
-                                  ...trip.members,
-                                  { id: uid(), name: n },
-                                ],
-                              }))
-                            )
-                              f.reset();
-                          }}
-                        >
-                          <input
-                            name="name"
-                            placeholder={uiText("Traveller’s name")}
-                            required
-                            maxLength={50}
-                            aria-label={uiText("New traveller name")}
-                          />
-                          <button
-                            className="quiet"
-                            disabled={saving || trip.members.length >= 50}
-                          >
-                            <Plus size={17} />{uiText(" Add")}</button>
-                        </form>
+                        <AddTraveller key={`${trip.id}:${profile?.id || ""}`}
+                          disabled={saving || loading || trip.members.length >= 50}
+                          onAdd={name => updateTrip({ ...trip, members: [...trip.members, { id: uid(), name }] })} />
                       </div>
                       <TravellerOptions trip={trip} busy={saving || loading} paging={page("traveller-options", 10)} onSave={updateTrip} confirm={confirm} />
                       <TripSharing key={`sharing:${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} currentScope={currentSharingScope} onChanged={() => load({ background: true })} />
