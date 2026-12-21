@@ -149,6 +149,8 @@ export default function OfflineEntryEditor({
                   expense,
                   photo: photo ? entry.photo : undefined,
                   receiptId: photo ? entry.receiptId : undefined,
+                  receiptAttempt: photo ? entry.receiptAttempt : undefined,
+                  receiptUploadPhoto: photo ? entry.receiptUploadPhoto : undefined,
                 });
                 await onSaved();
                 onClose();

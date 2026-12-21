@@ -153,8 +153,8 @@ function failReceiptAudit(database: SQLiteD1, condition: string) {
     WHEN NEW.entity_type='receipt' AND (${condition}) BEGIN SELECT RAISE(ABORT, 'receipt audit unavailable'); END`);
 }
 function provider(user = actor) { return { 'oai-authenticated-user-id': user, 'oai-authenticated-user-email': `${user}@example.com`, 'oai-authenticated-user-full-name': user }; }
-function request(method: string, query: string, options: { user?: string | null; type?: string; body?: Uint8Array<ArrayBuffer>; origin?: string; length?: string } = {}) {
-  const headers = { ...(options.user === null ? {} : provider(options.user || actor)), origin: options.origin || 'https://triptab.test', 'content-type': options.type || 'image/png', ...(options.length ? { 'content-length': options.length } : {}) };
+function request(method: string, query: string, options: { user?: string | null; type?: string; body?: Uint8Array<ArrayBuffer>; origin?: string; length?: string; attempt?: string } = {}) {
+  const headers = { ...(options.user === null ? {} : provider(options.user || actor)), origin: options.origin || 'https://triptab.test', 'content-type': options.type || 'image/png', ...(options.length ? { 'content-length': options.length } : {}), ...(options.attempt ? { 'X-TripTab-Receipt-Attempt': options.attempt } : {}) };
   return new Request(`https://triptab.test/api/receipt?${query}`, { method, headers, ...(options.body ? { body: options.body } : {}) });
 }
 async function upload(database: SQLiteD1, bucket: MemoryR2, owner = actor, tripId = 'trip-1') {
@@ -839,4 +839,102 @@ test('bounded inventory resumes beyond a failed page, cycles back, and keeps unr
   assert.equal(bucket.objects.size, 0);
   assert.deepEqual(bucket.cursors, [undefined, imageKey(ids[0]), imageKey(ids[1]), undefined]);
   assert.equal(count(database, 'receipt_upload_leases'), 0);
+});
+
+
+test('queued photo replay after a lost acknowledgement returns the original active receipt with no second storage write', async () => {
+  const { database, bucket } = await storage();
+  const attempt = `${Date.now()}.${crypto.randomUUID()}`;
+  const send = () => route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt }));
+  assert.equal((await send()).status, 200); // Discard the original body.
+  const replay = await send();
+  assert.equal(replay.status, 200);
+  const { receiptId } = await replay.json() as { receiptId: string };
+  assert.equal(count(database), 1);
+  assert.equal(count(database, 'receipt_upload_attempts'), 1);
+  assert.deepEqual(bucket.putCalls, [imageKey(receiptId)]);
+  assert.deepEqual(receiptEvents(database, receiptId).map(event => event.action), ['create', 'update']);
+  assert.equal((await route.GET(request('GET', `id=${receiptId}`))).status, 200);
+
+  const changed = new Uint8Array(png); changed[23] = 2;
+  assert.equal((await route.PUT(request('PUT', 'tripId=trip-1', { body: changed, attempt }))).status, 409);
+  addTrip(database, 'trip-2');
+  assert.equal((await route.PUT(request('PUT', 'tripId=trip-2', { body: png, attempt }))).status, 409);
+  assert.equal((await route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt, user: outsider }))).status, 403);
+  assert.equal((await route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt, user: null }))).status, 401);
+  assert.equal(bucket.putCalls.length, 1);
+  assert.equal((await route.DELETE(request('DELETE', `id=${receiptId}`))).status, 200);
+  assert.equal(count(database), 0);
+  assert.equal((await send()).status, 410);
+  assert.equal(bucket.putCalls.length, 1);
+});
+
+test('concurrent queued photo retries wait for the first upload and cannot take over its storage write', async () => {
+  const { database, bucket } = await storage();
+  const attempt = `${Date.now()}.${crypto.randomUUID()}`;
+  const { promise: writing, resolve: entered } = Promise.withResolvers<void>();
+  const { promise: unblock, resolve: release } = Promise.withResolvers<void>();
+  bucket.beforePut = async () => { entered(); await unblock; };
+  const send = () => route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt }));
+  const first = send();
+  try {
+    const reached = await Promise.race([writing.then(() => true), first.then(() => false)]);
+    assert.equal(reached, true);
+    const duplicate = await send();
+    assert.equal(duplicate.status, 409);
+    assert.equal(count(database), 1);
+    assert.equal(bucket.putCalls.length, 1);
+  } finally { release(); }
+  const saved = await first;
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await (await send()).json(), await saved.json());
+});
+
+test('receipt audit failure rolls back the upload claim, and expired references cannot create receipts', async () => {
+  const { database, bucket } = await storage();
+  const attempt = `${Date.now()}.${crypto.randomUUID()}`;
+  failReceiptAudit(database, "NEW.action='create'");
+  const send = (key?: string) => route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt: key }));
+  assert.equal((await send(attempt)).status, 500);
+  assert.equal(count(database), 0);
+  assert.equal(count(database, 'receipt_upload_attempts'), 0);
+  assert.equal(bucket.putCalls.length, 0);
+  database.sqlite.exec('DROP TRIGGER reject_receipt_audit');
+  assert.equal((await send()).status, 400);
+  const expired = `${Date.now() - 8 * 86400000}.${crypto.randomUUID()}`;
+  assert.equal((await send(expired)).status, 410);
+  assert.equal((await send(attempt)).status, 200);
+  assert.equal(bucket.putCalls.length, 1);
+
+  // A retained record whose timestamp is no longer accepted can be pruned
+  // without touching the active upload or permitting an expired retry.
+  const saved = database.sqlite.prepare('SELECT * FROM receipt_upload_attempts').get()!;
+  database.sqlite.prepare(`INSERT INTO receipt_upload_attempts (owner, attempt_key, receipt_id, trip_id, content_type, size_bytes, sha256, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(saved.owner, expired, saved.receipt_id, saved.trip_id, saved.content_type, saved.size_bytes, saved.sha256, Date.now() - 1000);
+  await maintainSystemReceipts(database.asD1(), bucket.asR2());
+  assert.equal(count(database, 'receipt_upload_attempts'), 1);
+  assert.equal(count(database), 1);
+  assert.equal((await send(expired)).status, 410);
+});
+
+test('competing reservations that both initially read no attempt create exactly one receipt', async () => {
+  const { database, bucket } = await storage();
+  const attempt = `${Date.now()}.${crypto.randomUUID()}`;
+  const { promise: beforeReserve, resolve: arrived } = Promise.withResolvers<void>();
+  const { promise: wait, resolve: resume } = Promise.withResolvers<void>();
+  database.beforeReceiptBatch = async () => { arrived(); await wait; };
+  const send = () => route.PUT(request('PUT', 'tripId=trip-1', { body: png, attempt }));
+  const first = send();
+  try {
+    assert.equal(await Promise.race([beforeReserve.then(() => true), first.then(() => false)]), true);
+    const winner = await send();
+    assert.equal(winner.status, 200);
+    resume();
+    const replay = await first;
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), await winner.json());
+  } finally { resume(); }
+  assert.equal(count(database), 1);
+  assert.equal(count(database, 'receipt_upload_attempts'), 1);
+  assert.equal(bucket.putCalls.length, 1);
 });

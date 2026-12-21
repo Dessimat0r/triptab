@@ -127,33 +127,47 @@ export default function OfflineCapture({
               { headers: { 'X-TripTab-Account': accountId } },
             );
             await check.body?.cancel();
+            if (check.status === 404 && queued.receiptAttempt) {
+              throw Error('The saved receipt photo is no longer available. Review the pending expense before continuing.');
+            }
             if (check.status === 404) {
               queued = await store.replace(queued, { ...queued, receiptId: undefined });
             } else if (!check.ok)
               throw Error('Sign in again to check the queued receipt photo.');
           }
           if (queued.photo && !queued.receiptId) {
-            const image = await prepareReceiptImage(
-              new File([queued.photo], 'Offline receipt', {
-                type: queued.photo.type,
-              }),
-            );
+            if (!store.receiptReplay) throw Error('Reload TripTab before syncing receipt photos.');
+            if (!queued.receiptAttempt) {
+              const image = await prepareReceiptImage(
+                new File([queued.photo], 'Offline receipt', { type: queued.photo.type }),
+              );
+              if (current.current !== accountId || editingId.current === queued.id) continue;
+              // Commit the actual upload bytes and reference before any network write.
+              // Only one tab can checkpoint this revision; later tabs replay it unchanged.
+              queued = await store.replace(queued, {
+                ...queued, receiptUploadPhoto: image, receiptAttempt: `${Date.now()}.${crypto.randomUUID()}`,
+              });
+            }
+            if (!queued.receiptUploadPhoto || !queued.receiptAttempt || !await store.isCurrent(queued)
+              || current.current !== accountId || editingId.current === queued.id) continue;
             const response = await fetch(
               `/api/receipt?tripId=${encodeURIComponent(queued.tripId)}`,
               {
-                method: 'POST',
+                method: 'PUT',
                 headers: {
-                  'Content-Type': image.type,
+                  'Content-Type': queued.receiptUploadPhoto.type,
                   'X-TripTab-Account': accountId,
+                  'X-TripTab-Receipt-Attempt': queued.receiptAttempt,
                 },
-                body: image,
+                body: queued.receiptUploadPhoto,
               },
             );
+            if (response.status === 405) throw Error('Receipt sync needs a newer server. Your pending expense is still on this device.');
             const body = (await response.json()) as {
               receiptId?: string;
               error?: string;
             };
-            if (!response.ok || !body.receiptId)
+            if (!response.ok || typeof body.receiptId !== 'string' || !body.receiptId)
               throw Error(
                 body.error || 'The queued receipt photo could not be uploaded.',
               );
