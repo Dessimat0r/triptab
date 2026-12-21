@@ -24,11 +24,13 @@ const draft = {
 };
 const trip = { id: 'audit-trip', ownerId: 'owner', name: 'Lisbon', currency: 'GBP', receiptLanguage: 'pt', members, expenses: [], payments: [], drafts: [draft] };
 
-async function fixtures(page: Page, options: { ai?: boolean } = {}) {
+async function fixtures(page: Page, options: { ai?: boolean; photoUnavailable?: boolean } = {}) {
   const ai = options.ai ?? true;
   await page.route('**/api/**', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname;
-    if (pathname === '/api/receipt' && request.method() === 'GET') return route.fulfill({ contentType: 'image/png', path: photo });
+    if (pathname === '/api/receipt' && request.method() === 'GET') return options.photoUnavailable
+      ? route.fulfill({ status: 404, json: { error: 'Photo not found' } })
+      : route.fulfill({ contentType: 'image/png', path: photo });
     if (pathname === '/api/fx') return route.fulfill({ json: { rate: 0.8612, asOf: '2026-10-07' } });
     if (pathname === '/api/ledger' && request.method() === 'POST') return route.fulfill({ status: 409, json: { error: 'fixture' } });
     const json = pathname === '/api/ledger' ? { data: { trips: [trip] }, revision: 1 }
@@ -174,4 +176,12 @@ test.describe('dark mode', () => {
       .map(element => element.className));
     expect(light).toEqual([]);
   });
+});
+
+test('an unavailable receipt photo is reported without offering a broken zoom dialog', async ({ page }) => {
+  await fixtures(page, { photoUnavailable: true });
+  await openReceipt(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Photo unavailable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View receipt photo' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Receipt photo' })).toHaveCount(0);
 });
