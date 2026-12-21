@@ -212,3 +212,7 @@ Gate A and Gate B still require one release candidate, the signed real-device ch
 ### 21 December: first-ledger-read recovery
 
 - [#126](https://github.com/Dessimat0r/triptab/pull/126) now includes main `277b6f5c` at `0fc6e13c744a3aadb7d401085d7b9ac4b3762d7f`. Reconstructed the original five-file diff exactly, then applied the same hunks without context conflicts to current main, including the payment recovery changes. GitHub comparison confirmed zero commits behind and the same five paths and line counts. [All six current-head checks passed](https://github.com/Dessimat0r/triptab/actions/runs/50721359637), including Chromium and WebKit. This draft distinguishes a failed first ledger read from successful empty-account onboarding and tests keyboard retry and focus recovery. Nothing merged or deployed.
+
+### 21 December: added tip on a receipt with printed service
+
+- [#129](https://github.com/Dessimat0r/triptab/pull/129) incorporates main `277b6f5c` at `293684ef23ee4b51069e24ebbadb495648d05089`. The exact two-file patch was reconstructed against its original base and applied unchanged onto the current receipt code, preserving newer confirmation changes. The regression distinguishes a proved printed service amount from a separate manual tip and checks the receipt total, saved total, allocation sum and rejection of incomplete, duplicated or mismatched evidence. Fresh CI is pending. Draft only; nothing merged or deployed.
