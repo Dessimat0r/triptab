@@ -148,6 +148,21 @@ export const receipts = sqliteTable('receipts', {
   index('receipts_legacy_cleanup_idx').on(table.state, table.legacyCleanupAfter),
 ]);
 
+// Bounded replay record: receipt or trip cleanup must not make an old key reusable.
+export const receiptUploadAttempts = sqliteTable('receipt_upload_attempts', {
+  owner: text('owner').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+  attemptKey: text('attempt_key').notNull(),
+  receiptId: text('receipt_id').notNull(),
+  tripId: text('trip_id').notNull(),
+  contentType: text('content_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+}, table => [
+  primaryKey({ columns: [table.owner, table.attemptKey] }),
+  index('receipt_upload_attempts_expiry_idx').on(table.expiresAt),
+]);
+
 // Image objects whose holiday was deleted. The row outlives the receipt record
 // so R2 deletion can be retried; it is removed only after a later successful pass.
 export const receiptObjectPurges = sqliteTable('receipt_object_purges', {

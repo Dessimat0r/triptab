@@ -16,14 +16,13 @@
       request.onerror = () => reject(Error('Local storage is unavailable.'));
     });
   const hydrate = (value) =>
-    Array.isArray(value)
-      ? value.map(hydrate)
-      : value?.photo?.bytes
-        ? {
-            ...value,
-            photo: new Blob([value.photo.bytes], { type: value.photo.type }),
-          }
-        : value;
+    Array.isArray(value) ? value.map(hydrate) : value?.photo?.bytes || value?.receiptUploadPhoto?.bytes ? {
+      ...value,
+      ...(value.photo?.bytes ? { photo: new Blob([value.photo.bytes], { type: value.photo.type }) } : {}),
+      ...(value.receiptUploadPhoto?.bytes ? {
+        receiptUploadPhoto: new Blob([value.receiptUploadPhoto.bytes], { type: value.receiptUploadPhoto.type }),
+      } : {}),
+    } : value;
   const pack = async (photo) =>
     photo
       ? { bytes: await photo.arrayBuffer(), type: photo.type, size: photo.size }
@@ -58,6 +57,9 @@
     return !!row && row.accountId === expected.accountId &&
       row.tripId === expected.tripId && row.revision === expected.revision &&
       row.createdAt === expected.createdAt && row.receiptId === expected.receiptId &&
+      row.receiptAttempt === expected.receiptAttempt &&
+      row.receiptUploadPhoto?.size === expected.receiptUploadPhoto?.size &&
+      row.receiptUploadPhoto?.type === expected.receiptUploadPhoto?.type &&
       JSON.stringify(row.expense) === JSON.stringify(expected.expense) &&
       row.photo?.size === expected.photo?.size && row.photo?.type === expected.photo?.type;
   }
@@ -67,7 +69,8 @@
       (expected && (entry.id !== expected.id || entry.accountId !== expected.accountId ||
         entry.tripId !== expected.tripId))))
       throw Error('Check the expense before saving.');
-    const packed = entry && { ...entry, revision: crypto.randomUUID(), photo: await pack(entry.photo) };
+    const packed = entry && { ...entry, revision: crypto.randomUUID(), photo: await pack(entry.photo),
+      receiptUploadPhoto: await pack(entry.receiptUploadPhoto) };
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(sharedId ? ['queue', 'shared'] : 'queue', 'readwrite');
@@ -89,7 +92,10 @@
         const other = current.result.filter(value => value.id !== entry.id);
         if (other.length >= 50 || (entry.photo?.size ?? 0) > 10 * 1024 * 1024 ||
           other.reduce((sum, value) => sum + (value.photo?.size ?? 0), 0) +
-            (entry.photo?.size ?? 0) > 50 * 1024 * 1024)
+            (entry.photo?.size ?? 0) > 50 * 1024 * 1024 ||
+          (entry.receiptUploadPhoto?.size ?? 0) > 5 * 1024 * 1024 ||
+          other.reduce((sum, value) => sum + (value.receiptUploadPhoto?.size ?? 0), 0) +
+            (entry.receiptUploadPhoto?.size ?? 0) > 50 * 1024 * 1024)
           return stop('This device’s queue is full. Sync or remove pending expenses first.');
         if (sharedId) {
           const shared = tx.objectStore('shared');
@@ -145,5 +151,5 @@
     });
     return entry.id;
   }
-  globalThis.TripTabOffline = { operation, enqueue, replace, remove, isCurrent, receivePhoto };
+  globalThis.TripTabOffline = { operation, enqueue, replace, remove, isCurrent, receivePhoto, receiptReplay: true };
 })();
