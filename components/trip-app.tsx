@@ -3062,7 +3062,8 @@ export default function Home({ children }: { children: ReactNode }) {
                                   {e.bankAmount !== undefined
                                     ? uiText("Bank charge")
                                     : e.currency !== trip.currency
-                                      ? e.fx?.source === "manual" ? uiText("Manual rate") : uiText("Reference estimate")
+                                      ? e.fx?.source === "manual" ? uiText("Manual rate")
+                                        : e.fx?.source === "reference" ? uiText("Reference estimate") : uiText("Needs review")
                                       : uiText("Paid")}
                                   {e.source === "ai" ? uiText(" · AI assisted") : ""}
                                 </small>

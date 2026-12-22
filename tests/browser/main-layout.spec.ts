@@ -120,6 +120,27 @@ for (const width of [320, 375, 390, 430, 768, 820, 901, 1024, 1440]) {
     }
   });
 }
+test('expense rows only describe an FX source when one is recorded', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const foreign = expenses[1];
+  const bySource = [
+    { ...foreign, id: 'missing-rate', fx: undefined },
+    { ...foreign, id: 'manual-rate', fx: { rate: 0.92, asOf: '2026-07-20', source: 'manual' } },
+    { ...foreign, id: 'reference-rate', fx: { rate: 0.92, asOf: '2026-07-20', source: 'reference' } },
+    { ...foreign, id: 'bank-charge', bankAmount: 1900, fx: undefined },
+    expenses[0],
+  ];
+  await fixtures(page, { ...trip, expenses: bySource, payments: [] });
+  await page.goto('/expenses');
+  const source = (id: string) => page.locator(`.expense[data-entry-id="${id}"] .expense-details small`);
+  await expect(source('missing-rate')).toContainText('Needs review');
+  await expect(source('missing-rate')).not.toContainText('Reference estimate');
+  await expect(source('manual-rate')).toContainText('Manual rate');
+  await expect(source('reference-rate')).toContainText('Reference estimate');
+  await expect(source('bank-charge')).toContainText('Bank charge');
+  await expect(source(expenses[0].id)).toContainText('Paid');
+});
+
 test('pagination preserves tab counts, resets holiday scope and focuses the new row', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await fixtures(page); await page.goto('/expenses');
   const more = page.getByRole('button', { name: 'Show 4 more' });
