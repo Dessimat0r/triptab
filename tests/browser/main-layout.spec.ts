@@ -380,3 +380,118 @@ test('closing a dialog with the phone keyboard open returns focus to its opener'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
+
+test('the first Tab shows the skip link and Enter focuses the main landmark', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  await expect(page.locator('.expenses-list, .expense').first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await expect(skip).toBeFocused();
+  const box = await skip.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveURL(/\/expenses$/);
+});
+
+test('bill tabs use the full mobile navigation width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page, { ...trip, kind: 'bill' } as typeof trip);
+  await page.goto('/expenses');
+  const navigation = page.getByRole('navigation', { name: 'Bill sections' });
+  await expect(navigation.getByRole('link')).toHaveCount(2);
+  const boxes = await navigation.getByRole('link').evaluateAll(links => links.map(link => link.getBoundingClientRect().width));
+  expect(Math.min(...boxes)).toBeGreaterThan(165);
+  expect(Math.abs(boxes[0] - boxes[1])).toBeLessThanOrEqual(1);
+});
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+  test(`secondary headings and section links fit the first phone screen at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await fixtures(page);
+    for (const [path, title] of [
+      ['/balances', 'Spending'], ['/receipts', 'Receipt inbox'],
+      ['/travellers', 'Your travellers'], ['/history', 'Activity'],
+    ]) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      const heading = page.getByRole('heading', { name: title, exact: true });
+      const navigation = page.locator('.tabs');
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(navigation).toBeInViewport({ ratio: 1 });
+      const selected = navigation.locator('[aria-current="page"]');
+      await expect(selected).toHaveCount(1);
+      await expect(selected).toBeInViewport({ ratio: 1 });
+      if (viewport.width <= 700) {
+        const head = (await heading.boundingBox())!;
+        const nav = (await navigation.boundingBox())!;
+        expect(head.y + head.height).toBeLessThanOrEqual(nav.y);
+      }
+      await noOverflow(page);
+    }
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Total trip spend', { exact: true })).toBeVisible();
+  });
+}
+
+test('desktop section navigation stays reachable after scrolling the expense list', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  await expect(page.locator('.expense')).toHaveCount(20);
+  const navigation = page.locator('#trip-main > .tabs');
+  const balances = navigation.getByRole('link', { name: 'Balances' });
+  await expect(balances).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700);
+  await expect(balances).toBeInViewport({ ratio: 1 });
+  const linkIsClickable = await balances.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  expect(linkIsClickable).toBe(true);
+  await balances.click();
+  await expect(page).toHaveURL(/\/balances$/);
+  await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
+});
+
+test('phone section labels remain readable and tappable at 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await fixtures(page);
+  await page.goto('/expenses');
+  const navigation = page.locator('#trip-main > .tabs');
+  const links = navigation.getByRole('link');
+  await expect(links).toHaveCount(5);
+
+  // Scale the label text only, not the viewport or touch targets. This is a
+  // deterministic text-resize check, separate from OS/device font settings.
+  await page.addStyleTag({ content: '#trip-main > .tabs a > span:not(.badge) { font-size: 200%; }' });
+  const measurements = await links.evaluateAll(anchors => anchors.map(anchor => {
+    const label = anchor.querySelector('span:not(.badge)')!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const box = anchor.getBoundingClientRect();
+    const nav = anchor.closest('nav')!.getBoundingClientRect();
+    return {
+      label: label.textContent,
+      scale: parseFloat(getComputedStyle(label).fontSize) / parseFloat(getComputedStyle(anchor).fontSize),
+      fits: Array.from(range.getClientRects()).every(rect =>
+        rect.width > 0 && rect.left >= Math.max(0, box.left, nav.left) - 1 &&
+        rect.right <= Math.min(innerWidth, box.right, nav.right) + 1 &&
+        rect.top >= Math.max(0, box.top, nav.top) - 1 &&
+        rect.bottom <= Math.min(innerHeight, box.bottom, nav.bottom) + 1
+      ),
+      reachable: anchor.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+    };
+  }));
+  for (const measurement of measurements) {
+    expect(measurement.scale, measurement.label ?? '').toBeCloseTo(2);
+    expect(measurement.fits, measurement.label ?? '').toBe(true);
+    expect(measurement.reachable, measurement.label ?? '').toBe(true);
+  }
+  await noOverflow(page);
+  await navigation.getByRole('link', { name: 'Balances', exact: true }).click();
+  await expect(page).toHaveURL(/\/balances$/);
+  await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
+});

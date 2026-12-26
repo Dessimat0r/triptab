@@ -62,7 +62,7 @@ export function TripTabNavigation({ receiptCount = 0, kind }: { receiptCount?: n
   const search = useTripTabEntryQuery();
   const view = tripSectionForPathname(location.split("?", 1)[0]);
   const selectedSection = kind === "bill" && view !== "history" ? "expenses" : view;
-  return <nav className="tabs" aria-label={uiText(kind === "bill" ? "Bill sections" : "Holiday sections")}>
+  return <nav className={kind === "bill" ? "tabs tabs--bill" : "tabs"} aria-label={uiText(kind === "bill" ? "Bill sections" : "Holiday sections")}>
     {sectionsFor(kind).map(section => {
       const Icon = icons[section.id];
       return <TripTabLink
