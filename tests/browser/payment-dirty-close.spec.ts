@@ -238,7 +238,8 @@ test('mounted editor checkpoints raw fields, keeps them after a failed save, and
   expect(posts).toHaveLength(0);
   const confirmPayment = editor(page).getByRole('button', { name: 'Confirm payment', exact: true });
   await confirmPayment.click();
-  await expect(editor(page).getByRole('alert')).toContainText('Synthetic save failure');
+  await expect(editor(page).getByRole('alert')).toContainText('could not confirm that this payment was recorded');
+  expect(posts).toHaveLength(1);
   expect(await localPaymentSlot(page)).toEqual(checkpoint);
   await confirmPayment.click();
   await expect(editor(page)).toHaveCount(0);
