@@ -526,7 +526,7 @@ export function receiptSplitError(expense: Pick<Expense, 'percentages'>): string
   return expense.percentages === undefined ? null : percentageError(expense.percentages, 'Receipt');
 }
 
-function financialValue(entry:Expense|Draft) {
+export function financialValue(entry:Expense|Draft) {
   return {currency:entry.currency,payer:entry.payer,bankAmount:entry.bankAmount,rate:entry.fx?.rate,percentages:entry.percentages,
     tax:entry.tax,tip:entry.tip,discount:entry.discount,adjustments:entry.adjustments?.length ? entry.adjustments.map(adjustment => {
       // Wording and receipt provenance do not affect allocation (the strict

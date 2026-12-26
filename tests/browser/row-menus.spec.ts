@@ -42,8 +42,16 @@ async function fixtures(page: Page, initial: Trip[]) {
 }
 const row = (page: Page, id: string) => page.locator(`[data-entry-id="${id}"]`);
 async function swipeLeft(target: Locator) {
-  const box = (await target.boundingBox())!;
-  const y = box.y + box.height / 2, start = box.x + box.width - 30;
+  // Synthetic pointer events bypass hit testing. Bring the row above the
+  // fixed phone tabs first so this starts where a user could actually swipe.
+  await target.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const point = () => target.evaluate(element => {
+    const { right, top, height } = element.getBoundingClientRect();
+    const x = right - 30, y = top + height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  });
+  await expect.poll(point, { message: 'Swipe starts on the visible row, not the fixed navigation' }).not.toBeNull();
+  const { x: start, y } = (await point())!;
   const event = (type: string, x: number) => target.dispatchEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x, clientY: y, bubbles: true });
   await event('pointerdown', start);
   for (const step of [10, 30, 60, 90, 120]) await event('pointermove', start - step);
@@ -75,8 +83,12 @@ test('payment row: swipe reveals Delete payment, which still asks before removin
   await swipeLeft(row(page, 'menus-bill-paid'));
   const reveal = page.locator('.swipe-row--revealed .swipe-row-delete');
   await expect(reveal).toHaveText('Delete payment');
-  await reveal.click();
-  await page.getByRole('dialog', { name: 'Remove recorded payment?' }).getByRole('button', { name: 'Cancel' }).click();
+  await reveal.tap();
+  const dialog = page.getByRole('dialog', { name: 'Remove recorded payment?' });
+  await expect(dialog).toBeVisible();
+  expect(state.posts).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
   expect(state.posts).toHaveLength(0);
   await expect(row(page, 'menus-bill-paid')).toHaveCount(1);
 });

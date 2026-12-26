@@ -1,0 +1,42 @@
+# Package 2.2: dormant allocation revision reader
+
+This is groundwork for step 1, not completion of the compatible-reader release. No runtime endpoint, migration, revision writer, active pointer, or authoritative reads ship with this patch. Trip JSON and its format header are unchanged; reading a sidecar cannot recompute or change accepted amounts.
+
+## Candidate storage contract
+
+Store an allocation revision as a server-owned sidecar, separate from the trip payload. A future server-owned active pointer identifies the trip, expense, monotonically increasing expense revision and lower-case SHA-256 of the exact stored UTF-8 JSON bytes. It must be read from the same coherent storage snapshot as the record. The digest is an integrity check, **not** authentication; no request or import supplies the trusted pointer or record.
+
+Version 1 records identify both currencies and totals, the payer, the calculation rule (null for legacy), and exact integer currency hundredths assigned to each member of the recorded roster. They carry the roster order and weights and replay inputs as unnormalised JSON text. Writers must project only financial inputs such as line/selection order, split maps and FX context, without names, receipt text or banking destinations. Replay data is never used to determine authority. A version-1 record preserves a historical sub-unit allocation rather than rejecting or rounding it. Reconstructed provenance records when the amounts were current and cannot imply earlier acceptance.
+
+Missing pointers, missing records, wrong version/identity/digest, invalid provenance, mismatched roster and non-reconciling shares are unavailable. There is no fallback inside the reader. A later application integration must distinguish pre-activation verified legacy trips from an unavailable active revision. The latter must never silently recompute.
+
+## Remaining release steps
+
+1. Review the contract across the browser, exports, invitations, settlements, offline sync, MCP and restore/backup. Prove previous and immediately preceding bundles read the unchanged projection first.
+2. Introduce additive revision storage and dual writes with tests that trip compare-and-set failures, including zero affected rows, leave both immutable record and active pointer unchanged. Expand operator backup, restore, and removal semantics for the new records before activation.
+3. After an authorised baseline and restore rehearsal, run resumable backfill and prove zero unexplained per-entry and per-person differences.
+4. Prove the 426 write fence across every writer and old-client draft recovery, then activate revision reads. Only then relax the roster guard. Do not treat this codec or a passing test as release approval.
+
+## Isolated dual-write rehearsal
+
+`lib/allocation-dual-write.ts` prepares immutable save records after validation and rule stamping. It stores input JSON in calculator order. Equivalent edits keep their current revision. Before retaining, replacing or removing an active revision, the planner binds it to its trip and expense, verifies its stored contents and checks the payer, currencies, rule, totals and every nonzero member share against the CAS preimage. Invalid or divergent evidence stops the write rather than repairing it implicitly. The planner refuses an equivalent reordering if the legacy calculator would move a share. New or financially changed expenses can append a revision using the existing calculation.
+
+The D1 test installs an append-only event table in an isolated previous-schema Worker fixture. The latest event supplies the pointer. A deletion appends a tombstone, so the previous revision stays available as evidence but stops being active. Undo requires the server's exact deletion before-image and last verified allocation. Undo reuses the stored vector and refuses it if the current legacy read would differ. The original calculation provenance stays intact; a separate restoration event identifies the prior revision and digest, restoring actor, time, source trip revision and operation commit. Ordinary reuse of a deleted ID is refused by the prototype. The append statements run consecutively after the trip compare-and-set in its D1 batch. The first requires one changed trip row, and subsequent statements require the expected count from the preceding append. Each bound JSON value stays under the existing storage budget. A 1,000-expense, 50-traveller fixture proves that a stale CAS writes nothing, that a failure in the last chunk rolls back earlier chunks, and that a successful batch records all revisions.
+
+The fixture SQL lives outside `drizzle/`. Before integrating the planner or reader into runtime routes, verify hosted D1 batch limits on the candidate, repeat compatibility with the actual prior rollout bundles, and define backup, restore, removal and retention handling. Integrate with each existing write shape in its CAS batch and verify runtime consistency while reads still recompute. Backfill, reconciliation, the writer fence, authoritative reads and F4 guard relaxation each require their own evidence in sequence.
+
+## Compatible-reader evidence
+
+The internal D1 reader obtains the latest event and its digest in one query. A tombstone makes the result unavailable. The original record remains immutable. The app still serves its existing format-5 projection, including after an older editor saves a title change.
+
+An isolated browser fixture stores a real sidecar for the BOGOF receipt with 375 and 75 hundredths assigned to the two member IDs. It verifies the exact £3.75 settlement, a metadata-only save through the standard ledger route, unchanged sidecar record, and the same per-member amounts through the export and MCP routes. Native D1 coverage also exercises invitation preview and acceptance, and idempotent offline sync with an existing revision.
+
+Run the browser fixture against the current bundle and two pinned local format-5 builds. The rehearsal used main `102e756` and its first parent `26ff67c`. The separate format-4 client in CI still exercises the established HTTP 426 fence. The current format-5 case runs by default in CI. Set both local URLs to rerun all three cases.
+
+```sh
+TRIPTAB_ALLOCATION_PREVIOUS_URL=http://127.0.0.1:8881 \
+TRIPTAB_ALLOCATION_EARLIER_URL=http://127.0.0.1:8882 \
+  npm run test:layout -- --project=chromium --project=webkit cached-client.spec.ts --grep 'format-5 client'
+```
+
+Record the actual prior rollout bundles again when staging has a deployment candidate. The fixture covers the existing projection with a populated sidecar. It leaves reader rollout, authoritative reads, D1/R2 restore rehearsal and physical-device acceptance open.

@@ -1,6 +1,10 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { allocationAppendsAfterTripCas, planAllocationDualWrite } from '../../lib/allocation-dual-write';
+import { readActiveAllocationSidecar } from '../../lib/allocation-revision';
 import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_HEADER, FINANCIAL_FORMAT_REFUSAL } from '../../lib/financial-format';
-import { settlements, type Trip } from '../../lib/model';
+import { parseCsv } from '../../lib/import-ledger';
+import { expenseShares, settlements, validateLedger, type Trip } from '../../lib/model';
+import { installAllocationSidecar } from '../helpers/allocation-sidecar';
 import { bogofExpense } from '../helpers/bogof';
 import { createReceiptFlowWorker } from '../helpers/receipt-flow-worker';
 
@@ -197,3 +201,68 @@ test('the current bundle reads, totals and settles the BOGOF receipt from the ne
     await expect(page.locator('.settlement')).toHaveCount(0);
   });
 });
+
+// Unlike the format-4 client tested above, these two local builds already
+// speak format 5. The fixture does not rewrite or synthesize that header.
+const sidecarClientURLs = [
+  { label: 'current', url: '' },
+  ...[process.env.TRIPTAB_ALLOCATION_PREVIOUS_URL, process.env.TRIPTAB_ALLOCATION_EARLIER_URL]
+    .flatMap((url, index) => url ? [{ label: index === 0 ? 'previous' : 'immediately preceding', url }] : []),
+];
+
+for (const { label, url } of sidecarClientURLs) {
+  if (url && !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)) {
+    throw new Error('Allocation compatibility tests use local builds.');
+  }
+  test(`the ${label} format-5 client can read and edit metadata with an allocation sidecar present`, async ({ page }) => {
+    await withFlow(page, async (flow, gate) => {
+      const database = flow.database as unknown as D1Database;
+      await installAllocationSidecar(database);
+      const before = await storedTrip(flow);
+      const prior = await database.prepare('SELECT revision FROM trips WHERE id = ?').bind(before.id)
+        .first<{ revision: number }>();
+      const posted = validateLedger({
+        trips: [{ ...before, expenses: [bogofExpense()] }],
+      }, { source: 'web', previous: { trips: [before] } }).trips[0];
+      const rows = await planAllocationDualWrite(before, posted, new Map(), {
+        actorId: flow.owner.id, recordedAt: '2026-12-18T12:00:00.000Z', calculationCommit: 'a'.repeat(40),
+        sourceTripRevision: prior!.revision,
+      });
+      const [, append] = await database.batch([
+        database.prepare('UPDATE trips SET data = ? WHERE id = ? AND revision = ?')
+          .bind(JSON.stringify(posted), posted.id, prior!.revision),
+        ...allocationAppendsAfterTripCas(database, rows),
+      ]);
+      expect(append.meta.changes).toBe(1);
+      const recorded = await readActiveAllocationSidecar(database, posted.id, posted.expenses[0].id);
+      expect(recorded.status).toBe('recorded');
+      if (recorded.status !== 'recorded') throw new Error('No stored allocation to verify.');
+      expect(recorded.record.shares).toEqual([{ memberId: 'alice', amount: 375 }, { memberId: 'bob', amount: 75 }]);
+
+      const calls = await forward(page, flow, gate);
+      const visit = (path: string) => page.goto(url ? new URL(path, url).href : path);
+      await visit('/balances');
+      await expect(page.locator('.settlement').first()).toContainText('pays Bob£3.75');
+      await visit('/expenses');
+      await expect(page.locator('main')).toContainText('£4.50');
+      await page.locator('.expense-open').first().click();
+      await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Tesco dinner');
+      await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+      await expect.poll(async () => (await storedTrip(flow)).expenses[0].title).toBe('Tesco dinner');
+      expect(calls.filter(call => call.path === '/api/ledger' && call.method === 'POST').map(call => call.status)).toEqual([200]);
+      expect(await readActiveAllocationSidecar(database, posted.id, posted.expenses[0].id)).toEqual(recorded);
+
+      const exported = await flow.browserRequest(`/api/export?scope=trip&tripId=${posted.id}&format=csv`);
+      expect(exported.status).toBe(200);
+      const [headers, entry] = parseCsv(await exported.text());
+      const columns = headers.flatMap((header, index) => header.endsWith('_cost_share_hundredths') ? [index] : []);
+      expect(columns.map(index => entry[index])).toEqual(['375', '75']);
+      const result = await flow.toolCall('get_trip_ledger', { trip_id: posted.id });
+      expect(result.result?.isError).toBeFalsy();
+      const mcp = JSON.parse(result.result!.content![0].text!) as { data: { trips: Trip[] } };
+      const original = mcp.data.trips[0];
+      expect(expenseShares(original.expenses[0], original.members, original.currency)).toEqual([375, 75]);
+      expect(mcp.data.trips[0]).not.toHaveProperty('allocationRevisions');
+    });
+  });
+}
