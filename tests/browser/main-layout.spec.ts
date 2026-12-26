@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ timezoneId: 'UTC' });
@@ -62,6 +63,28 @@ async function fixtures(page: Page, value = trip) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
+test('a failed initial ledger read shows Retry, not empty-account onboarding', async ({ page }) => {
+  await fixtures(page);
+  let available = false;
+  await page.route('**/api/ledger', route => available
+    ? route.fulfill({ json: { data: { trips: [] }, revision: 1 }, headers: { 'X-TripTab-Account': 'audit-owner' } })
+    : route.fulfill({ status: 503, json: { error: 'Synthetic read failure' } }));
+  await page.goto('/expenses');
+  const retry = page.getByRole('button', { name: 'Retry updates', exact: true });
+  const onboarding = page.getByRole('button', { name: 'Create your first holiday', exact: true });
+  await expect(page.getByRole('alert').filter({ hasText: 'Unable to open your holiday ledger.' })).toBeVisible();
+  await expect(onboarding).toHaveCount(0);
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  available = true;
+  await page.keyboard.press('Enter');
+  await expect(onboarding).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(retry).toHaveCount(0);
+});
+
 for (const width of [320, 375, 390, 430, 768, 820, 901, 1024, 1440]) {
   test(`main layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -120,6 +143,27 @@ for (const width of [320, 375, 390, 430, 768, 820, 901, 1024, 1440]) {
     }
   });
 }
+test('expense rows only describe an FX source when one is recorded', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const foreign = expenses[1];
+  const bySource = [
+    { ...foreign, id: 'missing-rate', fx: undefined },
+    { ...foreign, id: 'manual-rate', fx: { rate: 0.92, asOf: '2026-07-20', source: 'manual' } },
+    { ...foreign, id: 'reference-rate', fx: { rate: 0.92, asOf: '2026-07-20', source: 'reference' } },
+    { ...foreign, id: 'bank-charge', bankAmount: 1900, fx: undefined },
+    expenses[0],
+  ];
+  await fixtures(page, { ...trip, expenses: bySource, payments: [] });
+  await page.goto('/expenses');
+  const source = (id: string) => page.locator(`.expense[data-entry-id="${id}"] .expense-details small`);
+  await expect(source('missing-rate')).toContainText('Needs review');
+  await expect(source('missing-rate')).not.toContainText('Reference estimate');
+  await expect(source('manual-rate')).toContainText('Manual rate');
+  await expect(source('reference-rate')).toContainText('Reference estimate');
+  await expect(source('bank-charge')).toContainText('Bank charge');
+  await expect(source(expenses[0].id)).toContainText('Paid');
+});
+
 test('pagination preserves tab counts, resets holiday scope and focuses the new row', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await fixtures(page); await page.goto('/expenses');
   const more = page.getByRole('button', { name: 'Show 4 more' });
@@ -148,6 +192,62 @@ for (const theme of ['light', 'dark'] as const) {
     for (const path of ['/expenses', '/receipts', '/balances', '/travellers', '/history']) {
       await page.goto(path); await page.locator('.tabs').waitFor();
       await page.addStyleTag({ content: 'html { font-size: 200%; }' }); await noOverflow(page);
+    }
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`outstanding total uses the neutral summary style in ${theme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await fixtures(page);
+    await page.goto('/expenses');
+    const spend = page.locator('.stat').filter({ hasText: 'Total trip spend' });
+    const outstanding = page.locator('.stat').filter({ hasText: 'Still to settle' });
+    await expect(outstanding.locator('strong')).toBeVisible();
+    await expect(outstanding.locator('small')).toContainText(/suggested payments?/);
+    const colors = (card: typeof spend) => card.evaluate(element => {
+      const style = getComputedStyle(element);
+      const label = element.querySelector('span')!;
+      return [style.backgroundColor, style.borderColor, getComputedStyle(label).color];
+    });
+    expect(await colors(outstanding)).toEqual(await colors(spend));
+  });
+}
+const accessibilityScreens = [
+  { path: '/expenses', ready: '.expense' },
+  { path: '/receipts', ready: '.draft' },
+  { path: '/balances', ready: '.payment' },
+  { path: '/travellers', ready: '.member-identity' },
+  { path: '/history', ready: '.activity-event' },
+] as const;
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`WCAG A/AA in ${colorScheme} mode`, () => {
+    test.use({ colorScheme });
+    for (const { path, ready } of accessibilityScreens) {
+      test(`axe audits the loaded ${path} screen`, async ({ page }, testInfo) => {
+        await fixtures(page);
+        await page.goto(path);
+        await expect(page.locator('.tabs')).toBeVisible();
+        await expect(page.locator(ready).first()).toBeVisible();
+        expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(colorScheme === 'dark');
+
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        expect(result.passes.length, 'axe must exercise rules on the loaded page').toBeGreaterThan(0);
+        if (result.violations.length || result.incomplete.length) {
+          await testInfo.attach('axe-findings', {
+            body: JSON.stringify({ violations: result.violations, manualReview: result.incomplete }, null, 2),
+            contentType: 'application/json',
+          });
+        }
+        expect(result.violations.map(rule => ({
+          id: rule.id,
+          targets: rule.nodes.map(node => node.target),
+        }))).toEqual([]);
+      });
     }
   });
 }
@@ -283,6 +383,26 @@ test('editing a draft icon preserves saved ledger order while rendering recently
   await page.getByRole('button', { name: 'Use icon', exact: true }).click();
   const body = (await posted).postDataJSON();
   expect(body.data.trips.find((entry: { id: string }) => entry.id === trip.id).drafts.map((entry: { id: string }) => entry.id)).toEqual(trip.drafts.map(entry => entry.id));
+});
+
+test('whole-unit payments have whole-yen defaults and matching review amounts', async ({ page }) => {
+  const yenTrip = {
+    ...trip, currency: 'JPY',
+    expenses: [{ ...expenses[0], currency: 'JPY', items: [{ id: 'jpy-item', name: 'Lunch', amount: 70000, members: [ids[1]] }] }],
+    payments: [],
+  };
+  await fixtures(page, yenTrip);
+  await page.goto('/balances');
+  const average = page.locator('.stat').filter({ hasText: 'Average per traveller' }).locator('strong');
+  const wholeYen = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'JPY' });
+  await expect(average).toHaveText(wholeYen.format(117));
+  const suggestedAmount = page.locator('.settlement b').first();
+  await expect(suggestedAmount).toHaveText(wholeYen.format(700));
+  await page.getByRole('button', { name: 'Record paid', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox', { name: 'Amount (JPY)', exact: true })).toHaveValue('700');
+  await dialog.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: wholeYen.format(700), exact: true })).toBeVisible();
 });
 
 test('payment review and focused Note remain reachable above a simulated phone keyboard', async ({ page }) => {
@@ -494,4 +614,100 @@ test('phone section labels remain readable and tappable at 200% text', async ({ 
   await navigation.getByRole('link', { name: 'Balances', exact: true }).click();
   await expect(page).toHaveURL(/\/balances$/);
   await expect(navigation.locator('[aria-current="page"]')).toHaveAccessibleName('Balances');
+});
+test('a rejected expense save announces the error above the sticky footer and preserves edits', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await fixtures(page);
+  const message = 'The server could not save this expense. Your edits are still here.';
+  let attempts = 0;
+  await page.route('**/api/ledger', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    attempts++;
+    await route.fulfill({ status: 422, json: { error: message } });
+  });
+  await page.goto('/expenses');
+  await page.locator('[data-entry-id="e-0"] .expense-open').click();
+  const editor = page.getByRole('dialog');
+  const name = editor.getByRole('textbox', { name: 'Expense name' });
+  await name.fill('Dinner by the harbour, corrected');
+  const alert = editor.locator('.expense-editor-error');
+  await expect(alert).toHaveAttribute('role', 'alert');
+  await expect(alert).toHaveAttribute('aria-atomic', 'true');
+  await expect(alert).toHaveText('');
+  await editor.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(alert).toHaveText(message);
+  await expect.poll(() => alert.evaluate(element => {
+    const dialog = element.closest('.editor')!;
+    const footer = dialog.querySelector('.editor-footer')!;
+    const box = element.getBoundingClientRect();
+    return box.height > 0 && box.top >= Math.max(0, dialog.getBoundingClientRect().top)
+      && box.bottom <= Math.min(window.innerHeight, footer.getBoundingClientRect().top) + 1;
+  })).toBe(true);
+  await expect(name).toHaveValue('Dinner by the harbour, corrected');
+  await expect(editor.getByRole('button', { name: 'Save expense', exact: true })).toBeEnabled();
+  expect(attempts).toBe(1);
+});
+for (const locale of ['en', 'fr', 'de'] as const) {
+  for (const width of [320, 375, 390, 430]) {
+    test(`trip summary keeps full amounts readable in ${locale} at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(language => localStorage.setItem('triptab.ui-language', language), locale);
+      await fixtures(page, {
+        ...trip,
+        expenses: [{
+          ...expenses[0],
+          items: [{ id: 'large-total', name: 'Group accommodation', amount: 1250098, members: ids }],
+        }],
+        payments: [],
+      });
+      await page.goto('/expenses');
+      const expected = new Intl.NumberFormat(locale === 'en' ? 'en-GB' : locale, {
+        style: 'currency', currency: 'EUR',
+      }).format(12500.98);
+      const total = page.locator('.stats .stat').first().locator('strong');
+      await expect(total).toHaveText(expected);
+      const fontScale = await page.addStyleTag({ content: 'html { font-size: 100%; }' });
+      for (const scale of [100, 200]) {
+        await fontScale.evaluate((style, percent) => { style.textContent = `html { font-size: ${percent}%; }`; }, scale);
+        const amounts = await page.locator('.stats .stat:visible strong').evaluateAll(elements => elements.map(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { lineCount: range.getClientRects().length, overflow: el.scrollWidth - el.clientWidth };
+        }));
+        expect(amounts.length).toBeGreaterThanOrEqual(2);
+        for (const amount of amounts) {
+          expect(amount.lineCount).toBe(1);
+          expect(amount.overflow).toBeLessThanOrEqual(1);
+        }
+        await noOverflow(page);
+      }
+    });
+  }
+}
+test('blank holiday and traveller names are announced and focus their input without a write', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixtures(page);
+  let posts = 0;
+  await page.route('**/api/ledger', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts++;
+    return route.fulfill({status: 422, json:{error:'Unexpected save'}});
+  });
+  await page.goto('/travellers');
+  for (const [name, action, message] of [
+    ['New traveller name', 'Add', 'Enter a traveller name between 1 and 50 characters.'],
+    ['Traveller 2 name', 'Save traveller 2 name', 'Enter a traveller name between 1 and 50 characters.'],
+    ['Holiday name', 'Save holiday details', 'Enter a holiday name between 1 and 100 characters.'],
+  ]) {
+    const input = page.getByRole('textbox', {name, exact:true});
+    await input.fill('   ');
+    await page.getByRole('button', {name:action, exact:true}).click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('aria-invalid','true');
+    await expect(input).toHaveAccessibleDescription(new RegExp(message.replace('.', '\\.')));
+    await expect(page.getByRole('alert').filter({hasText:message})).toBeVisible();
+    await input.fill('Valid name');
+    await expect(input).not.toHaveAttribute('aria-invalid','true');
+  }
+  expect(posts).toBe(0);
 });

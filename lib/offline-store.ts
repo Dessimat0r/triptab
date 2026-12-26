@@ -7,6 +7,8 @@ export type OfflineExpense = {
   expense: Expense;
   photo?: Blob;
   receiptId?: string;
+  receiptAttempt?: string;
+  receiptUploadPhoto?: Blob;
   createdAt: number;
   revision?: string;
 };
@@ -17,6 +19,7 @@ export type OfflineContext = {
   currencies: readonly { code: string; name: string }[];
 };
 type Store = {
+  receiptReplay?: true;
   operation: <T>(
     store: string,
     method: 'get' | 'getAll' | 'put' | 'delete',

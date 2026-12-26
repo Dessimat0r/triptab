@@ -33,10 +33,12 @@ const offlineAssets = [
 
 const syncFailure = 'Synthetic sync failure (503)';
 
-function syntheticApi(failSync: boolean) {
+function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: boolean) {
   const current: Trip = structuredClone(trip);
   const posts: { accountId: string; tripId: string; expense: Expense }[] = [];
   const ledgerWrites: string[] = [];
+  const receiptRequests: string[] = [];
+  const uploads: { key: string | undefined; bytes: string; type: string | undefined }[] = [];
   let revision = 1;
   async function respond(req: IncomingMessage, res: ServerResponse, path: string) {
     let json: unknown = { events: [], notifications: [], items: [] };
@@ -54,10 +56,28 @@ function syntheticApi(failSync: boolean) {
           : 'This queued entry was already saved with different details. Review it before discarding the pending copy.' }));
         return;
       }
-      current.expenses.push(body.expense);
-      revision++;
-      json = { saved: true };
+      const existing = current.expenses.find(expense => expense.id === body.expense.id);
+      if (!existing) {
+        current.expenses.push(body.expense);
+        revision++;
+      }
+      json = malformedAck ? { receiptId: 'uploaded-photo' }
+        : { saved: true, receiptId: (existing ?? body.expense).receiptId };
     } else if (path === '/api/receipt') {
+      if (req.method === 'PUT' || req.method === 'DELETE') receiptRequests.push(req.method);
+      if (req.method === 'PUT') {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const key = req.headers['x-triptab-receipt-attempt'];
+        uploads.push({ key: typeof key === 'string' ? key : undefined,
+          bytes: Buffer.concat(chunks).toString('base64'), type: req.headers['content-type'] });
+        if (loseUpload && uploads.length === 1) {
+          // The fixture accepts the bytes, but the client never receives an ID.
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+          res.end('{"receipt');
+          return;
+        }
+      }
       json = { receiptId: 'uploaded-photo' };
     } else if (path === '/api/ledger') {
       if (req.method !== 'GET') ledgerWrites.push(req.method ?? '');
@@ -74,10 +94,10 @@ function syntheticApi(failSync: boolean) {
       ...(path === '/api/ledger' ? { 'X-TripTab-Account': accountId } : {}) });
     res.end(JSON.stringify(json));
   }
-  return { posts, ledgerWrites, respond };
+  return { posts, ledgerWrites, receiptRequests, uploads, respond, repairAcknowledgement() { malformedAck = false; } };
 }
 
-async function disconnectablePreview(baseURL: string, failSync = false) {
+async function disconnectablePreview(baseURL: string, failSync = false, malformedAck = false, loseUpload = false) {
   function localUpstream(url: string) {
     const upstream = new URL(url);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
@@ -85,7 +105,7 @@ async function disconnectablePreview(baseURL: string, failSync = false) {
     return upstream;
   }
   let upstream = localUpstream(baseURL);
-  const api = syntheticApi(failSync);
+  const api = syntheticApi(failSync, malformedAck, loseUpload);
   const server = createServer((incoming, response) => {
     const target = upstream;
     const pathname = new URL(incoming.url ?? '/', target).pathname;
@@ -137,6 +157,9 @@ async function disconnectablePreview(baseURL: string, failSync = false) {
     selectBundle(url: string) { upstream = localUpstream(url); },
     posts: api.posts,
     ledgerWrites: api.ledgerWrites,
+    receiptRequests: api.receiptRequests,
+    repairAcknowledgement: api.repairAcknowledgement,
+    uploads: api.uploads,
     url: (pathname: string) => `http://127.0.0.1:${port}${pathname}`,
     // Stop the origin and drain its sockets instead of resetting individual
     // requests. This leaves the browser online and the service worker active,
@@ -267,14 +290,14 @@ async function saveCapture(page: Page) {
 
 const queued = (page: Page) => page.evaluate(async () => {
   const rows = await window.TripTabOffline!.operation<OfflineExpense[]>('queue', 'getAll');
-  return Promise.all(rows.map(async ({ photo, ...row }) => {
+  return Promise.all(rows.map(async ({ photo, receiptUploadPhoto, ...row }) => {
     const encoded = photo && await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result).split(',')[1]);
       reader.onerror = reject;
       reader.readAsDataURL(photo);
     });
-    return { ...row, photo: encoded };
+    return { ...row, preparedPhotoSize: receiptUploadPhoto?.size, photo: encoded };
   }));
 });
 
@@ -330,6 +353,35 @@ test('local save announces its result inside a short viewport', async ({ page, b
     await expect(status).toBeInViewport({ ratio: 1 });
     expect(preview.posts).toEqual([]);
     expect((await queued(page))[0].photo).toBe(photoBytes);
+  } finally {
+    await preview.close();
+  }
+});
+
+test('malformed successful acknowledgement retains offline expense and photo until a stable-ID retry is confirmed', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!, false, true);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await saveCapture(page);
+    const [original] = await queued(page);
+    await preview.setReachable(true);
+    await page.goto(preview.url('/expenses'), { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('status').filter({ hasText: 'TripTab didn’t confirm this expense synced.' })).toBeVisible();
+    expect(await queued(page)).toEqual([expect.objectContaining({
+      id: original.id, photo: photoBytes, receiptId: 'uploaded-photo',
+    })]);
+    expect(preview.posts[0].expense.id).toBe(original.expense.id);
+    expect(preview.receiptRequests).toEqual(['PUT']);
+
+    preview.repairAcknowledgement();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('status').filter({ hasText: '1 expense synced.' })).toBeVisible();
+    await expect.poll(() => queued(page)).toEqual([]);
+    expect(preview.posts.length).toBeGreaterThanOrEqual(2);
+    for (const post of preview.posts) expect(post).toEqual(preview.posts[0]);
+    expect(preview.receiptRequests).toEqual(['PUT']);
+    await expect(page.getByText(title, { exact: true })).toHaveCount(1);
   } finally {
     await preview.close();
   }
@@ -474,7 +526,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v13-recovery');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v14-receipt-replay');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();
@@ -483,3 +535,70 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(cold)).toBe(protectedRecord);
   } finally { await proxy.close(); }
 });
+
+
+test('a cold reopen after a missing photo receipt ID replays the same prepared bytes and attempt', async ({ page, context, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!, false, false, true);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await saveCapture(page);
+    await preview.setReachable(true);
+    await page.goto(preview.url('/expenses'));
+    await expect.poll(() => preview.uploads.length).toBe(1);
+    const [first] = preview.uploads;
+    expect(first.key).toMatch(/^[0-9]{13}\.[0-9a-f-]{36}$/);
+    expect(first.bytes.length).toBeGreaterThan(0);
+    const [pending] = await queued(page);
+    expect(pending.photo).toBe(photoBytes);
+    expect(pending.receiptAttempt).toBe(first.key);
+    expect(pending.preparedPhotoSize).toBe(Buffer.from(first.bytes, 'base64').byteLength);
+    expect(pending.receiptId).toBeUndefined();
+    expect(preview.posts).toHaveLength(0);
+
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(preview.url('/expenses'));
+    await expect(reopened.getByText(title, { exact: true })).toBeVisible();
+    await expect.poll(() => preview.posts.length).toBe(1);
+    expect(preview.uploads).toEqual([first, first]);
+    expect(preview.posts[0].expense.receiptId).toBe('uploaded-photo');
+    await expect.poll(() => queued(reopened).then(rows => rows.length)).toBe(0);
+  } finally {
+    await preview.close();
+  }
+});
+for (const granted of [true, false]) {
+  test(`offline opt-in reports persistence ${granted ? 'granted' : 'refused'} without blocking capture`, async ({ page, baseURL }) => {
+    const preview = await disconnectablePreview(baseURL!);
+    try {
+      await page.addInitScript((result) => {
+        const key = '__triptabPersistenceCalls';
+        Reflect.set(window, key, 0);
+        // Replace the navigator property itself; some engines can return
+        // a different or restricted StorageManager through the native getter.
+        Object.defineProperty(navigator, 'storage', {
+          configurable: true,
+          value: { persist: async () => {
+            Reflect.set(window, key, Reflect.get(window, key) + 1);
+            return result;
+          } },
+        });
+      }, granted);
+      await page.goto(preview.url('/travellers'));
+      const enable = page.getByRole('button', { name: 'Enable on this device' });
+      await expect(enable).toBeVisible();
+      const calls = () => page.evaluate(() => Reflect.get(window, '__triptabPersistenceCalls'));
+      expect(await calls()).toBe(0);
+      await enable.click();
+      await expect(page.getByRole('link', { name: 'Open capture form' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: granted ? 'granted persistent storage' : 'did not grant persistent storage' })).toBeVisible();
+      expect(await calls()).toBe(1);
+      await page.getByRole('button', { name: 'Disable on this device' }).click();
+      await expect(enable).toBeVisible();
+      expect(await calls()).toBe(1);
+    } finally {
+      await preview.close();
+    }
+  });
+}

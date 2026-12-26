@@ -22,7 +22,7 @@ The recovered audit implementation adds expense filters and spending breakdowns,
 - Receipt storage is limited to 500 images per account and 200 per holiday. Removing an image's last saved reference schedules deletion; referenced images cannot be directly deleted. Restoring an expense does not recover a purged image.
 - 25 currencies, including GBP, EUR and European currencies. Record transaction date, time and timezone; compare supported daily reference exchange rates with the actual converted bank charge, or enter a manual rate. Reference rates are daily, rather than intraday card-network rates.
 - Shared receipt and individual-item conversations retain their item context and authors. Saved receipt notes and aliases remember names such as “blocks” for chocolate, including traveller-specific meanings of “me”, across later questions and receipt review. This context is stored in TripTab and shared across that receipt's item discussions.
-- Responsive layouts, automatic dark mode, installable PWA support, an update-available prompt, an offline expense capture screen and optional browser notifications. Updates wait until the current form is finished or closed. Offline capture can be enabled on a device to queue new expenses and photos; existing ledgers remain network-only.
+- Responsive layouts, automatic dark mode, installable PWA support, an offline expense capture screen and optional browser notifications. The service worker activates silently once its public assets are cached. An already open page is not forced to reload; finish or save your edits before reloading for the new application version. Offline capture can be enabled on a device to queue new expenses and photos; existing ledgers remain network-only.
 - Account/holiday JSON downloads and financial/history CSV exports include the shared data the signed-in user can currently access. Financial CSV appends item detail with full line prices, percentages and labelled quantity allocations; JSON also retains receipt memory and conversations. Account JSON includes only your own accessible holiday language preferences; shared holiday exports omit personal preferences. Image bytes and authentication secrets are excluded; downloads are not database backups.
 
 ## Stack
@@ -43,21 +43,22 @@ Keep this value exported when running `npm run dev` or `npm start`. Selecting an
 
 On Windows PowerShell, set it with `$env:RECEIPT_AI_OWNER_EMAIL = "owner@example.test"` before building. A throwaway local checkout can use a synthetic well-formed address; shared-key setup still requires the configured owner's verified provider account.
 
-The initial build generates `dist/server/wrangler.json`. Before the first local run, apply all twelve migrations (`0000` through `0011`) in order:
+The initial build generates `dist/server/wrangler.json`. On a **fresh local database only**, apply every top-level `drizzle/*.sql` migration once, in filename order. Do not rerun this loop against an existing database; apply only the known pending migrations there. These commands target local storage, not Sites or a remote D1 database.
 
 ```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_charming_zeigeist.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_regular_maginty.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_windy_cammi.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_rainy_blazing_skull.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_hot_old_lace.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_audit_coverage.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0006_receipt_cleanup.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0007_receipt_message_registry.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0008_receipt_activity_scope.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0009_receipt_link_projections.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0010_receipt_ai_access.sql
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0011_opposite_storm.sql
+for migration in ./drizzle/[0-9][0-9][0-9][0-9]_*.sql; do
+  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file "$migration" || exit 1
+done
+npm run dev
+```
+
+PowerShell equivalent for a fresh local database:
+
+```powershell
+Get-ChildItem ./drizzle -File -Filter *.sql | Sort-Object Name | ForEach-Object {
+  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file $_.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Migration failed: $($_.Name)" }
+}
 npm run dev
 ```
 
@@ -109,7 +110,7 @@ Quantity extraction uses the same single model request as itemisation. Review, e
 
 Receipt and item questions retain the external MCP workflow, including aliases, memory and requested cost-share changes. **Ask ChatGPT / Codex** saves the question and prepares a prompt; processing requires a client conversation that actually exposes the authenticated TripTab tools. Linking an account identifies the user, but does not verify plugin installation or tools in that conversation. Opening/copying a prompt is not a model request. Saved ledger data, returned replies and proposals refresh automatically every five seconds while TripTab is visible and online, including item discussions. Conditional GETs coalesce overlapping refreshes and retain unsaved edits. Hidden/offline pages and active saves/uploads pause checks; focus, reconnect and authorized push wake-ups refresh immediately. Saved-data checks continue during receipt processing without starting another model request. **Retry updates** appears only after a refresh failure. Refreshing never starts a model request. Corrections upsert stable item IDs; omission keeps other lines and only explicit removal deletes one. The web app's automatic image reader is limited to transcription. See [receipt quantities, conversations and memory](docs/receipt-context.md) and the [receipt release runbook](docs/receipt-release-runbook.md). Actual hosted ChatGPT and Codex acceptance must be verified separately.
 
-Configure `RECEIPT_AI_TOKEN_KEY` as a Sites secret containing 32 cryptographically random bytes encoded with base64url. Keep it stable: rotating it requires keys to be entered again. `OPENAI_RECEIPT_MODEL` optionally selects a native-image/structured-output Responses model; the default is `gpt-6.1-sol`, which supports image input, streaming and structured output. Apply the new `0010_receipt_ai_access` migration once before serving this release. Earlier migration SQL must not be replayed or edited.
+Configure `RECEIPT_AI_TOKEN_KEY` as a Sites secret containing 32 cryptographically random bytes encoded with base64url. Keep it stable: rotating it requires keys to be entered again. `OPENAI_RECEIPT_MODEL` optionally selects a native-image/structured-output Responses model; the default is `gpt-6.1-sol`, which supports image input, streaming and structured output. Apply all pending migrations for the candidate before serving traffic; `0010_receipt_ai_access` is the original receipt-AI migration, not the current migration floor. Earlier migration SQL must not be replayed or edited.
 
 Reading requires current holiday membership and a saved matching receipt image. Requests are limited per user and, for the shared API provider, across the whole app to protect the owner's API usage. Removing the shared key disables new API reads for everyone without deleting receipts or manual entries.
 

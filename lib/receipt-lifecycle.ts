@@ -12,7 +12,42 @@ type ReceiptRow = { id: string; owner: string; trip_id: string; created_at: stri
 type AuditActor = { id: string; displayName: string };
 type ImageMetadata = { contentType: string; sizeBytes: number; sha256: string };
 type ReceiptReason = 'upload-started' | 'upload-complete' | 'receipt-detached' | 'image-deletion' | 'orphan-expired' | 'upload-expired' | 'upload-failed' | 'cleanup-retry' | 'image-deleted';
-type ReceiptMutation = { statement: D1PreparedStatement; change: ActivityChange };
+type ReceiptMutation = { statement: D1PreparedStatement; change: ActivityChange; afterAudit?: D1PreparedStatement };
+const UPLOAD_REPLAY_MS = 7 * 24 * 60 * 60 * 1000;
+const DB_NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+type UploadAttempt = { key: string; expiresAt: number };
+type UploadReplay = { receipt_id: string; trip_id: string; size_bytes: number; content_type: string; sha256: string; state: ReceiptRow['state'] | null };
+function uploadAttempt(key: string): UploadAttempt {
+  const match = /^([1-9][0-9]{12})\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(key);
+  const started = Number(match?.[1]), now = Date.now();
+  if (!match || started > now + 10 * 60 * 1000) throw new ReceiptLifecycleError('Invalid receipt upload reference. Check this device’s clock.');
+  const expiresAt = started + UPLOAD_REPLAY_MS;
+  if (expiresAt <= now) throw new ReceiptLifecycleError('This receipt upload reference has expired. Review the pending expense before continuing.', 410);
+  return { key, expiresAt };
+}
+
+async function findUploadReplay(database: D1Database, user: string, tripId: string, attempt: UploadAttempt, image: ImageMetadata, authorization?: RequestWriteAuthorization) {
+  const fence = requestFence(authorization, user);
+  const row = await database.prepare(`SELECT a.receipt_id, a.trip_id, a.size_bytes, a.content_type, a.sha256, r.state
+    FROM receipt_upload_attempts a JOIN trips t ON t.id = ?
+    LEFT JOIN receipts r ON r.id = a.receipt_id AND r.owner = a.owner AND r.trip_id = a.trip_id
+      AND r.size_bytes = a.size_bytes AND r.content_type = a.content_type AND r.sha256 = a.sha256
+    WHERE a.owner = ? AND a.attempt_key = ?
+      AND (t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))
+      AND ${identity} AND a.expires_at > ${DB_NOW_MS}${fence.sql}`)
+    .bind(tripId, user, attempt.key, user, user, user, user, ...fence.bindings).first<UploadReplay>();
+  if (!row) return null;
+  if (row.trip_id !== tripId || row.size_bytes !== image.sizeBytes || row.content_type !== image.contentType || row.sha256 !== image.sha256)
+    throw new ReceiptLifecycleError('This receipt upload reference belongs to a different photo or holiday.', 409);
+  if (row.state === 'active') return row.receipt_id;
+  if (row.state === 'pending') throw new ReceiptLifecycleError('This receipt is still uploading. Try syncing again shortly.', 409);
+  throw new ReceiptLifecycleError('The earlier upload is no longer available. Review the pending expense before continuing.', 410);
+}
+
+async function pruneUploadAttempts(database: D1Database, limit: number) {
+  await database.prepare(`DELETE FROM receipt_upload_attempts WHERE rowid IN (
+    SELECT rowid FROM receipt_upload_attempts WHERE expires_at <= ${DB_NOW_MS} ORDER BY expires_at LIMIT ?)`).bind(limit).run();
+}
 /**
  * F2: a person's own upload or deletion also carries the credential that admitted
  * the request into the statement that admits the write (database time), so a
@@ -68,6 +103,7 @@ async function commitReceiptChanges(database: D1Database, mutations: ReceiptMuta
       const events = activityStatements(database, [mutation.change], actor, '', revision, source, { sql: 'changes() > 0', bindings: [] });
       if (events.length !== 1) throw new Error('Receipt audit metadata exceeded its bound.');
       indexes.push(statements.length); statements.push(mutation.statement, events[0]);
+      if (mutation.afterAudit) statements.push(mutation.afterAudit);
     }
     const results = await database.batch(statements);
     // Each guarded statement targets one receipt ID. D1 counts trigger and
@@ -84,21 +120,34 @@ async function tripAllowed(database: D1Database, user: string, tripId: string) {
 }
 
 /** Reserve a quota slot and its audit trail before writing image bytes. */
-export async function reserveReceipt(database: D1Database, user: string, tripId: string, id: string, now = new Date().toISOString(), image: ImageMetadata = { contentType: '', sizeBytes: 0, sha256: '' }, authorization?: RequestWriteAuthorization) {
+export async function reserveReceipt(database: D1Database, user: string, tripId: string, id: string, now = new Date().toISOString(), image: ImageMetadata = { contentType: '', sizeBytes: 0, sha256: '' }, authorization?: RequestWriteAuthorization, attempt?: UploadAttempt) {
   const fence = requestFence(authorization, user);
   const { actor, revision } = await auditContext(database, user);
   const row: ReceiptRow = { id, owner: user, trip_id: tripId, created_at: now, state: 'pending', content_type: image.contentType, size_bytes: image.sizeBytes, sha256: image.sha256, legacy_cleanup_after: '' };
+  const attemptGuard = attempt ? ` AND ? > ${DB_NOW_MS}
+    AND NOT EXISTS (SELECT 1 FROM receipt_upload_attempts WHERE owner = ? AND attempt_key = ?)` : '';
   const statement = database.prepare(`
     INSERT INTO receipts (id, owner, trip_id, created_at, state, content_type, size_bytes, sha256)
     SELECT ?, ?, t.id, ?, 'pending', ?, ?, ? FROM trips t WHERE t.id = ?
       AND (t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))
       AND ${identity}
       AND (SELECT COUNT(*) FROM receipts WHERE owner = ?) < ?
-      AND (SELECT COUNT(*) FROM receipts WHERE trip_id = t.id) < ?${fence.sql}
-  `).bind(id, user, now, image.contentType, image.sizeBytes, image.sha256, tripId, user, user, user, user, user, RECEIPT_LIMITS.perUser, RECEIPT_LIMITS.perTrip, ...fence.bindings);
-  if (!await commitReceiptChanges(database, [{ statement, change: change(row, 'create', null, snapshot(row, 'upload-started', actor)) }], actor, revision, 'web')) {
+      AND (SELECT COUNT(*) FROM receipts WHERE trip_id = t.id) < ?${fence.sql}${attemptGuard}
+  `).bind(id, user, now, image.contentType, image.sizeBytes, image.sha256, tripId, user, user, user, user, user, RECEIPT_LIMITS.perUser, RECEIPT_LIMITS.perTrip, ...fence.bindings,
+    ...(attempt ? [attempt.expiresAt, user, attempt.key] : []));
+  // Receipt, audit event and attempt commit together, before any R2 request.
+  const afterAudit = attempt && database.prepare(`INSERT INTO receipt_upload_attempts
+    (owner, attempt_key, receipt_id, trip_id, content_type, size_bytes, sha256, expires_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0`)
+    .bind(user, attempt.key, id, tripId, image.contentType, image.sizeBytes, image.sha256, attempt.expiresAt);
+  if (!await commitReceiptChanges(database, [{ statement, afterAudit, change: change(row, 'create', null, snapshot(row, 'upload-started', actor)) }], actor, revision, 'web')) {
     await refuseIfSignedOut(database, authorization, user);
     if (!await tripAllowed(database, user, tripId)) throw new ReceiptLifecycleError('You no longer have access to this trip.', 403);
+    if (attempt) {
+      if (attempt.expiresAt <= Date.now()) throw new ReceiptLifecycleError('This receipt upload reference has expired. Review the pending expense before continuing.', 410);
+      const replay = await findUploadReplay(database, user, tripId, attempt, image, authorization);
+      if (replay) return replay;
+    }
     throw new ReceiptLifecycleError(`Receipt storage limit reached (${RECEIPT_LIMITS.perUser} per account, ${RECEIPT_LIMITS.perTrip} per holiday). Remove unused receipts and try again.`, 409);
   }
 }
@@ -207,6 +256,7 @@ function maintenanceLimit(value: number | undefined) {
 export async function maintainSystemReceipts(database: D1Database, bucket: R2Bucket, options: SystemReceiptMaintenanceOptions = {}) {
   const now = options.now ?? Date.now(), sweepLimit = maintenanceLimit(options.sweepLimit), purgeLimit = maintenanceLimit(options.purgeLimit);
   if (!Number.isSafeInteger(now) || now < 0 || now > 8_640_000_000_000_000) throw new Error('Invalid receipt maintenance time.');
+  await pruneUploadAttempts(database, sweepLimit);
   const cutoff = new Date(now - RECEIPT_LIMITS.orphanAgeMs).toISOString(), current = new Date(now).toISOString();
   const rows = await database.prepare(`SELECT r.* FROM receipts r JOIN trips t ON t.id = r.trip_id
     WHERE r.state = 'active' AND (${expired} OR EXISTS(SELECT 1 FROM receipt_restore_holds h WHERE h.receipt_id=r.id AND h.until<=?)) AND NOT EXISTS(SELECT 1 FROM receipt_restore_holds h WHERE h.receipt_id=r.id AND h.until>?) AND ${unreferenced}
@@ -358,10 +408,16 @@ async function abandonUpload(database: D1Database, bucket: R2Bucket, user: strin
   await purgeDeletingReceipts(database, bucket, user);
 }
 
-export async function storeReceipt(database: D1Database, bucket: R2Bucket, user: string, tripId: string, id: string, bytes: Uint8Array<ArrayBuffer>, contentType: string, authorization?: RequestWriteAuthorization) {
+export async function storeReceipt(database: D1Database, bucket: R2Bucket, user: string, tripId: string, id: string, bytes: Uint8Array<ArrayBuffer>, contentType: string, authorization?: RequestWriteAuthorization, attemptKey?: string) {
   const now = new Date().toISOString();
   const image = { contentType, sizeBytes: bytes.byteLength, sha256: await sha256Hex(bytes) };
-  await reserveReceipt(database, user, tripId, id, now, image, authorization);
+  const attempt = attemptKey === undefined ? undefined : uploadAttempt(attemptKey);
+  if (attempt) {
+    const replay = await findUploadReplay(database, user, tripId, attempt, image, authorization);
+    if (replay) return replay;
+  }
+  const replay = await reserveReceipt(database, user, tripId, id, now, image, authorization, attempt);
+  if (replay) return replay;
   const heartbeat = setInterval(() => {
     void renewUpload(database, user, tripId, id, authorization).catch(() => {
       console.warn('TripTab could not renew a pending receipt.');
@@ -380,6 +436,7 @@ export async function storeReceipt(database: D1Database, bucket: R2Bucket, user:
   } finally {
     clearInterval(heartbeat);
   }
+  return id;
 }
 
 export async function deleteReceipt(database: D1Database, bucket: R2Bucket, user: string, id: string, authorization?: RequestWriteAuthorization) {

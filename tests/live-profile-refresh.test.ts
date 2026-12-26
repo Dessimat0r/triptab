@@ -32,6 +32,8 @@ const compiled = transpileModule(`return function controller(fetch, initialProfi
   const savedExpenseOpened = {current:null}, resumedExpense = {current:null}, activeReceiptEditor = {current:null};
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
+  const hasLedgerSnapshot = {current:true};
+  const setInitialLoadFailed = () => {};
   // These extracted handlers run without a browser; exercise the real helpers' unavailable-storage contract.
   const safeStorage = () => undefined;
   let profile=initialProfile, ledger={trips:[{id:'private-holiday'}]}, editing={id:'unsaved-receipt'}, receiptAI={connected:true}, paymentEditor={id:'unsaved-payment'}, receiptResets=0, account=true, auth=false;

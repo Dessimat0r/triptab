@@ -1,5 +1,5 @@
 importScripts('/offline-store.js');
-const CACHE_NAME = 'triptab-public-v13-recovery';
+const CACHE_NAME = 'triptab-public-v14-receipt-replay';
 // The static-assets router redirects /offline.html to this canonical URL.
 const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [

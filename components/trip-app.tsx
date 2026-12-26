@@ -56,7 +56,9 @@ import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewAct
 import { manualFxReview } from "@/lib/expense-fx-review";
 import { assignUnassignedItems, EXPENSE_TARGETS, expenseItemTarget, expenseSaveBlockers, visibleExpenseBlockers, hasReceiptDiscussion, unassignedItemIds } from "@/lib/expense-readiness";
 import { MoreOptions, PurchaseDetails, QuickSplit, SaveChecklist, focusExpenseTarget } from "@/components/expense-quick-review";
-import ExpenseItemRow from "@/components/expense-item-row";
+import ExpenseItemRow, { ItemSplitShortcuts } from "@/components/expense-item-row";
+import { assignItemRange, canCopyItemSplit, itemSplitShortcut } from "@/lib/item-split-shortcuts";
+import ItemSplitRange from "@/components/item-split-range";
 import ItemReceiptConversation from "@/components/item-receipt-conversation";
 import PaymentEditor from "@/components/payment-editor";
 import ActivityPanel from "@/components/activity-panel";
@@ -70,7 +72,7 @@ import TripSummary, { BudgetCard } from "@/components/trip-summary";
 import ImportHoliday from "@/components/import-holiday";
 import RepeatExpenseDialog from "@/components/repeat-expense-dialog";
 import TravellerOptions from "@/components/traveller-options";
-import TripDetails from "@/components/trip-details";
+import TripDetails, { AddTraveller } from "@/components/trip-details";
 import SettlementReminder from "@/components/settlement-reminder";
 import PaymentDetailsPanel, { SettlementPayActions } from "@/components/payment-details";
 import { ExpenseFilterBar, SpendingBreakdownPanel } from "@/components/expense-insights";
@@ -85,7 +87,7 @@ import { PwaUpdates } from "@/components/pwa-controls";
 import { dispatchLiveRefresh, useLiveRefresh } from "@/components/use-live-refresh";
 import { sampleTrip } from "@/lib/sample-trip";
 import { localDate, localTime, formatCalendarDate, formatClockTime } from "@/lib/dates";
-import { acknowledgesPayment, equalFinancialValue, equalSavedValue, hasNewMatchingPayment, rebaseLedger } from "@/lib/client-ledger";
+import { acknowledgesPayment, ledgerWriteIsReflected, equalFinancialValue, equalSavedValue, hasNewMatchingPayment, rebaseLedger } from "@/lib/client-ledger";
 import { mergeExpenseEdits, type MergeChoice, type MergeConflict } from "@/lib/expense-merge";
 import { buildReceiptPrompt, chatgptReceiptUrl } from "@/lib/receipt-chatgpt";
 import { isBlankApartFromPersonalDetails, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, userReceiptField, type ReceiptEditor, type InitialReceiptReview } from "@/lib/receipt-processing";
@@ -423,6 +425,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [selection, setSelection] = useState({ accountId: "", id: "" }),
     { view, navigate: setView, replaceEntryUrl } = useTripTabNavigation(),
     [loading, setLoading] = useState(true),
+    [initialLoadFailed, setInitialLoadFailed] = useState(false),
     [saving, setSaving] = useState(false),
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
@@ -449,6 +452,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [unavailableManualRecovery, setUnavailableManualRecovery] = useState<{ owner: UnsavedEntryOwnership; message: string } | null>(null),
     [amountReview, setAmountReview] = useState<AmountReview | null>(null),
     [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState(false),
+    [checkingSave, setCheckingSave] = useState(false),
     [readingTick, setReadingTick] = useState(0),
     [help, setHelp] = useState(false),
     [editing, setEditing] = useState<ReceiptEditor | null>(
@@ -588,9 +592,12 @@ export default function Home({ children }: { children: ReactNode }) {
     });
     return () => { active = false; };
   }, [selectionAccountId]);
+  const hasLedgerSnapshot = useRef(false);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
     if (snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
+    hasLedgerSnapshot.current = true;
+    setInitialLoadFailed(false);
     if (snapshot.revisions) tripRevisions.current.set(snapshot.data, snapshot.revisions);
     savedEtag.current = etag;
     setActivityRefreshKey(etag || snapshot.revision);
@@ -605,6 +612,8 @@ export default function Home({ children }: { children: ReactNode }) {
   // that can read it.
   const refuseFinancialFormat = useCallback(() => {
     loadRequest.current++;
+    hasLedgerSnapshot.current = false;
+    setInitialLoadFailed(false);
     latestSnapshot.current = { data: { trips: [] }, revision: 0 };
     savedEtag.current = "";
     tripRevisions.current = new WeakMap();
@@ -721,6 +730,8 @@ export default function Home({ children }: { children: ReactNode }) {
           setAuth(true);
           draftLedgerAccount.current = "";
           savedExpenseDraftSession.current = null;
+          hasLedgerSnapshot.current = false;
+          setInitialLoadFailed(false);
           latestSnapshot.current = { data: { trips: [] }, revision: 0 };
           savedEtag.current = "";
           setLedger({ trips: [] });
@@ -751,7 +762,8 @@ export default function Home({ children }: { children: ReactNode }) {
         // Silent refreshes must preserve local validation and editor messages.
         // A foreground refresh still reports a failed user-requested operation.
         if (requestId === loadRequest.current) {
-          if (options?.background) setRefreshError("Refresh failed. Showing the last loaded amounts.");
+          if (!hasLedgerSnapshot.current) setInitialLoadFailed(true);
+          else if (options?.background) setRefreshError("Refresh failed. Showing the last loaded amounts.");
           else setError(e instanceof Error ? e.message : "Unable to load your ledger");
         }
       } finally {
@@ -907,6 +919,8 @@ export default function Home({ children }: { children: ReactNode }) {
     setPaymentEditor(null);
     profileReadRequest.current++;
     loadRequest.current++;
+    hasLedgerSnapshot.current = false;
+    setInitialLoadFailed(false);
     latestSnapshot.current = { data: { trips: [] }, revision: 0 };
     savedEtag.current = "";
     setLedger({ trips: [] }); setRevision(0);
@@ -980,9 +994,49 @@ export default function Home({ children }: { children: ReactNode }) {
     return { data: { trips: changed }, revision: token,
       tripRevisions: Object.fromEntries(changed.flatMap(value => revisions[value.id] === undefined ? [] : [[value.id, revisions[value.id]]])) };
   }
+  type LedgerSaveResponse = { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+
+  async function confirmLedgerWrite(base: Ledger, proposed: Ledger, revisionBefore: number, accountId: string | undefined) {
+    if (!accountId || activeProfile.current?.id !== accountId) return false;
+    setCheckingSave(true);
+    try {
+      const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(),
+        signal: AbortSignal.timeout(8000) });
+      if (activeProfile.current?.id !== accountId) return false;
+      if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+      if (response.ok && response.headers.get("X-TripTab-Account") === accountId) {
+        const snapshot = await response.json() as LedgerSaveResponse;
+        if (activeProfile.current?.id !== accountId) return false;
+        if (Number.isSafeInteger(snapshot.revision) && snapshot.revision > revisionBefore
+          && Array.isArray(snapshot.data?.trips) && ledgerWriteIsReflected(base, proposed, snapshot.data)
+          && applySnapshot(snapshot, response.headers.get("etag") || "", true)) {
+          return true;
+        }
+      }
+    } catch {
+      // A failed read still doesn't tell us whether the write committed.
+    } finally {
+      setCheckingSave(false);
+    }
+    if (activeProfile.current?.id === accountId) {
+      setError("Couldn’t confirm whether this saved. Your edits are still here. Refresh the ledger and check before trying again.");
+    }
+    return false;
+  }
+
   async function save(data: Ledger, reviewed?: { data: Ledger; revision: number }, paymentWrite?: {
     accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
-  }) {
+  }, onUnconfirmed?: () => void) {
+    const accountId = activeProfile.current?.id;
+    const checkWrite = async (base: Ledger, proposed: Ledger, token: number) => {
+      if (paymentWrite) {
+        setCheckingSave(true);
+        try { return await reconcilePayment(); } finally { setCheckingSave(false); }
+      }
+      const confirmed = await confirmLedgerWrite(base, proposed, token, accountId);
+      if (!confirmed) onUnconfirmed?.();
+      return confirmed;
+    };
     setSaving(true);
     setError("");
     function verifyProof(response: Response, body: { data: Ledger; revision: number }) {
@@ -1007,26 +1061,35 @@ export default function Home({ children }: { children: ReactNode }) {
       let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (paymentWrite && !paymentWrite.isCurrent()) return false;
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (paymentWrite) headers["X-TripTab-Account"] = paymentWrite.accountId;
-        let response: Response, body: { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+        const requestBody = JSON.stringify(ledgerSaveBody(proposed, base, token));
+        let response: Response, body: LedgerSaveResponse;
         try {
-          response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders(headers), body: JSON.stringify(ledgerSaveBody(proposed, base, token)) });
-          body = await response.json();
-        } catch (cause) {
-          if (paymentWrite) return await reconcilePayment();
-          throw cause;
+          response = await fetch("/api/ledger", { method: "POST", headers: financialFormatHeaders({ "Content-Type": "application/json", ...(accountId ? { "X-TripTab-Account": accountId } : {}) }), body: requestBody });
+          if (activeProfile.current?.id !== accountId) { onUnconfirmed?.(); return false; }
+          const responseAccount = response.headers.get("X-TripTab-Account");
+          if (responseAccount && responseAccount !== accountId) return await checkWrite(base, proposed, token);
+          if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+          if (response.status >= 500) return await checkWrite(base, proposed, token);
+          body = await response.json() as LedgerSaveResponse;
+          if (response.ok && (!Array.isArray(body.data?.trips) || !Number.isSafeInteger(body.revision))) {
+            return await checkWrite(base, proposed, token);
+          }
+        } catch {
+          return await checkWrite(base, proposed, token);
         }
+        if (activeProfile.current?.id !== accountId) { onUnconfirmed?.(); return false; }
         if (paymentWrite && !paymentWrite.isCurrent()) return false;
         if (response.ok) {
-          if (paymentWrite) return verifyProof(response, body) || await reconcilePayment();
-          applySnapshot(body, response.headers.get("etag") || "", true);
-          return true;
+          if (paymentWrite) return verifyProof(response, body) || await checkWrite(base, proposed, token);
+          if (applySnapshot(body, response.headers.get("etag") || "", true)) return true;
+          return await checkWrite(base, proposed, token);
         }
-        if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
         if (response.status !== 409) throw Error(body.error || "Unable to save this change.");
         const freshResponse = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
-        const fresh = await freshResponse.json() as { data: Ledger; revision: number; revisions?: Record<string, number>; error?: string };
+        const fresh = await freshResponse.json() as LedgerSaveResponse;
+        const freshAccount = freshResponse.headers.get("X-TripTab-Account");
+        if (activeProfile.current?.id !== accountId) return false;
+        if (freshAccount && freshAccount !== accountId) throw Error("Your account changed. Refresh before trying again.");
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
         if (paymentWrite) {
@@ -1063,6 +1126,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const session = receiptSession.current;
     setUploading(true); setError("");
     let uploaded: string | undefined;
+    let unconfirmed = false;
     try {
       if (file) {
         const prepared = await prepareReceiptImage(file);
@@ -1082,15 +1146,17 @@ export default function Home({ children }: { children: ReactNode }) {
       if (uploaded) next.billPhotoId = uploaded;
       else delete next.billPhotoId;
       const latest = latestSnapshot.current.data;
-      const saved = await save({ trips: latest.trips.map(value => value.id === tripId ? next : value) });
-      if (!saved && uploaded) {
+      const saved = await save({ trips: latest.trips.map(value => value.id === tripId ? next : value) }, undefined, undefined, () => { unconfirmed = true; });
+      // A request may still be in flight: let normal orphan cleanup handle an
+      // unconfirmed attachment rather than deleting it before the write settles.
+      if (!saved && uploaded && !unconfirmed) {
         // A rejected save must not leave a new image attached to another entry.
-        void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE" }).catch(() => {});
+        void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE", headers: { "X-TripTab-Account": accountId } }).catch(() => {});
       }
       return saved;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save the bill image.");
-      if (uploaded) void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE" }).catch(() => {});
+      if (uploaded) void fetch("/api/receipt?id=" + encodeURIComponent(uploaded), { method: "DELETE", headers: { "X-TripTab-Account": accountId } }).catch(() => {});
       return false;
     } finally { setUploading(false); }
   }
@@ -2703,6 +2769,25 @@ export default function Home({ children }: { children: ReactNode }) {
   const hasUnsavedExpenseWork = editorDirty || hasAmountDrafts || (!!editing && !!pendingAdjustment);
   useBeforeUnload(hasUnsavedExpenseWork);
   const editorFooterRef = useStickyFooterReveal();
+  const expenseErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error || receiptHistoryOpen) return;
+    const alert = expenseErrorRef.current;
+    const dialog = alert?.closest<HTMLElement>(".editor");
+    const footer = dialog?.querySelector<HTMLElement>(".editor-footer");
+    if (!alert || !dialog || !footer) return;
+    const frame = requestAnimationFrame(() => {
+      const area = dialog.getBoundingClientRect();
+      const rect = alert.getBoundingClientRect();
+      const top = area.top + 12;
+      const bottom = Math.min(area.bottom, footer.getBoundingClientRect().top) - 12;
+      if (!rect.height || bottom <= top) return;
+      // Never steal focus; make room above the sticky Save controls instead.
+      if (rect.top < top || rect.height > bottom - top) dialog.scrollTop += rect.top - top;
+      else if (rect.bottom > bottom) dialog.scrollTop += rect.bottom - bottom;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [error, editing?.id, receiptHistoryOpen]);
   useEffect(() => {
     if (!savedNotice) return;
     const timer = setTimeout(() => setSavedNotice(current => current === savedNotice ? null : current), 8000);
@@ -3062,7 +3147,8 @@ export default function Home({ children }: { children: ReactNode }) {
                                   {e.bankAmount !== undefined
                                     ? uiText("Bank charge")
                                     : e.currency !== trip.currency
-                                      ? e.fx?.source === "manual" ? uiText("Manual rate") : uiText("Reference estimate")
+                                      ? e.fx?.source === "manual" ? uiText("Manual rate")
+                                        : e.fx?.source === "reference" ? uiText("Reference estimate") : uiText("Needs review")
                                       : uiText("Paid")}
                                   {e.source === "ai" ? uiText(" · AI assisted") : ""}
                                 </small>
@@ -3337,40 +3423,9 @@ export default function Home({ children }: { children: ReactNode }) {
                             <span className={"member-status" + (m.userId ? " connected" : "")}>{m.userId ? uiText("Account connected") : uiText("Not linked")}</span>
                           </div>
                         )} />
-                        <form
-                          className="add-member"
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            const f = e.currentTarget;
-                            const n = (
-                              new FormData(f).get("name") as string
-                            ).trim();
-                            if (
-                              n &&
-                              (await updateTrip({
-                                ...trip,
-                                members: [
-                                  ...trip.members,
-                                  { id: uid(), name: n },
-                                ],
-                              }))
-                            )
-                              f.reset();
-                          }}
-                        >
-                          <input
-                            name="name"
-                            placeholder={uiText("Traveller’s name")}
-                            required
-                            maxLength={50}
-                            aria-label={uiText("New traveller name")}
-                          />
-                          <button
-                            className="quiet"
-                            disabled={saving || trip.members.length >= 50}
-                          >
-                            <Plus size={17} />{uiText(" Add")}</button>
-                        </form>
+                        <AddTraveller key={`${trip.id}:${profile?.id || ""}`}
+                          disabled={saving || loading || trip.members.length >= 50}
+                          onAdd={name => updateTrip({ ...trip, members: [...trip.members, { id: uid(), name }] })} />
                       </div>
                       <TravellerOptions trip={trip} busy={saving || loading} paging={page("traveller-options", 10)} onSave={updateTrip} confirm={confirm} />
                       <TripSharing key={`sharing:${trip.id}:${profile?.id || "anonymous"}`} trip={trip} profile={profile} currentScope={currentSharingScope} onChanged={() => load({ background: true })} />
@@ -3646,10 +3701,10 @@ export default function Home({ children }: { children: ReactNode }) {
         })}</div>{!allBills && ledger.trips.filter(isBill).length > 5 && <button type="button" className="textbutton" onClick={() => setAllBills(true)}>{uiText("Show all bills")}</button>}</>}
         {drawerError && <p className="error" role="alert">{uiText(drawerError)}</p>}
         <div className="holiday-actions">
-          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving}>
+          <button type="button" className="newtrip" onClick={() => { setCreate(true); setMenu(false); }} disabled={loading || auth || saving || initialLoadFailed || formatRefused}>
             <Plus size={17} aria-hidden="true" /><span>{uiText("New holiday")}</span>
           </button>
-          <button type="button" className="newtrip" disabled={loading || auth || saving} onClick={() => { setBillStart(true); setMenu(false); }}>
+          <button type="button" className="newtrip" disabled={loading || auth || saving || initialLoadFailed || formatRefused} onClick={() => { setBillStart(true); setMenu(false); }}>
             <Receipt size={17} aria-hidden="true" /><span>{uiText("Split a bill")}</span>
           </button>
           {!auth && ledger.trips.length > 0 && (
@@ -3789,7 +3844,7 @@ export default function Home({ children }: { children: ReactNode }) {
           <div className="page-heading">
             <div>
               <span className="eyebrow">{uiText(trip && isBill(trip) ? "BILL" : "HOLIDAY LEDGER")}</span>
-              <h1>{trip?.name || uiText("Every trip starts together.")}</h1>
+              <h1 id="ledger-heading" tabIndex={-1}>{trip?.name || uiText("Every trip starts together.")}</h1>
               <p className="overview-context">
                 {trip
                   ? isBill(trip) ? uiText("{value0} people · {value1}", { value0: trip.members.length, value1: calculationError ? uiText("Unavailable") : money(spent, trip.currency) }) : uiText("{value0} travellers · Settle in {value1}{value2}", { value0: trip.members.length, value1: trip.currency, value2: trip.startDate ? " · " + formatCalendarDate(trip.startDate, { year: false }) : "" })
@@ -3804,6 +3859,7 @@ export default function Home({ children }: { children: ReactNode }) {
               <button type="button" className="quiet" disabled={saving || uploading} onClick={event => { newExpense(event); setScanFirst(true); }}><Camera size={18} />{uiText(" Scan receipt")}</button>
             </div>}
           </div>
+          {checkingSave && !editing && !paymentEditor && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
           {error && (
             <div className="error" role="alert">
               {uiText(error)}
@@ -3817,7 +3873,20 @@ export default function Home({ children }: { children: ReactNode }) {
               )}
             </div>
           )}
-          {loading && !trip ? (
+          {!trip && initialLoadFailed && !auth && !formatRefused ? (
+            <section className="empty panel" aria-labelledby="ledger-load-error">
+              <h2 id="ledger-load-error" role="alert">{uiText("Unable to open your holiday ledger.")}</h2>
+              <button type="button" className="quiet" aria-disabled={loading} onClick={async event => {
+                if (loading) return;
+                const retry = event.currentTarget;
+                if (await load({ fresh: true })) requestAnimationFrame(() => {
+                  if (document.activeElement === retry || document.activeElement === document.body) {
+                    document.getElementById("ledger-heading")?.focus();
+                  }
+                });
+              }}>{uiText("Retry updates")}</button>
+            </section>
+          ) : loading && !trip ? (
             <div className="empty panel">
               <RefreshCw className="spin" />
               <h2>{uiText("Opening your holiday ledger…")}</h2>
@@ -3830,7 +3899,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <button className="primary wide" onClick={openExistingChatGPTAccount}>{uiText("Sign in with ChatGPT")}</button>
               </section>
             </div>
-          ) : !trip ? (
+          ) : formatRefused ? null : !trip ? (
             <div className="onboarding panel">
               <div className="large-icon">
                 <Plane size={35} />
@@ -3875,13 +3944,13 @@ export default function Home({ children }: { children: ReactNode }) {
                   </span>
                   <strong>
                     {calculationError ? uiText("Unavailable") : money(
-                      Math.round(spent / trip.members.length),
+                      Math.round(spent / trip.members.length / currencyQuantum(trip.currency)) * currencyQuantum(trip.currency),
                       trip.currency,
                     )}
                   </strong>
                   <small>{uiText("Actual shares depend on your items")}</small>
                 </div>
-                <div className="stat accent">
+                <div className="stat">
                   <span>{uiText("Still to settle ")}<Wallet size={17} />
                   </span>
                   <strong>
@@ -3961,7 +4030,7 @@ export default function Home({ children }: { children: ReactNode }) {
         if (paymentEditor.opener.isConnected) return paymentEditor.opener;
         const openerKey = paymentEditor.opener.dataset.paymentOpener;
         return openerKey ? document.querySelector<HTMLElement>(`[data-payment-opener="${CSS.escape(openerKey)}"]`) : null;
-      }} busy={saving || loading} error={error} recovery={paymentEditor.checkpoint && {
+      }} busy={saving || loading} checkingSave={checkingSave} error={error} recovery={paymentEditor.checkpoint && {
         initialFields: paymentEditor.initialFields, onChange: paymentEditor.checkpoint.write, onDiscard: paymentEditor.checkpoint.clear,
       }} onClose={() => setPaymentEditor(value => value?.key === paymentEditor.key ? null : value)} onSave={savePayment} />}
       {statement && trip && <MemberStatement trip={trip} memberId={statement} onClose={() => setStatement("")} />}
@@ -4363,6 +4432,19 @@ export default function Home({ children }: { children: ReactNode }) {
                         {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
                         <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
                       </div>}
+                      {editing.percentages === undefined && editing.items.length > 1 && trip.members.length > 1 &&
+                        <ItemSplitRange key={`${trip.id}:${editing.id}`} items={editing.items} members={trip.members} disabled={saving || uploading || receiptProcessing}
+                          onAssign={async (range, buyer) => {
+                            const selection = editing.items.slice(range.start, range.start + range.ids.length);
+                            if (selection.some(item => item.splitMode !== "default" && item.members.length > 0)
+                              && !await confirm({ title: "Replace the shares on these lines?", message: "These selected lines already have individual shares. Replacing them changes who owes for those lines, not the receipt prices or quantities.", confirmLabel: "Replace selected shares" })) return;
+                            setEditing(previous => {
+                              if (!previous || previous.id !== editing.id || previous.percentages !== undefined) return previous;
+                              if (selection.some((item, index) => !equalSavedValue(previous.items[range.start + index], item))) return previous;
+                              const items = assignItemRange(previous.items, range, trip.members, buyer);
+                              return items === previous.items ? previous : carryReviewAcknowledgements(previous, { ...previous, items });
+                            });
+                          }} />}
                       <div className="items-list" id={EXPENSE_TARGETS.items}>
                         {languageSettings.error && <p className="error" role="alert">{languageSettings.error}</p>}
                         {!editing.items.length && <p className="receipt-no-items" role="status">{uiText("No items yet. Read the stored receipt, or add its items yourself.")}</p>}
@@ -4382,7 +4464,18 @@ export default function Home({ children }: { children: ReactNode }) {
                               sharing={editing.percentages === undefined ? open => open ? <ShareSplit members={trip.members} selected={item.members} percentages={item.percentages} units={item.units} quantity={item.quantity} scope={`item ${i + 1}`} showMethods={open} date={knownPurchaseDate(editing)} onChange={(members, percentages, units) => setEditing(prev => prev && carryReviewAcknowledgements(prev, {
                                 ...prev,
                                 items: prev.items.map(current => current.id === item.id ? { ...current, members, percentages, units, splitMode: 'custom' as const } : current),
-                              }))} /> : <p className="item-share-summary">{item.splitMode === 'default' ? uiText("Equal split") : item.members.map(id => name(id)).join(", ")}</p> : undefined}>
+                              }))} /> : <ItemSplitShortcuts index={i} people={trip.members} assigned={item.members} disabled={saving || uploading || receiptProcessing}
+                                canCopy={canCopyItemSplit(editing.items[i - 1], item, new Set(trip.members.map(member => member.id)))}
+                                onOnly={id => setEditing(prev => {
+                                  if (!prev || prev.id !== editing.id || prev.percentages !== undefined) return prev;
+                                  const items = itemSplitShortcut(prev.items, item.id, trip.members, { only: id });
+                                  return items === prev.items ? prev : carryReviewAcknowledgements(prev, { ...prev, items });
+                                })}
+                                onCopy={() => setEditing(prev => {
+                                  if (!prev || prev.id !== editing.id || prev.percentages !== undefined) return prev;
+                                  const items = itemSplitShortcut(prev.items, item.id, trip.members, { previous: true });
+                                  return items === prev.items ? prev : carryReviewAcknowledgements(prev, { ...prev, items });
+                                })} /> : undefined}>
                               <div className="item-top">
                                 <ReceiptItemNames accountId={profile?.id || ""} trip={trip} receipt={editing} item={item} index={i} settings={languageSettings}
                                   onUpdate={change=>setEditing(previous=>previous&&previous.id===editing.id&&previous.receiptLanguage===editing.receiptLanguage
@@ -4451,21 +4544,21 @@ export default function Home({ children }: { children: ReactNode }) {
                         type="button"
                         className="quiet additem"
                         disabled={editing.items.length >= 200}
-                        onClick={() =>
+                        onClick={() => {
+                          const itemId = uid();
+                          pendingEditorFocus.current = { editorId: editing.id, target: expenseItemTarget(itemId), focus: "input[required]" };
+                          setEditorMode({ id: editing.id, itemised: true });
                           setEditing({
                             ...editing,
-                            items: [
-                              ...editing.items,
-                              {
-                                id: uid(),
-                                name: "",
-                                amount: 0,
-                                members: editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing)),
-                                splitMode: 'default',
-                              },
-                            ],
-                          })
-                        }
+                            items: [...editing.items, {
+                              id: itemId,
+                              name: "",
+                              amount: 0,
+                              members: editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing)),
+                              splitMode: 'default',
+                            }],
+                          });
+                        }}
                       >
                         <Plus size={16} aria-hidden="true" />{uiText(" Add item")}</button>}
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
@@ -4561,11 +4654,10 @@ export default function Home({ children }: { children: ReactNode }) {
                   </section>
                 </div>
               </div>
-              {error && (
-                <div className="error" role="alert">
-                  {uiText(error)}
-                </div>
-              )}
+              <div ref={expenseErrorRef} className={error ? "error expense-editor-error" : "sr-only expense-editor-error"} role="alert" aria-atomic="true">
+                {error ? uiText(error) : null}
+              </div>
+              {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
               {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
               {editorBaseline.current?.draftAccountId && !canMutateUnsavedEntries()
                 && <p className="connection-banner" role="status">{uiText("This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.")}</p>}

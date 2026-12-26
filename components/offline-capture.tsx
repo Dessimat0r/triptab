@@ -13,6 +13,7 @@ import { useConfirmation } from './confirmation-dialog';
 import { prepareReceiptImage } from './receipt-capture';
 import { financialFormatHeaders, refusedFinancialFormat } from '@/lib/financial-format';
 import { formatMoney } from '@/lib/money-format';
+import { requestOfflinePersistence } from '@/lib/offline-persistence';
 
 export default function OfflineCapture({
   accountId,
@@ -32,9 +33,11 @@ export default function OfflineCapture({
   const [editing, setEditing] = useState<OfflineExpense | null>(null);
   const { confirm, confirming, dialog } = useConfirmation(accountId);
   const editingId = useRef<string | null>(null);
+  const toggling = useRef(false);
   const [enabled, setEnabled] = useState(false),
     [entries, setEntries] = useState<OfflineExpense[]>([]),
     [busy, setBusy] = useState(false),
+    [changingOffline, setChangingOffline] = useState(false),
     [message, setMessage] = useState('');
   const syncedCallback = useRef(onSynced);
   useEffect(() => {
@@ -127,33 +130,47 @@ export default function OfflineCapture({
               { headers: { 'X-TripTab-Account': accountId } },
             );
             await check.body?.cancel();
+            if (check.status === 404 && queued.receiptAttempt) {
+              throw Error('The saved receipt photo is no longer available. Review the pending expense before continuing.');
+            }
             if (check.status === 404) {
               queued = await store.replace(queued, { ...queued, receiptId: undefined });
             } else if (!check.ok)
               throw Error('Sign in again to check the queued receipt photo.');
           }
           if (queued.photo && !queued.receiptId) {
-            const image = await prepareReceiptImage(
-              new File([queued.photo], 'Offline receipt', {
-                type: queued.photo.type,
-              }),
-            );
+            if (!store.receiptReplay) throw Error('Reload TripTab before syncing receipt photos.');
+            if (!queued.receiptAttempt) {
+              const image = await prepareReceiptImage(
+                new File([queued.photo], 'Offline receipt', { type: queued.photo.type }),
+              );
+              if (current.current !== accountId || editingId.current === queued.id) continue;
+              // Commit the actual upload bytes and reference before any network write.
+              // Only one tab can checkpoint this revision; later tabs replay it unchanged.
+              queued = await store.replace(queued, {
+                ...queued, receiptUploadPhoto: image, receiptAttempt: `${Date.now()}.${crypto.randomUUID()}`,
+              });
+            }
+            if (!queued.receiptUploadPhoto || !queued.receiptAttempt || !await store.isCurrent(queued)
+              || current.current !== accountId || editingId.current === queued.id) continue;
             const response = await fetch(
               `/api/receipt?tripId=${encodeURIComponent(queued.tripId)}`,
               {
-                method: 'POST',
+                method: 'PUT',
                 headers: {
-                  'Content-Type': image.type,
+                  'Content-Type': queued.receiptUploadPhoto.type,
                   'X-TripTab-Account': accountId,
+                  'X-TripTab-Receipt-Attempt': queued.receiptAttempt,
                 },
-                body: image,
+                body: queued.receiptUploadPhoto,
               },
             );
+            if (response.status === 405) throw Error('Receipt sync needs a newer server. Your pending expense is still on this device.');
             const body = (await response.json()) as {
               receiptId?: string;
               error?: string;
             };
-            if (!response.ok || !body.receiptId)
+            if (!response.ok || typeof body.receiptId !== 'string' || !body.receiptId)
               throw Error(
                 body.error || 'The queued receipt photo could not be uploaded.',
               );
@@ -173,24 +190,35 @@ export default function OfflineCapture({
               },
             }),
           });
-          const body = (await response.json()) as {
-            error?: string;
-            receiptId?: string;
-          };
+          const body = (await response.json().catch(() => null)) as {
+            error?: unknown;
+            saved?: unknown;
+            receiptId?: unknown;
+          } | null;
+          const error = typeof body?.error === 'string' ? body.error : undefined;
+          const receiptId = body?.receiptId;
           if (refusedFinancialFormat(response)) stale.current = true;
           // Any refusal, a 426 included, leaves this entry queued: it is deleted only after the server saved it.
-          if (response.status === 409 && (body.error === 'This holiday is unavailable or archived. Restore it before syncing.'
-            || body.error === 'This queued entry was already saved with different details. Review it before discarding the pending copy.')) {
-            blocked ||= body.error;
+          if (response.status === 409 && (error === 'This holiday is unavailable or archived. Restore it before syncing.'
+            || error === 'This queued entry was already saved with different details. Review it before discarding the pending copy.')) {
+            blocked ||= error;
             continue;
           }
           if (!response.ok)
-            throw Error(body.error || 'The queued expense could not be synced.');
+            throw Error(error || 'The queued expense could not be synced.');
+          // A proxy or interrupted response can return 2xx without confirming
+          // the write. Retain the entry and photo until the server acknowledges
+          // the stable expense ID's save and any expected receipt attachment.
+          if (body?.saved !== true
+            || (receiptId !== undefined && (typeof receiptId !== 'string' || !receiptId.trim()))
+            || (queued.receiptId && receiptId === undefined)) {
+            throw Error('TripTab didn’t confirm this expense synced. It’s still on this device.');
+          }
           saved++;
           // The server may have saved an older version while another tab edited
           // this row. Never delete a newer local edit with that acknowledgement.
           await store.remove(queued);
-          if (queued.receiptId && body.receiptId !== queued.receiptId)
+          if (queued.receiptId && receiptId !== queued.receiptId)
             await fetch(
               `/api/receipt?id=${encodeURIComponent(queued.receiptId)}`,
               { method: 'DELETE', headers: { 'X-TripTab-Account': accountId } },
@@ -275,8 +303,14 @@ export default function OfflineCapture({
       </p>
       <button
         className="quiet"
-        disabled={busy}
+        disabled={busy || changingOffline}
         onClick={async () => {
+          if (toggling.current) return;
+          toggling.current = true;
+          setChangingOffline(true);
+          // Call during the opt-in gesture, before opening IndexedDB. Browsers
+          // may require activation. Denial must not prevent local capture.
+          const persistence = enabled ? undefined : requestOfflinePersistence(navigator.storage);
           try {
             const store = await offlineStore();
             if (enabled) {
@@ -320,13 +354,20 @@ export default function OfflineCapture({
               });
               setEnabled(true);
             }
-            setMessage(
-              enabled
-                ? 'Offline capture disabled. Pending expenses are retained.'
-                : 'Offline capture enabled on this device.',
-            );
+            const storage = await persistence;
+            if (current.current !== accountId) return;
+            setMessage(enabled
+              ? 'Offline capture disabled. Pending expenses are retained.'
+              : storage === 'granted'
+                ? 'Offline capture enabled. The browser granted persistent storage. Clearing site data still removes unsynced entries.'
+                : storage === 'not-granted'
+                  ? 'Offline capture enabled. The browser did not grant persistent storage. Sync pending entries before relying on them.'
+                  : 'Offline capture enabled. Persistent storage is unavailable in this browser. Sync pending entries before relying on them.');
           } catch {
-            setMessage('This browser cannot enable offline capture.');
+            if (current.current === accountId) setMessage('This browser could not change offline capture.');
+          } finally {
+            toggling.current = false;
+            if (current.current === accountId) setChangingOffline(false);
           }
         }}
       >
