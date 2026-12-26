@@ -371,3 +371,22 @@ test('a recovered new payment retains its draft ID and does not replace an exist
   ]);
   await expect.poll(() => localPaymentSlot(page, id)).toMatchObject({ revision: expect.stringMatching(/^vacant:/), draft: null });
 });
+
+test('same-task payment inputs preserve both values in the editor and checkpoint without submitting', async ({ page }) => {
+  const posts = await setup(page);
+  await openNew(page);
+  await amount(page).evaluate(input => {
+    const note = input.closest('form')!.querySelector('textarea')!;
+    for (const [field, value] of [[input, '4.25'], [note, 'Rapid edit']] as const) {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!;
+      setter.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  await expect(amount(page)).toHaveValue('4.25');
+  await expect(note(page)).toHaveValue('Rapid edit');
+  await expect.poll(() => localPaymentSlot(page, null)).toMatchObject([
+    { draft: { entry: { kind: 'new', fields: { amountText: '4.25', note: 'Rapid edit' } } } },
+  ]);
+  expect(posts).toHaveLength(0);
+});

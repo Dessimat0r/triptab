@@ -63,11 +63,15 @@ export default function PaymentEditor({ trip, initial, busy, checkingSave, error
   // Only raw field changes may checkpoint; Review never does.
   const dirty = resumed || (Object.keys(fields) as (keyof PaymentRecoveryFields)[])
     .some(key => fields[key] !== openedFields[key]);
+  // Consecutive inputs can arrive before React renders the first edit.
+  // Checkpoint from the latest event, including edits still waiting to render.
+  const latestFields = useRef(fields);
   const writeRequest = useRef(0);
   const [checkpointWarning, setCheckpointWarning] = useState(false);
   function change(key: keyof PaymentRecoveryFields, value: string) {
-    if (fields[key] === value) return;
-    const next = { ...fields, [key]: value };
+    if (latestFields.current[key] === value) return;
+    const next = { ...latestFields.current, [key]: value };
+    latestFields.current = next;
     setFields(next);
     const request = ++writeRequest.current;
     void Promise.resolve(recovery?.onChange(next)).then(result => {
