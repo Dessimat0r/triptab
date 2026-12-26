@@ -157,16 +157,43 @@ export function receiptAmountBreakdown(entry: ScannableReceipt) {
     throw new Error('Receipt amounts must be integer hundredths');
   }
   const scan = entry.receiptScan;
-  // A manually added gratuity can be outside the photographed bill. Treat it
-  // that way only if the rest already matches the independent printed total,
-  // and no receipt evidence says this tip was printed. The expense always
-  // includes the tip, regardless of the basis used to compare the receipt.
-  const separateTip = entry.tip > 0 && entry.fieldSources?.tip === 'user'
+  // A person can add a gratuity to a printed service amount. Keep the
+  // proved printed portion in the receipt reconciliation, but include the
+  // entire amount in the expense. Unknown or repeated observations cannot
+  // establish which part of the recorded tip was already on the receipt.
+  const printedTips = scan?.sourceLines?.filter(line => line.mappedTo === 'tip') ?? [];
+  const reliableTip = printedTips.every(line => typeof line.amount === 'number' && line.amount >= 0)
+    && (printedTips.length < 2 || (printedTips.every(line => line.lineIndex !== undefined)
+      && new Set(printedTips.map(line => line.lineIndex)).size === printedTips.length));
+  const printedTip = printedTips.reduce((sum, line) => sum + (line.amount ?? 0), 0);
+  const extraTip = entry.tip - printedTip;
+  const separateTip = extraTip > 0 && reliableTip && entry.fieldSources?.tip === 'user'
     && scan?.printedTotal != null && !!entry.currency
     && (!scan.printedCurrency || scan.printedCurrency === entry.currency)
-    && !scan.sourceLines?.some(line => line.mappedTo === 'tip')
-    && calculatedTotal - entry.tip === scan.printedTotal ? entry.tip : 0;
+    && calculatedTotal - extraTip === scan.printedTotal ? extraTip : 0;
   return { calculatedSubtotal, calculatedTotal, receiptTotal: calculatedTotal - separateTip, separateTip, adjustedItems, adjusted };
+}
+
+export function requiresPrintedAdjustmentLink(line: ReceiptSourceLine) {
+  return (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
+    && (!line.mappedTo || line.mappedTo === 'unmapped' || line.mappedTo === 'adjustment');
+}
+
+/**
+ * Interpret a recorded discount/charge link without rewriting what the image
+ * originally said. Reused ordinals and competing links are ambiguous.
+ */
+export function linkedPrintedAdjustments(entry: ScannableReceipt) {
+  const candidates = (entry.receiptScan?.sourceLines ?? []).filter(line => line.lineIndex !== undefined && requiresPrintedAdjustmentLink(line));
+  const counts = new Map<number, number>();
+  for (const line of candidates) counts.set(line.lineIndex!, (counts.get(line.lineIndex!) ?? 0) + 1);
+  const links = new Map<number, Adjustment[]>();
+  for (const adjustment of entry.adjustments ?? []) if (adjustment.sourceLineIndex !== undefined) {
+    const index = adjustment.sourceLineIndex;
+    links.set(index, [...(links.get(index) ?? []), adjustment]);
+  }
+  return candidates.flatMap(line => counts.get(line.lineIndex!) === 1 && links.get(line.lineIndex!)?.length === 1
+    ? [{ line, adjustment: links.get(line.lineIndex!)![0] }] : []);
 }
 
 /** Reconcile integer hundredths against independently observed printed values.
@@ -183,15 +210,11 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     if (line !== undefined) sourceGroups.set(line, [...(sourceGroups.get(line) || []), item.id]);
   }
   const warnings: ReceiptScanWarning[] = [];
-  const unmappedLines = (scan.sourceLines ?? []).filter(line =>
-    (line.kind === 'adjustment' || (typeof line.amount === 'number' && line.amount < 0))
-    && (!line.mappedTo || line.mappedTo === 'unmapped'));
+  const unmappedLines = (scan.sourceLines ?? []).filter(requiresPrintedAdjustmentLink);
   const occurrences = new Map<number, number>();
   for (const line of unmappedLines) if (line.lineIndex !== undefined)
     occurrences.set(line.lineIndex, (occurrences.get(line.lineIndex) ?? 0) + 1);
-  const appliedLines = new Set((entry.adjustments ?? []).flatMap(adjustment =>
-    adjustment.sourceLineIndex !== undefined && occurrences.get(adjustment.sourceLineIndex) === 1
-      ? [adjustment.sourceLineIndex] : []));
+  const appliedLines = new Set(linkedPrintedAdjustments(entry).map(({ line }) => line.lineIndex));
   const add = (warning: ReceiptScanWarning) => {
     if (!warnings.some(candidate => warningKey(candidate) === warningKey(warning))) warnings.push(warning);
   };
@@ -204,7 +227,7 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     if (warning.code === 'unmapped-adjustment' && warning.lineIndex !== undefined) {
       const lines = scan.sourceLines?.filter(candidate => warning.observedText
         ? candidate.observedText === warning.observedText : candidate.lineIndex === warning.lineIndex) || [];
-      if ((lines.length && lines.every(line => line.mappedTo && line.mappedTo !== 'unmapped'))
+      if ((lines.length && lines.every(line => line.mappedTo && line.mappedTo !== 'unmapped' && line.mappedTo !== 'adjustment'))
         || (appliedLines.has(warning.lineIndex) && lines.some(line => line.lineIndex === warning.lineIndex))) continue;
     }
     if (warning.code === 'ambiguous-currency' && !entry.currency) continue;
@@ -275,9 +298,7 @@ export function reconcileReceiptScan(entry: ScannableReceipt): ReceiptScan | und
     add({ code: 'subtotal-mismatch', difference: calculatedSubtotal - scan.printedSubtotal });
   }
   for (const line of scan.sourceLines || []) {
-    if ((line.kind !== 'adjustment' && !(typeof line.amount === 'number' && line.amount < 0))
-      || (line.mappedTo && line.mappedTo !== 'unmapped')
-      || (line.lineIndex !== undefined && appliedLines.has(line.lineIndex))) continue;
+    if (!requiresPrintedAdjustmentLink(line) || (line.lineIndex !== undefined && appliedLines.has(line.lineIndex))) continue;
     const candidate: ReceiptScanWarning = { code: 'unmapped-adjustment',
       ...(line.lineIndex === undefined ? {} : { lineIndex: line.lineIndex }),
       ...(line.observedText === undefined ? {} : { observedText: line.observedText }),
@@ -450,9 +471,28 @@ export function excludeReceiptAdjustment<T extends ScannableReceipt>(entry: T, p
     : warning) } };
 }
 
+/**
+ * Receipt proposals can reconcile arithmetically while still assigning a
+ * discount to another buyer's items. Surface each affected scope once; this
+ * is review information, not a new accounting rule or storage field.
+ */
+export function receiptOfferReviewScopes(entry: ScannableReceipt) {
+  return (entry.adjustments ?? []).flatMap(adjustment => {
+    if (adjustment.kind !== 'discount' || adjustment.source !== 'receipt') return [];
+    const ids = adjustment.scope.type === 'items' ? new Set(adjustment.scope.itemIds) : null;
+    const items = entry.items.filter(item => !ids || ids.has(item.id));
+    const groups = new Set(items.flatMap(item => {
+      const weights = item.percentages ?? item.units?.allocations;
+      const buyers = [...new Set(item.members.filter(id => !weights || weights[id] > 0))].sort();
+      return buyers.length ? [JSON.stringify(buyers)] : [];
+    }));
+    return groups.size > 1 ? [{ adjustment, items }] : [];
+  });
+}
+
 /** Number of acknowledgeable points in the final human confirmation. */
 export function pendingReviewActions(entry: ScannableReceipt): number {
-  return receiptReviewPoints(entry).length;
+  return receiptReviewPoints(entry).length + receiptOfferReviewScopes(entry).length;
 }
 
 /**

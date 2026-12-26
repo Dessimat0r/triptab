@@ -900,7 +900,7 @@ test('legacy fingerprint refusal leaves the source readable and reports the fail
   expect(await legacyRecord(page, `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`)).toBe(original);
 });
 
-test('a failed expense save keeps the editor and recovery before a successful retry', async ({ page }) => {
+test('an unconfirmed expense save keeps the editor and recovery before a successful retry', async ({ page }) => {
   const posted = await fixtures(page);
   const banner = await storedNewExpense(page, Promise.resolve(posted));
   await banner.getByRole('button', { name: 'Resume' }).click();
@@ -910,7 +910,8 @@ test('a failed expense save keeps the editor and recovery before a successful re
   await verifyRecovery(page);
   posted.refuseNextSave();
   await save(page).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Test save refusal' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Couldn’t confirm whether this saved. Your edits are still here.' })).toBeVisible();
+  expect(posted).toHaveLength(1);
   expect(await recoveryRecord(page)).toBe(record);
   await expect(quickAmount(page)).toHaveValue('420000.00');
   await save(page).click();

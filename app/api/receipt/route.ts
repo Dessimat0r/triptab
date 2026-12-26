@@ -18,7 +18,13 @@ function matchesImageType(bytes: Uint8Array, type: string) {
   return false;
 }
 
-export async function POST(r: Request) {
+export async function POST(r: Request) { return upload(r, false); }
+
+// Old server bundles do not implement PUT. They cannot silently accept an
+// idempotent request as a legacy upload during a staggered deployment.
+export async function PUT(r: Request) { return upload(r, true); }
+
+async function upload(r: Request, idempotent: boolean) {
   try {
     sameOrigin(r);
     const profile = await ensureProfile(r), user = profile.id;
@@ -32,8 +38,8 @@ export async function POST(r: Request) {
     await maintainReceipts(db(), bucket(), user).catch(() => {
       console.warn('TripTab receipt maintenance will retry.');
     });
-    const id = crypto.randomUUID();
-    await storeReceipt(db(), bucket(), user, tripId, id, bytes, type, profileWriteAuthorization(profile));
+    const attemptKey = idempotent ? r.headers.get('X-TripTab-Receipt-Attempt') ?? '' : undefined;
+    const id = await storeReceipt(db(), bucket(), user, tripId, crypto.randomUUID(), bytes, type, profileWriteAuthorization(profile), attemptKey);
     return Response.json({ receiptId: id }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     return failure(e);

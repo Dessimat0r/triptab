@@ -173,3 +173,43 @@ test('an empty item name is a correction and never appears as an acceptance poin
   const ui=render(value);assert.match(ui.text,/Item description needs checking/);assert.doesNotMatch(ui.text,/Confirm when saving/);
   assert.equal(scan.pendingReviewActions(value),0);assert(scan.receiptScanSaveError(scan.acknowledgeReceiptReview(value)));
 });
+
+test('linked printed money is shown as applied evidence without rewriting source provenance', () => {
+  const scanValue: NonNullable<ReceiptEditor['receiptScan']> = { version: 1, status: 'needs-review',
+    printedCurrency: 'EUR', printedTotal: 1100, warnings: [],
+    sourceLines: [{ lineIndex: 4, kind: 'adjustment', mappedTo: 'unmapped', observedText: 'Coupon -1.00', amount: -100 }] };
+  const linked = entry({ receiptScan: scanValue, adjustments: [{ id: 'linked', kind: 'discount', amount: 100,
+    label: 'Coupon', scope: { type: 'receipt' }, sourceLineIndex: 4, source: 'user' }] });
+  const ui = render(linked);
+  assert.match(ui.text, /Coupon -1\.00.*Linked to adjustment\s*:\s*Coupon/);
+  assert.equal(scan.reconcileReceiptScan(linked)!.sourceLines![0].mappedTo, 'unmapped');
+  assert.equal(scan.receiptScanSaveError(linked), null);
+  const removed = { ...linked, adjustments: [] };
+  assert.doesNotMatch(render(removed).text, /Linked to adjustment/);
+  assert.match(scan.receiptScanSaveError(removed)!, /unresolved printed adjustment/);
+  const oldApplied = { ...removed, receiptScan: { ...scanValue, sourceLines: scanValue.sourceLines!.map(line => ({ ...line, mappedTo: 'adjustment' as const })) } };
+  assert.match(scan.receiptScanSaveError(oldApplied)!, /unresolved printed adjustment/);
+  const ambiguous = { ...linked, receiptScan: { ...scanValue, sourceLines: [
+    ...scanValue.sourceLines!, { ...scanValue.sourceLines![0], observedText: 'Another printed credit' },
+  ] } };
+  assert.doesNotMatch(render(ambiguous).text, /Linked to adjustment/);
+});
+
+test('a matched receipt exposes each proposed cross-buyer discount once in Confirm when saving', () => {
+  const value = entry({
+    items: [{ id: 'p1', name: 'Bread', amount: 600, members: ['alice'] },
+      { id: 'p2', name: 'Milk', amount: 700, members: ['bob'] }],
+    receiptScan: { version: 1, status: 'matched', printedCurrency: 'EUR', printedTotal: 1200, warnings: [] },
+    adjustments: [{ id: 'bot-offer', label: 'Offer', kind: 'discount', amount: 100,
+      scope: { type: 'items', itemIds: ['p1', 'p2'] }, source: 'receipt' }],
+  });
+  assert.equal(scan.reconcileReceiptScan(value)!.status, 'matched');
+  assert.equal(scan.receiptScanSaveError(value), null, 'display does not change the financial save gate');
+  assert.equal(scan.pendingReviewActions(value), 1);
+  assert.match(render(value).text, /Confirm when saving.*Check this suggested discount against the receipt: Offer.*Bread, Milk/);
+  assert.equal(render(value).text.match(/Check this suggested discount/g)?.length, 1);
+  const sameBuyer = { ...value, items: value.items.map(item => ({ ...item, members: ['alice'] })) };
+  assert.equal(scan.pendingReviewActions(sameBuyer), 0);
+  const manuallyEntered = { ...value, adjustments: value.adjustments!.map(item => ({ ...item, source: 'user' as const })) };
+  assert.equal(scan.pendingReviewActions(manuallyEntered), 0);
+});

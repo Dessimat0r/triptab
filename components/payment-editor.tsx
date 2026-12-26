@@ -4,7 +4,8 @@ import { t as uiText } from "@/lib/ui-language";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
+import { balances, currencyQuantum, paymentSchema, type Payment, type Trip } from "@/lib/model";
+import { formatMoney } from "@/lib/money-format";
 import { localDate } from "@/lib/dates";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { amountTextProblem } from "@/lib/amount-text";
@@ -19,6 +20,7 @@ export type PaymentEditorProps = {
   trip: Trip;
   initial: Payment;
   busy: boolean;
+  checkingSave?: boolean;
   error?: string;
   restoredFrom?: RestorationInfo;
   restoreOpener?: () => HTMLElement | null;
@@ -43,12 +45,13 @@ function amountInMinorUnits(value: string, currency: string): number {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-export default function PaymentEditor({ trip, initial, busy, error, restoredFrom, restoreOpener, onClose, recovery, onSave }: PaymentEditorProps) {
+export default function PaymentEditor({ trip, initial, busy, checkingSave, error, restoredFrom, restoreOpener, onClose, recovery, onSave }: PaymentEditorProps) {
   const id = useId();
   const footerRef = useStickyFooterReveal(".payment-editor");
   const [paymentId] = useState(initial.id);
+  const wholeUnit = currencyQuantum(trip.currency) === 100;
   const [fields, setFields] = useState<PaymentRecoveryFields>(() => recovery?.initialFields ?? {
-    from: initial.from, to: initial.to, amountText: initial.amount ? (initial.amount / 100).toFixed(2) : "",
+    from: initial.from, to: initial.to, amountText: initial.amount ? (initial.amount / 100).toFixed(wholeUnit && initial.amount % 100 === 0 ? 0 : 2) : "",
     date: initial.date || localDate(), time: initial.time || "",
     timezone: initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London",
     method: initial.method || "", note: initial.note || "",
@@ -90,7 +93,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
   const amountOverLimit = amountTextProblem(amount) === "limit";
   const existing = trip.payments.some(payment => payment.id === paymentId);
   const name = (memberId: string) => trip.members.find(member => member.id === memberId)?.name || "Traveller";
-  const money = (value: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: trip.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
+  const money = (value: number) => formatMoney(value, trip.currency);
 
   async function requestClose() {
     if (locked) return;
@@ -225,7 +228,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
                 </label>
               </div>
               <label htmlFor={`${id}-amount`}>{uiText("Amount (")}{trip.currency})
-                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder="0.00" aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => change("amountText", event.target.value)} />
+                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder={wholeUnit ? "0" : "0.00"} aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => change("amountText", event.target.value)} />
               </label>
               {amountOverLimit && <span id={`${id}-amount-limit`} className="amount-limit-error" role="alert">{amountLimitMessage(trip.currency)}</span>}
               <div className="fieldpair fieldpair--keep">
@@ -243,6 +246,7 @@ export default function PaymentEditor({ trip, initial, busy, error, restoredFrom
             </>
           )}
           {checkpointWarning && <p className="payment-warning" role="status">{uiText("This payment draft could not be backed up on this device. Your changes are still in this form.")}</p>}
+          {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
           {(localError || error) && <p className="error" role="alert">{localError || error}</p>}
           <div className="payment-actions" ref={footerRef}>
             {review && <button type="button" className="quiet" disabled={locked} onClick={() => { setReview(null); setLocalError(""); }}>{uiText("Edit details")}</button>}
