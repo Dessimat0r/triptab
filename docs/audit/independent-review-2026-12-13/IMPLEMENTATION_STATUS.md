@@ -2,6 +2,8 @@
 
 See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and findings. Package 4.1 now routes History payments through the existing checkpoint and fresh authorisation path. Reopening still requires Review. No financial migration or rule change is included.
 
+Package 5.5 follow-up: foreign original-amount labels and singular/plural suggested-payment counts now use the Spanish, French and German catalogue rather than embedding English nouns. Unit and rendered-screen regressions cover the changed copy; this closes those specific gaps, not all localisation acceptance.
+
 ## 27 December 2026 · Current engineering status
 
 Package 4.1 follow-up: ledger and profile bootstrap complete independently. A normal payment editor could open before authorisation and omit its checkpoint, explaining a credible race behind intermittent WebKit recovery failures. Payment entry points now require the same account-bound ledger and confirmed local session, and recheck them after loading. A deliberately delayed-profile browser regression verifies that editing remains disabled, then captures the first raw edit without any financial write. Eighty-six focused recovery and rendering tests passed; native device and full integration checks remain distinct.

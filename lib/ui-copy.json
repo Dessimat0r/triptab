@@ -4779,5 +4779,23 @@
     "El pago guardado cambió. Tu borrador no se ha registrado.",
     "Le paiement enregistré a changé. Votre brouillon n’a pas été enregistré.",
     "Die gespeicherte Zahlung wurde geändert. Dein Entwurf wurde nicht verbucht."
+  ],
+  [
+    "{amount} original",
+    "{amount} original",
+    "{amount} d’origine",
+    "{amount} im Original"
+  ],
+  [
+    "{count} suggested payment",
+    "{count} pago sugerido",
+    "{count} paiement suggéré",
+    "{count} vorgeschlagene Zahlung"
+  ],
+  [
+    "{count} suggested payments",
+    "{count} pagos sugeridos",
+    "{count} paiements suggérés",
+    "{count} vorgeschlagene Zahlungen"
   ]
 ]
