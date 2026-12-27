@@ -151,3 +151,26 @@ test('private history rejects mixed-owner head and older pages instead of mergin
     assert.equal(ui.render().events.length, 0); assert.match(ui.render().error, /account changed/); ui.unmount();
   });
 });
+
+test('a retry retains the previous error and loaded rows until the response settles', async () => {
+  let calls = 0;
+  let finish!: (response: Response) => void;
+  const ui = controller(async () => {
+    ++calls;
+    if (calls === 1) return page(events(2, 1));
+    if (calls === 2) return Response.json({ error: 'Temporary history outage' }, { status: 503 });
+    return new Promise(resolve => { finish = resolve; });
+  });
+  ui.render(); await settle(); ui.render();
+  await ui.refresh(); assert.match(ui.render().error, /outage/);
+  const retry = ui.refresh();
+  assert.match(ui.render().error, /outage/);
+  assert.equal(ui.render().loading, true);
+  assert.equal(ui.render().events.length, 2);
+  await ui.refresh(); assert.equal(calls, 3, 'a second activation during recovery cannot start another read');
+  finish(page(events(3, 1))); await retry;
+  assert.equal(ui.render().loading, false);
+  assert.equal(ui.render().error, '');
+  assert.equal(ui.render().events.length, 3);
+  ui.unmount();
+});
