@@ -46,7 +46,9 @@ export default function AccountActivityPanel({ refreshKey = 0, accountId }: { re
   return <section className="account-section account-activity" aria-label={uiText("Private account activity")} aria-busy={history.loading}>
     <h3>{uiText("Account activity")}</h3>
     <p className="footnote">{uiText("Only you can see this account history. It records profile, sign-in, email confirmation, connection, notification, holiday archive and personal language changes without passwords or sign-in credentials.")}</p>
-    {history.error ? <button type="button" className="quiet" disabled={history.loading} onClick={history.retry}>{uiText("Retry account activity")}</button> : <p className="footnote">{uiText("History updates automatically.")}</p>}
+    <button type="button" className="quiet" aria-disabled={history.loading || undefined} onClick={() => { if (!history.loading) history.retry(); }}>{history.error
+      ? uiText("Retry account activity") : uiText("Refresh account activity")}</button>
+    {!history.error && <p className="footnote">{uiText("History updates automatically.")}</p>}
     {history.loading && <p role="status">{history.events.length ? uiText("Checking account activity…") : uiText("Loading account activity…")}</p>}
     {history.error && <p className="error" role="alert">{history.error}</p>}
     {!history.loading && !history.error && !history.events.length && <p className="footnote">{uiText("No recorded account changes yet.")}</p>}

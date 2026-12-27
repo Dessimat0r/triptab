@@ -4,6 +4,8 @@ See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and finding
 
 ## 27 December 2026 · Current engineering status
 
+Package 5.4 (A6): private account and shared history now keep one stable Retry/Refresh control during background reads, retain the previous error until the read settles, and coalesce concurrent requests. The new labels use the existing translation catalogue. Nineteen focused history and localisation tests passed; browser verification covers focus during and after a synthetic outage in both panels.
+
 Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. The legacy enqueue path also checks the current account and trip atomically, so an older opened capture cannot write after those change. Over-limit text is recovered exactly and remains unrecordable. Physical device eviction and installed-app testing remain open.
 
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.

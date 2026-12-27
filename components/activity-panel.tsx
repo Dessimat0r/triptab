@@ -77,7 +77,7 @@ export function useActivityPages<T extends SequencedEvent>(endpoint: string, key
     headRequest.current = controller;
     let previous = saved.current.key === key ? saved.current : null;
     setState(value => value.key === key
-      ? value.error ? { ...value, error: "" } : value
+      ? value.error ? { ...value, loading: true } : value
       : { key, events: [], nextCursor: null, loading: true, error: "" });
     try {
       let page = await activityPage<T>(endpoint, controller.signal);
@@ -482,7 +482,10 @@ export default function ActivityPanel({ tripId, tripKind, accountId, expenseId, 
   return <section className={`activity-panel${scope ? " receipt-activity" : ""}`} aria-label={scope ? heading : uiText(tripKind === "bill" ? "Bill activity" : "Holiday activity")} aria-busy={history.loading}>
     {scope ? <h2 className="subheading">{heading}</h2> : <div className="sectionheading"><h2>{heading}</h2><span className="muted">{uiText("Updates automatically")}</span></div>}
     {help && <p className="footnote">{help}</p>}
-    {history.error ? <button type="button" className="quiet" disabled={history.loading} onClick={history.retry}>{scope ? uiText("Retry receipt history") : uiText("Retry activity")}</button> : scope && <p className="footnote">{uiText("History updates automatically.")}</p>}
+    <button type="button" className="quiet" aria-disabled={history.loading || undefined} onClick={() => { if (!history.loading) history.retry(); }}>{history.error
+      ? scope ? uiText("Retry receipt history") : uiText("Retry activity")
+      : scope ? uiText("Refresh receipt history") : uiText("Refresh activity")}</button>
+    {!history.error && scope && <p className="footnote">{uiText("History updates automatically.")}</p>}
     {history.loading && !history.events.length && <p role="status">{uiText("Loading activity…")}</p>}
     {history.loading && !!history.events.length && <p role="status">{uiText("Checking for changes…")}</p>}
     {history.error && <p className="error" role="alert">{history.error}</p>}

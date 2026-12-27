@@ -119,6 +119,12 @@
     "Nur du kannst diesen Kontoverlauf sehen. Er erfasst Änderungen an Profil, Anmeldung, E-Mail-Bestätigung, Verknüpfungen, Benachrichtigungen, Reisearchiv und persönlicher Sprache, ohne Passwörter oder Anmeldedaten."
   ],
   [
+    "Refresh account activity",
+    "Actualizar actividad de la cuenta",
+    "Actualiser l’activité du compte",
+    "Kontoaktivität aktualisieren"
+  ],
+  [
     "Retry account activity",
     "Reintentar actividad de la cuenta",
     "Réessayer l’activité du compte",
@@ -2009,10 +2015,22 @@
     "Wird automatisch aktualisiert"
   ],
   [
+    "Refresh receipt history",
+    "Actualizar historial del recibo",
+    "Actualiser l’historique du reçu",
+    "Belegverlauf aktualisieren"
+  ],
+  [
     "Retry receipt history",
     "Reintentar historial del recibo",
     "Réessayer l’historique du reçu",
     "Belegverlauf erneut laden"
+  ],
+  [
+    "Refresh activity",
+    "Actualizar actividad",
+    "Actualiser l’activité",
+    "Aktivität aktualisieren"
   ],
   [
     "Retry activity",
