@@ -65,3 +65,22 @@ test('resume refuses competing editor changes, but permits a background referenc
   assert.equal(sameReceiptRecoveryBasis({ ...receipt, fx: { rate: 0.86, source: 'reference', asOf: receipt.date } }, receipt), true);
   assert.equal(sameReceiptRecoveryBasis({ ...receipt, fx: { rate: 0.86, source: 'manual', asOf: receipt.date } }, receipt), false);
 });
+
+test('purchase fields recover only explicit changes and invalidate stale FX with payer provenance intact', () => {
+  const start: ReceiptEditor = { ...receipt, fx: { source: 'manual', rate: 0.95, asOf: receipt.date } };
+  const edit: ReceiptEditor = { ...start, title: 'Dinner', date: '', time: '11:10', timezone: 'Europe/Paris', payer: 'b',
+    fieldSources: { title: 'user', date: 'user', time: 'user', timezone: 'user', payer: 'user' } };
+  const data = receiptEdits(edit, start);
+  assert.deepEqual(data.purchase, { date: '', time: '11:10', timezone: 'Europe/Paris' });
+  assert.equal(receiptEdits({ ...edit, fieldSources: { date: 'receipt' } }, start).purchase, undefined);
+  const resumed = applyAllocations(start, data, trip)!;
+  assert.deepEqual(resumed.fieldSources, edit.fieldSources);
+  assert.equal(resumed.fx, undefined);
+  assert.equal(resumed.date, '');
+  assert.equal(resumed.time, edit.time);
+  assert.equal(resumed.timezone, edit.timezone);
+  assert.equal(applyAllocations(start, allocations(start), trip)?.fx, start.fx);
+  for (const purchase of [{ date: '2026-02-30' }, { time: '25:02' }, { timezone: '+02:00' }, { fx: start.fx }]) {
+    assert.equal(applyAllocations(start, { ...data, purchase }, trip), null);
+  }
+});

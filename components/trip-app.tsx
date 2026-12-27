@@ -4358,11 +4358,11 @@ export default function Home({ children }: { children: ReactNode }) {
                 </aside>}
                 <div className="edit-fields">
                   {allocationStatus === "available" && <section className="saved-expense-recovery">
-                    <p>{uiText("Unsaved receipt names and shares on this device")}</p>
+                    <p>{uiText("Unsaved receipt names, purchase details and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names and shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names, purchase details and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>

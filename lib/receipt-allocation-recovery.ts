@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { canonicalJson, sha256Hex } from './data-utils';
-import { draftUnitsSchema, type Trip } from './model';
-import { receiptEditableValue, type ReceiptEditor } from './receipt-processing';
+import { draftSchema, draftUnitsSchema, type Trip } from './model';
+import { receiptEditableValue, userReceiptField, type ReceiptEditor } from './receipt-processing';
 import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
 
 const id = z.string().min(1).max(100);
@@ -16,9 +16,16 @@ const textEdits = z.object({
   names: z.array(z.object({ id, name: z.string().max(200) }).strict()).max(200).optional(),
 }).strict();
 const editableFields = fields.extend({ text: textEdits.optional() }).strict();
+const purchaseKeys = ['date', 'time', 'timezone'] as const;
+const purchase = draftSchema.pick({ date: true, time: true, timezone: true }).strict().extend({
+  date: draftSchema.shape.date.or(z.literal('')),
+  time: draftSchema.shape.time.or(z.literal('')),
+});
+const purchaseFields = editableFields.extend({ purchase: purchase.optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
+  z.object({ version: z.literal(3), digest: z.string(), fields: purchaseFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -42,11 +49,13 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor) {
       item.nameLanguage === before.nameLanguage && canonicalJson(item.translations) === canonicalJson(before.translations)
       ? [{ id: item.id, name: item.name }] : [];
   });
-  return { ...allocations(entry), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+  const changes = Object.fromEntries(purchaseKeys.flatMap(key =>
+    entry.fieldSources?.[key] === 'user' && entry[key] !== initial[key] ? [[key, entry[key]]] : []));
+  return { ...allocations(entry), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = editableFields.safeParse(input);
+  const parsed = purchaseFields.safeParse(input);
   if (!parsed.success) return null;
   const { items, payer, splitMembers, percentages, text } = parsed.data;
   const known = new Set(trip.members.map(member => member.id));
@@ -56,8 +65,16 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
       items.some((item, index) => item.id !== entry.items[index].id)) return null;
   const names = new Map((text?.names ?? []).map(item => [item.id, item.name]));
   if (names.size !== (text?.names?.length ?? 0) || [...names.keys()].some(key => !entry.items.some(item => item.id === key))) return null;
-  return { ...entry, payer, splitMembers, percentages,
-    ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...entry.fieldSources, title: 'user' as const } } : {}),
+  // Match the live controls. A rate for the old purchase instant cannot
+  // authorise the new one. Restore the checkpoint's dated allocations too.
+  let updated = entry;
+  for (const key of purchaseKeys) {
+    const value = parsed.data.purchase?.[key];
+    if (value !== undefined) updated = { ...userReceiptField(updated, key, value), fx: undefined };
+  }
+  if (payer !== entry.payer) updated = userReceiptField(updated, 'payer', payer);
+  return { ...updated, payer, splitMembers, percentages,
+    ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
     items: entry.items.map((item, i) => ({
       ...item, members: items[i].members, splitMode: items[i].splitMode, percentages: items[i].percentages, units: items[i].units,
       ...(names.has(item.id) ? { name: names.get(item.id)!, fieldSources: { ...item.fieldSources, name: 'user' as const } } : {}),
@@ -110,7 +127,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;

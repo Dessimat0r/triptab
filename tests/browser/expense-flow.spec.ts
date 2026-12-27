@@ -166,21 +166,7 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   await openLine(0);
   await title.fill('  Personal café correction  ');
   await item.fill('  Coffee edit  ');
-  const readSlot = () => page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open('triptab-manual-recovery', 1);
-      open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error);
-    });
-    try {
-      return await new Promise<unknown>((resolve, reject) => {
-        const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify(['flow-owner', 'flow-trip', 'receipt', 'flow-draft']);
-        const request = db.transaction('drafts').objectStore('drafts').get(key);
-        request.onsuccess = () => resolve(request.result?.draft?.entry);
-        request.onerror = () => reject(request.error);
-      });
-    } finally { db.close(); }
-  });
+  const readSlot = () => readReceiptSlot(page);
   await expect.poll(readSlot).toMatchObject({ version: 2, fields: { text: {
     title: '  Personal café correction  ', names: [{ id: 'flow-coffee', name: '  Coffee edit  ' }],
   } } });
@@ -196,7 +182,7 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   await openLine(0);
   await expect(item).toHaveValue('Melange');
   const recovery = page.locator('.saved-expense-recovery');
-  await expect(recovery).toContainText('Unsaved receipt names and shares on this device');
+  await expect(recovery).toContainText('Unsaved receipt names, purchase details and shares on this device');
   const before = reads;
   await recovery.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(title).toHaveValue('  Personal café correction  ');
@@ -207,3 +193,48 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   expect(reads).toBeGreaterThan(before);
   expect(posts).toBe(0);
 });
+
+test('receipt purchase corrections survive interruption without restoring a stale rate or posting', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  const details = page.locator('.purchase-details');
+  const date = details.locator('input[type=date]');
+  const time = details.locator('input[type=time]');
+  const expand = async () => {
+    await expect(details).toBeVisible();
+    if (!await date.isVisible()) await details.getByRole('button', { name: 'Change' }).click();
+  };
+  await openDraft(page);
+  await expand();
+  await date.fill('2026-10-04');
+  await time.fill('09:31');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 3, fields: {
+    purchase: { date: '2026-10-04', time: '09:31' },
+  } });
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expand();
+  await expect(date).toHaveValue('2026-10-05');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(date).toHaveValue('2026-10-04');
+  await expect(time).toHaveValue('09:31');
+  expect(posts).toBe(0);
+});
+
+function readReceiptSlot(page: Page) { return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<unknown>((resolve, reject) => {
+        const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify(['flow-owner', 'flow-trip', 'receipt', 'flow-draft']);
+        const request = db.transaction('drafts').objectStore('drafts').get(key);
+        request.onsuccess = () => resolve(request.result?.draft?.entry);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+}

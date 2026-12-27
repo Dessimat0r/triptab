@@ -216,6 +216,10 @@ No merges, deployments, production data access or authorisation to activate side
 
 - #149’s previously green mounted recovery cases resumed an existing payment. `a4b69319` adds a separate synthetic new-payment journey: reload an unsaved £4.25 entry, reopen it under its original ID, require a fresh Review and Confirm, post once without altering the previously recorded payment, and verify the checkpoint was cleared. [Exact-head CI for `a4b69319`](https://github.com/Dessimat0r/triptab/actions/runs/50541911447) passed all six jobs, including Chromium and WebKit. The draft remains unmerged; this is not coverage for restoring a historical payment.
 
+### Receipt purchase details
+
+Reviewed drafts now recover explicitly changed purchase dates, times and zones through the same revision-checked slot as names and shares. Resume drops the rate for the old instant and restores explicit payer provenance. No amount, receipt image, approval or OCR evidence is stored by this projection. Structural line and financial edits remain outside it.
+
 ### Financial integration order
 
 1. Prove and ship compatible readers across ledger reads, browser, exports, invitations, settlements, offline sync and MCP. Include both previous bundle generations and coherent reads of a trusted pointer plus revision. Missing/stale data must have a protected outcome.
