@@ -25,7 +25,7 @@ type Store = {
     method: 'get' | 'getAll' | 'put' | 'delete',
     value?: unknown,
   ) => Promise<T>;
-  enqueue: (entry: OfflineExpense, sharedId?: string) => Promise<OfflineExpense>;
+  enqueue: (entry: OfflineExpense, sharedId?: string, settlementCurrency?: string) => Promise<OfflineExpense>;
   replace: (expected: OfflineExpense, entry: OfflineExpense) => Promise<OfflineExpense>;
   remove: (expected: OfflineExpense) => Promise<void>;
   isCurrent: (expected: OfflineExpense) => Promise<boolean>;

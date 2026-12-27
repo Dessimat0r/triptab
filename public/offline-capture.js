@@ -72,7 +72,7 @@
       status.scrollIntoView({ block: 'center' });
     }
   };
-  const markDirty = () => { dirty = true; };
+  const markDirty = (event) => { if (event.target !== holiday) dirty = true; };
   form.addEventListener('input', markDirty);
   form.addEventListener('change', markDirty);
   const retry = document.getElementById('capture-retry');
@@ -172,7 +172,21 @@
   document
     .getElementById('capture-rate')
     .addEventListener('input', previewAmount);
+  function clearPurchaseFields() {
+    document.getElementById('capture-title').value = '';
+    amountField.value = '';
+    document.getElementById('capture-rate').value = '';
+    document.getElementById('capture-photo').value = '';
+    document.getElementById('capture-rate-checked').checked = false;
+  }
   holiday.addEventListener('change', () => {
+    if (!trip || holiday.value === trip.id) return;
+    if (saving || (dirty && !window.confirm(t('Discard this unfinished expense and change holiday?')))) {
+      holiday.value = trip.id;
+      return;
+    }
+    clearPurchaseFields();
+    dirty = false;
     peopleTouched = false;
     selectTrip();
   });
@@ -218,7 +232,11 @@
     // Enter in a field or any other route to submit meets the same refusal.
     if (checkAmount()) { notice(limitMessage()); amountField.focus(); return; }
     saving = true;
-    submitButton.disabled = true;
+    // Do not let an edit made during the asynchronous IndexedDB/photo write
+    // be cleared when the previous values are acknowledged.
+    const controls = [...form.querySelectorAll('input, select, button')];
+    const previouslyDisabled = controls.map(control => control.disabled);
+    controls.forEach(control => { control.disabled = true; });
     try {
       const text = document
         .getElementById('capture-amount')
@@ -299,25 +317,24 @@
         expense,
         photo,
         createdAt: Date.now(),
-      }, sharedId);
+      }, sharedId, trip.currency);
       if (sharedId) {
         shared = null;
         document.getElementById('capture-shared').hidden = true;
       }
-      document.getElementById('capture-title').value = '';
-      document.getElementById('capture-amount').value = '';
-      document.getElementById('capture-photo').value = '';
+      clearPurchaseFields();
       dirty = false;
       previewAmount();
       notice('Saved on this device. Open TripTab when connected to sync it.', true);
     } catch (error) {
       notice(
         error instanceof Error
-          ? error.message
+          ? t(error.message)
           : 'Unable to save. Your details are still here.',
       );
     } finally {
       saving = false;
+      controls.forEach((control, index) => { control.disabled = previouslyDisabled[index]; });
       checkAmount();
     }
   });

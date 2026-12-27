@@ -337,6 +337,64 @@ test('failed offline Try again preserves the draft and the selected receipt phot
   }
 });
 
+test('an unfinished offline expense is not silently moved to another holiday', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await page.evaluate(async id => {
+      const store = window.TripTabOffline!;
+      const ctx = await store.operation<import('../../lib/offline-store').OfflineContext>('contexts', 'get', id);
+      await store.operation('contexts', 'put', { ...ctx, trips: [...ctx.trips, { ...ctx.trips[0], id: 'holiday-2', name: 'Other holiday', currency: 'EUR' }] });
+    }, accountId);
+    await Promise.all([page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
+      page.evaluate(() => { window.setTimeout(() => window.location.reload(), 0); })]);
+    await expect(page.locator('#offline-expense')).toBeVisible();
+    await fillCapture(page);
+    const dialog = page.waitForEvent('dialog').then(async value => {
+      expect(value.message()).toContain('Discard this unfinished expense and change holiday?');
+      await value.dismiss();
+    });
+    await page.locator('#capture-trip').selectOption('holiday-2');
+    await dialog;
+    await expect(page.locator('#capture-trip')).toHaveValue(trip.id);
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    await expect(page.locator('#capture-amount')).toHaveValue('8.50');
+    await saveCapture(page);
+    expect((await queued(page))[0]).toMatchObject({ tripId: trip.id, photo: photoBytes });
+    await page.locator('#capture-trip').selectOption('holiday-2');
+    await expect(page.locator('#capture-currency')).toHaveValue('EUR');
+  } finally { await preview.close(); }
+});
+
+test('offline save freezes its form and refuses a changed active account without losing entered details', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await page.evaluate(() => {
+      const store = window.TripTabOffline!;
+      const enqueue = store.enqueue;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      store.enqueue = async (...args) => { await held; return enqueue(...args); };
+      Object.assign(window, { releaseCaptureSave: release });
+    });
+    await page.getByRole('button', { name: 'Save on this device' }).click();
+    for (const selector of ['#capture-title', '#capture-amount', '#capture-trip', '#capture-photo', '#capture-payer'])
+      await expect(page.locator(selector)).toBeDisabled();
+    await page.evaluate(async () => {
+      await window.TripTabOffline!.operation('settings', 'put', { key: 'active', accountId: 'other-account' });
+      (window as unknown as { releaseCaptureSave: () => void }).releaseCaptureSave();
+    });
+    await expect(page.locator('#capture-status')).toContainText('changed accounts');
+    await expect(page.locator('#capture-title')).toBeEnabled();
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    await expect(page.locator('#capture-amount')).toHaveValue('8.50');
+    expect(await page.locator('#capture-photo').evaluate(input => (input as HTMLInputElement).files?.length)).toBe(1);
+    expect(await queued(page)).toEqual([]);
+  } finally { await preview.close(); }
+});
+
 test('local save announces its result inside a short viewport', async ({ page, baseURL }, testInfo) => {
   const preview = await disconnectablePreview(baseURL!);
   try {
@@ -526,7 +584,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v14-receipt-replay');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v15-capture-scope');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();

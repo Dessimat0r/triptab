@@ -63,7 +63,7 @@
       JSON.stringify(row.expense) === JSON.stringify(expected.expense) &&
       row.photo?.size === expected.photo?.size && row.photo?.type === expected.photo?.type;
   }
-  async function change(expected, entry, sharedId) {
+  async function change(expected, entry, sharedId, settlementCurrency) {
     if (entry && (typeof entry.accountId !== 'string' ||
       typeof entry.tripId !== 'string' || entry.id !== entry.expense?.id ||
       (expected && (entry.id !== expected.id || entry.accountId !== expected.accountId ||
@@ -73,40 +73,64 @@
       receiptUploadPhoto: await pack(entry.receiptUploadPhoto) };
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(sharedId ? ['queue', 'shared'] : 'queue', 'readwrite');
+      const creating = !expected;
+      // The active capture context and queue write must be checked under the
+      // same transaction. A stale tab must not enqueue for a signed-out or
+      // different account after asynchronous photo packing.
+      const stores = ['queue', ...(sharedId ? ['shared'] : []), ...(creating ? ['settings', 'contexts'] : [])];
+      const tx = db.transaction(stores, 'readwrite');
       const queue = tx.objectStore('queue');
       let error = 'Unable to save on this device.';
       function stop(message) {
         error = message;
         tx.abort();
       }
-      const current = queue.getAll();
-      current.onsuccess = () => {
-        const row = current.result.find(value => value.id === (expected ?? entry).id);
-        if (expected ? !sameVersion(row, expected) : !!row)
-          return stop('This pending expense changed or was already synced. Review the holiday and pending entries before retrying.');
-        if (!packed) {
-          queue.delete(expected.id);
-          return;
-        }
-        const other = current.result.filter(value => value.id !== entry.id);
-        if (other.length >= 50 || (entry.photo?.size ?? 0) > 10 * 1024 * 1024 ||
-          other.reduce((sum, value) => sum + (value.photo?.size ?? 0), 0) +
-            (entry.photo?.size ?? 0) > 50 * 1024 * 1024 ||
-          (entry.receiptUploadPhoto?.size ?? 0) > 5 * 1024 * 1024 ||
-          other.reduce((sum, value) => sum + (value.receiptUploadPhoto?.size ?? 0), 0) +
-            (entry.receiptUploadPhoto?.size ?? 0) > 50 * 1024 * 1024)
-          return stop('This device’s queue is full. Sync or remove pending expenses first.');
-        if (sharedId) {
-          const shared = tx.objectStore('shared');
-          const photo = shared.get(sharedId);
-          photo.onsuccess = () => {
-            if (!photo.result) return stop('This shared photo changed or was already saved. Reopen capture before retrying.');
-            shared.delete(sharedId);
+      function writeQueue() {
+        const current = queue.getAll();
+        current.onsuccess = () => {
+          const row = current.result.find(value => value.id === (expected ?? entry).id);
+          if (expected ? !sameVersion(row, expected) : !!row)
+            return stop('This pending expense changed or was already synced. Review the holiday and pending entries before retrying.');
+          if (!packed) {
+            queue.delete(expected.id);
+            return;
+          }
+          const other = current.result.filter(value => value.id !== entry.id);
+          if (other.length >= 50 || (entry.photo?.size ?? 0) > 10 * 1024 * 1024 ||
+            other.reduce((sum, value) => sum + (value.photo?.size ?? 0), 0) +
+              (entry.photo?.size ?? 0) > 50 * 1024 * 1024 ||
+            (entry.receiptUploadPhoto?.size ?? 0) > 5 * 1024 * 1024 ||
+            other.reduce((sum, value) => sum + (value.receiptUploadPhoto?.size ?? 0), 0) +
+              (entry.receiptUploadPhoto?.size ?? 0) > 50 * 1024 * 1024)
+            return stop('This device’s queue is full. Sync or remove pending expenses first.');
+          if (sharedId) {
+            const shared = tx.objectStore('shared');
+            const photo = shared.get(sharedId);
+            photo.onsuccess = () => {
+              if (!photo.result) return stop('This shared photo changed or was already saved. Reopen capture before retrying.');
+              shared.delete(sharedId);
+            };
+          }
+          queue.put(packed);
+        };
+      }
+      if (creating) {
+        const active = tx.objectStore('settings').get('active');
+        active.onsuccess = () => {
+          if (active.result?.accountId !== entry.accountId)
+            return stop('Offline capture changed accounts. Your details have not been saved.');
+          const ctx = tx.objectStore('contexts').get(entry.accountId);
+          ctx.onsuccess = () => {
+            const holiday = Array.isArray(ctx.result?.trips) && ctx.result.trips.find(trip => trip.id === entry.tripId);
+            if (!holiday || !Array.isArray(holiday.members) || (settlementCurrency !== undefined && settlementCurrency !== holiday.currency)
+              || (entry.expense.currency !== holiday.currency && !entry.expense.fx)
+              || !holiday.members.some(member => member.id === entry.expense.payer)
+              || entry.expense.items.some(item => item.members.some(id => !holiday.members.some(member => member.id === id))))
+              return stop('Offline holiday details changed. Your details have not been saved.');
+            writeQueue();
           };
-        }
-        queue.put(packed);
-      };
+        };
+      } else writeQueue();
       tx.oncomplete = () => {
         db.close();
         resolve(hydrate(packed));
@@ -117,7 +141,7 @@
       };
     });
   }
-  const enqueue = (entry, sharedId) => change(null, entry, sharedId);
+  const enqueue = (entry, sharedId, settlementCurrency) => change(null, entry, sharedId, settlementCurrency);
   const replace = (expected, entry) => change(expected, entry);
   const remove = (expected) => change(expected, null);
   const isCurrent = async (expected) => sameVersion(await operation('queue', 'get', expected.id), expected);

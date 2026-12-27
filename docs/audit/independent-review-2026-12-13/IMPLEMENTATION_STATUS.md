@@ -1,6 +1,8 @@
 # December audit implementation status
 
-See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and findings. Package 4.1 now routes History payments through the existing checkpoint and fresh authorisation path. Reopening still requires Review. No financial migration or rule change is included.
+See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and findings. Package 4.1 now routes History payments through the existing checkpoint and fresh authorisation path (#169). Reopening still requires Review.
+
+Package 4.2 follow-up: the offline form refuses silent holiday changes with unfinished input, freezes inputs during the asynchronous local save, and checks the active account, current trip, settlement currency and participant IDs in the same IndexedDB transaction as queue insertion. Refused writes retain the entry and photo. The service-worker cache version advances; this does not yet protect every unfinished offline draft across a cold restart or implement full device disposal. No financial migration or rule change is included.
 
 ## 27 December 2026 · Current engineering status
 

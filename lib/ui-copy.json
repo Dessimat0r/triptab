@@ -4773,5 +4773,23 @@
     "El pago guardado cambió. Tu borrador no se ha registrado.",
     "Le paiement enregistré a changé. Votre brouillon n’a pas été enregistré.",
     "Die gespeicherte Zahlung wurde geändert. Dein Entwurf wurde nicht verbucht."
+  ],
+  [
+    "Discard this unfinished expense and change holiday?",
+    "¿Descartar este gasto sin terminar y cambiar de viaje?",
+    "Abandonner cette dépense inachevée et changer de voyage ?",
+    "Diese unfertige Ausgabe verwerfen und die Reise wechseln?"
+  ],
+  [
+    "Offline capture changed accounts. Your details have not been saved.",
+    "La captura sin conexión ha cambiado de cuenta. Tus datos no se han guardado.",
+    "Le compte de saisie hors ligne a changé. Vos informations n’ont pas été enregistrées.",
+    "Das Konto für die Offline-Erfassung hat sich geändert. Deine Angaben wurden nicht gespeichert."
+  ],
+  [
+    "Offline holiday details changed. Your details have not been saved.",
+    "Los datos del viaje sin conexión han cambiado. Tus datos no se han guardado.",
+    "Les informations du voyage hors ligne ont changé. Vos informations n’ont pas été enregistrées.",
+    "Die Offline-Reisedaten haben sich geändert. Deine Angaben wurden nicht gespeichert."
   ]
 ]

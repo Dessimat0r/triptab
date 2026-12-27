@@ -45,6 +45,8 @@ test('consuming a shared photo commits with the expense exactly once', async ({ 
   await openStore(page);
   const result = await page.evaluate(async entry => {
     const store = window.TripTabOffline!;
+    await store.operation('settings', 'put', { key: 'active', accountId: entry.accountId });
+    await store.operation('contexts', 'put', { accountId: entry.accountId, trips: [{ id: entry.tripId, currency: 'GBP', members: [{ id: 'alice' }] }] });
     const photo = new Blob(['synthetic'], { type: 'image/png' });
     const id = await store.receivePhoto(photo);
     await store.enqueue({ ...entry, photo }, id);
@@ -55,4 +57,34 @@ test('consuming a shared photo commits with the expense exactly once', async ({ 
       shared: await store.operation('shared', 'getAll') };
   }, row);
   expect(result).toEqual({ rejected: true, ids: ['a'], photo: 'synthetic', shared: [] });
+});
+
+
+test('a stale capture cannot enqueue for another account, revoked holiday or changed currency', async ({ page }) => {
+  await openStore(page);
+  const result = await page.evaluate(async entry => {
+    const store = window.TripTabOffline!;
+    const context = { accountId: entry.accountId, trips: [{ id: entry.tripId, currency: 'GBP', members: [{ id: 'alice' }] }] };
+    const active = (accountId: string) => store.operation('settings', 'put', { key: 'active', accountId });
+    await store.operation('contexts', 'put', context);
+    await active('bob');
+    const photo = new Blob(['synthetic'], { type: 'image/png' });
+    const id = await store.receivePhoto(photo);
+    const attempt = () => store.enqueue({ ...entry, photo }, id, 'GBP').then(() => 'saved', (error: Error) => error.message);
+    const otherAccount = await attempt();
+    await active(entry.accountId);
+    await store.operation('contexts', 'put', { ...context, trips: [] });
+    const revoked = await attempt();
+    await store.operation('contexts', 'put', { ...context, trips: [{ ...context.trips[0], currency: 'EUR' }] });
+    const changedCurrency = await attempt();
+    const before = await store.operation('queue', 'getAll');
+    const photos = await store.operation('shared', 'getAll');
+    await store.operation('contexts', 'put', context);
+    const saved = await attempt();
+    return { otherAccount, revoked, changedCurrency, before, photoCount: (photos as unknown[]).length, saved,
+      after: (await store.operation<OfflineExpense[]>('queue', 'getAll')).map(row => row.id),
+      shared: await store.operation('shared', 'getAll') };
+  }, row);
+  expect(result).toEqual({ otherAccount: expect.stringContaining('changed accounts'), revoked: expect.stringContaining('holiday details changed'),
+    changedCurrency: expect.stringContaining('holiday details changed'), before: [], photoCount: 1, saved: 'saved', after: ['a'], shared: [] });
 });
