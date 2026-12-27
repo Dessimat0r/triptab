@@ -300,7 +300,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
         {ruleMode === "custom" && <div className="offer-fields-row">
           <label>{uiText("Portions per offer")}<input type="number" min={1} max={200} placeholder={uiText("All selected")} value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
           <label>{uiText("Cheapest portions discounted")}<input type="number" min={1} max={200} placeholder={uiText("All qualifying")} value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
-          <label>{uiText("Saving type")}<select value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">{uiText("Percentage off")}</option><option value="amount">{uiText("Amount off")}</option><option value="price">{uiText("Set price")}</option></select></label>
+          <label>{uiText("Saving type")}<select aria-label={uiText("Saving type")} value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">{uiText("Percentage off")}</option><option value="amount">{uiText("Amount off")}</option><option value="price">{uiText("Set price")}</option></select></label>
         </div>}
         {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? uiText("Percentage off") : benefit === "amount" ? uiText("Amount off") : uiText("Offer price")}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
         {ruleMode === "custom" && <div className="offer-fields-row">

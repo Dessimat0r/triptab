@@ -196,7 +196,7 @@ for (const locale of [
     await expect(select.locator('option').last()).toHaveText(locale.custom);
     await select.selectOption('custom');
     await form.getByLabel(locale.portions, { exact: true }).fill('2');
-    await form.getByLabel(locale.saving, { exact: true }).selectOption('price');
+    await form.getByRole("combobox", { name: locale.saving, exact: true }).selectOption('price');
     await form.getByRole('textbox', { name: locale.price, exact: true }).fill('5');
     await form.getByLabel(locale.label, { exact: true }).fill('Shop offer {value0}');
     for (let i = 0; i < 2; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
