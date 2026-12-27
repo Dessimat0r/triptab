@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { bundleDependencyInventory, modulePackage } from '../build/dependency-inventory';
+
+test('module identifiers resolve the actual nested or scoped dependency without recording source paths', () => {
+  assert.equal(modulePackage('/private/checkout/node_modules/zod/v3/index.js'), 'zod');
+  assert.equal(modulePackage('/private/checkout/node_modules/foo/node_modules/@scope/bar/index.js?commonjs'), '@scope/bar');
+  assert.equal(modulePackage('/repo/node_modules/.pnpm/zod@3/node_modules/zod/index.js'), 'zod');
+  assert.equal(modulePackage('C:\\work\\node_modules\\next\\index.js'), 'next');
+  assert.equal(modulePackage('/repo/node_modules/.vite/deps/chunk.js'), undefined);
+  assert.equal(modulePackage('/repo/lib/money.ts'), undefined);
+});
+
+test('inventory separates rendered, zero-length and external package edges without exposing paths or source', () => {
+  const report = bundleDependencyInventory({
+    'entry.js': { type: 'chunk', modules: {
+      '/private/node_modules/zod/index.js': { renderedLength: 700 },
+      '/private/node_modules/zod/helpers.js': { renderedLength: 0 },
+      '/private/node_modules/sharp/index.js': { renderedLength: 0 },
+      '/private/node_modules/.vite/deps/virtual.js': { renderedLength: 100 },
+      '/private/lib/receipt.ts': { renderedLength: 50 },
+    }, imports: ['chunk.js', 'node:crypto', '@runtime/provider/subpath', '/private/settings.js', 'https://private.example/script'], dynamicImports: ['next/server'] },
+    'chunk.js': { type: 'chunk', modules: { '/private/node_modules/react/index.js': { renderedLength: 20 } } },
+    'index.html': { type: 'asset' },
+  });
+  assert.deepEqual(report, {
+    chunks: 2, renderedPackages: ['react', 'zod'], zeroLengthPackages: ['sharp'],
+    externalImports: ['@runtime/provider', 'next', 'node:crypto'], unclassifiedDependencyModules: 1, unclassifiedExternalImports: 2,
+  });
+  assert.doesNotMatch(JSON.stringify(report), /private|checkout|\.js/);
+});
+
+test('React and RSC are locked together outside the affected 19.2 releases', () => {
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+    packages: Record<string, { version?: string }>;
+  };
+  const react = lock.packages['node_modules/react'].version;
+  assert(react);
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (!/(?:^|\/)node_modules\/(?:react|react-dom|react-server-dom-webpack)$/.test(path)) continue;
+    assert.equal(entry.version, react, `React runtime mismatch: ${path}`);
+  }
+  assert.equal(lock.packages['node_modules/react-dom'].version, react);
+  assert.equal(lock.packages['node_modules/react-server-dom-webpack'].version, react);
+  const parsed = /^19\.(\d+)\.(\d+)$/.exec(react);
+  assert(parsed, 'Review advisory applicability explicitly when changing the React major or prerelease');
+  const [, minor, patch] = parsed.map(Number);
+  assert((minor === 2 && patch >= 9) || (minor === 3 && patch >= 1) || minor > 3,
+    'GHSA-xqc2-xf4c-x3h3 / GHSA-h3gv-c5rc-p453 require 19.2.9 or fixed later releases');
+});

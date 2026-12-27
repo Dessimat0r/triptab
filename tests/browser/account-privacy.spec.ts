@@ -130,3 +130,34 @@ test('R02: on a bill both accounts share, the Undo notice and open connection su
   await expect(page.getByRole('button', { name: /^Undo/ })).toHaveCount(0);
   expect(state.ledgers.bob.find(trip => trip.id === 'alice-trip')!.expenses).toEqual([]);
 });
+
+for (const accountHistory of [true, false]) test(`A6: automatic recovery of ${accountHistory ? 'private account' : 'shared bill'} history retains focused Retry control`, async ({ page }) => {
+  await fixtures(page);
+  let failed = true, reads = 0;
+  let release: () => void = () => {};
+  await page.route(accountHistory ? '**/api/account-activity?*' : '**/api/activity?*', async route => {
+    reads++;
+    if (failed) return route.fulfill({ status: 503, json: { error: 'Synthetic history outage' } });
+    await new Promise<void>(resolve => { release = resolve; });
+    return route.fulfill({ json: { events: [], nextCursor: null } });
+  });
+  await page.goto(accountHistory ? '/expenses' : '/history');
+  if (accountHistory) await page.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
+  const activity = page.getByRole('region', { name: accountHistory ? 'Private account activity' : 'Bill activity', exact: true });
+  const retry = activity.getByRole('button', { name: accountHistory ? 'Retry account activity' : 'Retry activity', exact: true });
+  await expect(retry).toBeVisible();
+  await retry.focus();
+  await expect(retry).toBeFocused();
+  const before = reads;
+  failed = false;
+  try {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('triptab:live-refresh', { detail: { accountId: 'alice' } })));
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await expect(retry).toBeFocused();
+    await expect(retry).toHaveAttribute('aria-disabled', 'true');
+  } finally { release(); }
+  const refresh = activity.getByRole('button', { name: accountHistory ? 'Refresh account activity' : 'Refresh activity', exact: true });
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeEnabled();
+  await expect(activity.getByText('Synthetic history outage')).toHaveCount(0);
+});

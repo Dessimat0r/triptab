@@ -5,7 +5,7 @@ import { t as uiText } from "@/lib/ui-language";
 import { useId, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { formatCalendarDate } from "@/lib/dates";
-import { formatMoney as money } from "@/lib/money-format";
+import { formatMoney as money, formatMoneyAverage } from "@/lib/money-format";
 import { EXPENSE_CATEGORIES, EXPENSE_SORTS, expenseFilterActive, type ExpenseCategory, type ExpenseFilter, type SpendingBreakdown } from "@/lib/expense-insights";
 import { CURRENCIES, type Currency, type Trip } from "@/lib/model";
 import "./expense-insights.css";
@@ -120,7 +120,7 @@ export function SpendingBreakdownPanel({ breakdown, members, currency, category,
       </ul>
       <p className="footnote">
         {view === "category" ? uiText("Categories follow each expense’s icon. Change an icon to recategorise it; tap a category to list only its expenses.")
-          : view === "day" ? uiText(days === 1 ? "{count} day with spending · {amount} a day on average." : "{count} days with spending · {amount} a day on average.", { count: days, amount: money(days ? Math.round(breakdown.total / days) : 0, currency) })
+          : view === "day" ? uiText(days === 1 ? "{count} day with spending · {amount} a day on average." : "{count} days with spending · {amount} a day on average.", { count: days, amount: formatMoneyAverage(breakdown.total, days, currency) })
             : uiText("What each person owes for these expenses, whoever paid upfront.")}
         {breakdown.needsReview ? ` ${uiText(breakdown.needsReview === 1 ? "{count} expense needs review and is not included." : "{count} expenses need review and are not included.", { count: breakdown.needsReview })}` : ""}
       </p>
