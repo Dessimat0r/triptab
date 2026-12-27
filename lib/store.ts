@@ -220,7 +220,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
   const completeIds = selected.filter(event => !event.omit).map(event => event.id);
   const omittedIds = selected.filter(event => event.omit).map(event => event.id);
   const rows = completeIds.length ? await db().prepare(`
-    SELECT e.id, e.sequence, e.trip_id, e.actor_id, e.actor_name, e.created_at,
+    SELECT e.sequence, e.id, e.trip_id, e.actor_id, e.actor_name, e.created_at,
       e.entity_type, e.entity_id, e.action, e.revision, e.source,
       ${sharedSnapshot('before_data')} AS before_data, ${sharedSnapshot('after_data')} AS after_data
     FROM activity_events e JOIN trips t ON t.id = e.trip_id

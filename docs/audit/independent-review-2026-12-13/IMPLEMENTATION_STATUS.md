@@ -108,6 +108,8 @@ Continue in separate PRs. Do not deploy from this tracker, convert draft status 
 
 Review each draft's current checks before relying on CI from an earlier commit. The original implementation batch exposed four follow-up test failures; fixes were pushed to the existing drafts: [lost save responses #123](https://github.com/Dessimat0r/triptab/pull/123), [offline opt-in #124](https://github.com/Dessimat0r/triptab/pull/124), [first-load retry #126](https://github.com/Dessimat0r/triptab/pull/126), and [receipt review #128](https://github.com/Dessimat0r/triptab/pull/128). Pending checks and draft code are not merge or deployment evidence.
 
+Package 4.4 follow-up to #176 filters deleted members’ structured email and payment fields in shared history, streamed downloads and both export formats. Existing immutable events, names, free text, earlier downloads and backups remain unchanged. Local activity, export, native D1 and account suites passed 61 tests. Historical retention remains undecided.
+
 ### Draft order
 
 [#133](https://github.com/Dessimat0r/triptab/pull/133) stacks on [#121](https://github.com/Dessimat0r/triptab/pull/121), [#135](https://github.com/Dessimat0r/triptab/pull/135) stacks on [#128](https://github.com/Dessimat0r/triptab/pull/128), and [#139](https://github.com/Dessimat0r/triptab/pull/139) stacks on [#119](https://github.com/Dessimat0r/triptab/pull/119). [#141](https://github.com/Dessimat0r/triptab/pull/141) stacks on [#136](https://github.com/Dessimat0r/triptab/pull/136). Review the parent first, then rebase, retest and review the combined candidate. Coordinate the shared `trip-app.tsx` and offline-capture patches rather than merging the drafts in parallel. No draft changes the financial authority or proves release readiness.
