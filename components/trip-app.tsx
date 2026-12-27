@@ -19,6 +19,7 @@ import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
+import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
 import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
@@ -543,6 +544,8 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
+  const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
+  const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
   const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
   const initialReceiptReview = useRef<InitialReceiptReview | null>(null);
@@ -626,6 +629,10 @@ export default function Home({ children }: { children: ReactNode }) {
     setError(FINANCIAL_FORMAT_REFUSAL);
   }, []);
   const trip = ledger.trips.find((t) => t.id === selected) || ledger.trips[0];
+  // Ledger bootstrap and profile bootstrap run independently. Do not open an
+  // editable payment that cannot bind its first checkpoint to both.
+  const paymentScopeReady = !!profile?.id && draftLedgerAccount.current === profile.id
+    && savedExpenseDraftSessionIsCurrent(safeStorage(), savedExpenseDraftSession.current, profile.id);
   const participantKey = trip ? JSON.stringify(billParticipantIds(trip)) : "";
   // U1: the sharing panel asks this at the moment it dispatches a write, so a
   // panel left over from another trip or account can never act for the current one.
@@ -1540,6 +1547,15 @@ export default function Home({ children }: { children: ReactNode }) {
     // Inbox upload starts reading in the same continuation, before React's
     // layout effect commits this editor. Bind its known values immediately.
     activeReceiptEditor.current = entry;
+    const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
+    if (accountId && draft.status === "review" && draft.receiptId) {
+      const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+        && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
+        && displayedTripId.current === trip.id;
+      allocationRecovery.current = receiptAllocationRecovery(accountId, trip, entry, current,
+        () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
+        setAllocationStatus);
+    }
     editorDraftBinding.current = { draftId: draft.id, receiptId: draft.receiptId, expenseId: draft.expenseId };
     if (draft.status === "review") {
       reviewedReceipt.current = { draftId: draft.id, receiptId: draft.receiptId, financial: receiptEditableValue(entry) };
@@ -1551,7 +1567,36 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     stageEditorReceiptPrompt(draft);
   }
+  useLayoutEffect(() => {
+    const recovery = allocationRecovery.current;
+    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing);
+  }, [editing]);
+
+  async function chooseAllocations(discard: boolean) {
+    const recovery = allocationRecovery.current;
+    if (!recovery || !trip || !editing || loading || saving) return;
+    if (discard && !await confirm({ title: "Discard saved draft?", message: "This draft will be removed from this device.", confirmLabel: "Discard draft", destructive: true })) return;
+    const fresh = await load({ fresh: true });
+    const current = fresh?.data.trips.find(value => value.id === trip.id);
+    if (allocationRecovery.current !== recovery) return;
+    if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
+    const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
+      && activeReceiptEditor.current?.items.length === editing.items.length
+      && activeReceiptEditor.current.items.every((item, index) => item.id === editing.items[index].id));
+    if (allocationRecovery.current !== recovery || discard) return;
+    const live = activeReceiptEditor.current;
+    const next = live && result && applyAllocations(live, result, current);
+    if (!next || latestSnapshot.current.revision !== fresh.revision) {
+      setError("Refresh your holiday before resuming these edits.");
+      return;
+    }
+    activeReceiptEditor.current = next;
+    setEditing(next);
+    setError("");
+  }
   function resetReceiptReview(sameExpense = false) {
+    allocationRecovery.current = null;
+    setAllocationStatus("clear");
     // Attaching or removing a photo must not waive a recovered expense's amount check.
     if (!sameExpense) setAmountReview(null);
     setSaveAttempted(false);
@@ -1596,6 +1641,7 @@ export default function Home({ children }: { children: ReactNode }) {
   function closeReceiptEditor(disposition: 'preserve' | 'discard' = 'preserve', ownership = savedExpenseWrite.current) {
     setCaptureNotes("");
     const baseline = editorBaseline.current;
+    if (disposition === 'discard') allocationRecovery.current?.clear();
     // Invalidate any queued writes from the closing form before the lock can
     // grant them. The close may only clear a revision this editor acquired.
     activeReceiptEditor.current = null;
@@ -2356,10 +2402,16 @@ export default function Home({ children }: { children: ReactNode }) {
     const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
     const session = savedExpenseDraftSession.current;
+    if (!openerAccountId || draftLedgerAccount.current !== openerAccountId
+      || !savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)) {
+      setError("Payment drafts could not be read on this device.");
+      return;
+    }
     const fresh = await load(restore ? { fresh: true } : undefined);
     if (request !== paymentOpenRequest.current || activePaymentEditor.current
       || displayedTripId.current !== tripId || activeProfile.current?.id !== openerAccountId
-      || savedExpenseDraftSession.current !== session) return;
+      || savedExpenseDraftSession.current !== session || draftLedgerAccount.current !== openerAccountId
+      || !savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
     const restored = restore?.before as Payment | undefined;
@@ -2390,13 +2442,8 @@ export default function Home({ children }: { children: ReactNode }) {
       && savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)
       && latestSnapshot.current.data.trips.some(value => value.id === tripId && value.currency === current.currency);
     const capturedOriginal = original && structuredClone(original);
-    const checkpoint = openerAccountId && draftLedgerAccount.current === openerAccountId
-      && savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)
-      ? paymentEditorCheckpoint({ accountId: openerAccountId, tripId, entryId: entry.id }, current.currency, openedFor, capturedOriginal, undefined, source)
-      : undefined;
-    if (restore && !checkpoint) { setError("Payment drafts could not be read on this device."); return; }
-    setPaymentEditor({ restoredFrom: source && { ...source, adjustments: [] }, entry: structuredClone(entry), original: capturedOriginal, tripId, key, opener: trigger, openerAccountId,
-      ...(checkpoint ? { checkpoint, openedFor } : {}) });
+    const checkpoint = paymentEditorCheckpoint({ accountId: openerAccountId, tripId, entryId: entry.id }, current.currency, openedFor, capturedOriginal, undefined, source);
+    setPaymentEditor({ restoredFrom: source && { ...source, adjustments: [] }, entry: structuredClone(entry), original: capturedOriginal, tripId, key, opener: trigger, openerAccountId, checkpoint, openedFor });
     setError("");
   }
   async function savePayment(payment: Payment) {
@@ -3176,7 +3223,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 </b>
                                 <small className={e.currency !== trip.currency ? "expense-original" : "expense-edit-hint"}>
                                   {e.currency !== trip.currency
-                                    ? money(total(e), e.currency) + " original"
+                                    ? uiText("{amount} original", { amount: money(total(e), e.currency) })
                                     : uiText("Edit split")}
                                 </small>
                                 {currentMemberIndex >= 0 && <small className="expense-share">{uiText("Your share ")}{expensePreviews.get(e.id)?.shares ? money(expensePreviews.get(e.id)!.shares![currentMemberIndex], trip.currency) : uiText("needs review")}</small>}
@@ -3253,9 +3300,9 @@ export default function Home({ children }: { children: ReactNode }) {
                                 <b className="payment-amount">{money(p.amount, trip.currency)}</b></div>
                                 <div className="payment-line"><small className="payment-meta">{expenseDate(p.date)}{p.time ? ` · ${p.time}` : ""}{p.method ? ` · ${p.method}` : ""}</small>
                                 <span className="payment-row-actions">
-                                <button className="quiet" disabled={saving || loading} data-payment-opener={JSON.stringify([trip.id, p.id])} onClick={event => void openPayment(undefined, p, event.currentTarget)}>{uiText("Edit")}</button>
+                                <button className="quiet" disabled={saving || loading || !paymentScopeReady} data-payment-opener={JSON.stringify([trip.id, p.id])} onClick={event => void openPayment(undefined, p, event.currentTarget)}>{uiText("Edit")}</button>
                                 <RowActionsMenu label={uiText("Actions for {value0}", { value0: `${name(p.from)} → ${name(p.to)}` })} disabled={saving || loading} actions={[
-                                  { label: "Edit", onSelect: () => void openPayment(undefined, p) },
+                                  { label: "Edit", disabled: !paymentScopeReady, onSelect: () => void openPayment(undefined, p) },
                                   { label: "Delete payment", destructive: true, onSelect: () => void removePayment(p) },
                                 ]} /></span></div>
                                 {p.note && <small className="payment-note">{p.note}</small>}
@@ -3283,7 +3330,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
-    if (isBill(trip) && section !== "history") return <BillView trip={trip} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
+    if (isBill(trip) && section !== "history") return <BillView trip={trip} paymentReady={paymentScopeReady} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
         {trip.expenses.length >= 3 && breakdown && <SpendingBreakdownPanel breakdown={breakdown} members={trip.members} currency={trip.currency} category={expenseFilter.category} onCategory={category => setExpenseFilter({ ...expenseFilter, category })} filtered={expenseFilterActive(expenseFilter)} />}
         {/* F-05: bills get the same search and filters as holidays; the breakdown's categories filter this list too. */}
@@ -3342,7 +3389,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       {groupBalance(true)}
                       <div className="sectionheading">
                         <h2>{uiText("Settle up")}</h2>
-                        <button className="quiet" disabled={saving || loading || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
+                        <button className="quiet" disabled={saving || loading || !paymentScopeReady || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
                       {due.some(value => value.amount % currencyQuantum(trip.currency)) && <p className="footnote" role="status">{uiText("Some historical amounts include a fraction of a whole currency unit. The exact balances are shown, but fractional transfers cannot be recorded. Review the original expenses before settling those amounts.")}</p>}
@@ -3357,7 +3404,7 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0}
+                                disabled={saving || loading || !paymentScopeReady || d.amount % currencyQuantum(trip.currency) !== 0}
                                 aria-describedby={d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
@@ -3989,7 +4036,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   </strong>
                   <small>
                     {calculationError ? uiText("Review flagged receipts") : due.length
-                      ? uiText("{value0} suggested {value1}", { value0: due.length, value1: due.length === 1 ? "payment" : "payments" })
+                      ? (due.length === 1 ? uiText("{count} suggested payment", { count: due.length }) : uiText("{count} suggested payments", { count: due.length }))
                       : uiText("Everyone is square")}
                   </small>
                 </div>
@@ -4310,6 +4357,12 @@ export default function Home({ children }: { children: ReactNode }) {
                   <ReceiptPhotoViewer receiptId={editing.receiptId} variant="panel" />
                 </aside>}
                 <div className="edit-fields">
+                  {allocationStatus === "available" && <section className="saved-expense-recovery">
+                    <p>{uiText("Unsaved receipt shares on this device")}</p>
+                    <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
+                    <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
+                  </section>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>
