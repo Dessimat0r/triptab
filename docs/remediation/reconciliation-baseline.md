@@ -51,3 +51,16 @@ exit 1 means invalid evidence. Input files are read-only and limited to 32 MiB
 each. This is not an attestation of historical acceptance, an export/import
 comparison, a payment or settlement proof, or a replacement for staging/restore
 acceptance.
+
+## Revision coverage on a private restore
+
+Run with Node 24 on an isolated, quiescent SQLite restore and its own pinned JSONL capture. The source opens read-only. The verification command requires migration 0023 on the restore.
+
+```sh
+node --import tsx scripts/verify-allocations.ts copy.sqlite baseline.jsonl
+node --import tsx scripts/verify-allocations.ts copy.sqlite baseline.jsonl --rehearse scratch-events.sqlite operator-id
+```
+
+The second command simulates reconstruction in a separate private event database. Use a fresh output path in a private directory. Repeating the command resumes the same capture by digest and validates existing events. It reconstructs from scratch, ignoring source events. The rehearsal output contains sensitive replay data and is never a production import. Protect it like the baseline. Use the actual calculation build pinned by the baseline and a real operator ID. The recorded time is distinct from the as-of timestamp.
+
+Both commands check trip coverage, revisions, ordered financial inputs, roster and payments. Each active record must pass the digest and schema checks and agree on payer, rule, currencies, totals and per-person amounts. A zero-share roster change may omit a zero. A match requires at least one comparable entry. Exit 2 means discrepancies, 1 means the check could not complete. A rehearsal match does not establish source coverage. Neither command verifies hosted API consumers or authorises cutover.

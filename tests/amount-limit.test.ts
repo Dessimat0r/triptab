@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from '../lib/amount-text';
-import { amountLimitMessage, maxAmountText, settlementLimitMessage } from '../lib/amount-limit';
+import { amountLimitMessage, maxAmountText, settlementPlan, settlementPlanText } from '../lib/amount-limit';
 import { expenseSaveBlockers } from '../lib/expense-readiness';
 import { MAX_AMOUNT, paymentSchema, settlements, type Trip } from '../lib/model';
 
@@ -51,8 +51,8 @@ test('the message names the same maximum the schema enforces, in the field curre
   assert.equal(maxAmountText('VND'), '₫1,000,000');
   assert.equal(maxAmountText('GBP'), '£1,000,000.00');
   assert.equal(amountLimitMessage('VND'), 'Too large to record. The most TripTab can record in one amount is ₫1,000,000. Your entry has not been changed.');
-  assert.match(settlementLimitMessage('VND'), /₫1,000,000 limit for one recorded payment/);
-  assert.match(settlementLimitMessage('VND'), /shown in full and has not been reduced/);
+  assert.match(settlementPlanText(120000000, 'VND'), /₫1,000,000 \+ ₫200,000/);
+  assert.equal(settlementPlan(120000001, 'VND'), null);
   assert.equal(paymentSchema.safeParse({ id: 'p', from: 'a', to: 'b', amount: MAX_AMOUNT, date: '2026-12-01' }).success, true);
   assert.equal(paymentSchema.safeParse({ id: 'p', from: 'a', to: 'b', amount: MAX_AMOUNT + 100, date: '2026-12-01' }).success, false);
 });
@@ -78,7 +78,14 @@ test('a suggested transfer above the limit is reported in full and is the unredu
   const [transfer] = settlements(trip);
   assert.deepEqual(transfer, { from: 'a', to: 'b', amount: 120000000 });
   assert(transfer.amount > MAX_AMOUNT);
-  assert.equal(settlements(trip).length, 1, 'no split into several transfers (package 2.4)');
+  assert.deepEqual(settlementPlan(2 * MAX_AMOUNT, 'GBP'), { fullPayments: 2, next: MAX_AMOUNT, remainder: 0 });
+  assert.deepEqual(settlementPlan(3 * MAX_AMOUNT + 1, 'GBP'), { fullPayments: 3, next: MAX_AMOUNT, remainder: 1 });
+  for (const amount of [100000000, 20000000]) {
+    const due = settlements(trip)[0];
+    assert.equal(settlementPlan(due.amount, trip.currency)?.next, amount);
+    trip.payments.push(paymentSchema.parse({ ...due, amount, id: 'paid-' + amount, date: '2026-12-27' }));
+  }
+  assert.deepEqual(settlements(trip), []);
 });
 
 test('payment entry refuses an amount above the limit before anything can be saved', async () => {

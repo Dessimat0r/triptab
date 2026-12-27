@@ -29,7 +29,7 @@ function currentAllocation(expense: Expense, trip: Trip) {
   }
 }
 
-function replayInputs(expense: Expense) {
+export function replayInputs(expense: Expense) {
   const { id, payer, date, currency, fx, bankAmount, splitMembers, percentages, memberWeights, tax, tip, discount } = expense;
   return {
     id, payer, date, currency, fx, bankAmount, splitMembers, percentages, memberWeights, tax, tip, discount,

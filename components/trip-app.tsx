@@ -34,7 +34,7 @@ import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-l
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
-import { amountLimitMessage, amountUnfinishedMessage, settlementLimitMessage } from "@/lib/amount-limit";
+import { amountLimitMessage, amountUnfinishedMessage, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
 import { applyAdjustments } from "@/lib/adjustments";
 import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
@@ -2360,12 +2360,12 @@ export default function Home({ children }: { children: ReactNode }) {
     if (updatedSuggestion && updatedSuggestion.amount % currencyQuantum(current.currency)) {
       setError("This historical balance includes a fraction of a whole currency unit and cannot be recorded as suggested."); return;
     }
-    if (updatedSuggestion && updatedSuggestion.amount > MAX_AMOUNT_HUNDREDTHS) {
-      setError(settlementLimitMessage(current.currency)); return;
+    if (updatedSuggestion && suggestion && updatedSuggestion.amount !== suggestion.amount) {
+      setError("The balances changed. Check the refreshed transfer before recording a payment."); return;
     }
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
-    const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion?.amount || 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
+    const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion ? settlementPlan(updatedSuggestion.amount, current.currency)!.next : 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
     const key = uid();
     const openedFor = () => !!openerAccountId && recoveryMounted.current
       && activePaymentEditor.current?.key === key && activeProfile.current?.id === openerAccountId
@@ -3340,14 +3340,14 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0 || d.amount > MAX_AMOUNT_HUNDREDTHS}
+                                disabled={saving || d.amount % currencyQuantum(trip.currency) !== 0}
                                 aria-describedby={d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
-                                <Check size={16} />{uiText(" Record paid")}</button>
-                              {d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementLimitMessage(trip.currency)}</p>}
+                                <Check size={16} />{d.amount > MAX_AMOUNT_HUNDREDTHS ? uiText("Record next payment") : uiText(" Record paid")}</button>
+                              {d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementPlanText(d.amount, trip.currency)}</p>}
                               {d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
-                              {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={d.amount} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
+                              {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={settlementPlan(d.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
                             </div>
                           )} />
                         ) : (

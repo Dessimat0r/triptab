@@ -156,21 +156,36 @@ test('payment entry above the limit keeps its text, explains the maximum and wri
   expect(posted[0].data.trips[0].payments.map((payment: { amount: number }) => payment.amount)).toEqual([12000000]);
 });
 
-test('a ₫1,200,000 suggested repayment is shown in full and explained, not reduced or recorded', async ({ page }, info) => {
+test('a ₫1,200,000 debt stays visible and requires separate confirmation for each payment', async ({ page }, info) => {
   const trip: Trip = { ...structuredClone(baseTrip), expenses: ['a', 'b', 'c'].map(id => expense(id, 80000000)) };
   const posted = await fixtures(page, trip);
   await page.goto('/balances', { waitUntil: 'domcontentloaded' });
   const row = page.locator('.settlement').first();
   await expect(row).toContainText('₫1,200,000');
-  const record = row.getByRole('button', { name: /Record paid/ });
-  await expect(record).toBeDisabled();
+  const record = row.getByRole('button', { name: 'Record next payment' });
+  await expect(record).toBeEnabled();
   const note = row.locator('.settlement-limit');
-  await expect(note).toContainText(`${MAX_TEXT} limit for one recorded payment`);
-  await expect(note).toContainText('shown in full and has not been reduced');
+  await expect(note).toContainText('₫1,000,000 + ₫200,000');
   await expectReadable(page, note);
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath(`vnd-settlement-over-limit-${info.project.name}.png`) });
   expect(posted).toEqual([]);
+  for (const [index, value] of ['1000000', '200000'].entries()) {
+    if (!index) await record.click();
+    else {
+      await expect(row.locator('b').first()).toHaveText('₫200,000');
+      await row.getByRole('button', { name: /Record paid/ }).click();
+    }
+    const dialog = page.locator('.payment-editor');
+    await expect(dialog.getByRole('textbox', { name: 'Amount (VND)' })).toHaveValue(value);
+    await dialog.getByRole('button', { name: 'Review payment' }).click();
+    expect(posted).toHaveLength(index);
+    await dialog.getByRole('button', { name: 'Confirm payment' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(posted).toHaveLength(index + 1);
+  }
+  expect(posted[1].data.trips[0].payments.map(p => p.amount)).toEqual([100000000, 20000000]);
+  await expect(page.getByText('All square', { exact: true })).toBeVisible();
 });
 
 test.describe('offline capture', () => {

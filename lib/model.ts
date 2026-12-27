@@ -805,7 +805,7 @@ export function allocate(amount: number, weights: number[]): number[] {
   return output;
 }
 
-function allocateExact(amount: number, weights: bigint[], tieOrder: number[] = weights.map((_, index) => index)): number[] {
+export function allocateExact(amount: number, weights: bigint[], tieOrder: number[] = weights.map((_, index) => index)): number[] {
   const denominator = weights.reduce((value, weight) => value + weight, BigInt(0));
   if (!denominator) return weights.map(() => 0);
   const numerators = weights.map(weight => BigInt(amount) * weight);
@@ -1038,11 +1038,10 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
  * interpretation of the offer. Explicit exact amounts are already integers;
  * equal amounts must be divided here, before rounding, not via explicitMembers.
  */
-function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency) {
-  const converted = expenseTotal(entry, baseCurrency);
+export function namedEntitlements(entry: Expense | Draft, members: { id: string }[]) {
   const base = netAdjusted(entry, true);
   const original = total(base);
-  if (!entry.currency || entry.currency === baseCurrency || original < 0 || !entry.adjustments?.some(value => value.memberSplit)) {
+  if (!entry.currency || original < 0 || !entry.adjustments?.some(value => value.memberSplit)) {
     throw new LedgerValidationError('Review this foreign receipt and its adjustment splits.');
   }
   if (base.percentages !== undefined) {
@@ -1078,6 +1077,13 @@ function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCu
   if (parts.some(part => part < BigInt(0)) || parts.reduce((sum, part) => sum + part, BigInt(0)) !== BigInt(total(entry)) * denominator) {
     throw new LedgerValidationError('Check the adjustment splits. Each share must be non-negative and add up to the receipt.');
   }
+  return parts;
+}
+
+function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency) {
+  const converted = expenseTotal(entry, baseCurrency);
+  if (entry.currency === baseCurrency) throw new LedgerValidationError('Review this foreign receipt and its adjustment splits.');
+  const parts = namedEntitlements(entry, members);
   const quantum = currencyQuantum(baseCurrency);
   // Rotate ties over financially involved travellers only. Appending an
   // unrelated person must not change who receives the final settlement unit.

@@ -8,7 +8,7 @@ import ModalA11y from "./modal-accessibility";
 import { formatCalendarDate, localDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money-format";
 import { MAX_AMOUNT_HUNDREDTHS } from "@/lib/amount-text";
-import { settlementLimitMessage } from "@/lib/amount-limit";
+import { settlementPlanText } from "@/lib/amount-limit";
 import { spendingSummary, tripSummary } from "@/lib/trip-insights";
 import { expenseTotal, settlements, type Trip } from "@/lib/model";
 import "./trip-summary.css";
@@ -29,7 +29,7 @@ export function tripSummaryText(trip: Trip, today = localDate()): string {
     ...summary.travellers.map(person => uiText("• {name}: share {share}, paid {paid}", { name: person.name, share: money(person.share), paid: money(person.paid) })),
     "",
     uiText(summary.transfers.length ? "To settle up:" : "Everyone is settled up."),
-    ...summary.transfers.map(transfer => uiText("• {from} pays {to} {amount}", { from: name(transfer.from), to: name(transfer.to), amount: money(transfer.amount) })),
+    ...summary.transfers.map(transfer => uiText("• {from} pays {to} {amount}", { from: name(transfer.from), to: name(transfer.to), amount: money(transfer.amount) }) + (transfer.amount > MAX_AMOUNT_HUNDREDTHS ? " " + settlementPlanText(transfer.amount, trip.currency) : "")),
   ];
   return lines.filter((line, index) => line || lines[index - 1]).join("\n").trim();
 }
@@ -39,7 +39,7 @@ export function billSummaryText(trip: Trip): string {
   const total = trip.expenses.reduce((sum, expense) => sum + expenseTotal(expense, trip.currency), 0);
   const name = (id: string) => trip.members.find(member => member.id === id)!.name;
   const payers = [...new Set(trip.expenses.map(expense => expense.payer))].map(id => uiText('{value0} paid.', { value0: name(id) }));
-  const transfers = settlements(trip).map(transfer => uiText('{value0} owes {value1} {value2}.', { value0: name(transfer.from), value1: name(transfer.to), value2: formatMoney(transfer.amount, trip.currency) }));
+  const transfers = settlements(trip).map(transfer => uiText('{value0} owes {value1} {value2}.', { value0: name(transfer.from), value1: name(transfer.to), value2: formatMoney(transfer.amount, trip.currency) }) + (transfer.amount > MAX_AMOUNT_HUNDREDTHS ? " " + settlementPlanText(transfer.amount, trip.currency) : ""));
   return `${trip.name} — ${formatMoney(total, trip.currency)}\n${[...payers, ...(transfers.length ? transfers : [uiText('Everyone’s settled')])].join(' ')}`;
 }
 
@@ -119,8 +119,8 @@ export default function TripSummary({ trip, onClose }: { trip: Trip; onClose: ()
           <h3 id={`${id}-transfers`}>{uiText("Final transfers")}</h3>
           {summary.transfers.length ? <ul className="trip-summary-transfers">{summary.transfers.map(transfer => <li key={`${transfer.from}:${transfer.to}`}>
             <span><strong>{name(transfer.from)}</strong>{uiText(" pays ")}{name(transfer.to)}</span><b>{money(transfer.amount)}</b>
+            {transfer.amount > MAX_AMOUNT_HUNDREDTHS && <small>{settlementPlanText(transfer.amount, trip.currency)}</small>}
           </li>)}</ul> : <p>{uiText("Everyone is settled up.")}</p>}
-          {summary.transfers.some(transfer => transfer.amount > MAX_AMOUNT_HUNDREDTHS) && <p className="footnote" role="note">{settlementLimitMessage(trip.currency)}</p>}
         </section>
         {summary.spending.byGroup.length > 0 && <section aria-labelledby={`${id}-groups`}>
           <h3 id={`${id}-groups`}>{uiText("Where the money went")}</h3>
