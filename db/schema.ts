@@ -301,3 +301,10 @@ export const allocationRevisionEvents = sqliteTable('allocation_revision_events'
       AND json_extract(content, '$.expenseId') IS expense_id
       AND json_extract(content, '$.revision') IS revision)`),
 ]);
+
+export const calculationApprovals = sqliteTable('calculation_approvals', {
+  tripId: text('trip_id').notNull(), tripRevision: integer('trip_revision').notNull(),
+  expenseId: text('expense_id').notNull(), proposal: text('proposal').notNull(),
+  memberId: text('member_id').notNull(), accountId: text('account_id').notNull(),
+  approvedAt: text('approved_at').notNull(),
+}, table => [primaryKey({ columns: [table.tripId, table.tripRevision, table.expenseId, table.proposal, table.memberId, table.accountId] })]);

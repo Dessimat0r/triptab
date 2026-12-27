@@ -617,9 +617,9 @@ function stampPaymentDetails(trip: Trip, previous: Trip | undefined, actor: { id
   }
 }
 
-export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness: true; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<LedgerSnapshot>;
-export async function writeLedger(id: string, data: unknown, revision: unknown, options?: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness?: false; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
-export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; source?: ActivitySource; includeFreshness?: boolean; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> } = {}) {
+export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness: true; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<LedgerSnapshot>;
+export async function writeLedger(id: string, data: unknown, revision: unknown, options?: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness?: false; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
+export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness?: boolean; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> } = {}) {
   // Parse bounded structure first. New financial rules are applied after access
   // checks, with trusted stored snapshots allowing unchanged legacy entries to
   // remain available until their owner explicitly repairs them.
@@ -814,6 +814,24 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
     ...(trip.billPhotoId && !retainedReceiptIds.has(trip.billPhotoId) ? [trip.billPhotoId] : []),
     ...[...trip.expenses, ...trip.drafts].flatMap(entry => entry.receiptId && !retainedReceiptIds.has(entry.receiptId) ? [entry.receiptId] : []),
   ]))];
+  // Corrections use the stored trip and verified memberships. Neither user
+  // IDs in an incoming trip nor author/organiser status constitute consent.
+  const corrections = ledger.trips.flatMap(trip => {
+    const previous = previousTrips.get(trip.id);
+    if (!previous) return [];
+    const rules = new Map(previous.expenses.map(entry => [entry.id, entry.adjustmentAllocation]));
+    return trip.expenses.filter(entry => entry.adjustmentAllocation === 'exact-fx-v1'
+      && rules.has(entry.id) && rules.get(entry.id) !== entry.adjustmentAllocation)
+      .map(entry => ({ previous, trip, entry }));
+  });
+  if (corrections.length > 1) throw new RequestError('Review one calculation at a time.');
+  let consent: { condition: string; bindings: (string | number)[] } | undefined;
+  if (corrections.length) {
+    const { previous, trip, entry } = corrections[0];
+    const { approveCorrection } = await import('./calculation-approval-store');
+    consent = await approveCorrection(db(), previous, trip, entry.id, existing.get(trip.id)!.revision,
+      linkedRows.results.filter(l => l.trip_id === trip.id), id, requestCommit, options.correction);
+  }
   const preimages = tripIds.map(tripId => ({ id: tripId, owner: existing.get(tripId)?.owner ?? null }));
   // Every production trip writer (ledger save and invitation acceptance) advances
   // the same transactional revision. CAS pins their data without rebinding JSON;
@@ -851,8 +869,9 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
           WHERE t.revision <> expected.value)
         ${operationCommit ? `AND ${operationCommit.gate}` : ''}
         ${requestCommit ? `AND ${requestCommit.condition}` : ''}
+        ${consent ? `AND ${consent.condition}` : ''}
     `).bind(marker, ...scopeBindings, ...legacyIdentity.bindings, tripIdsJson, id, id, JSON.stringify(receiptReferences), JSON.stringify(conversationAuthors), id,
-      JSON.stringify(preimages), JSON.stringify(options.tripRevisions ?? {}), ...(operationCommit?.gateBindings ?? []), ...(requestCommit?.bindings ?? [])),
+      JSON.stringify(preimages), JSON.stringify(options.tripRevisions ?? {}), ...(operationCommit?.gateBindings ?? []), ...(requestCommit?.bindings ?? []), ...(consent?.bindings ?? [])),
   ];
   // R12: the operation's completion commits with the proposal, or not at all.
   if (operationCommit) statements.push(db().prepare(operationCommit.complete).bind(...operationCommit.completeBindings(marker)));
@@ -927,7 +946,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
  * A real conflict (the same trip changed) still returns CONFLICT, which the
  * client resolves with its three-way merge (#63).
  */
-export async function writeTrips(id: string, data: unknown, tripRevisions: unknown, options: { authorization?: RequestWriteAuthorization; source?: ActivitySource } = {}): Promise<LedgerSnapshot> {
+export async function writeTrips(id: string, data: unknown, tripRevisions: unknown, options: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource } = {}): Promise<LedgerSnapshot> {
   const posted = parseLedgerStructure(data).trips;
   if (!tripRevisions || typeof tripRevisions !== 'object' || Array.isArray(tripRevisions)) throw new RequestError('Send each trip’s revision.');
   const expected = tripRevisions as Record<string, unknown>;
@@ -944,7 +963,7 @@ export async function writeTrips(id: string, data: unknown, tripRevisions: unkno
     const merged = { trips: [...current.data.trips.map(trip => byId.get(trip.id) ?? trip), ...posted.filter(trip => !current.data.trips.some(value => value.id === trip.id))] };
     const gate = Object.fromEntries(posted.flatMap(trip => expected[trip.id] === undefined ? [] : [[trip.id, expected[trip.id] as number]]));
     try {
-      return await writeLedger(id, merged, current.revision, { source: options.source, authorization: options.authorization, includeFreshness: true, tripRevisions: gate });
+      return await writeLedger(id, merged, current.revision, { source: options.source, authorization: options.authorization, correction: options.correction, includeFreshness: true, tripRevisions: gate });
     } catch (error) {
       // Another trip changed between the read and the commit: take its new copy and try again.
       if (!(error instanceof Error) || error.message !== 'CONFLICT') throw error;

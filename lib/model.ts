@@ -1038,10 +1038,10 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
  * interpretation of the offer. Explicit exact amounts are already integers;
  * equal amounts must be divided here, before rounding, not via explicitMembers.
  */
-export function namedEntitlements(entry: Expense | Draft, members: { id: string }[]) {
+export function namedEntitlements(entry: Expense | Draft, members: { id: string }[], foreignOnlyBase?: Currency) {
   const base = netAdjusted(entry, true);
   const original = total(base);
-  if (!entry.currency || original < 0 || !entry.adjustments?.some(value => value.memberSplit)) {
+  if (!entry.currency || entry.currency === foreignOnlyBase || original < 0 || !entry.adjustments?.some(value => value.memberSplit)) {
     throw new LedgerValidationError('Review this foreign receipt and its adjustment splits.');
   }
   if (base.percentages !== undefined) {
@@ -1082,8 +1082,7 @@ export function namedEntitlements(entry: Expense | Draft, members: { id: string 
 
 function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency) {
   const converted = expenseTotal(entry, baseCurrency);
-  if (entry.currency === baseCurrency) throw new LedgerValidationError('Review this foreign receipt and its adjustment splits.');
-  const parts = namedEntitlements(entry, members);
+  const parts = namedEntitlements(entry, members, baseCurrency);
   const quantum = currencyQuantum(baseCurrency);
   // Rotate ties over financially involved travellers only. Appending an
   // unrelated person must not change who receives the final settlement unit.

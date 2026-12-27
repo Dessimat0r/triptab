@@ -1,3 +1,6 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_HEADER } from '../lib/financial-format';
+import { correctionReview } from '../lib/calculation-consent';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXACT_FX_RULE, canReviewExactFx, expenseShares, expenseTotal, validateLedger,
@@ -99,7 +102,46 @@ test('FX: production ledger route rejects stale payment/roster snapshots and pre
     await post(before, reviewed(prior), 409);
     const joined = await post(paid, { ...paid.data.trips[0], members: [...paid.data.trips[0].members, { id: 'c', name: 'Carol' }] });
     await post(paid, reviewed(paid.data.trips[0]), 409);
-    const corrected = await post(joined, reviewed(joined.data.trips[0]));
+    await post(joined, reviewed(joined.data.trips[0]), 412);
+    const vote = async (snapshot: ReceiptFlowSnapshot, actor: string, token: string, expected: number, oldProof?: string) => {
+      const { revisions } = snapshot as ReceiptFlowSnapshot & { revisions: Record<string, number> };
+      const previous = snapshot.data.trips[0], next = reviewed(previous);
+      const proof = await correctionReview(previous, next, meal.id, revisions[previous.id]);
+      assert.deepEqual(proof.affected, ['alice', 'bob']);
+      const response = await f.worker.dispatchFetch(f.origin + '/api/ledger', {
+        method: 'POST', headers: { origin: f.origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
+          cookie: `tt_session=${token}`, [FINANCIAL_FORMAT_HEADER]: String(FINANCIAL_FORMAT),
+          'X-TripTab-Account': actor, 'X-TripTab-Correction': oldProof ?? proof.fingerprint },
+        body: JSON.stringify({ revision: snapshot.revision, tripRevisions: revisions, data: { trips: [next] } }),
+      });
+      const text = await response.text();
+      assert.equal(response.status, expected, text);
+      return { response: JSON.parse(text), proof: proof.fingerprint };
+    };
+    assert.match((await vote(joined, f.owner.id, f.sessionToken, 412)).response.error, /must join/);
+    const token = randomBytes(32).toString('base64url');
+    const now = new Date().toISOString();
+    await f.db.batch([
+      f.db.prepare("INSERT INTO profiles(id,email,display_name,created_at) VALUES('guest','guest@example.test','Bob',?)").bind(now),
+      f.db.prepare("INSERT INTO auth_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,'guest',?,?)")
+        .bind(createHash('sha256').update(token).digest('hex'), new Date(Date.now()+600000).toISOString(), now),
+      f.db.prepare("INSERT INTO memberships(trip_id,user_id,member_id) VALUES(?,'guest','bob')").bind(f.tripId),
+    ]);
+    const linked = await f.readLedger();
+    const first = await vote(linked, f.owner.id, f.sessionToken, 412);
+    assert.match(first.response.error, /approval was recorded/);
+    await vote(linked, f.owner.id, f.sessionToken, 412);
+    await vote(linked, 'guest', f.sessionToken, 403);
+    assert.equal((await f.readLedger()).revision, linked.revision);
+    const changed = await post(linked, { ...linked.data.trips[0], name: 'A new revision' });
+    await vote(changed, 'guest', token, 412, first.proof);
+    assert.match((await vote(changed, 'guest', token, 412)).response.error, /approval was recorded/);
+    assert.equal((await f.readLedger()).revision, changed.revision);
+    await f.db.prepare("UPDATE calculation_approvals SET approved_at='2000-01-01T00:00:00.000Z' WHERE account_id='guest'").run();
+    assert.match((await vote(changed, f.owner.id, f.sessionToken, 412)).response.error, /approval was recorded/);
+    assert.equal((await f.readLedger()).revision, changed.revision);
+    await vote(changed, 'guest', token, 200);
+    const corrected = await f.readLedger();
     const current = corrected.data.trips[0];
     assert.equal(current.expenses[0].adjustmentAllocation, EXACT_FX_RULE);
     assert.deepEqual(current.payments, paid.data.trips[0].payments);

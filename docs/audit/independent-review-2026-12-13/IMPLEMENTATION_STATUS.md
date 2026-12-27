@@ -8,10 +8,19 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 | --- | --- | --- |
 | 1.1–1.9 | All nine packages have implementation, including receipt confirmation #150 and CSV protections #151. Some measures are interim. | Hosted identity, real devices, release checks and the financial dependencies below. |
 | 2.1–2.3 | Oracle #112, read-only baseline #152, isolated recording #153. Migration 0023 and opt-in ledger recording now use the same D1 transaction. Equivalent percentage-map edits retain legacy tie order (F3). | Recording is off by default. See [rollout](../../remediation/allocation-revision-reader.md). Prove hosted capacity, prior clients, backup and restore, then reconstruct, reconcile and fence before activating reads. F4 remains guarded. |
-| 2.4 and 3 | No wider amount writes or new calculation version. | Confirm currency limits, offer precedence, attendance, bank charges and correction authority. Preserve the approved F2 rounding and tie rules. |
+| 2.4 and 3 | No wider amount writes or new calculation version. | Confirm the higher currency limits and finish offer, attendance and bank-charge handling. See the decisions below. Preserve the approved F2 rounding and tie rules. |
 | 4 | Regular payment recovery #157. #163 includes interrupted photo uploads, acknowledgement safeguards, offline persistence, receipt review and tip handling. | History-restored payments, wider draft coverage, device disposal, retention policy and historical redaction. |
 | 5 | #120 and #163 include navigation, readable totals, allocation shortcuts, range selection, error handling, accessibility and translation checks. | Real-device and assistive technology tests, outstanding localisation, navigation and stale state cases. |
 | 6 | #131 and #163 integrated CI coverage checks and runbooks. #163 passed 2,006 regressions, 299 oracle checks, 473 Chromium and 474 WebKit cases. | Candidate-specific replay, restore rehearsal, advisory checks, hosted identity, physical devices, consented receipt evaluation and release sign-off. |
+
+### Financial follow-up and decisions on 27 December
+
+- #164 merged at b55b199. Recording stays off until a migrated environment is configured. The F3 regression protects the previous penny allocation on equivalent percentage edits.
+- Package 2.3b now has a [private restore verifier and resumable rehearsal](../../remediation/reconciliation-baseline.md). A synthetic match cannot substitute for a verified restore and every downstream consumer.
+- The owner chose multiple recordable payments with the full debt visible. For F5 the suggested first payment is the existing maximum, then the remaining debt is refreshed. Each payment needs its own confirmation. Aggregate debt, reminder and ledger values remain exact. Higher currency limits still require the compatible writer rollout.
+- The [single rounding candidate](../../remediation/next-allocation-contract.md) is exercised against all 1,102 scored cases, including the 227 archived discrepancies. It is not selected for new or old expenses yet.
+- The owner requires every affected person to agree to a historical balance correction. Migration 0024 stores individual approvals for the current FX review. The final write checks live membership, trip revision, input and output balances, shares, target rule and current approvals. Each approval expires after 24 hours. An unlinked traveller blocks the correction. A trip change invalidates the review. Unaffected travellers cannot substitute for a missing voter. The existing before/after expense history preserves the rule change. No payment is rewritten.
+- Apply 0023 and 0024 in order on a backed-up staging copy before rollout. The broader correction flow for new rule versions still depends on 3.1 and 3.2. Pending FX approvals currently require affected people to open the expense themselves.
 
 ## Historical log from 18–21 December
 
