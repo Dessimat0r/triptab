@@ -1,0 +1,20 @@
+{
+  "environment": "ssr",
+  "lockfileSha256": "b6a1d62a681a2d4613ed3822f9d6ba3c8c6d8e39e46161176574702cedd987c1",
+  "chunks": 9,
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "lucide-react",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "vinext",
+    "zod"
+  ],
+  "zeroLengthPackages": [],
+  "externalImports": [
+    "node:async_hooks"
+  ],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 2
+}
