@@ -2370,18 +2370,19 @@ export default function Home({ children }: { children: ReactNode }) {
         && displayedTripId.current === tripId && savedExpenseDraftSession.current === session
         && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
         && latestSnapshot.current.data.trips.some(value => value.id === tripId && value.currency === refreshed.currency);
-      const { fields, original } = resume;
+      const { fields, original, source } = resume;
       setPaymentEditor({
         entry: original ?? { id: resume.id, from: fields.from, to: fields.to, amount: 0, date: fields.date },
+        restoredFrom: source && { ...source, adjustments: [] },
         original, initialFields: fields, tripId, key, opener, openerAccountId: accountId, openedFor,
-        checkpoint: paymentEditorCheckpoint(scope, refreshed.currency, openedFor, original, { accountEpoch, revision: selection.revision }),
+        checkpoint: paymentEditorCheckpoint(scope, refreshed.currency, openedFor, original, { accountEpoch, revision: selection.revision }, source),
       });
       closePaymentDraftPicker(false);
       setError("");
     } finally { pickerAction.current = false; }
   }
 
-  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement) {
+  async function openPayment(suggestion?: { from: string; to: string; amount: number }, existing?: Payment, opener?: HTMLElement, restore?: ActivityEvent) {
     if (!trip || saving || loading || activePaymentEditor.current) return;
     const request = ++paymentOpenRequest.current;
     const focused = document.activeElement;
@@ -2389,12 +2390,18 @@ export default function Home({ children }: { children: ReactNode }) {
     const openerAccountId = activeProfile.current?.id;
     const tripId = trip.id;
     const session = savedExpenseDraftSession.current;
-    const fresh = await load();
+    const fresh = await load(restore ? { fresh: true } : undefined);
     if (request !== paymentOpenRequest.current || activePaymentEditor.current
       || displayedTripId.current !== tripId || activeProfile.current?.id !== openerAccountId
       || savedExpenseDraftSession.current !== session) return;
     const current = fresh?.data.trips.find(value => value.id === tripId);
     if (!current) { setError(isBill(trip) ? "This bill is no longer available." : "This holiday is no longer available."); return; }
+    const restored = restore?.before as Payment | undefined;
+    if (restore) {
+      if (!openerAccountId || !restored || restored.id !== restore.entityId || current.currency !== trip.currency) return;
+      if (current.payments.some(value => value.id === restored.id)) { setError("This payment is already recorded. Edit it from Balances if needed."); return; }
+    }
+    const source = restore && { actorName: restore.actorName, createdAt: restore.createdAt };
     const original = existing && current.payments.find(value => value.id === existing.id);
     if (existing && !original) { setError("This payment was removed. The current balances have been refreshed."); return; }
     let updatedSuggestion;
@@ -2408,7 +2415,7 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     if (suggestion && !updatedSuggestion) { setError("The balances changed and this transfer is no longer suggested. Check the refreshed balances before recording a payment."); return; }
     const from = current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id;
-    const entry: Payment = original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion ? settlementPlan(updatedSuggestion.amount, current.currency)!.next : 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
+    const entry: Payment = restored || original || { id: uid(), from: updatedSuggestion?.from || from, to: updatedSuggestion?.to || current.members.find(member => member.id !== from)?.id || from, amount: updatedSuggestion ? settlementPlan(updatedSuggestion.amount, current.currency)!.next : 0, date: today(), time: localTime(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London" };
     const key = uid();
     const openedFor = () => !!openerAccountId && recoveryMounted.current
       && activePaymentEditor.current?.key === key && activeProfile.current?.id === openerAccountId
@@ -2419,9 +2426,10 @@ export default function Home({ children }: { children: ReactNode }) {
     const capturedOriginal = original && structuredClone(original);
     const checkpoint = openerAccountId && draftLedgerAccount.current === openerAccountId
       && savedExpenseDraftSessionIsCurrent(safeStorage(), session, openerAccountId)
-      ? paymentEditorCheckpoint({ accountId: openerAccountId, tripId, entryId: entry.id }, current.currency, openedFor, capturedOriginal)
+      ? paymentEditorCheckpoint({ accountId: openerAccountId, tripId, entryId: entry.id }, current.currency, openedFor, capturedOriginal, undefined, source)
       : undefined;
-    setPaymentEditor({ entry: structuredClone(entry), original: capturedOriginal, tripId, key, opener: trigger, openerAccountId,
+    if (restore && !checkpoint) { setError("Payment drafts could not be read on this device."); return; }
+    setPaymentEditor({ restoredFrom: source && { ...source, adjustments: [] }, entry: structuredClone(entry), original: capturedOriginal, tripId, key, opener: trigger, openerAccountId,
       ...(checkpoint ? { checkpoint, openedFor } : {}) });
     setError("");
   }
@@ -2493,16 +2501,10 @@ export default function Home({ children }: { children: ReactNode }) {
   async function reviewRestore(event: ActivityEvent) {
     setReceiptHistoryOpen(false);
     if (!trip || !event.before || event.tripId !== trip.id) return;
-    const openerAccountId = activeProfile.current?.id;
+    if (event.entityType === "payment") return openPayment(undefined, undefined, undefined, event);
     const fresh = await load({ fresh: true });
     const current = fresh?.data.trips.find(value => value.id === trip.id);
     if (!fresh || !current) return;
-    if (event.entityType === "payment") {
-      if (!openerAccountId || activeProfile.current?.id !== openerAccountId || displayedTripId.current !== trip.id) return;
-      if (current.payments.some(value => value.id === event.entityId)) { setError("This payment is already recorded. Edit it from Balances if needed."); return; }
-      setPaymentEditor({ entry: structuredClone(event.before) as Payment, tripId: current.id, key: uid(), openerAccountId, restoredFrom: { actorName: event.actorName, createdAt: event.createdAt, adjustments: [] } });
-      return;
-    }
     if (event.entityType === "draft") return restoreDraft(current, event);
     if (event.entityType !== "expense") return;
     if (current.expenses.some(value => value.id === event.entityId)) { setError("This expense is already recorded. Edit its current version from Expenses."); return; }
