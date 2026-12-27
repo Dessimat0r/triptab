@@ -345,6 +345,32 @@ test.describe('phone keyboard', () => {
   const screen = { width: 402, height: 874 };
   const keyboard = 396;
   test.use({ viewport: screen, hasTouch: true, isMobile: true });
+  test('reveals a focused field above the visible scroll area after keyboard pan', async ({ page }) => {
+    await fixtures(page);
+    await page.goto('/expenses');
+    await page.locator('.expense-open').first().click();
+    const editor = page.locator('.editor');
+    const field = page.getByRole('textbox', { name: 'Expense name', exact: true });
+    await expect(editor).toBeVisible();
+    await setKeyboard(page, { height: keyboard, pan: keyboard });
+    await expect.poll(() => editor.evaluate(element =>
+      Math.round(element.getBoundingClientRect().top))).toBe(keyboard);
+    // Match a backward keyboard navigation/focus change after scrolling down.
+    const originallyAbove = await field.evaluate(element => {
+      const dialog = element.closest<HTMLElement>('.editor')!;
+      dialog.scrollTop = dialog.scrollHeight;
+      (element as HTMLElement).focus({ preventScroll: true });
+      return element.getBoundingClientRect().bottom < dialog.getBoundingClientRect().top;
+    });
+    expect(originallyAbove).toBe(true);
+    await expect(field).toBeFocused();
+    await expect.poll(() => field.evaluate(element => {
+      const dialog = element.closest<HTMLElement>('.editor')!;
+      const rect = element.getBoundingClientRect();
+      return rect.top >= dialog.getBoundingClientRect().top
+        && rect.bottom <= dialog.querySelector('.editor-footer')!.getBoundingClientRect().top;
+    })).toBe(true);
+  });
   for (const pan of [keyboard, 0]) {
     test(`keeps the editor above the keyboard and covers the page behind it${pan ? ' when iOS pans the viewport' : ''}`, async ({ page }) => {
       await fixtures(page);

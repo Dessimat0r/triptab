@@ -1,4 +1,4 @@
-# Engineering assessment at 3c7b026 and recovery follow-up
+# Engineering assessment at d6534fd (27 December 2026)
 
 Provisional triage from the integrated tracker, CI and plan. V means complete with automated verification for that scope. I means implemented with outstanding acceptance checks. P means partial. N means unstarted. B means externally blocked. Each finding appears once, grouped by status until the next letter. Package status covers its own scope, including interim protections. Findings cover the full defect across packages. F-05 is a separate gate.
 
@@ -20,9 +20,9 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
 | 3.3 | P | - | FX consent only |
-| 4.1 | P | P O5, O6, R02, U10 | History payment recovery merged (#169); wider draft work outstanding |
-| 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out candidate; physical-device checks pending |
-| 4.3 | P | I R04, R05, U2, OPUS-10, P OPUS-11 | Receipt review and offer attribution |
+| 4.1 | P | P O5, O6, R02, U10 | History payment recovery (#169) and saved photo-linked expense recovery (#171) merged; scanned and pending drafts remain |
+| 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); physical-device checks pending |
+| 4.3 | I | I R04, R05, U2, OPUS-10, V OPUS-11 | Receipt review and offer attribution; cross-buyer scope shown once (14 receipt UI model checks passed on d6534fd); consented receipts remain |
 | 4.4 | B | B C03 | Retention decision required before historical removal |
 | 5.1 | P | I U4, P OPUS-04, OPUS-14 | Amounts and status language |
 | 5.2 | I | I U3, OPUS-13, A3, U8, A4 | Navigation, physical large-text acceptance pending |
@@ -33,4 +33,4 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 6.2 | P | V C02, C06 | README corrected, rollout runbooks pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
-Of 59 findings, 10 are V, 27 I, 21 P and one B. This estimates 63% implemented (37/59) and 17% verified (10/59), with no credit for partial mitigations. Of 28 packages, three are V, ten I, thirteen P and two B. Neither release gate has passed. The classification uses prior merged evidence pending current candidate verification.
+Of 59 findings, 11 are V, 27 I, 20 P and one B. This estimates 64% implemented (38/59) and 19% verified (11/59), with no credit for partial mitigations. Of 28 packages, three are V, eleven I, twelve P and two B. Neither release gate has passed. The classification uses prior merged evidence pending current candidate verification.
