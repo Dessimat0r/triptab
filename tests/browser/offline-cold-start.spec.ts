@@ -648,8 +648,7 @@ test('cancelling a holiday change preserves the original split and a slow save l
     await fillCapture(page);
     await page.locator('#capture-people input').last().uncheck();
     await page.evaluate(() => {
-      const select = document.getElementById('capture-trip') as HTMLSelectElement;
-      select.add(new Option('Another holiday', 'another'));
+      document.getElementById('capture-trip')!.append(new Option('Another holiday', 'another'));
     });
     page.once('dialog', dialog => void dialog.dismiss());
     await page.locator('#capture-trip').selectOption('another');
