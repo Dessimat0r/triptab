@@ -6,7 +6,7 @@ Package 5.5 follow-up: foreign original-amount labels and singular/plural sugges
 
 ## 27 December 2026 · Current engineering status
 
-Package 5.4 (A6): private account and shared history now keep one stable Retry/Refresh control during background reads, retain the previous error until the read settles, and coalesce concurrent requests. The new labels use the existing translation catalogue. Nineteen focused history and localisation tests passed; browser verification covers focus during and after a synthetic outage in both panels.
+Package 5.4 (A6): private account and shared history now keep one stable Retry/Refresh control during background reads, retain the previous error until the read settles, and coalesce concurrent requests. The new labels use the existing translation catalogue. Nineteen focused history and localisation tests passed; browser verification covers focus during and after a synthetic outage in both panels. The integrated main and candidate CI also exposed a WebKit focus race when a keyboard pans the viewport. The viewport hook now publishes its applied layout before paint; the sticky editor immediately rechecks focus and verifies it again on the next frame. A same-height pan regression covers the missing event path; prior viewport assertions remain unchanged.
 
 Package 5.4 follow-up: #175 merged after all six exact-head checks passed, including the panned-keyboard focus and nested receipt discussion regressions. Physical-device verification is still separate.
 
