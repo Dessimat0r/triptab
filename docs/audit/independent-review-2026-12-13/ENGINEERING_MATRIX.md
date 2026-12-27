@@ -1,4 +1,4 @@
-# Engineering assessment at d6534fd (27 December 2026)
+# Engineering assessment based on b450382 (27 December 2026)
 
 Provisional triage from the integrated tracker, CI and plan. V means complete with automated verification for that scope. I means implemented with outstanding acceptance checks. P means partial. N means unstarted. B means externally blocked. Each finding appears once, grouped by status until the next letter. Package status covers its own scope, including interim protections. Findings cover the full defect across packages. F-05 is a separate gate.
 
@@ -20,7 +20,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
 | 3.3 | P | - | FX consent only |
-| 4.1 | P | P O5, O6, R02, U10 | History payment recovery (#169) and saved photo-linked expense recovery (#171) merged; scanned and pending drafts remain |
+| 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; arbitrary receipt text, changed line sets and pending photos remain |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); physical-device checks pending |
 | 4.3 | I | I R04, R05, U2, OPUS-10, V OPUS-11 | Receipt review and offer attribution; cross-buyer scope shown once (14 receipt UI model checks passed on d6534fd); consented receipts remain |
 | 4.4 | B | B C03 | Retention decision required before historical removal |
@@ -28,7 +28,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 5.2 | I | I U3, OPUS-13, A3, U8, A4 | Navigation, physical large-text acceptance pending |
 | 5.3 | I | I OPUS-12 | Allocation shortcuts and range selection |
 | 5.4 | P | I U9, A5, U5, A1, A2, P U6, A6, U11 | Focus and stale screen cases |
-| 5.5 | P | P U7 | Translation and formatting gaps |
+| 5.5 | P | P U7 | Original-amount and suggested-payment count localisation (#174) merged; remaining catalogue/rendered-language gaps |
 | 6.1 | I | - | CI coverage and prior clients, candidate replay pending |
 | 6.2 | P | V C02, C06 | README corrected, rollout runbooks pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
