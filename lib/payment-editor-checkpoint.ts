@@ -1,4 +1,4 @@
-import { createPaymentRecoveryDraft, type PaymentRecoveryFields } from './payment-recovery';
+import { createPaymentRecoveryDraft, type PaymentRestoration, type PaymentRecoveryFields } from './payment-recovery';
 import { capturePaymentDraftEpoch, checkpointPaymentDraft, discardPaymentDraft, readPaymentDraft } from './payment-recovery-storage';
 import type { Payment } from './model';
 
@@ -8,7 +8,7 @@ type Scope = Identity & { accountEpoch: string | null };
 /** One mounted editor owns only the revisions it wrote (or explicitly resumed).
  * In particular, opening a normal edit does not adopt an earlier draft. */
 export function paymentEditorCheckpoint(identity: Identity, currency: string, isCurrent: () => boolean,
-  original?: Payment, resumed?: { accountEpoch: string | null; revision: string }) {
+  original?: Payment, resumed?: { accountEpoch: string | null; revision: string }, source?: PaymentRestoration) {
   let scope: Scope | undefined = resumed && { ...identity, accountEpoch: resumed.accountEpoch };
   let owned = resumed?.revision ?? null;
   let expected = owned;
@@ -39,7 +39,7 @@ export function paymentEditorCheckpoint(identity: Identity, currency: string, is
       const snapshot = { ...fields };
       return serial(async () => {
         if (fenced || !isCurrent()) return false;
-        const draft = await createPaymentRecoveryDraft(identity.entryId, currency, snapshot, original);
+        const draft = await createPaymentRecoveryDraft(identity.entryId, currency, snapshot, original, source);
         if (!draft || !await initialize() || !scope) return false;
         const result = await checkpointPaymentDraft(scope, expected, draft, isCurrent);
         if (result.status !== 'current') {

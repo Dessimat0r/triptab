@@ -63,3 +63,13 @@ test('rechecks account/logout epoch after comparing an original asynchronously',
   current = false;
   assert.deepEqual(await pending, { status: 'blocked', reason: 'not-current' });
 });
+
+test('History keeps its source and raw fields only while the original ID is absent', async () => {
+  const source = { actorName: 'Sam', createdAt: '2026-12-18T12:00:00Z' };
+  const entry = await createPaymentRecoveryDraft(original.id, trip.currency, fields, undefined, source);
+  assert.deepEqual(await reviewRecoveredPayment({ ownership, entry }, context),
+    { status: 'fresh-entry', id: original.id, fields, source });
+  assert.deepEqual(await reviewRecoveredPayment({ ownership, entry }, { ...context, trip: { ...trip, payments: [original] } }),
+    { status: 'blocked', reason: 'id-already-recorded' });
+  assert.equal(await createPaymentRecoveryDraft(original.id, trip.currency, fields, original, source), null);
+});
