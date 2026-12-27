@@ -636,3 +636,38 @@ test('the bank debit replaces a manual estimate and never labels it as the daily
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(posted.at(-1)!.data.trips[0].expenses[0]).toMatchObject({ bankAmount: 1800 });
 });
+
+test('browser Back guards an expense editor and then returns to the real previous section', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/balances');
+  await page.locator('.tabs').getByRole('link', { name: 'Expenses', exact: true }).click();
+  await expect(page).toHaveURL(/\/expenses$/);
+  const add = page.getByRole('button', { name: 'Add expense', exact: true });
+  await add.click();
+  const name = page.getByRole('textbox', { name: 'Expense name', exact: true });
+  await name.fill('Keep this draft');
+  const dialog = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await page.evaluate(() => history.back());
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/\/expenses$/);
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Keep this draft');
+  await page.evaluate(() => history.back());
+  await expect(dialog).toBeVisible();
+  // Back at the top confirmation is equivalent to cancelling it.
+  await page.evaluate(() => history.back());
+  await expect(dialog).toHaveCount(0);
+  await expect(name).toHaveValue('Keep this draft');
+  await page.evaluate(() => history.back());
+  await dialog.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/expenses$/);
+  await expect(add).toBeFocused();
+  await expect.poll(() => page.evaluate(() => !history.state?.__triptabEditorBack)).toBe(true);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/balances$/);
+  await page.evaluate(() => history.forward());
+  await expect(page).toHaveURL(/\/expenses$/);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(posted).toHaveLength(0);
+});

@@ -138,6 +138,10 @@ test('Review and an unconfirmed save retain edits; a confirmed successful save c
     await expect(close(page)).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(discard(page)).toHaveCount(0);
+    await page.evaluate(() => history.back());
+    await expect.poll(() => page.evaluate(() => !!history.state?.__triptabEditorBack)).toBe(true);
+    await expect(page).toHaveURL(/\/balances$/);
+    await expect(discard(page)).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
   } finally {
     finishSave();
@@ -440,5 +444,26 @@ test('ledger loaded before the profile cannot open a payment without authorised 
   await openExisting(page);
   await amount(page).fill('03,75');
   await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { amountText: '03,75' } } } });
+  expect(posts).toHaveLength(0);
+});
+
+test('browser Back uses the payment dirty guard without leaving Balances or submitting', async ({ page }) => {
+  const posts = await setup(page);
+  await page.locator('.tabs').getByRole('link', { name: 'Expenses', exact: true }).click();
+  await page.locator('.tabs').getByRole('link', { name: 'Balances', exact: true }).click();
+  await openExisting(page);
+  await note(page).fill('Unsaved back navigation note');
+  await page.evaluate(() => history.back());
+  await expect(discard(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/balances$/);
+  await discard(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(note(page)).toHaveValue('Unsaved back navigation note');
+  await page.evaluate(() => history.back());
+  await discard(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(editPayment(page)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => !history.state?.__triptabEditorBack)).toBe(true);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/expenses$/);
   expect(posts).toHaveLength(0);
 });
