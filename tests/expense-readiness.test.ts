@@ -195,3 +195,11 @@ test('a named discount that would make a share negative blocks Save at the adjus
   entry.adjustments![0].amount = 100;
   assert.deepEqual(expenseSaveBlockers(entry, context), []);
 });
+
+test('the bank charge replaces FX and must use the settlement currency’s native unit', () => {
+  const entry = receipt({ items: [{ id: 'a', name: 'Dinner', amount: 1000, members: ['alice'] }],
+    receiptScan: undefined, bankAmount: 150001 });
+  const yen = { currency: 'JPY' as const };
+  assert.deepEqual(expenseSaveBlockers(entry, yen).map(value => value.key), ['bank-unit']);
+  assert.deepEqual(expenseSaveBlockers({ ...entry, bankAmount: 150000 }, yen), []);
+});

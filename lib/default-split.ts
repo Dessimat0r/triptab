@@ -9,11 +9,18 @@ export const billParticipantIds = (trip: Pick<Trip, 'members'>) => trip.members.
  * or on a bill, that is everyone not retired. */
 export const defaultParticipantIds = (trip: Pick<Trip, 'members'>, date?: string) => defaultParticipants(trip.members, date);
 
-/** Who "Whole bill" selects: travellers present on the purchase date, and nobody when none were.
- * Unlike defaultParticipants() there is no fallback to everyone, so a bill nobody attended
- * asks who shared it. Without a reliable date, everyone not retired (attendance is unknown). */
-export const wholeBillParticipantIds = (trip: Pick<Trip, 'members'>, date?: string) =>
-  trip.members.filter(member => memberPresent(member, date)).map(member => member.id);
+export const wholeBillParticipantIds = defaultParticipantIds;
+
+/** Only implicit splits on new entries follow date corrections. A manual
+ * selection, a customised line or a previously posted split stays intact. */
+export function followPurchaseDate<T extends SplitEntry & { expenseId?: string; splitMembers?: string[] }>(
+  entry: T, trip: Pick<Trip, 'members'>, date: string,
+): T {
+  if (!date || entry.expenseId || entry.splitMembers || entry.percentages) return entry;
+  const ids = defaultParticipantIds(trip, date);
+  return { ...entry, items: entry.items.map(item => item.splitMode === 'default' && !item.percentages && !item.units
+    ? equalItem(item, ids) : item) };
+}
 
 /** Why a traveller is not automatically included on a date, for a marker beside their name. */
 export function absenceNote(member: { joinedOn?: string; leftOn?: string; retired?: boolean }, date?: string):
@@ -25,8 +32,9 @@ export function absenceNote(member: { joinedOn?: string; leftOn?: string; retire
   return null;
 }
 
-/** The purchase date only when it is real: a date the app filled in as a default says nothing about who was there. */
-export const knownPurchaseDate = (entry: { date?: string; fieldSources?: { date?: string } }) => entry.fieldSources?.date === 'default' ? undefined : entry.date;
+/** New manual expenses use today. A placeholder on a scanned receipt gives no evidence of attendance. */
+export const knownPurchaseDate = (entry: { date?: string; source?: string; receiptId?: string; fieldSources?: { date?: string } }) =>
+  entry.fieldSources?.date === 'default' && !(entry.source === 'manual' && !entry.receiptId) ? undefined : entry.date;
 
 /** A draft's selection after membership changed: keep the current selection and add only new people who were present on its date. */
 export function followParticipants(next: Pick<Trip, 'members'>, before: string[], selected: string[] | undefined, date?: string) {
@@ -43,7 +51,7 @@ export function equalItem<T extends DraftItem>(item: T, ids: string[]): T {
 
 /** Only marked defaults and genuinely new/unassigned lines follow selection. */
 export function defaultSplit<T extends SplitEntry>(entry: T, ids: string[], fillUnassigned = false): T {
-  if (!ids.length || entry.percentages !== undefined) return entry;
+  if ((!ids.length && !fillUnassigned) || entry.percentages !== undefined) return entry;
   let changed = false;
   const items = entry.items.map(item => {
     if (item.splitMode !== 'default' && !(fillUnassigned && item.splitMode !== 'custom' && !item.members.length && !item.percentages && !Object.keys(item.units?.allocations ?? {}).length)) return item;

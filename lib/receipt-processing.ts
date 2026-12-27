@@ -1,7 +1,7 @@
 import { applyAdjustments, type Adjustment } from './adjustments';
 import { equalSavedValue } from './client-ledger';
 import type { Draft, DraftItem, Expense, Trip } from './model';
-import { defaultSplit } from './default-split';
+import { defaultParticipantIds, defaultSplit, knownPurchaseDate } from './default-split';
 
 export type ReceiptEditor = Omit<Expense, 'items' | 'currency'> & { items: DraftItem[]; currency: Draft['currency']; draftId?: string; expenseId?: string };
 export type InitialReceiptReview = {
@@ -81,7 +81,7 @@ export function mayFillInitialReceipt(initial: InitialReceiptReview | null, acco
   return draft.items.length > 0 && isUnchangedInitialReceipt(initial, accountId, trip, editor, draft);
 }
 
-export function receiptProposalEditor(editor: ReceiptEditor, draft: Draft): ReceiptEditor {
+export function receiptProposalEditor(editor: ReceiptEditor, draft: Draft, trip?: Pick<Trip, 'members'>): ReceiptEditor {
   const next = { ...editor, ...draft, id: editor.id, draftId: draft.id, expenseId: draft.expenseId,
     icon: editor.icon, suggestedIcon: draft.suggestedIcon, receiptLanguage: editor.receiptLanguage, languageViewId: editor.languageViewId || editor.expenseId || editor.id,
     date: draft.date || editor.date, time: draft.time || editor.time, timezone: draft.timezone || editor.timezone };
@@ -92,7 +92,11 @@ export function receiptProposalEditor(editor: ReceiptEditor, draft: Draft): Rece
     Object.assign(next, { [field]: editor[field], fieldSources: { ...next.fieldSources, [field]: 'user' } });
   }
   if (next.currency !== editor.currency) { next.fx = undefined; next.bankAmount = undefined; }
-  return !draft.expenseId && next.splitMembers ? defaultSplit(next, next.splitMembers, true) : next;
+  if (draft.expenseId) return next;
+  // A fresh scan can establish a purchase date different from the editor's
+  // placeholder. Use the confirmed selection or the roster for that date.
+  const ids = next.splitMembers ?? (trip && defaultParticipantIds(trip, knownPurchaseDate(next)));
+  return ids ? defaultSplit(next, ids, true) : next;
 }
 
 export function receiptEditorTotal(entry: Pick<ReceiptEditor, 'items' | 'tax' | 'tip' | 'discount'> & { adjustments?: Adjustment[] }): number | null {

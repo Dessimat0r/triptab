@@ -1,4 +1,4 @@
-import { expenseSchema, expenseShares, shares, EXACT_FX_RULE, prepareCalculationRules, type Expense, type Draft, itemSplitError, receiptSplitError, total, type ReceiptMessage, type Trip } from './model';
+import { currencyQuantum, expenseSchema, expenseShares, shares, EXACT_FX_RULE, prepareCalculationRules, type Expense, type Draft, itemSplitError, receiptSplitError, total, type ReceiptMessage, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
 import { offerContainmentError } from './offer-containment';
 import { acknowledgeReceiptReview, carryReviewAcknowledgements, RECEIPT_ADJUSTMENT_REVIEW_ERROR, RECEIPT_DIFFERENCE_ERROR, reconcileReceiptScan, receiptScanSaveError } from './receipt-scan';
@@ -105,7 +105,11 @@ export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'curr
     if (index >= 0) add('item-split', `Finish the split for item ${index + 1}`, expenseItemTarget(entry.items[index].id), '.share-split input[aria-invalid="true"], .share-split button[aria-pressed="true"]');
   }
   if (entry.currency && entry.currency !== trip.currency) {
-    if (entry.bankAmount === 0) add('bank', 'Enter the amount your bank charged', EXPENSE_TARGETS.fx);
+    if (entry.bankAmount !== undefined && entry.bankAmount <= 0) add('bank', 'Enter the amount your bank charged', EXPENSE_TARGETS.fx, '#expense-bank-amount');
+    else if (entry.bankAmount !== undefined && entry.bankAmount % currencyQuantum(trip.currency) && (!state.previous
+      || !('bankAmount' in state.previous) || state.previous.bankAmount !== entry.bankAmount)) {
+      add('bank-unit', `${trip.currency} bank charges must be whole currency units`, EXPENSE_TARGETS.fx, '#expense-bank-amount');
+    }
     else if (!entry.bankAmount && !entry.fx?.rate) add('fx', state.fxLookupPending ? 'Finding an exchange rate…' : 'Add an exchange rate or the bank charge', EXPENSE_TARGETS.fx);
   }
   if (!unreadable && entry.items.length && total(entry) <= 0) add('total', 'The total must be more than zero', EXPENSE_TARGETS.items);

@@ -7,6 +7,7 @@ import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from 
 import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 import { formatMoney } from "@/lib/money-format";
+import { reviewOfferGroups } from "@/lib/offer-review";
 import { previewAdjustment } from "@/lib/adjustment-preview";
 import { offerContainmentError, promotionSharing } from "@/lib/offer-containment";
 import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
@@ -231,6 +232,21 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const ruleUnchosen = mode === "rule" && kind === "discount" && !ruleMode;
   // D1 containment (package 1.6): the same policy the server and the other writers enforce.
   const containment = candidate && list ? offerContainmentError({ items, adjustments: list, currency: entry.currency }, previous) : undefined;
+  // A temporary portion count entered in the rule form would disappear
+  // when changing to a fixed discount. Never offer a preview that loses it.
+  const review = !ruleUnchosen && candidate?.rule?.buy && list && !applied.errors.length
+    && items.every((item, index) => item.quantity?.total === entry.items[index].quantity?.total)
+    ? reviewOfferGroups(entry, candidate) : undefined;
+  function reviewFixed(byGroup: boolean) {
+    if (!review) return;
+    setAmountText((review.amount / 100).toFixed(2));
+    setManual(byGroup);
+    setParts(byGroup ? Object.fromEntries(Object.entries(review.allocation).map(([id, part]) => [id, (part / 100).toFixed(2)])) : {});
+    setSharing("items");
+    setChanged(true);
+    setMode("amount");
+    requestAnimationFrame(() => document.getElementById(formId + "-amount")?.focus());
+  }
   const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
     : ruleUnchosen ? uiText("Choose an offer to continue")
     : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
@@ -263,7 +279,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "percent"} onChange={() => { setMode("percent"); setManual(false); }} />{uiText("Percent")}</label>
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
     </div>
-    {mode === "amount" ? <label>{uiText("Amount")}<input aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
+    {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
       onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
       : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
@@ -364,6 +380,15 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
         {` · ${value.name} ${value.change < 0 ? "−" : "+"}${money(Math.abs(value.change), entry.currency)}`}
       </span>)}
     </p>}
+    {review && <div className="offer-review">
+      <p>{uiText("TripTab grouped these items by price. Check the groups against your receipt.")}</p>
+      <ol>{review.groups.map(({ lines, saving }, index) => <li key={index}>
+        {lines.map(line => items[line].name || uiText("Item {value0}", { value0: line + 1 })).join(" + ")} · {money(saving, entry.currency)}
+      </li>)}</ol>
+      <p>{uiText("Review a fixed discount before adding it. If the groups are uncertain, spread the saving by price.")}</p>
+      <button type="button" className="quiet" onClick={() => reviewFixed(false)}>{uiText("Spread by item price")}</button>
+      <button type="button" className="quiet" onClick={() => reviewFixed(true)}>{uiText("Use these groups")}</button>
+    </div>}
     {before.errors.length > 0 && <p className="footnote">{uiText(before.errors[0])}</p>}
     <div className="action-row">
       <button type="button" className="primary" data-apply-adjustment disabled={!candidate || !!problem} onClick={() => list && !problem && onSave(list, items)}>{draft.editing ? uiText("Save changes") : uiText("Add")}</button>

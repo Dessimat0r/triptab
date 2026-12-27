@@ -4,7 +4,7 @@ import BillView from "@/components/bill-view";
 import BillPeople from "@/components/bill-people";
 import BillStart, { type BillStartValues } from "@/components/bill-start";
 import { firstBillExpense, isFirstBillReceipt, type BillDefaults } from "@/lib/bills";
-import { billParticipantIds, defaultParticipantIds, defaultSplit, equalItem, followParticipants, knownPurchaseDate, updateDefaultParticipants, wholeBillParticipantIds } from "@/lib/default-split";
+import { billParticipantIds, defaultParticipantIds, defaultSplit, equalItem, followPurchaseDate, followParticipants, knownPurchaseDate, updateDefaultParticipants, wholeBillParticipantIds } from "@/lib/default-split";
 import InterfaceLanguage from "@/components/interface-language";
 
 import { canonicalJson, sha256Hex } from "@/lib/data-utils";
@@ -134,6 +134,7 @@ import {
   CURRENT_CALCULATION_RULE,
   prepareCalculationRules,
   defaultParticipants,
+  memberPresent,
   itemSchema,
   draftItemSchema,
   expenseSchema,
@@ -1474,7 +1475,6 @@ export default function Home({ children }: { children: ReactNode }) {
       timezone,
       currency: current.currency,
       payer: current.members.find(member => member.userId === profile?.id)?.id || current.members[0].id,
-      splitMembers: defaultParticipants(current.members, today(timezone)),
       items: [
         {
           id: uid(),
@@ -1656,19 +1656,19 @@ export default function Home({ children }: { children: ReactNode }) {
     if (proposal && initial?.pendingFinancial && initial.accountId === (profile?.id || "") && initial.tripId === current.id
       && initial.editorId === editing.id && initial.draftId === proposal.id && initial.receiptId === editing.receiptId
       && equalSavedValue(initial.pendingFinancial, receiptEditableValue(editing))
-      && equalSavedValue(initial.pendingFinancial, receiptEditableValue(receiptProposalEditor(editing, proposal)))) {
+      && equalSavedValue(initial.pendingFinancial, receiptEditableValue(receiptProposalEditor(editing, proposal, current)))) {
       initialReceiptReview.current = null;
       reviewedReceipt.current = { draftId: proposal.id, receiptId: proposal.receiptId, financial: receiptEditableValue(editing) };
       setReceiptItemized(true); needsReview = null;
     } else if (proposal && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
-      next = { ...receiptProposalEditor(next, proposal), conversation: next.conversation, memory: next.memory };
+      next = { ...receiptProposalEditor(next, proposal, current), conversation: next.conversation, memory: next.memory };
       // A functional update can encounter a newer keystroke. Confirm filling
       // only after its accepted values render; a rejected update keeps Review.
       if (initial) initial.pendingFinancial = receiptEditableValue(next);
     } else if (proposal && reviewedReceipt.current?.draftId === proposal.id && reviewedReceipt.current.receiptId === proposal.receiptId
       // Apply the proposal to what was reviewed, not to later edits: a rate,
       // bank charge or split chosen since is not a newer proposal.
-      && equalSavedValue(reviewedReceipt.current.financial, receiptEditableValue(receiptProposalEditor({ ...editing, ...reviewedReceipt.current.financial }, proposal)))) {
+      && equalSavedValue(reviewedReceipt.current.financial, receiptEditableValue(receiptProposalEditor({ ...editing, ...reviewedReceipt.current.financial }, proposal, current)))) {
       needsReview = null;
     }
     if (!matching) initialReceiptReview.current = null;
@@ -2001,7 +2001,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     // F-07: a name or other detail the person typed always wins over the receipt.
-    const merged = receiptProposalEditor(editing, latest);
+    const merged = receiptProposalEditor(editing, latest, trip);
     const typed = (["title", "date", "time", "timezone", "payer", "location"] as const).filter(field => editing.fieldSources?.[field] === "user");
     openDraft({ ...latest, ...Object.fromEntries(typed.map(field => [field, merged[field]])), fieldSources: merged.fieldSources,
       icon: editing.icon, languageViewId: editing.languageViewId || editing.expenseId || editing.id, conversation: mergeReceiptConversation(latest.conversation, editing.conversation) });
@@ -3447,14 +3447,22 @@ export default function Home({ children }: { children: ReactNode }) {
   };
   // Fields and panels placed differently in the quick form and the itemised
   // editor; each is defined once here.
-  const editorShareSummary = editing && trip ? (<p className="expense-shares" role="status" aria-live="polite">
+  const absentShares = editing && trip && editorShares && !amountLimitProblems.length
+    ? trip.members.filter((member, index) => editorShares[index] > 0 && !memberPresent(member, knownPurchaseDate(editing)))
+    : [];
+  const editorShareSummary = editing && trip ? (<><p className="expense-shares" role="status" aria-live="polite">
                       {editorShares && editorTotal && !amountLimitProblems.length
                         ? trip.members.flatMap((member, index) => editorShares[index] ? [<span key={member.id}>{member.name} <b>{money(editorShares[index], trip.currency)}</b></span>] : [])
                           .flatMap((node, index) => index ? [" · ", node] : [node])
                         : <span className="muted">{quickMode
-                          ? editing.items[0].members.length === trip.members.length ? uiText("Split equally between everyone") : uiText("Split between {value0}", { value0: editing.items[0].members.length === 1 ? "1 person" : `${editing.items[0].members.length} people` })
+                          ? !editing.items[0].members.length ? uiText("Choose who shared this expense")
+                          : editing.items[0].members.length === trip.members.length ? uiText("Split equally between everyone") : uiText("Split between {value0}", { value0: editing.items[0].members.length === 1 ? "1 person" : `${editing.items[0].members.length} people` })
                           : uiText("Shares appear once every line has a price and people.")}</span>}
-                    </p>) : null;
+                    </p>
+                    {!!absentShares.length && <p role="status" className="footnote" data-absent-shares>
+                      {uiText("Check who shared this expense. These people have a share outside their trip dates or are inactive: {names}.", { names: absentShares.map(member => member.name).join(", ") })}
+                    </p>}
+                    </>) : null;
   const payerField = editing && trip ? (
     <label>{uiText("Paid by")}<select
         value={editing.payer}
@@ -3560,7 +3568,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const estimate = estimatedCharge && "amount" in estimatedCharge ? money(estimatedCharge.amount, current.currency)
       : estimatedCharge?.unavailable === "range" ? "outside the supported amount range" : null;
     return <div className="fx-panel" id={EXPENSE_TARGETS.fx}>
-      {fxError && <p className="error">{uiText(fxError)}</p>}
+      {entry.bankAmount === undefined && fxError && <p className="error">{uiText(fxError)}</p>}
       {manualFxWarning && <p className="bank-diff" role="status">{manualFxWarning}{uiText(". Check the rate before confirming your expense.")}</p>}
       <details className="manual-rate" open={attention || fxDetailsOpen === entry.id} onToggle={event => {
         // Remember an opened panel, so a value typed into it never closes it.
@@ -3570,6 +3578,7 @@ export default function Home({ children }: { children: ReactNode }) {
         <summary>
           <span className="rate-result" role="status" aria-live="polite">
             {entry.bankAmount !== undefined && entry.bankAmount > 0 ? <><strong>{money(entry.bankAmount, current.currency)}</strong> <small>{uiText("charged by your bank")}</small></>
+              : entry.bankAmount !== undefined ? <small>{uiText("Enter the amount your bank charged")}</small>
               : entry.fx ? <>
                 <strong>{estimate ? `≈ ${estimate}` : `≈ ${current.currency}`}</strong>{" "}
                 <small>1 {entry.currency} = {rateText(entry.fx.rate)} {current.currency} · {entry.fx.source === "reference" ? uiText("Daily reference rate") : uiText("Manual rate")} · {entry.fx.asOf}</small>
@@ -3579,35 +3588,37 @@ export default function Home({ children }: { children: ReactNode }) {
           </span>
           <span className="disclosure-change">{uiText("Change")}</span>
         </summary>
-        <label>
-          1 {entry.currency}{uiText(" in ")}{current.currency}
-          <input
-            type="number"
-            inputMode="decimal"
-            min="0.00000001"
-            max="100000000"
-            step="any"
-            value={entry.fx?.rate || ""}
-            onChange={(e) => {
-              const rate = Number(e.target.value);
-              setEditing({
-                ...entry,
-                fx:
-                  rate > 0
-                    ? {
-                        rate,
-                        asOf: entry.date,
-                        source: "manual",
-                      }
-                    : undefined,
-              });
-            }}
-          />
-        </label>
-        {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={lookupFx}>
-          <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
-          {fxLoading ? uiText("Finding rate…") : fxError ? uiText("Try the reference rate again") : uiText("Use the daily reference rate")}
-        </button>}
+        {entry.bankAmount === undefined && <>
+          <label>
+            1 {entry.currency}{uiText(" in ")}{current.currency}
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0.00000001"
+              max="100000000"
+              step="any"
+              value={entry.fx?.rate || ""}
+              onChange={(e) => {
+                const rate = Number(e.target.value);
+                setEditing({
+                  ...entry,
+                  fx:
+                    rate > 0
+                      ? {
+                          rate,
+                          asOf: entry.date,
+                          source: "manual",
+                        }
+                      : undefined,
+                });
+              }}
+            />
+          </label>
+          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={lookupFx}>
+            <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
+            {fxLoading ? uiText("Finding rate…") : fxError ? uiText("Try the reference rate again") : uiText("Use the daily reference rate")}
+          </button>}
+        </>}
         <label className="checklabel">
           <input
             type="checkbox"
@@ -3635,8 +3646,9 @@ export default function Home({ children }: { children: ReactNode }) {
             />
           </label>
         )}
+        {entry.bankAmount !== undefined && <p className="footnote">{uiText("Enter the full amount debited, including fees. This replaces the converted total and is shared in proportion to the receipt shares.")}</p>}
         {entry.bankAmount !== undefined && estimatedCharge && "amount" in estimatedCharge && entry.bankAmount > 0 && (
-          <p className="bank-diff">{uiText("Conversion cost vs reference:")}{" "}
+          <p className="bank-diff">{entry.fx?.source === "reference" ? uiText("Difference from daily reference") : uiText("Difference from manual rate")}{" "}
             <b>
               {money(entry.bankAmount - estimatedCharge.amount, current.currency)}{" "}
               ·{" "}
@@ -3645,7 +3657,6 @@ export default function Home({ children }: { children: ReactNode }) {
                 : "0.00"}
               %
             </b>
-            <small>{uiText("Estimated fees and exchange-rate markup combined.")}</small>
           </p>
         )}
         <p className="footnote">{uiText("Daily reference rates are not card rates, and banks may add fees. The actual bank charge takes priority.")}</p>
@@ -4347,10 +4358,10 @@ export default function Home({ children }: { children: ReactNode }) {
                             required
                             value={editing.date}
                             onChange={(e) =>
-                              setEditing({
+                              setEditing(carryReviewAcknowledgements(editing, followPurchaseDate({
                                 ...userReceiptField(editing, "date", e.target.value),
                                 fx: undefined,
-                              })
+                              }, trip, e.target.value)))
                             }
                           />
                         </label>
@@ -4406,7 +4417,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         onChange={ids => setEditing(previous => previous && carryReviewAcknowledgements(previous, defaultSplit({ ...previous, splitMembers: ids }, ids, true)))} />
                       <p className="footnote">{uiText("Items split equally automatically. Open an item only to change its share.")}</p>
                     </div>}
-                    {!quickMode && <button type="button" className="textbutton" disabled={saving || uploading || receiptProcessing} onClick={async () => {
+                    {!quickMode && <button type="button" className="textbutton" disabled={saving || uploading || receiptProcessing || !(editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing))).length} onClick={async () => {
                       const ids = editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing));
                       if (editing.items.some(item => item.splitMode !== 'default') && !await confirm({ title: 'Split all equally?', message: 'Replace customised item shares with equal shares between the selected people? Prices, quantities and discounts stay the same.', confirmLabel: 'Split all equally' })) return;
                       setEditing(previous => previous && carryReviewAcknowledgements(previous, { ...previous, percentages: undefined, items: previous.items.map(item => equalItem(item, ids)) }));

@@ -648,6 +648,7 @@ export function applyReceiptTranscription(_trip: Trip, draft: Draft, transcripti
   if(changeIssues.length)summary+='\n'+changeIssues.join('\n');
   if (proposal.receiptScan?.status !== 'matched') summary += '\nThe receipt needs review against its printed evidence before saving.';
   if (draft.percentages) summary += '\nNew receipt items retain the saved whole-receipt percentage split. Detected quantities are purchased counts, not consumption.';
+  else if (proposal.items.some(item => item.splitMode === 'default' && !item.members.length)) summary += '\nChoose who shared the unassigned items before saving.';
   else if (proposal.items.some(item => item.splitMode === 'default')) summary += '\nNew items share their cost equally between the selected people. Change only exceptions; purchased quantities do not describe personal consumption.';
   if (omitted.length) summary += '\nExisting items omitted by this scan were retained. Compare them with the receipt before saving.';
   const question = questionId ? draft.conversation?.find(message => message.id === questionId && message.role === 'user')
