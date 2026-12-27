@@ -1,3 +1,5 @@
+import { CURRENCIES, currencyQuantum, currencyPolicy, checkCandidateAmount, type Currency } from './currency-policy';
+export { CURRENCIES, currencyQuantum, type Currency };
 import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
 import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
@@ -20,67 +22,12 @@ export class LedgerValidationError extends Error {
   }
 }
 
-export const CURRENCIES = [
-  { code: 'GBP', name: 'British pound' },
-  { code: 'EUR', name: 'Euro' },
-  { code: 'CHF', name: 'Swiss franc' },
-  { code: 'CZK', name: 'Czech koruna' },
-  { code: 'DKK', name: 'Danish krone' },
-  { code: 'HUF', name: 'Hungarian forint' },
-  { code: 'ISK', name: 'Icelandic króna' },
-  { code: 'NOK', name: 'Norwegian krone' },
-  { code: 'PLN', name: 'Polish złoty' },
-  { code: 'RON', name: 'Romanian leu' },
-  { code: 'SEK', name: 'Swedish krona' },
-  { code: 'TRY', name: 'Turkish lira' },
-  { code: 'ALL', name: 'Albanian lek' },
-  { code: 'BAM', name: 'Bosnia and Herzegovina convertible mark' },
-  { code: 'MKD', name: 'Macedonian denar' },
-  { code: 'MDL', name: 'Moldovan leu' },
-  { code: 'RSD', name: 'Serbian dinar' },
-  { code: 'UAH', name: 'Ukrainian hryvnia' },
-  { code: 'GEL', name: 'Georgian lari' },
-  { code: 'AMD', name: 'Armenian dram' },
-  { code: 'AZN', name: 'Azerbaijani manat' },
-  { code: 'BGN', name: 'Bulgarian lev (legacy receipts)' },
-  { code: 'USD', name: 'US dollar' },
-  { code: 'AUD', name: 'Australian dollar' },
-  { code: 'CAD', name: 'Canadian dollar' },
-  { code: 'NZD', name: 'New Zealand dollar' },
-  { code: 'JPY', name: 'Japanese yen' },
-  { code: 'CNY', name: 'Chinese yuan' },
-  { code: 'HKD', name: 'Hong Kong dollar' },
-  { code: 'SGD', name: 'Singapore dollar' },
-  { code: 'KRW', name: 'South Korean won' },
-  { code: 'TWD', name: 'New Taiwan dollar' },
-  { code: 'THB', name: 'Thai baht' },
-  { code: 'VND', name: 'Vietnamese đồng' },
-  { code: 'IDR', name: 'Indonesian rupiah' },
-  { code: 'MYR', name: 'Malaysian ringgit' },
-  { code: 'PHP', name: 'Philippine peso' },
-  { code: 'INR', name: 'Indian rupee' },
-  { code: 'LKR', name: 'Sri Lankan rupee' },
-  { code: 'AED', name: 'UAE dirham' },
-  { code: 'ILS', name: 'Israeli new shekel' },
-  { code: 'EGP', name: 'Egyptian pound' },
-  { code: 'MAD', name: 'Moroccan dirham' },
-  { code: 'ZAR', name: 'South African rand' },
-  { code: 'KES', name: 'Kenyan shilling' },
-  { code: 'MXN', name: 'Mexican peso' },
-  { code: 'BRL', name: 'Brazilian real' },
-  { code: 'ARS', name: 'Argentine peso' },
-  { code: 'CLP', name: 'Chilean peso' },
-  { code: 'COP', name: 'Colombian peso' },
-  { code: 'PEN', name: 'Peruvian sol' },
-] as const;
-
 /** Currencies with a daily reference rate from the provider (ECB data via Frankfurter). Others need a manual rate or the bank charge. */
 export const REFERENCE_RATE_CURRENCIES: ReadonlySet<string> = new Set([
   'AUD', 'BGN', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR',
   'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'USD', 'ZAR',
 ]);
 
-export type Currency = typeof CURRENCIES[number]['code'];
 const currencySchema = z.enum(CURRENCIES.map(currency => currency.code) as [Currency, ...Currency[]]);
 const id = z.string().min(1).max(100);
 const accountId = accountIdSchema;
@@ -999,9 +946,26 @@ export function convertAmount(original: number, rate: number, quantum = 1): numb
   return converted;
 }
 
-export const currencyQuantum = (currency: string) => ['ISK','JPY','KRW','VND','CLP'].includes(currency) ? 100 : 1;
-
 export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): number {
+  return checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
+}
+
+/** Read-only rehearsal on a structurally validated entry. No writer calls this. */
+export function candidateExpenseTotal(expense: Expense, baseCurrency: Currency): number {
+  const source = expense.currency;
+  const limit = currencyPolicy(source).entry;
+  const amounts = [expense.tax, expense.tip, expense.discount, ...expense.items.map(item => item.amount)];
+  for (const row of expense.adjustments ?? []) {
+    amounts.push(row.amount ?? 0, row.printedAmount ?? 0, row.rule?.cap ?? 0,
+      row.rule && row.rule.benefit !== 'percent' ? row.rule.value : 0, ...Object.values(row.allocation ?? {}),
+      ...Object.values(row.memberSplit?.mode === 'exact' ? row.memberSplit.amounts : {}));
+  }
+  if (amounts.some(value => !Number.isSafeInteger(value) || value < 0 || value > limit)) throw new LedgerValidationError('Receipt amount is out of range');
+  checkCandidateAmount(source, 'entry', total(expense));
+  return checkCandidateAmount(baseCurrency, 'entry', checkedExpenseTotal(expense, baseCurrency, currencyPolicy(baseCurrency).entry));
+}
+
+function checkedExpenseTotal(expense: Expense | Draft, baseCurrency: Currency, limit: number): number {
   if (!expense.currency || expense.items.some(item => item.amount === null)) {
     throw new LedgerValidationError('Confirm the receipt currency and every item amount before calculating its cost');
   }
@@ -1027,7 +991,8 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
     if (!exactSettlement && converted!==undefined && quantum>1) converted=expense.bankAmount!==undefined || expense.currency===baseCurrency ? converted : convertAmount(original,expense.fx!.rate/quantum)*quantum;
   }
   if (converted === undefined) throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
-  if (!Number.isSafeInteger(converted) || converted > MAX_AMOUNT) throw new LedgerValidationError('Converted amount is out of range (maximum 1,000,000 settlement currency units)');
+  if (!Number.isSafeInteger(converted) || converted > limit) throw new LedgerValidationError(
+    limit === MAX_AMOUNT ? 'Converted amount is out of range (maximum 1,000,000 settlement currency units)' : 'Converted amount is out of range');
   if (converted <= 0) throw new LedgerValidationError('Converted receipt total must be greater than zero');
   return converted;
 }

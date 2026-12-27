@@ -17,10 +17,15 @@ export function adjustmentCandidates(adjustments: readonly Adjustment[], candida
   if (editing !== undefined && (index < 0 || candidate.id !== editing)) return null;
   const before = index < 0 ? undefined : adjustments[index];
   const group = candidate.group && candidate.group === before?.group && canonicalJson(candidate.scope) !== canonicalJson(before.scope) ? candidate.group : undefined;
+  if (group && candidate.scope.type === 'items') {
+    const ids = candidate.scope.itemIds;
+    if (adjustments.some((value, position) => position !== index && value.group === group && value.allocation
+      && (Object.keys(value.allocation).length !== ids.length || ids.some(id => !Object.hasOwn(value.allocation!, id))))) return null;
+  }
   const list = adjustments.map((value, position) => {
     if (position === index) return candidate;
     if (!group || value.group !== group || candidate.scope.type !== 'items') return value;
-    return { ...value, scope: candidate.scope, allocation: undefined, source: 'user' as const };
+    return { ...value, scope: candidate.scope, source: 'user' as const };
   });
   return index < 0 ? [...list, candidate] : list;
 }
@@ -49,8 +54,7 @@ function stampedShares(entry: ReceiptEditor, adjustments: Adjustment[], members:
 
 export function previewAdjustment(entry: ReceiptEditor, members: readonly Member[], candidate: Adjustment | null, editing?: string, settlementCurrency?: Currency, previous?: Expense | Draft): AdjustmentPreview {
   const current = entry.adjustments ?? [];
-  const others = current.filter(value => value.id !== editing);
-  const before = applyAdjustments(entry.items, others, entry.currency);
+  const before = applyAdjustments(entry.items, current, entry.currency);
   if (!candidate) return { list: null, before, after: before, outcome: null };
   const list = adjustmentCandidates(current, candidate, editing);
   if (!list) return { list: null, before, after: before, outcome: null };
@@ -58,8 +62,8 @@ export function previewAdjustment(entry: ReceiptEditor, members: readonly Member
   let outcome: AdjustmentPreview['outcome'] = null;
   if (!after.errors.length && !entry.items.some(item => item.amount === null)) {
     try {
-      // The comparison is the entry as it stands without this adjustment.
-      const old = stampedShares(entry, others, members, settlementCurrency, previous);
+      // Editing replaces an existing saving. Show only the difference from the current receipt.
+      const old = stampedShares(entry, current, members, settlementCurrency, previous);
       const next = stampedShares(entry, list, members, settlementCurrency, previous);
       const total = after.net.reduce<number>((sum, net) => sum + (net ?? 0), 0) + after.receiptDelta + entry.tax + entry.tip - entry.discount;
       outcome = { total, changes: members.map((member, index) => ({ id: member.id, change: next[index] - old[index] })).filter(value => value.change) };

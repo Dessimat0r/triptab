@@ -46,3 +46,15 @@ TRIPTAB_ALLOCATION_EARLIER_URL=http://127.0.0.1:8882 \
 ```
 
 Record the actual prior rollout bundles again when staging has a deployment candidate. The fixture covers the existing projection with a populated sidecar. It leaves reader rollout, authoritative reads, D1/R2 restore rehearsal and physical-device acceptance open.
+
+## Staging comparison
+
+Leave TRIPTAB_ALLOCATION_READ_CHECK unset outside an isolated rehearsal. With migration 0023 and recording enabled, use `recorded` for partial coverage and `complete` for reconciled copies. The former tolerates entries without any history. Both reject live entries with a tombstone, orphaned active records, invalid digests or different accepted shares. A concurrent trip revision change requires a fresh snapshot. An unverified projection returns 503. Conditional ledger requests also go through this check. Never send raw revision evidence to browsers or exports.
+
+The checks add a D1 batch per trip and replay each recorded expense. Measure latency and D1 limits on the restored copy before rollout. Compare invitation history, offline retry, browser balances, reminders, MCP and export against the same accepted shares. Check both previous deployed bundles. Keep the roster guard and format 5 in place.
+
+## Separate calculation rehearsals
+
+The proposed limits are one billion major units for VND, IDR, KRW, COP, CLP and ARS per entry or payment. Other currencies retain one million. The candidate checks receipt and converted totals independently. Existing writers and schemas retain the old cap. Test every input path and prove the future format fence before accepting a larger amount.
+
+The per-use calculator assumes the proposed price ordering has been confirmed. It preserves shared pair presets and rejects multi-use overrides or caps without an exact breakdown. Keep containment enabled until the editor can show inferred groups and let the traveller select a proportional split or confirm each use. Never reinterpret a historical offer.

@@ -1,5 +1,5 @@
 import { FINANCIAL_COPY_COLUMN, spreadsheetCell, type FinancialCsvCopy } from '@/lib/financial-csv-copy';
-import { db, failure, owner, readActivity, RequestError } from '@/lib/store';
+import { checkAllocationRead, db, failure, owner, readActivity, RequestError } from '@/lib/store';
 import { expenseShares, expenseTotal, decodeStoredTrip, total, type Trip } from '@/lib/model';
 import { decodeStoredTripLanguagePreferences, type TripLanguagePreferences } from '@/lib/receipt-languages';
 import { financialFormatRefusal } from '@/lib/financial-format';
@@ -13,7 +13,7 @@ const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 const ACCESS = '(t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))';
 type ProfileRow = { id: string; email: string; display_name: string; created_at: string };
-type TripRow = { id: string; owner: string; data: string };
+type TripRow = { revision: number; id: string; owner: string; data: string };
 
 function csvCell(value: unknown, reversible: boolean): string {
   let text = value === null || value === undefined ? '' : String(value);
@@ -99,12 +99,18 @@ async function snapshots(actor: string, tripId?: string): Promise<Trip[]> {
     database.prepare(`SELECT COUNT(*) AS count, (${aggregate}) AS bytes FROM trips t WHERE ${ACCESS}${filter}`).bind(...values, ...values),
     // Enforce the byte budget inside the data query as well: a concurrent save
     // cannot enlarge the result between the size check and the authorized read.
-    database.prepare(`SELECT t.id, t.owner, t.data FROM trips t WHERE ${ACCESS}${filter} AND (${aggregate}) <= ? ORDER BY t.id`).bind(...values, ...values, MAX_SNAPSHOT_BYTES),
+    database.prepare(`SELECT t.id, t.owner, t.data, t.revision FROM trips t WHERE ${ACCESS}${filter} AND (${aggregate}) <= ? ORDER BY t.id`).bind(...values, ...values, MAX_SNAPSHOT_BYTES),
   ]);
   const size = sizes.results[0] as { count: number; bytes: number } | undefined;
   if (!size || size.bytes > MAX_SNAPSHOT_BYTES) throw new RequestError('This account export is too large. Download one holiday at a time.', 413);
   if (tripId !== undefined && !size.count) throw new RequestError('You do not have access to this holiday.', 403);
-  return (rows.results as TripRow[]).map(row => exportContacts({ ...decodeStoredTrip(row.data), ownerId: row.owner }, actor, row.owner === actor));
+  const trips = [];
+  for (const row of rows.results as TripRow[]) {
+    const trip = decodeStoredTrip(row.data);
+    await checkAllocationRead(trip, row.revision);
+    trips.push(exportContacts({ ...trip, ownerId: row.owner }, actor, row.owner === actor));
+  }
+  return trips;
 }
 
 async function activity(actor: string, tripId: string, before = Number.MAX_SAFE_INTEGER) {

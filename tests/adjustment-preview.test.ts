@@ -81,10 +81,10 @@ test('R03: preview total and shares equal the stored payload and its persisted r
           assert.equal(stored.adjustmentAllocation, 'scoped-adjustments');
           assert.equal(preview.outcome.total, total(stored), `total for ${original.id} at ${position}`);
           const before = previewAdjustment(entry, members, null, original.id).before;
-          const baseline = persist(entry, list.filter(value => value.id !== original.id));
+          const baseline = persist(entry, list);
           const changes = expenseShares(stored, members, 'GBP').map((share, index) => share - expenseShares(baseline, members, 'GBP')[index]);
           assert.deepEqual(preview.outcome.changes, members.map((member, index) => ({ id: member.id, change: changes[index] })).filter(value => value.change));
-          assert.deepEqual(before.net, applyAdjustments(entry.items, list.filter(value => value.id !== original.id)).net);
+          assert.deepEqual(before.net, applyAdjustments(entry.items, list).net);
           checked++;
         }
       }
@@ -103,4 +103,12 @@ test('R03: a preview of a legacy-rule entry uses the rule Save stamps, not the s
   const baseline = persist(entry, []);
   const changes = expenseShares(stored, members, 'GBP').map((share, index) => share - expenseShares(baseline, members, 'GBP')[index]);
   assert.deepEqual(preview.outcome!.changes, members.map((member, index) => ({ id: member.id, change: changes[index] })).filter(value => value.change));
+});
+
+test('group edits retain the sibling’s manual split or stop before dropping a line', () => {
+  const original = { ...fixed('first', 50, ['a','b']), group: 'A' };
+  const sibling = { ...fixed('second', 120, ['a','b']), allocation: { a: 100, b: 20 }, group: 'A' };
+  const list = [original, sibling];
+  assert.deepEqual(adjustmentCandidates(list, { ...original, scope: { type: 'items', itemIds: ['b','a'] } }, 'first')![1].allocation, sibling.allocation);
+  assert.equal(adjustmentCandidates(list, { ...original, scope: { type: 'items', itemIds: ['a'] } }, 'first'), null);
 });

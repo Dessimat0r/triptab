@@ -280,6 +280,8 @@ test('R03: editing the first of two discounts previews, saves and stores the sam
   const form = discounts(page).locator('.adjustment-form');
   await form.getByRole('textbox', { name: 'Discount amount' }).fill('2.00');
   await expect(form.locator('.adjustment-preview')).toContainText('New total £4.00');
+  await expect(form.locator('.adjustment-preview')).toContainText('Alice −£0.25');
+  await expect(form.locator('.adjustment-preview')).toContainText('Bob −£0.25');
   // Pressing Enter in the adjustment also reaches the parent form's Save gate.
   await form.getByRole('textbox', { name: 'Discount amount' }).press('Enter');
   const apply = form.getByRole('button', { name: 'Save changes' });
@@ -458,5 +460,24 @@ test('invalid printed savings cannot silently fall back to a scan or calculated 
   await expect(discounts(page).getByRole('button', { name: /^Remove / })).toBeDisabled();
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(discounts(page).getByRole('button', { name: /^Remove / })).toBeEnabled();
+  expect(state.posts).toBe(0);
+});
+
+test('a repeated legacy discount is visible, editable and requires no automatic removal', async ({ page }) => {
+  const draft = r1();
+  delete draft.receiptScan;
+  draft.discount = 200;
+  draft.adjustments = [{ id: 'voucher', label: 'Voucher', kind: 'discount', amount: 200, scope: { type: 'receipt' } }];
+  const state = await fixtures(page, { ...structuredClone(base), drafts: [draft] });
+  await open(page);
+  await expect(discounts(page).locator('.adjustment-row')).toHaveCount(2);
+  await expect(discounts(page)).toContainText('Two discounts have the same amount');
+  await discounts(page).getByRole('button', { name: 'Edit discount', exact: true }).click();
+  const field = page.locator('#expense-discount-amount');
+  await expect(field).toBeFocused();
+  await field.fill('1.00');
+  await field.blur();
+  await expect(discounts(page)).not.toContainText('Two discounts have the same amount');
+  await expect(discounts(page)).toContainText('−£1.00');
   expect(state.posts).toBe(0);
 });

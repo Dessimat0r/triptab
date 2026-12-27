@@ -12,7 +12,7 @@ const provenance = {
 };
 
 test('isolated D1 dual writes are atomic with the trip CAS, including a zero-row result', async () => {
-  const fixture = await createReceiptOperationWorker();
+  const fixture = await createReceiptOperationWorker({ bindings: { TRIPTAB_ALLOCATION_READ_CHECK: 'complete', TRIPTAB_ALLOCATION_RECORDING_COMMIT: provenance.calculationCommit } });
   try {
     const db = fixture.database as unknown as D1Database;
     const before = (await fixture.readLedger()).data.trips[0];
@@ -256,7 +256,7 @@ test('existing snapshots fail closed on invalid or divergent evidence for retain
 });
 
 test('ledger saves record exact revisions, preserve metadata, and bind Undo to the original vector', async () => {
-  const fixture = await createReceiptOperationWorker({ bindings: { TRIPTAB_ALLOCATION_RECORDING_COMMIT: provenance.calculationCommit } });
+  const fixture = await createReceiptOperationWorker({ bindings: { TRIPTAB_ALLOCATION_READ_CHECK: "complete", TRIPTAB_ALLOCATION_RECORDING_COMMIT: provenance.calculationCommit } });
   try {
     const db = fixture.database as unknown as D1Database;
     const read = async () => (await db.prepare('SELECT revision, content FROM allocation_revision_events ORDER BY revision')
@@ -303,5 +303,11 @@ test('ledger saves record exact revisions, preserve metadata, and bind Undo to t
     await assert.rejects(fixture.saveLedger(ledger.data, ledger.revision));
     assert.equal((await fixture.readLedger()).data.trips[0].expenses[0].items[0].amount, 1234);
     assert.equal((await read()).length, 4);
+    const tag = (await fixture.request('/api/ledger')).headers.get('etag')!;
+    await db.prepare("UPDATE trips SET data=json_set(data,'$.expenses[0].items[0].amount', 1235) WHERE id=?").bind(trip.id).run();
+    await assert.rejects(fixture.readLedger(), /503/);
+    const response = await fixture.request('/api/ledger', { headers: { 'if-none-match': tag } });
+    assert.equal(response.status, 503);
+    assert.doesNotMatch(await response.text(), /actorId|sha256|1235/);
   } finally { await fixture.dispose(); }
 });

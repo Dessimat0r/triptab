@@ -43,8 +43,8 @@ async function routed(gate: Gate, route: Route, handle: () => Promise<void>) {
   try { await task; } finally { gate.inflight.delete(task); }
 }
 /** Run with an isolated production Worker and tear down in order: stop requests, drain, close the page, then dispose. */
-async function withFlow(page: Page, run: (flow: Flow, gate: Gate) => Promise<void>) {
-  const flow = await createReceiptFlowWorker();
+async function withFlow(page: Page, run: (flow: Flow, gate: Gate) => Promise<void>, checkAllocations = false) {
+  const flow = await createReceiptFlowWorker({ checkAllocations });
   const gate: Gate = { closing: false, inflight: new Set() };
   try { await run(flow, gate); }
   finally {
@@ -261,6 +261,6 @@ for (const { label, url } of sidecarClientURLs) {
       const original = mcp.data.trips[0];
       expect(expenseShares(original.expenses[0], original.members, original.currency)).toEqual([375, 75]);
       expect(mcp.data.trips[0]).not.toHaveProperty('allocationRevisions');
-    });
+    }, true);
   });
 }

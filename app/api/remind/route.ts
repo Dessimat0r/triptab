@@ -1,6 +1,6 @@
 import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import {
-  db,
+  checkAllocationRead, db,
   ensureProfile,
   profileWriteAuthorization,
   failure,
@@ -27,14 +27,15 @@ export async function POST(request: Request) {
       throw new RequestError('Choose a suggested transfer.');
     const row = await db()
       .prepare(
-        'SELECT t.owner,t.data,t.receipt_link_version FROM trips t WHERE t.id=? AND (t.owner=? OR EXISTS(SELECT 1 FROM memberships m WHERE m.trip_id=t.id AND m.user_id=?))',
+        'SELECT t.owner,t.data,t.revision,t.receipt_link_version FROM trips t WHERE t.id=? AND (t.owner=? OR EXISTS(SELECT 1 FROM memberships m WHERE m.trip_id=t.id AND m.user_id=?))',
       )
       .bind(body.tripId, actor.id, actor.id)
-      .first<{ owner: string; data: string; receipt_link_version: number }>();
+      .first<{ owner: string; data: string; revision: number; receipt_link_version: number }>();
     if (!row)
       throw new RequestError('This holiday is no longer available.', 404);
-    const trip = decodeStoredTrip(row.data),
-      transfer = settlements(trip).find(
+    const trip = decodeStoredTrip(row.data);
+    await checkAllocationRead(trip, row.revision);
+    const transfer = settlements(trip).find(
         (transfer) => transfer.from === body.from && transfer.to === body.to,
       );
     if (!transfer || transfer.amount !== body.amount)
