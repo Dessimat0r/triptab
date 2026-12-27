@@ -2,6 +2,8 @@
 
 See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and findings. Package 4.1 now routes History payments through the existing checkpoint and fresh authorisation path. Reopening still requires Review. No financial migration or rule change is included.
 
+Package 5.5 follow-up: foreign original-amount labels and singular/plural suggested-payment counts now use the Spanish, French and German catalogue rather than embedding English nouns. Unit and rendered-screen regressions cover the changed copy; this closes those specific gaps, not all localisation acceptance.
+
 ## 27 December 2026 · Current engineering status
 
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.

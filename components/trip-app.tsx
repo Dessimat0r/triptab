@@ -3168,7 +3168,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 </b>
                                 <small className={e.currency !== trip.currency ? "expense-original" : "expense-edit-hint"}>
                                   {e.currency !== trip.currency
-                                    ? money(total(e), e.currency) + " original"
+                                    ? uiText("{amount} original", { amount: money(total(e), e.currency) })
                                     : uiText("Edit split")}
                                 </small>
                                 {currentMemberIndex >= 0 && <small className="expense-share">{uiText("Your share ")}{expensePreviews.get(e.id)?.shares ? money(expensePreviews.get(e.id)!.shares![currentMemberIndex], trip.currency) : uiText("needs review")}</small>}
@@ -3981,7 +3981,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   </strong>
                   <small>
                     {calculationError ? uiText("Review flagged receipts") : due.length
-                      ? uiText("{value0} suggested {value1}", { value0: due.length, value1: due.length === 1 ? "payment" : "payments" })
+                      ? uiText(due.length === 1 ? "{count} suggested payment" : "{count} suggested payments", { count: due.length })
                       : uiText("Everyone is square")}
                   </small>
                 </div>
