@@ -35,6 +35,8 @@ Package 4.1 also covers saved manual expenses with an unchanged photo. Only the 
 - The owner requires every affected person to agree to a historical balance correction. Migration 0024 stores individual approvals for the current FX review. The final write checks live membership, trip revision, input and output balances, shares, target rule and current approvals. Each approval expires after 24 hours. An unlinked traveller blocks the correction. A trip change invalidates the review. Unaffected travellers cannot substitute for a missing voter. The existing before/after expense history preserves the rule change. No payment is rewritten.
 - Apply 0023 and 0024 in order on a backed-up staging copy before rollout. The broader correction flow for new rule versions still depends on 3.1 and 3.2. Pending FX approvals currently require affected people to open the expense themselves.
 
+Package 4.1 now checks reviewed receipt shares against the authorised current draft, roster and settlement currency before explicit resume. Payer, people, percentage and unit allocations use separate receipt slots in the existing recovery database. Changes to the scanned line set require manual review. This does not yet recover arbitrary receipt text, changed line sets or photos awaiting a server draft.
+
 ## Historical log from 18–21 December
 
 Baseline: main at [102e756](https://github.com/Dessimat0r/triptab/commit/102e756bae63a300e295203939cc149a050514ef), assessed 18 December 2026. The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain the requirements. This status document does not amend them. A merged change is not evidence of deployment or acceptance on a real device.
