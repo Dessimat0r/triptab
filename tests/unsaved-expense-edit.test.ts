@@ -100,3 +100,17 @@ test('TT-07: projection rehydrates with fresh metadata and existing three-way co
   assert.equal(resolved.merged.languageViewId, 'server-metadata');
   assert.equal(resolved.merged.items[0].amount, 2323);
 });
+
+test('photo-linked manual edits never project a local attachment or replace another attachment', () => {
+  const { storage } = store();
+  const original = { ...base, receiptId: 'photo' };
+  const edited = { ...mine, receiptId: 'photo' };
+  const owner = writeSavedExpenseEdit(storage, 'owner', 'trip', original, edited, 10);
+  assert.ok(owner);
+  const [draft] = savedExpenseEdits(storage, 'owner', 'trip');
+  assert.equal(draft.attachment, 'photo');
+  assert.ok(!('receiptId' in draft.changes));
+  assert.equal(applySavedExpenseEdit({ ...base, receiptId: 'server' }, draft.changes).receiptId, 'server');
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', original, mine, 10, new Date(), owner.generation), null);
+  assert.equal(savedExpenseEdits(storage, 'owner', 'trip')[0].generation, owner.generation);
+});

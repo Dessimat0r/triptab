@@ -18,8 +18,10 @@ export type OfflineContext = {
   trips: Pick<Trip, 'id' | 'name' | 'kind' | 'currency' | 'members'>[];
   currencies: readonly { code: string; name: string }[];
 };
+type CaptureApproval = { revision?: string; entries: OfflineExpense[]; photos: string[] };
 type Store = {
   receiptReplay?: true;
+  clearCapture?: (accountId: string, approved?: CaptureApproval) => Promise<void>;
   operation: <T>(
     store: string,
     method: 'get' | 'getAll' | 'put' | 'delete',
@@ -55,15 +57,30 @@ export function offlineStore(): Promise<Store> {
     });
   return pending;
 }
-export async function clearOfflineContext() {
+export async function inspectOfflineWork(accountId: string) {
   const store = await offlineStore();
+  const slot = await store.operation<{ draft?: unknown; revision?: string } | undefined>('settings', 'get', 'capture:' + accountId);
+  const entries = (await store.operation<OfflineExpense[]>('queue', 'getAll')).filter(entry => entry.accountId === accountId);
+  const photos = (await store.operation<{ id: string }[]>('shared', 'getAll')).map(row => row.id);
+  const count = entries.length + Number(!!slot?.draft) + photos.length;
+  return { count, revision: slot?.revision, entries, photos };
+}
+
+export async function clearOfflineContext(accountId: string, approved?: CaptureApproval) {
+  const store = await offlineStore();
+  if (store.clearCapture) return store.clearCapture(accountId, approved);
+  // An older bundle cannot atomically compare revisions. Retain unsynced work.
+  if (!approved) await store.operation('settings', 'delete', 'capture:' + accountId);
+  await store.operation('contexts', 'delete', accountId);
   const active = await store.operation<{ accountId: string } | undefined>(
     'settings',
     'get',
     'active',
   );
-  if (active) await store.operation('contexts', 'delete', active.accountId);
+  await store.operation('contexts', 'delete', accountId);
+  if (active && active.accountId !== accountId) return;
   await store.operation('settings', 'delete', 'active');
+  if (approved) return;
   const photos = await store.operation<{ id: string }[]>('shared', 'getAll');
   for (const photo of photos)
     await store.operation('shared', 'delete', photo.id);
@@ -71,18 +88,9 @@ export async function clearOfflineContext() {
 
 export async function eraseAccountCapture(accountId: string) {
   const store = await offlineStore();
+  if (store.clearCapture) return store.clearCapture(accountId);
   const entries = await store.operation<OfflineExpense[]>('queue', 'getAll');
   for (const entry of entries.filter((entry) => entry.accountId === accountId))
     await store.operation('queue', 'delete', entry.id);
-  await store.operation('contexts', 'delete', accountId);
-  const active = await store.operation<{ accountId: string } | undefined>(
-    'settings',
-    'get',
-    'active',
-  );
-  if (active?.accountId === accountId)
-    await store.operation('settings', 'delete', 'active');
-  const shared = await store.operation<{ id: string }[]>('shared', 'getAll');
-  for (const photo of shared)
-    await store.operation('shared', 'delete', photo.id);
+  await clearOfflineContext(accountId);
 }

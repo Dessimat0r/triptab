@@ -20,8 +20,8 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
 | 3.3 | P | - | FX consent only |
-| 4.1 | P | P O5, O6, R02, U10 | History payment recovery under test, wider draft work outstanding |
-| 4.2 | P | I OPUS-08, P OPUS-09 | Acknowledgements and device lifecycle |
+| 4.1 | P | P O5, O6, R02, U10 | History payment recovery merged (#169); wider draft work outstanding |
+| 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out candidate; physical-device checks pending |
 | 4.3 | P | I R04, R05, U2, OPUS-10, P OPUS-11 | Receipt review and offer attribution |
 | 4.4 | B | B C03 | Retention decision required before historical removal |
 | 5.1 | P | I U4, P OPUS-04, OPUS-14 | Amounts and status language |

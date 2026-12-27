@@ -72,7 +72,35 @@
       status.scrollIntoView({ block: 'center' });
     }
   };
-  const markDirty = () => { dirty = true; };
+  let scope, pendingWrite = Promise.resolve(), recoveredPhoto;
+  const field = name => document.getElementById('capture-' + name);
+  let latestWrite = 0;
+  function checkpoint(draft) {
+    const version = ++latestWrite;
+    pendingWrite = pendingWrite.then(async () => {
+      if (draft && version !== latestWrite) return false;
+      try {
+        const result = await store.capture(scope, draft);
+        scope.revision = result.revision;
+        return true;
+      } catch (error) { notice(error.message); return false; }
+    });
+    return pendingWrite;
+  }
+  const markDirty = event => {
+    if (event.target === holiday || saving) return;
+    dirty = true;
+    if (event.target === field('photo')) {
+      recoveredPhoto = undefined;
+      field('shared').hidden = !shared || !!field('photo').files.length;
+    }
+    checkpoint({
+      tripId: trip.id, settlement: trip.currency, title: field('title').value, amount: amountField.value,
+      date: date.value, payer: payer.value, currency: currency.value, rate: field('rate').value,
+      members: [...people.querySelectorAll('input:checked')].map(input => input.value),
+      photo: field('photo').files[0] || recoveredPhoto, sharedId: shared?.id,
+    });
+  };
   form.addEventListener('input', markDirty);
   form.addEventListener('change', markDirty);
   const retry = document.getElementById('capture-retry');
@@ -89,7 +117,9 @@
       if (!response.ok) throw Error();
       if (!saving && ((!dirty && !shared) ||
         window.confirm(t('Discard this unfinished expense and return to TripTab?')))) {
-        location.assign(retry.href);
+        form.inert = true;
+        if (!dirty || await checkpoint(null)) location.assign(retry.href);
+        else form.inert = false;
       }
     } catch {
       if (!saving && (dirty || shared)) notice('TripTab is still unreachable. Your details are still here.', true);
@@ -172,7 +202,22 @@
   document
     .getElementById('capture-rate')
     .addEventListener('input', previewAmount);
-  holiday.addEventListener('change', () => {
+  holiday.addEventListener('change', async () => {
+    if (dirty) {
+      const next = holiday.value;
+      holiday.value = trip.id;
+      if (!window.confirm(t('Discard this unfinished expense and change holiday?'))) return;
+      form.inert = true;
+      const cleared = await checkpoint(null);
+      form.inert = false;
+      if (!cleared) return;
+      form.reset();
+      date.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      holiday.value = next;
+      recoveredPhoto = undefined;
+      field('shared').hidden = !shared;
+      dirty = false;
+    }
     peopleTouched = false;
     selectTrip();
   });
@@ -198,14 +243,41 @@
       for (const value of context.currencies)
         option(currency, value.code, `${value.code} · ${globalThis.TripTabUi.currencyName(value.code, value.name)}`);
       selectTrip();
-      form.hidden = false;
+
       const pending = (await store.operation('queue', 'getAll')).filter(
         (entry) => entry.accountId === context.accountId,
       );
       notice(t('{count} expenses waiting to sync for {name}.', { count: pending.length, name: context.name }));
       const photos = await store.operation('shared', 'getAll');
       shared = photos.find((photo) => photo.createdAt >= Date.now() - 86400000);
-      if (shared) document.getElementById('capture-shared').hidden = false;
+      scope = { accountId: active.accountId, session: active.session, trips: JSON.stringify(context.trips) };
+      const { revision, draft } = await store.capture(scope);
+      scope.revision = revision;
+      if (draft) {
+        const target = context.trips.find(value => value.id === draft.tripId);
+        if (!target || target.currency !== draft.settlement || !target.members.some(m => m.id === draft.payer) ||
+            draft.members.some(id => !target.members.some(m => m.id === id))) {
+          notice('Offline details changed. Reopen TripTab before saving.');
+          return;
+        }
+        holiday.value = draft.tripId;
+        date.value = draft.date;
+        selectTrip();
+        for (const key of ['title', 'amount', 'currency', 'payer', 'rate']) field(key).value = draft[key];
+        for (const input of people.querySelectorAll('input')) input.checked = draft.members.includes(input.value);
+        peopleTouched = dirty = true;
+        selectCurrency();
+        recoveredPhoto = draft.photo;
+        shared = photos.find(photo => photo.id === draft.sharedId);
+        if (draft.sharedId && !shared && !recoveredPhoto) {
+          notice('This shared photo changed or was already saved. Reopen capture before retrying.');
+          form.hidden = false;
+          return;
+        }
+        notice('Unfinished expense recovered. Check the details before saving.');
+      }
+      field('shared').hidden = !(shared || recoveredPhoto);
+      form.hidden = false;
     })
     .catch(() =>
       notice(
@@ -289,10 +361,12 @@
           : {}),
       };
       const photo =
-        document.getElementById('capture-photo').files[0] || shared?.photo;
-      const sharedId = !document.getElementById('capture-photo').files.length && shared?.id;
+        document.getElementById('capture-photo').files[0] || recoveredPhoto || shared?.photo;
+      const sharedId = !recoveredPhoto && !document.getElementById('capture-photo').files.length && shared?.id;
       if (sharedId && !store.replace) throw Error('Reload TripTab to save this shared photo.');
-      await store.enqueue({
+      form.inert = true;
+      await pendingWrite;
+      const saved = await store.submitCapture(scope, {
         id,
         accountId: context.accountId,
         tripId: trip.id,
@@ -300,6 +374,9 @@
         photo,
         createdAt: Date.now(),
       }, sharedId);
+      scope.revision = saved.revision;
+      recoveredPhoto = undefined;
+      field('shared').hidden = !shared;
       if (sharedId) {
         shared = null;
         document.getElementById('capture-shared').hidden = true;
@@ -317,6 +394,7 @@
           : 'Unable to save. Your details are still here.',
       );
     } finally {
+      form.inert = false;
       saving = false;
       checkAmount();
     }

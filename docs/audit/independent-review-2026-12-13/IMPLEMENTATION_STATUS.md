@@ -6,6 +6,8 @@ Package 5.5 follow-up: foreign original-amount labels and singular/plural sugges
 
 ## 27 December 2026 · Current engineering status
 
+Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. The legacy enqueue path also checks the current account and trip atomically, so an older opened capture cannot write after those change. Over-limit text is recovered exactly and remains unrecordable. Physical device eviction and installed-app testing remain open.
+
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
 
 | Work | Integrated evidence | Remaining |
@@ -16,6 +18,8 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 | 4 | Regular payment recovery #157. #163 includes interrupted photo uploads, acknowledgement safeguards, offline persistence, receipt review and tip handling. | History-restored payments, wider draft coverage, device disposal, retention policy and historical redaction. |
 | 5 | #120 and #163 include navigation, readable totals, allocation shortcuts, range selection, error handling, accessibility and translation checks. | Real-device and assistive technology tests, outstanding localisation, navigation and stale state cases. |
 | 6 | #131 and #163 integrated CI coverage checks and runbooks. #163 passed 2,006 regressions, 299 oracle checks, 473 Chromium and 474 WebKit cases. | Candidate-specific replay, restore rehearsal, advisory checks, hosted identity, physical devices, consented receipt evaluation and release sign-off. |
+
+Package 4.1 also covers saved manual expenses with an unchanged photo. Only the attachment ID binds the draft to the fresh ledger. Accepting another traveller’s version resets the dirty comparison even when the editor ID is unchanged. Scanned and pending receipt drafts require their own recovery checks.
 
 ### Financial follow-up and decisions on 27 December
 
@@ -32,6 +36,8 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 - The [single rounding candidate](../../remediation/next-allocation-contract.md) is exercised against all 1,102 scored cases, including the 227 archived discrepancies. It is not selected for new or old expenses yet.
 - The owner requires every affected person to agree to a historical balance correction. Migration 0024 stores individual approvals for the current FX review. The final write checks live membership, trip revision, input and output balances, shares, target rule and current approvals. Each approval expires after 24 hours. An unlinked traveller blocks the correction. A trip change invalidates the review. Unaffected travellers cannot substitute for a missing voter. The existing before/after expense history preserves the rule change. No payment is rewritten.
 - Apply 0023 and 0024 in order on a backed-up staging copy before rollout. The broader correction flow for new rule versions still depends on 3.1 and 3.2. Pending FX approvals currently require affected people to open the expense themselves.
+
+Package 4.1 now checks reviewed receipt shares against the authorised current draft, roster and settlement currency before explicit resume. Payer, people, percentage and unit allocations use separate receipt slots in the existing recovery database. Changes to the scanned line set require manual review. This does not yet recover arbitrary receipt text, changed line sets or photos awaiting a server draft.
 
 ## Historical log from 18–21 December
 
