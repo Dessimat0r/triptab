@@ -6,7 +6,7 @@ import { useId, useMemo, useState } from "react";
 import { Printer, Share2, X } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import { formatCalendarDate, localDate } from "@/lib/dates";
-import { formatMoney } from "@/lib/money-format";
+import { formatMoney, formatMoneyAverage } from "@/lib/money-format";
 import { MAX_AMOUNT_HUNDREDTHS } from "@/lib/amount-text";
 import { settlementPlanText } from "@/lib/amount-limit";
 import { spendingSummary, tripSummary } from "@/lib/trip-insights";
@@ -52,7 +52,7 @@ export function BudgetCard({ trip, today = localDate() }: { trip: Trip; today?: 
   return <div className="panel budget-card" aria-label={uiText("Group spending")}>
     <div className="budget-figures">
       <div><span className="muted">{uiText("Spent so far")}</span><strong>{money(summary.total)}</strong></div>
-      {summary.days > 0 && <div><span className="muted">{uiText("Per day")}</span><strong>{money(summary.dailyAverage)}</strong></div>}
+      {summary.days > 0 && <div><span className="muted">{uiText("Per day")}</span><strong>{formatMoneyAverage(summary.total, summary.days, trip.currency)}</strong></div>}
       {budget && <div><span className="muted">{over ? uiText("Over budget") : uiText("Left")}</span><strong className={over ? "negative" : "positive"}>{money(Math.abs(budget.remaining))}</strong></div>}
     </div>
     {budget && <>
@@ -101,7 +101,7 @@ export default function TripSummary({ trip, onClose }: { trip: Trip; onClose: ()
         <dl className="trip-summary-totals">
           <div><dt>{uiText("Total spent")}</dt><dd>{money(summary.spending.total)}</dd></div>
           <div><dt>{uiText("Expenses")}</dt><dd>{trip.expenses.length}</dd></div>
-          {summary.spending.days > 0 && <div><dt>{uiText("Per day")}</dt><dd>{money(summary.spending.dailyAverage)}</dd></div>}
+          {summary.spending.days > 0 && <div><dt>{uiText("Per day")}</dt><dd>{formatMoneyAverage(summary.spending.total, summary.spending.days, trip.currency)}</dd></div>}
           {summary.spending.budget && <div><dt>{uiText("Budget used")}</dt><dd>{summary.spending.budget.usedPercent}%</dd></div>}
         </dl>
         <section aria-labelledby={`${id}-people`}>
