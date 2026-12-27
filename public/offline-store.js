@@ -63,7 +63,42 @@
       JSON.stringify(row.expense) === JSON.stringify(expected.expense) &&
       row.photo?.size === expected.photo?.size && row.photo?.type === expected.photo?.type;
   }
-  async function change(expected, entry, sharedId) {
+  // A cold capture and its final queue insert use the same compare-and-swap.
+  // Keep a vacant revision so an older tab cannot recreate a submitted draft.
+  function guardCapture(tx, scope, stop, accept) {
+    const settings = tx.objectStore('settings');
+    const active = settings.get('active');
+    const context = tx.objectStore('contexts').get(scope.accountId);
+    const key = 'capture:' + scope.accountId;
+    const slot = settings.get(key);
+    slot.onsuccess = () => {
+      if (active.result?.accountId !== scope.accountId || active.result.session !== scope.session ||
+          !context.result || JSON.stringify(context.result.trips) !== scope.trips ||
+          (scope.revision !== undefined && scope.revision !== (slot.result?.revision ?? null)))
+        return stop('Offline details changed. Reopen TripTab before saving.');
+      accept(settings, key, slot.result);
+    };
+  }
+  async function capture(scope, draft) {
+    if (draft?.photo?.size > 10 * 1024 * 1024) throw Error('This device’s queue is full. Sync or remove pending expenses first.');
+    const packed = draft && { ...draft, photo: await pack(draft.photo) };
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['settings', 'contexts'], draft === undefined ? 'readonly' : 'readwrite');
+      let result, error;
+      guardCapture(tx, scope, message => { error = message; tx.abort(); }, (settings, key, current) => {
+        if (draft === undefined) {
+          result = { revision: current?.revision ?? null, draft: hydrate(current?.draft) };
+        } else {
+          result = { key, revision: crypto.randomUUID(), draft: packed };
+          settings.put(result);
+        }
+      });
+      tx.oncomplete = () => { db.close(); resolve(result); };
+      tx.onabort = () => { db.close(); reject(Error(error || 'Unable to save on this device. Check its available storage.')); };
+    });
+  }
+  async function change(expected, entry, sharedId, scope) {
     if (entry && (typeof entry.accountId !== 'string' ||
       typeof entry.tripId !== 'string' || entry.id !== entry.expense?.id ||
       (expected && (entry.id !== expected.id || entry.accountId !== expected.accountId ||
@@ -73,13 +108,17 @@
       receiptUploadPhoto: await pack(entry.receiptUploadPhoto) };
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(sharedId ? ['queue', 'shared'] : 'queue', 'readwrite');
+      const stores = sharedId ? ['queue', 'shared'] : ['queue'];
+      if (scope) stores.push('settings', 'contexts');
+      const tx = db.transaction(stores, 'readwrite');
+      const revision = scope && crypto.randomUUID();
       const queue = tx.objectStore('queue');
       let error = 'Unable to save on this device.';
       function stop(message) {
         error = message;
         tx.abort();
       }
+      if (scope) guardCapture(tx, scope, stop, (settings, key) => settings.put({ key, revision }));
       const current = queue.getAll();
       current.onsuccess = () => {
         const row = current.result.find(value => value.id === (expected ?? entry).id);
@@ -109,7 +148,7 @@
       };
       tx.oncomplete = () => {
         db.close();
-        resolve(hydrate(packed));
+        resolve(scope ? { revision } : hydrate(packed));
       };
       tx.onabort = tx.onerror = () => {
         db.close();
@@ -151,5 +190,23 @@
     });
     return entry.id;
   }
-  globalThis.TripTabOffline = { operation, enqueue, replace, remove, isCurrent, receivePhoto, receiptReplay: true };
+  async function clearCapture(accountId) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['settings', 'contexts', 'shared'], 'readwrite');
+      const settings = tx.objectStore('settings');
+      const active = settings.get('active');
+      active.onsuccess = () => {
+        settings.delete('capture:' + accountId);
+        tx.objectStore('contexts').delete(accountId);
+        if (!active.result || active.result.accountId === accountId) {
+          settings.delete('active');
+          tx.objectStore('shared').clear();
+        }
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(Error('Unable to save on this device. Check its available storage.')); };
+    });
+  }
+  globalThis.TripTabOffline = { clearCapture, operation, capture, submitCapture: (scope, entry, sharedId) => change(null, entry, sharedId, scope), enqueue, replace, remove, isCurrent, receivePhoto, receiptReplay: true };
 })();

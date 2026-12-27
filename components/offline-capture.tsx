@@ -350,6 +350,7 @@ export default function OfflineCapture({
               });
               await store.operation('settings', 'put', {
                 key: 'active',
+                session: crypto.randomUUID(),
                 accountId,
               });
               setEnabled(true);

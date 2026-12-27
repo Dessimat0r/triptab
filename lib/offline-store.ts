@@ -20,6 +20,7 @@ export type OfflineContext = {
 };
 type Store = {
   receiptReplay?: true;
+  clearCapture?: (accountId: string) => Promise<void>;
   operation: <T>(
     store: string,
     method: 'get' | 'getAll' | 'put' | 'delete',
@@ -55,14 +56,23 @@ export function offlineStore(): Promise<Store> {
     });
   return pending;
 }
-export async function clearOfflineContext() {
+export async function hasOfflineWork(accountId: string) {
   const store = await offlineStore();
+  const slot = await store.operation<{ draft?: unknown } | undefined>('settings', 'get', 'capture:' + accountId);
+  return !!slot?.draft || (await store.operation<OfflineExpense[]>('queue', 'getAll')).some(entry => entry.accountId === accountId);
+}
+
+export async function clearOfflineContext(accountId: string) {
+  const store = await offlineStore();
+  if (store.clearCapture) return store.clearCapture(accountId);
+  await store.operation('settings', 'delete', 'capture:' + accountId);
   const active = await store.operation<{ accountId: string } | undefined>(
     'settings',
     'get',
     'active',
   );
-  if (active) await store.operation('contexts', 'delete', active.accountId);
+  await store.operation('contexts', 'delete', accountId);
+  if (active && active.accountId !== accountId) return;
   await store.operation('settings', 'delete', 'active');
   const photos = await store.operation<{ id: string }[]>('shared', 'getAll');
   for (const photo of photos)
@@ -74,15 +84,5 @@ export async function eraseAccountCapture(accountId: string) {
   const entries = await store.operation<OfflineExpense[]>('queue', 'getAll');
   for (const entry of entries.filter((entry) => entry.accountId === accountId))
     await store.operation('queue', 'delete', entry.id);
-  await store.operation('contexts', 'delete', accountId);
-  const active = await store.operation<{ accountId: string } | undefined>(
-    'settings',
-    'get',
-    'active',
-  );
-  if (active?.accountId === accountId)
-    await store.operation('settings', 'delete', 'active');
-  const shared = await store.operation<{ id: string }[]>('shared', 'getAll');
-  for (const photo of shared)
-    await store.operation('shared', 'delete', photo.id);
+  await clearOfflineContext(accountId);
 }

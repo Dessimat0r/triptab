@@ -37,7 +37,7 @@ function worker(cacheAssets: () => Promise<void> = async () => {}) {
     async keys() { return ['triptab-public-v4', 'triptab-public-v7', 'triptab-public-v8', 'triptab-public-v8-offline-navigation', 'triptab-public-v9-offline-revisions', 'triptab-public-v10-amount-limit', 'triptab-public-v11-offline-guards', 'triptab-public-v12-recovery', 'triptab-public-v13-recovery', 'unrelated-cache']; },
     async delete(key: string) { calls.push(`delete:${key}`); return true; },
     async match(_path: string, options: { cacheName: string }) {
-      assert.equal(options.cacheName, 'triptab-public-v14-receipt-replay');
+      assert.equal(options.cacheName, 'triptab-public-v15-capture-drafts');
       return offline;
     },
   };

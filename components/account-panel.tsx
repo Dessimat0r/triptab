@@ -7,7 +7,7 @@ import { X, UserRound, LogOut } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
 import AccountSecurity from "./account-security";
-import { clearOfflineContext } from "@/lib/offline-store";
+import { clearOfflineContext, hasOfflineWork } from "@/lib/offline-store";
 import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from "@/lib/payment-logout-account";
 import { preparePaymentDraftSignOut } from "@/lib/payment-recovery-signout";
 import { clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
@@ -175,6 +175,8 @@ export default function AccountPanel({
                 setAccountBusy(true);
                 setAccountError("");
                 try {
+                  if (await hasOfflineWork(profile.id).catch(() => false) &&
+                    !window.confirm(uiText("Sign out? This removes the unfinished offline draft. Queued expenses stay on this device until you sign back in."))) return;
                   const cleanup = await preparePaymentDraftSignOut(profile.id, capturePaymentDraftSessionGuard(profile.id));
                   const response = await fetch("/api/auth", {
                     method: "POST",
@@ -191,7 +193,7 @@ export default function AccountPanel({
                   clearAccountSavedExpenseEdits(profile.id);
                   await paymentCleanup;
                   await clearBrowserNotifications().catch(() => {});
-                  await clearOfflineContext().catch(() => {});
+                  await clearOfflineContext(profile.id).catch(() => {});
                   const destination =
                     profile.chatgptAvailable || profile.authMethod === "chatgpt"
                       ? "/signout-with-chatgpt?return_to=/"
