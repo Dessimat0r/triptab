@@ -371,6 +371,37 @@ test.describe('phone keyboard', () => {
         && rect.bottom <= dialog.querySelector('.editor-footer')!.getBoundingClientRect().top;
     })).toBe(true);
   });
+  test('re-reveals an active input when the keyboard pans without changing height', async ({ page }) => {
+    await fixtures(page);
+    await page.goto('/expenses');
+    await page.locator('.expense-open').first().click();
+    const editor = page.locator('.editor');
+    const field = page.getByRole('textbox', { name: 'Expense name', exact: true });
+    await field.focus();
+    await setKeyboard(page, { height: keyboard, pan: 0 });
+    await expect.poll(() => editor.evaluate(element =>
+      Math.round(element.getBoundingClientRect().height))).toBe(screen.height - keyboard);
+    const originalHeight = await editor.evaluate(element => element.clientHeight);
+    // Let the initial focus/keyboard layout complete, then simulate native
+    // scroll displacement with the same active field and unchanged height.
+    const clipped = await field.evaluate(async element => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const dialog = element.closest<HTMLElement>('.editor')!;
+      dialog.scrollTop = dialog.scrollHeight;
+      return element.getBoundingClientRect().bottom < dialog.getBoundingClientRect().top;
+    });
+    expect(clipped).toBe(true);
+    await setKeyboard(page, { height: keyboard, pan: keyboard });
+    await expect.poll(() => field.evaluate((element, pan) => {
+      const dialog = element.closest<HTMLElement>('.editor')!;
+      const rect = element.getBoundingClientRect();
+      return Math.round(dialog.getBoundingClientRect().top) === pan
+        && rect.top >= dialog.getBoundingClientRect().top
+        && rect.bottom <= dialog.querySelector('.editor-footer')!.getBoundingClientRect().top;
+    }, keyboard)).toBe(true);
+    expect(await editor.evaluate(element => element.clientHeight)).toBe(originalHeight);
+    await expect(field).toBeFocused();
+  });
   for (const pan of [keyboard, 0]) {
     test(`keeps the editor above the keyboard and covers the page behind it${pan ? ' when iOS pans the viewport' : ''}`, async ({ page }) => {
       await fixtures(page);
