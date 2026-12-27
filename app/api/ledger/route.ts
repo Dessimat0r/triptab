@@ -1,5 +1,5 @@
 import { decodeJsonBody, jsonObject, RequestError } from '@/lib/request-body';
-import { db, readLedgerSnapshot, writeLedger, writeTrips, sameOrigin, failure, readBoundedBody, ensureProfile, profileWriteAuthorization } from '@/lib/store';
+import { allocationReadMode, db, readLedgerSnapshot, writeLedger, writeTrips, sameOrigin, failure, readBoundedBody, ensureProfile, profileWriteAuthorization } from '@/lib/store';
 import { ledgerEtagForSnapshot, ledgerTagMatches, readLedgerFreshness } from '@/lib/ledger-freshness';
 import { financialFormatRefusal } from '@/lib/financial-format';
 
@@ -12,7 +12,7 @@ export async function GET(r: Request) {
   try {
     const profile = await ensureProfile(r);
     const condition = r.headers.get('if-none-match');
-    if (condition) {
+    if (condition && !allocationReadMode()) {
       const current = await readLedgerFreshness(db(), profile.id);
       if (ledgerTagMatches(condition, current.etag)) return new Response(null, { status: 304,
         headers: { 'Cache-Control': 'private, no-store', ETag: current.etag, 'X-Ledger-Revision': String(current.revision), 'X-TripTab-Account': profile.id } });
@@ -32,7 +32,9 @@ export async function HEAD(request: Request) {
   if (refused) return refused;
   try {
     const profile = await ensureProfile(request);
-    const current = await readLedgerFreshness(db(), profile.id);
+    const checked = allocationReadMode() ? await readLedgerSnapshot(profile.id) : null;
+    const current = checked ? { revision: checked.revision, etag: await ledgerEtagForSnapshot(checked.freshness) }
+      : await readLedgerFreshness(db(), profile.id);
     return new Response(null, { status: ledgerTagMatches(request.headers.get('if-none-match'), current.etag) ? 304 : 200,
       headers: { 'Cache-Control': 'private, no-store', ETag: current.etag, 'X-Ledger-Revision': String(current.revision), 'X-TripTab-Account': profile.id } });
   } catch (error) {

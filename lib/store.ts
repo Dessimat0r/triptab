@@ -273,6 +273,24 @@ function visibleStoredTrip(row: StoredTrip, links?: ReadonlyMap<string, Membersh
   return trip;
 }
 
+export function allocationReadMode() {
+  const mode = (env as unknown as Record<string, unknown>).TRIPTAB_ALLOCATION_READ_CHECK;
+  if (mode !== undefined && mode !== 'recorded' && mode !== 'complete') throw new Error('Invalid allocation read configuration.');
+  return mode;
+}
+
+export async function checkAllocationRead(trip: Trip, revision: number) {
+  const mode = allocationReadMode();
+  if (!mode) return;
+  const { verifyTripAllocations } = await import('./allocation-dual-write');
+  try {
+    await verifyTripAllocations(db(), trip, revision, mode === 'complete');
+  } catch (error) {
+    if (error instanceof Error && error.message === 'CONFLICT') throw error;
+    throw new RequestError('The saved shares could not be verified. This holiday needs review.', 503);
+  }
+}
+
 /** Body, revision and optional freshness metadata from the same D1 transaction. */
 export async function readLedgerSnapshot(id: string): Promise<LedgerSnapshot>;
 export async function readLedgerSnapshot(id: string, options: { includeFreshness: false }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
@@ -302,6 +320,9 @@ export async function readLedgerSnapshot(id: string, options: { includeFreshness
   // F-16: each trip's own revision, so a client can save one trip without
   // conflicting with other people's changes to other trips.
   const revisions = Object.fromEntries(rows.map(row => [row.id, Number(row.tripRevision) || 0]));
+  if (allocationReadMode()) {
+    for (const [index, trip] of trips.entries()) await checkAllocationRead(trip, rows[index].tripRevision);
+  }
   const result = { data: { trips }, revision, revisions };
   return options.includeFreshness === false ? result : { ...result,
     freshness: { versions: rows.map(row => ({ id: row.id, latest: row.latest, dataVersion: row.dataVersion })), links } };
@@ -878,6 +899,10 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // A server-only binding opts a migrated environment into recording.
   // Never read a commit, pointer or prior allocation from the request.
   const calculationCommit = (env as unknown as Record<string, unknown>).TRIPTAB_ALLOCATION_RECORDING_COMMIT;
+  if (allocationReadMode()) {
+    if (!calculationCommit) throw new RequestError('Allocation recording is required to save changes.', 503);
+    for (const prior of previousTrips.values()) await checkAllocationRead(prior, existing.get(prior.id)!.revision);
+  }
   if (calculationCommit !== undefined && (typeof calculationCommit !== 'string' || !/^[a-f0-9]{40}$/.test(calculationCommit))) {
     throw new Error('Invalid allocation recording configuration.');
   }

@@ -21,7 +21,7 @@ export type ReceiptFlowToolResult = { jsonrpc: '2.0'; id: number; error?: { code
  * synthetic. Session/SQL/CAS/audit/R2/image validation are production code.
  * This does not exercise the hosted gateway or make a model/provider request.
  */
-export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = {}) {
+export async function createReceiptFlowWorker(options: { seedTrip?: boolean; checkAllocations?: boolean } = {}) {
   const project = fileURLToPath(new URL('../../', import.meta.url));
   const bundled = await build({
     stdin: { resolveDir: project, sourcefile: 'receipt-flow-native-worker.ts', contents: `
@@ -60,7 +60,7 @@ export async function createReceiptFlowWorker(options: { seedTrip?: boolean } = 
   fetchMock.disableNetConnect();
   const worker = new Miniflare({ modules: true, script: bundled.outputFiles[0].text,
     compatibilityDate: '2026-05-15', compatibilityFlags: ['nodejs_compat'],
-    bindings: { RECEIPT_AI_OWNER_EMAIL: 'dessimat0r@gmail.com', RECEIPT_AI_TOKEN_KEY: randomBytes(32).toString('base64url'), RECEIPT_AI_CHATGPT_PLAN_ENABLED: 'false' },
+    bindings: { ...(options.checkAllocations ? { TRIPTAB_ALLOCATION_READ_CHECK: 'complete', TRIPTAB_ALLOCATION_RECORDING_COMMIT: 'a'.repeat(40) } : {}), RECEIPT_AI_OWNER_EMAIL: 'dessimat0r@gmail.com', RECEIPT_AI_TOKEN_KEY: randomBytes(32).toString('base64url'), RECEIPT_AI_CHATGPT_PLAN_ENABLED: 'false' },
     d1Databases: { DB: 'receipt-flow-native' }, d1Persist: false,
     r2Buckets: ['RECEIPTS'], r2Persist: false, fetchMock, log: new Log(LogLevel.NONE),
   });

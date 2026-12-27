@@ -73,6 +73,10 @@ async function reminder(database: SQLiteD1, actorId: string) {
       if (name === '@/lib/store')
         return {
           db: () => database.asD1(),
+          checkAllocationRead: async (trip: model.Trip, revision: number) => {
+            assert.equal(trip.id, "trip");
+            assert.ok(Number.isSafeInteger(revision));
+          },
           ensureProfile: async () => ({ id: actorId, displayName: actorId }),
           // The request fence itself is exercised end to end in audit-reminder-authorisation.test.ts.
           profileWriteAuthorization: () => ({}),

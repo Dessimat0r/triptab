@@ -113,7 +113,7 @@ test('changing an adjustment label and taking ownership never resplits the poste
   assert.equal(result.adjustmentAllocation, 'receipt-offers');
   assert.deepEqual(expenseShares(result, members, 'JPY'), [10050, 50]);
   assert.deepEqual(previewAdjustment(legacy, members, rename.adjustments![0], charge.id, 'JPY', legacy).outcome, {
-    total: 10100, changes: [{ id: 'a', change: 50 }, { id: 'b', change: 50 }],
+    total: 10100, changes: [],
   });
 });
 

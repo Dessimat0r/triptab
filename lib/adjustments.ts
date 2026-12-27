@@ -174,7 +174,29 @@ export type TracedPortion = { readonly line: number; readonly price: number };
 export type OfferUseSink = { use(portions: readonly TracedPortion[], reward: readonly TracedPortion[], saving: number): void; done(calculated: number): void };
 export type AdjustmentTrace = { offerUses?: (adjustmentId: string) => OfferUseSink | undefined };
 
+const PRESET_KEYS = new Set(['version', 'buy', 'cheapest', 'benefit', 'value', 'pairing', 'currency']);
+
+/**
+ * An uncustomised pair preset ("Buy one, get one free" or "… for a set price") whose saving the
+ * person chose to share across the promotion's items (D01). No maximum, use limit or other change.
+ */
+export function promotionSharing(adjustment: Pick<Adjustment, 'rule' | 'rewardOnly' | 'allocation'>): boolean {
+  const rule = adjustment.rule;
+  return !!rule && !adjustment.rewardOnly && !adjustment.allocation && rule.pairing === 'highest-lowest'
+    && rule.buy === 2 && rule.cheapest === 1 && rule.benefit === 'price'
+    && Object.entries(rule).every(([key, value]) => value === undefined || PRESET_KEYS.has(key));
+}
+
+// Candidate only. The format-5 reader below always replays its original rule.
+export function applyPerUseAdjustments(items: readonly Line[], adjustments: readonly Adjustment[], currency?: string | null) {
+  return calculateAdjustments(items, adjustments, currency, undefined, true);
+}
+
 export function applyAdjustments(items: readonly Line[], adjustments: readonly Adjustment[] | undefined, currency?: string | null, trace?: AdjustmentTrace): AdjustmentResult {
+  return calculateAdjustments(items, adjustments, currency, trace, false);
+}
+
+function calculateAdjustments(items: readonly Line[], adjustments: readonly Adjustment[] | undefined, currency: string | null | undefined, trace: AdjustmentTrace | undefined, candidate: boolean): AdjustmentResult {
   const net = items.map(item => item.amount);
   const applied: AppliedAdjustment[] = [];
   const errors: string[] = [];
@@ -273,12 +295,27 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
       }
       if (!portions.length || errors.length !== priorErrors) continue;
       const sink = adjustment.rule ? trace?.offerUses?.(adjustment.id) : undefined;
-      const offer = adjustment.rule ? offerSaving(adjustment.rule, portions, percentOf, sink && ((set, reward, saving) => sink.use(set, reward, saving))) : undefined;
+      const distribute = candidate && adjustment.rule?.buy && !adjustment.allocation && !promotionSharing(adjustment);
+      let distributed = 0;
+      const offer = adjustment.rule ? offerSaving(adjustment.rule, portions, percentOf, sink || distribute ? (set, reward, saving) => {
+        sink?.use(set, reward, saving);
+        if (!distribute || !saving) return;
+        const targets = adjustment.rewardOnly ? reward : set;
+        const amounts = split(saving, targets.map(target => target.price));
+        exactRewards ??= new Map();
+        targets.forEach(({ line, unit }, i) => {
+          const units = exactRewards!.get(line) ?? new Map<number, number>();
+          units.set(unit, amounts[i]);
+          exactRewards!.set(line, units);
+          distributed += amounts[i];
+        });
+      } : undefined) : undefined;
       if (offer && sink) sink.done(offer.amount);
       if (offer && !offer.uses) { errors.push(`${label(adjustment)} needs more qualifying portions`); continue; }
       if (offer && adjustment.rule?.buy && !adjustment.rule.pairing && (portions.length % adjustment.rule.buy !== 0 || adjustment.rule.limit && portions.length > adjustment.rule.limit * adjustment.rule.buy)) {
         errors.push(`${label(adjustment)} has extra portions. Choose only those used by the offer`); continue;
       }
+      if (distribute && offer?.uses === 1) exactRewards = undefined;
       const prices = new Map<number, number>();
       const paired = adjustment.rule?.pairing ? offer?.selected : undefined;
       if (paired) pairCount = offer?.uses;
@@ -300,6 +337,12 @@ export function applyAdjustments(items: readonly Line[], adjustments: readonly A
         if (adjustment.kind === 'discount' && parts.some((part, i) => part > weights[i])) {
           errors.push(`${label(adjustment)} is more than the qualifying portions`); continue;
         }
+      } else if (distribute && offer && offer.uses > 1) {
+        if (distributed !== amount || amount !== offer.amount) {
+          errors.push('Choose each use separately to allocate a capped or printed saving'); continue;
+        }
+        perUse = true;
+        parts = indexes.map(index => [...(exactRewards?.get(index)?.values() ?? [])].reduce((sum, saving) => sum + saving, 0));
       } else if (adjustment.rewardOnly && offer?.pairSavings.size && amount === offer.amount
           && [...offer.pairSavings.values()].reduce((sum, value) => sum + value, 0) === amount) {
         // Only exact pair totals have a known per-unit saving. Printed

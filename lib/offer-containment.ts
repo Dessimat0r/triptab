@@ -1,4 +1,4 @@
-import { adjustmentSchema, applyAdjustments, MAX_ADJUSTMENTS, nextOfferLetter, type Adjustment, type AppliedAdjustment, type OfferUseSink, type TracedPortion } from './adjustments';
+import { promotionSharing, adjustmentSchema, applyAdjustments, MAX_ADJUSTMENTS, nextOfferLetter, type Adjustment, type AppliedAdjustment, type OfferUseSink, type TracedPortion } from './adjustments';
 import { canonicalJson } from './data-utils';
 import type { OfferRule } from './offer-rules';
 
@@ -52,18 +52,7 @@ export function repeatableOffer(rule: OfferRule | undefined): boolean {
   return !!rule?.buy;
 }
 
-const PRESET_KEYS = new Set(['version', 'buy', 'cheapest', 'benefit', 'value', 'pairing', 'currency']);
-
-/**
- * An uncustomised pair preset ("Buy one, get one free" or "… for a set price") whose saving the
- * person chose to share across the promotion's items (D01). No maximum, use limit or other change.
- */
-export function promotionSharing(adjustment: Pick<Adjustment, 'rule' | 'rewardOnly' | 'allocation'>): boolean {
-  const rule = adjustment.rule;
-  return !!rule && !adjustment.rewardOnly && !adjustment.allocation && rule.pairing === 'highest-lowest'
-    && rule.buy === 2 && rule.cheapest === 1 && rule.benefit === 'price'
-    && Object.entries(rule).every(([key, value]) => value === undefined || PRESET_KEYS.has(key));
-}
+export { promotionSharing };
 
 type Entry = { items: Parameters<typeof applyAdjustments>[0]; adjustments?: readonly Adjustment[]; currency?: string | null };
 /** Why an offer is refused. `printed-and-cap`: its printed saving differs and its maximum binds. */

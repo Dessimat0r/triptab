@@ -1,6 +1,6 @@
 import { decodeJsonBody, jsonObject } from '@/lib/request-body';
 import { encodeBase64url, sha256Hex } from '@/lib/data-utils';
-import { activityStatements, db, ensureProfile, profileWriteAuthorization, failure, MAX_STORED_TRIP_BYTES, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
+import { activityStatements, checkAllocationRead, db, ensureProfile, profileWriteAuthorization, failure, MAX_STORED_TRIP_BYTES, readBoundedBody, RequestError, sameOrigin } from '@/lib/store';
 import { AuthError, requestWriteAuthorizationSql, requestWriteAuthorized } from '@/lib/auth';
 import { DB_NOW_ISO } from '@/lib/receipt-operations';
 import { joinedNotification, notifyMembers } from '@/lib/notifications';
@@ -21,6 +21,7 @@ async function explainAuthorizationRefusal(profile: Profile) {
 }
 type Member = Trip['members'][number];
 type Invite = {
+  tripRevision: number;
   token_hash: string; audit_id: string; trip_id: string; member_id: string; email: string | null;
   expires_at: string; used_by: string | null; created_by: string;
   owner: string; data: string;
@@ -52,7 +53,7 @@ function targetEmail(value: unknown): string | null {
 
 async function getInvite(hash: string): Promise<Invite> {
   const invite = await db().prepare(
-    'SELECT i.*, t.owner, t.data FROM invites i JOIN trips t ON t.id = i.trip_id WHERE i.token_hash = ?',
+    'SELECT i.*, t.owner, t.data, t.revision AS tripRevision FROM invites i JOIN trips t ON t.id = i.trip_id WHERE i.token_hash = ?',
   ).bind(hash).first<Invite>();
   if (!invite || invite.owner !== invite.created_by) {
     throw new RequestError('This invitation is no longer available. Ask the trip owner for a new link.', 404);
@@ -205,6 +206,7 @@ export async function GET(request: Request) {
     const invite = await getInvite(await sha256Hex(tokenValue(params.get('token'))));
     const state = await checkInvite(invite, profile);
     const { trip, member } = inviteMember(invite);
+    await checkAllocationRead(trip, invite.tripRevision);
     if (state === 'linked') {
       // The current member this link joined: a way back to the trip, never a financial preview.
       return Response.json({ tripId: invite.trip_id, tripName: trip.name, memberName: member.name,
@@ -344,7 +346,8 @@ async function acceptInvite(profile: Profile, body: Record<string, unknown>) {
   const hash = await sha256Hex(tokenValue(body.token));
   const invite = await getInvite(hash);
   const inviteState = await checkInvite(invite, profile);
-  const { member } = inviteMember(invite);
+  const { member, trip: reviewedTrip } = inviteMember(invite);
+  await checkAllocationRead(reviewedTrip, invite.tripRevision);
   const linked = await membership(invite.trip_id, profile.id);
   if (inviteState === 'linked') {
     if (!linked || linked.member_id !== invite.member_id || member.userId !== profile.id) {

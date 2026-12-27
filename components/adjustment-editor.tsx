@@ -55,10 +55,19 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
 }) {
   const adjustments = entry.adjustments ?? [];
   const result = applyAdjustments(entry.items, adjustments, entry.currency);
+  const savings = adjustments.flatMap(value => value.kind === 'discount'
+    ? result.applied.find(effect => effect.id === value.id)?.amount || [] : []);
+  if (entry.discount) savings.push(entry.discount);
   const remove = (id: string) => onChange({ ...entry, adjustments: adjustments.filter(value => value.id !== id) });
   return <section className="adjustment-list" id="expense-discounts" aria-labelledby="expense-discounts-title">
     <h4 id="expense-discounts-title">{uiText("Discounts and charges")}</h4>
-    {!!adjustments.length && <ul>
+    {new Set(savings).size < savings.length && <p role="status">{uiText("Two discounts have the same amount. Check that you meant to apply both.")}</p>}
+    {(!!adjustments.length || !!entry.discount) && <ul>
+      {!!entry.discount && <li><div className="adjustment-row">
+        <strong>{uiText("Discount")}</strong><b>−{money(entry.discount, entry.currency)}</b>
+        <button type="button" className="iconbutton" aria-label={uiText("Edit {value0}", { value0: uiText("discount") })}
+          onClick={() => document.getElementById("expense-discount-amount")?.focus()}><Pencil size={16} aria-hidden="true" /></button>
+      </div></li>}
       {adjustments.map(adjustment => {
         const applied = result.applied.find(value => value.id === adjustment.id);
         const sign = adjustment.kind === "discount" ? "−" : "+";
@@ -75,6 +84,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
               disabled={draft?.editing === adjustment.id} onClick={() => remove(adjustment.id)}><Minus size={16} aria-hidden="true" /></button>
           </div>
           {applied?.expected !== undefined && applied.expected !== applied.amount && <small className="adjustment-lines">{`Receipt ${money(applied.amount, entry.currency)} · Rule calculates ${money(applied.expected, entry.currency)}`}</small>}
+          {applied?.members && entry.percentages && <small>{uiText("Applied to the people below before the remaining bill is split by percentage.")}</small>}
           {applied?.members && <small className="adjustment-lines">{Object.entries(applied.members).map(([id, amount]) => `${members.find(member => member.id === id)?.name ?? id} ${sign}${money(amount, entry.currency)}`).join(" · ")}</small>}
           {applied?.allocation && <small className="adjustment-lines">{Object.entries(applied.allocation).filter(([, amount]) => !adjustment.rule?.pairing || amount > 0).map(([itemId]) => {
             const item = entry.items.find(value => value.id === itemId);
@@ -224,6 +234,8 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
     : ruleUnchosen ? uiText("Choose an offer to continue")
     : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
+    : candidate && !list && draft.editing && entry.adjustments?.some(value => value.id === draft.editing)
+      ? uiText("This group has a manual split. Edit that split first or choose a different group.")
     : candidate && !list ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
     : !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
     : after?.errors[0] ?? containment ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);

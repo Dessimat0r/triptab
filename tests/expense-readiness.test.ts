@@ -182,3 +182,16 @@ test('the single-amount layout leads every line correction to the field it shows
   }
   assert.deepEqual(visibleExpenseBlockers(blockers, false), blockers, 'the item list shows every line control');
 });
+
+test('a named discount that would make a share negative blocks Save at the adjustments list', () => {
+  const entry = receipt({ receiptScan: undefined, items: [
+    { id: 'a', name: 'Tea', amount: 100, members: ['alice'] },
+    { id: 'b', name: 'Lunch', amount: 2000, members: ['bob'] },
+  ], adjustments: [{ id: 'coupon', kind: 'discount', scope: { type: 'receipt' }, amount: 400,
+    memberSplit: { mode: 'equal', memberIds: ['alice'] } }] });
+  const context = { ...trip, members: [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }] };
+  const blockers = expenseSaveBlockers(entry, context);
+  assert.deepEqual(blockers.map(value => value.target), ['expense-discounts']);
+  entry.adjustments![0].amount = 100;
+  assert.deepEqual(expenseSaveBlockers(entry, context), []);
+});
