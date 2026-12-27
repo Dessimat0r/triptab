@@ -97,6 +97,18 @@ test('all dedicated bill interface strings exist in Spanish, French and German',
   }
 });
 
+test('summary payment counts translate singular and plural without interpolating English nouns', () => {
+  for (const [language, one, many] of [
+    ['es', '1 pago sugerido', '3 pagos sugeridos'],
+    ['fr', '1 paiement suggéré', '3 paiements suggérés'],
+    ['de', '1 vorgeschlagene Zahlung', '3 vorgeschlagene Zahlungen'],
+    ['en', '1 suggested payment', '3 suggested payments'],
+  ] as const) {
+    assert.equal(translateUi('{count} suggested payment', language, { count: 1 }), one);
+    assert.equal(translateUi('{count} suggested payments', language, { count: 3 }), many);
+  }
+});
+
 test('receipt review localises warnings and missing-price counts without interpreting receipt values', () => {
   for (const [language, currency, one, many] of [
     ['es', 'Moneda leída como EUR', '· falta 1 precio', '· faltan 2 precios'],
