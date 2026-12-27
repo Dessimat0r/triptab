@@ -6,6 +6,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as React from 'react';
 import * as runtime from 'react/jsx-runtime';
+import * as amountLimits from '../lib/amount-limit';
+import * as amountText from '../lib/amount-text';
 import * as model from '../lib/model';
 import * as dates from '../lib/dates';
 import * as clientLedger from '../lib/client-ledger';
@@ -98,6 +100,8 @@ function controller(trip: model.Trip, fetcher?: typeof fetch) {
     if (name === '@/components/use-live-refresh') return {useLiveRefresh() {},dispatchLiveRefresh() {}};
     if (name === '@/lib/ui-language') return uiLanguage;
     if (name === 'react/jsx-runtime') return runtime;
+    if (name === '@/lib/amount-limit') return amountLimits;
+    if (name === '@/lib/amount-text') return amountText;
     if (name === '@/components/trip-language-preferences') return {useTripLanguagePreferences:()=>({preferences:{readingLanguage:'en',primaryVersion:'reading',itemVersions:{}},ready:true,busy:false,error:'',save:async()=>true}),PersonalLanguageSettings:component};
     if (name === '@/lib/default-split') return defaultSplit;
     if (name === '@/lib/model') return models;

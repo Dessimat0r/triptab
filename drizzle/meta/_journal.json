@@ -169,6 +169,13 @@
       "when": 1798334019314,
       "tag": "0023_allocation_revision_events",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798334798299,
+      "tag": "0024_calculation_approvals",
+      "breakpoints": true
     }
   ]
 }

@@ -47,7 +47,7 @@ async function encodeRevision(tripId: string, expenseId: string, revision: numbe
   return { ...pointer, content };
 }
 
-function newRevision(expense: Expense, trip: Trip, revision: number, provenance: SaveProvenance): Promise<RevisionRow> {
+export function newRevision(expense: Expense, trip: Trip, revision: number, provenance: SaveProvenance, currentAsOf?: string): Promise<RevisionRow> {
   const content = JSON.stringify({
     version: 1, tripId: trip.id, expenseId: expense.id, revision, payer: expense.payer,
     entryCurrency: expense.currency, settlementCurrency: trip.currency, entryTotal: total(expense),
@@ -59,7 +59,7 @@ function newRevision(expense: Expense, trip: Trip, revision: number, provenance:
       // context out of the intent comparison when its numerical rate is equal.
       inputJson: JSON.stringify({ ...intent(expense), fx: expense.fx }),
     },
-    provenance: { ...provenance, origin: 'save' },
+    provenance: currentAsOf === undefined ? { ...provenance, origin: 'save' } : { ...provenance, origin: 'reconstruction', currentAsOf },
   });
   return encodeRevision(trip.id, expense.id, revision, content);
 }

@@ -27,7 +27,7 @@ const trailer = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
-function readCapture(path: string) {
+export function readCapture(path: string) {
   const fd = openSync(path, 'r');
   let bytes: Buffer;
   try {
@@ -65,7 +65,7 @@ function readCapture(path: string) {
   if (trips.size !== end.trips || entries !== end.entries || unavailable !== end.currentResultUnavailable) {
     throw Error('Capture counts do not match.');
   }
-  return { start, trips };
+  return { start, trips, digest };
 }
 
 export function compareReconciliationCaptures(beforePath: string, afterPath: string) {

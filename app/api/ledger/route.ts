@@ -57,8 +57,10 @@ export async function POST(r: Request) {
     // read could label this body with another participant's newer changes.
     // F-16: a save that names its trips' revisions conflicts only on those trips.
     // Older clients still send the whole ledger against the global revision.
+    const approval = r.headers.get('X-TripTab-Correction');
+    const correction = approval && expectedAccount === profile.id ? { correction: approval } : {};
     const { data, revision, revisions, freshness } = fields.tripRevisions !== undefined
-      ? await writeTrips(profile.id, fields.data, fields.tripRevisions, { authorization: profileWriteAuthorization(profile) })
+      ? await writeTrips(profile.id, fields.data, fields.tripRevisions, { ...correction, authorization: profileWriteAuthorization(profile) })
       : await writeLedger(profile.id, fields.data, fields.revision, { includeFreshness: true, authorization: profileWriteAuthorization(profile) });
     const etag = await ledgerEtagForSnapshot(freshness);
     return Response.json({ data, revision, revisions }, { headers: { 'Cache-Control': 'private, no-store', ETag: etag,

@@ -57,6 +57,7 @@ async function review(page: Page) {
   await page.getByRole('menuitem', { name: 'Review FX rounding' }).click();
   const dialog = page.getByRole('dialog', { name: 'Review FX rounding' });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Each person whose balance changes');
   return dialog;
 }
 
@@ -70,13 +71,13 @@ test('editing FX on an existing bill is opt-in and changes only that bill', asyn
   let dialog = await review(page);
   await expect(dialog).toContainText('Alice');
   await expect(dialog).toContainText('Bob');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Keep as is' }).click();
   await expect(dialog).not.toBeVisible();
   expect(state.posts).toHaveLength(0);
   expect(expenseShares(state.trips[0].expenses[0], members, 'GBP')).toEqual(original);
 
   dialog = await review(page);
-  await dialog.getByRole('button', { name: 'Apply exact FX rounding' }).click();
+  await dialog.getByRole('button', { name: 'Approve FX correction' }).click();
   await expect.poll(() => state.posts.length).toBe(1);
   await expect(dialog).not.toBeVisible();
   const updated = state.trips[0].expenses[0];
@@ -92,7 +93,7 @@ test('an intervening payment stops a stale FX proposal without a silent retry', 
   await page.goto('/expenses');
   const dialog = await review(page);
   state.otherDeviceRecordsPayment();
-  await dialog.getByRole('button', { name: 'Apply exact FX rounding' }).click();
+  await dialog.getByRole('button', { name: 'Approve FX correction' }).click();
   await expect.poll(() => state.posts.length).toBe(1);
   await expect(page.getByRole('alert')).toContainText('The bill changed. Review FX rounding again before applying it.');
   expect(state.posts).toHaveLength(1);
@@ -114,7 +115,7 @@ test('a historical half-unit FX correction previews the change to a settled bill
   await expect(dialog).toContainText(/Before:\s*Settled/);
   await expect(dialog).toContainText(/After:\s*Bob pays Alice/);
   expect(expenseTotal(state.trips[0].expenses[0], 'JPY')).toBe(175000);
-  await dialog.getByRole('button', { name: 'Apply exact FX rounding' }).click();
+  await dialog.getByRole('button', { name: 'Approve FX correction' }).click();
   await expect(dialog).not.toBeVisible();
   expect(expenseTotal(state.trips[0].expenses[0], 'JPY')).toBe(175100);
   expect(state.trips[0].payments).toEqual([payment]);

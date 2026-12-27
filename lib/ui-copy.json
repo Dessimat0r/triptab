@@ -1,4 +1,9 @@
 [
+  ["Approve FX correction","Aprobar la corrección de cambio","Approuver la correction de change","Kurskorrektur genehmigen"],
+  ["Keep as is","Dejar como está","Conserver tel quel","Unverändert lassen"],
+  ["Record next payment","Registrar el siguiente pago","Enregistrer le prochain paiement","Nächste Zahlung erfassen"],
+  ["Suggested payments: {parts}. Record each separately.","Pagos sugeridos: {parts}. Registra cada uno por separado.","Paiements suggérés : {parts}. Enregistrez-les séparément.","Zahlungsvorschlag: {parts}. Jede Zahlung einzeln erfassen."],
+  ["This historical balance needs review before payment.","Revisa este saldo anterior antes de pagar.","Vérifiez ce solde antérieur avant de payer.","Diesen früheren Saldo vor der Zahlung prüfen."],
   ["People for {value0}","Personas para {value0}","Personnes pour {value0}","Personen für {value0}"],
   ["Checking whether it saved…","Comprobando si se ha guardado…","Vérification de l’enregistrement…","Speicherung wird überprüft…"],
   ["Next page","Página siguiente","Page suivante","Nächste Seite"],
