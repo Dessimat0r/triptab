@@ -168,6 +168,9 @@ test('TT-07: a remote field conflict is explicit after reload; keeping latest dr
   expect(state.posts).toBe(0);
   await conflict.getByRole('button', { name: 'Keep their version' }).click();
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Their name');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toHaveCount(0);
   await page.reload();
   await expect(banner).toHaveCount(0);
 });
@@ -265,4 +268,19 @@ test('OPUS-08: an unconfirmed write preserves the entered values and is not auto
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Late train');
   await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('18.00');
   expect(state.posts).toBe(1);
+});
+
+test('a saved manual expense with a photo retains edits and the live attachment through recovery', async ({ page }) => {
+  const state = await fixtures(page, { ...base, expenses: [{ ...pizza, receiptId: 'dinner-photo' }] });
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  const title = page.getByRole('textbox', { name: 'Expense name', exact: true });
+  await title.fill('Dinner with a receipt');
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(title).toHaveValue('Dinner with a receipt');
+  expect(state.posts).toBe(0);
+  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses).toMatchObject([{ id: pizza.id, receiptId: 'dinner-photo', title: 'Dinner with a receipt' }]);
 });
