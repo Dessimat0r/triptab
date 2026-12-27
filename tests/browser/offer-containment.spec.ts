@@ -178,3 +178,43 @@ for (const byGroup of [true, false]) {
     await expect(page.locator('.editor .expense-shares')).toContainText(byGroup ? 'Alice £5.00' : 'Alice £5.51');
   });
 }
+
+for (const locale of [
+  { language: 'es', addDiscount: 'Añadir descuento', rule: 'Regla de oferta', neutral: 'Elige una oferta…', custom: 'Regla personalizada…', portions: 'Unidades por oferta', saving: 'Tipo de ahorro', price: 'Precio de oferta', label: 'Etiqueta (opcional)', printed: 'Ahorro impreso (opcional)', invalid: 'Introduce un ahorro impreso positivo', preview: 'Vista previa · Nuevo total', add: 'Añadir' },
+  { language: 'fr', addDiscount: 'Ajouter une remise', rule: 'Règle de promotion', neutral: 'Choisir une offre…', custom: 'Règle personnalisée…', portions: 'Unités par promotion', saving: 'Type de remise', price: 'Prix promotionnel', label: 'Libellé (facultatif)', printed: 'Économie sur le reçu (facultatif)', invalid: 'Saisissez une économie positive', preview: 'Aperçu uniquement · Nouveau total', add: 'Ajouter' },
+  { language: 'de', addDiscount: 'Rabatt hinzufügen', rule: 'Angebotsregel', neutral: 'Angebot auswählen…', custom: 'Eigene Regel…', portions: 'Einheiten pro Angebot', saving: 'Rabattart', price: 'Angebotspreis', label: 'Bezeichnung (optional)', printed: 'Rabatt laut Beleg (optional)', invalid: 'Gib einen positiven Rabatt laut Beleg', preview: 'Nur Vorschau · Neuer Gesamtbetrag', add: 'Hinzufügen' },
+] as const) {
+  test(`translated custom offer controls preserve exact receipt values in ${locale.language}`, async ({ page }) => {
+    await page.addInitScript(language => localStorage.setItem('triptab.ui-language', language), locale.language);
+    await fixtures(page, { ...structuredClone(base), drafts: [draft()] });
+    await open(page);
+    await discounts(page).getByRole('button', { name: locale.addDiscount, exact: true }).click();
+    const form = discounts(page).locator('.adjustment-form');
+    await form.getByRole('radio', { name: locale.rule, exact: true }).check();
+    const select = form.getByRole('combobox', { name: locale.rule, exact: true });
+    await expect(select.locator('option').first()).toHaveText(locale.neutral);
+    await expect(select.locator('option').last()).toHaveText(locale.custom);
+    await select.selectOption('custom');
+    await form.getByLabel(locale.portions, { exact: true }).fill('2');
+    await form.getByLabel(locale.saving, { exact: true }).selectOption('price');
+    await form.getByRole('textbox', { name: locale.price, exact: true }).fill('5');
+    await form.getByLabel(locale.label, { exact: true }).fill('Shop offer {value0}');
+    for (let i = 0; i < 2; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
+    const printed = form.getByLabel(locale.printed, { exact: true });
+    const add = form.getByRole('button', { name: locale.add, exact: true });
+    await printed.fill('0');
+    await expect(printed).toHaveAttribute('aria-invalid', 'true');
+    await expect(form.getByRole('status')).toContainText(locale.invalid);
+    await expect(add).toBeDisabled();
+    await printed.fill('1.50');
+    const money = (amount: number) => new Intl.NumberFormat(locale.language, { style: 'currency', currency: 'GBP' }).format(amount);
+    // £11.80 total less (£3.50 + £3.00 − £5.00) = £10.30.
+    await expect(form.locator('.adjustment-preview')).toContainText(locale.preview);
+    await expect(form.locator('.adjustment-preview')).toContainText(money(10.30));
+    await expect(form.locator('.adjustment-preview')).toContainText(`Alice −${money(1.50)}`);
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(discounts(page).locator('.adjustment-row')).toContainText('Shop offer {value0}');
+    await expect(page.locator('.editor .expense-shares')).toContainText(`Alice ${money(5)}`);
+  });
+}

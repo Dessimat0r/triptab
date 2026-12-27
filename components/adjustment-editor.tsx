@@ -23,8 +23,8 @@ const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? cr
 
 export function OfferBadge({ letter, onClick, active }: { letter: string; onClick?: () => void; active?: boolean }) {
   const style = `offer-badge offer-badge--${offerLetters.indexOf(letter) % 5}`;
-  return onClick ? <button type="button" className={style} aria-label={active === undefined ? `Edit group ${letter}` : `Group ${letter}`} aria-pressed={active} onClick={event => { event.preventDefault(); onClick(); }}>{letter}</button>
-    : <span className={style} aria-label={`Group ${letter}`}>{letter}</span>;
+  return onClick ? <button type="button" className={style} aria-label={active === undefined ? uiText("Edit group {value0}", { value0: letter }) : uiText("Group {value0}", { value0: letter })} aria-pressed={active} onClick={event => { event.preventDefault(); onClick(); }}>{letter}</button>
+    : <span className={style} aria-label={uiText("Group {value0}", { value0: letter })}>{letter}</span>;
 }
 
 function describeScope(adjustment: Adjustment, entry: ReceiptEditor) {
@@ -76,7 +76,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
           <div className="adjustment-row">
             <span>
               <strong>{adjustment.group && <OfferBadge letter={adjustment.group} onClick={() => onDraft({ ...adjustment, editing: adjustment.id })} />}{adjustment.label || (adjustment.kind === "discount" ? uiText("Discount") : uiText("Charge"))}</strong>
-              <small>{describeScope(adjustment, entry)}{adjustment.percent !== undefined ? ` · ${adjustment.percent}%` : ""}{applied?.pairCount ? ` · ${applied.pairCount} ${applied.pairCount === 1 ? "pair" : "pairs"}` : ""}</small>
+              <small>{describeScope(adjustment, entry)}{adjustment.percent !== undefined ? ` · ${adjustment.percent}%` : ""}{applied?.pairCount ? ` · ${applied.pairCount === 1 ? uiText("1 pair") : uiText("{value0} pairs", { value0: applied.pairCount })}` : ""}</small>
             </span>
             <b>{applied ? `${sign}${money(applied.amount, entry.currency)}` : uiText("Check")}</b>
             <button type="button" className="iconbutton" aria-label={uiText("Edit {value0}", { value0: adjustment.label || (adjustment.kind === "charge" ? uiText("charge") : uiText("discount")) })}
@@ -84,7 +84,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
             <button type="button" className="iconbutton" aria-label={uiText("Remove {value0}", { value0: adjustment.label || (adjustment.kind === "charge" ? uiText("charge") : uiText("discount")) })}
               disabled={draft?.editing === adjustment.id} onClick={() => remove(adjustment.id)}><Minus size={16} aria-hidden="true" /></button>
           </div>
-          {applied?.expected !== undefined && applied.expected !== applied.amount && <small className="adjustment-lines">{`Receipt ${money(applied.amount, entry.currency)} · Rule calculates ${money(applied.expected, entry.currency)}`}</small>}
+          {applied?.expected !== undefined && applied.expected !== applied.amount && <small className="adjustment-lines">{uiText("Receipt {actual} · Rule calculates {expected}", { actual: money(applied.amount, entry.currency), expected: money(applied.expected, entry.currency) })}</small>}
           {applied?.members && entry.percentages && <small>{uiText("Applied to the people below before the remaining bill is split by percentage.")}</small>}
           {applied?.members && <small className="adjustment-lines">{Object.entries(applied.members).map(([id, amount]) => `${members.find(member => member.id === id)?.name ?? id} ${sign}${money(amount, entry.currency)}`).join(" · ")}</small>}
           {applied?.allocation && <small className="adjustment-lines">{Object.entries(applied.allocation).filter(([, amount]) => !adjustment.rule?.pairing || amount > 0).map(([itemId]) => {
@@ -277,13 +277,13 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     <div className="segmented" role="radiogroup" aria-label={uiText("Amount or percentage")}>
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "amount"} onChange={() => setMode("amount")} />{uiText("Amount")}</label>
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "percent"} onChange={() => { setMode("percent"); setManual(false); }} />{uiText("Percent")}</label>
-      {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
+      {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />{uiText("Offer rule")}</label>}
     </div>
     {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
       onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
       : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
-        <label>Offer rule<select value={ruleMode} onChange={event => {
+        <label>{uiText("Offer rule")}<select value={ruleMode} onChange={event => {
           const key = event.target.value;
           if (key === "custom" || key === "") setRuleMode(key);
           else if (key.startsWith("saved:")) {
@@ -291,34 +291,34 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
             if (selected) { selectRule(selected, "custom"); setSavedName(selected.name); }
           } else selectRule(builtInOffers[key as keyof typeof builtInOffers], key as keyof typeof builtInOffers);
         }}>
-          <option value="">Choose an offer…</option>
-          {Object.entries(builtInOffers).map(([key, offer]) => <option value={key} key={key}>{offer.name}</option>)}
+          <option value="">{uiText("Choose an offer…")}</option>
+          {Object.entries(builtInOffers).map(([key, offer]) => <option value={key} key={key}>{uiText(offer.name)}</option>)}
           {savedOffers.filter(offer => !offer.rule.currency || offer.rule.currency === entry.currency).map(offer => <option key={offer.name} value={`saved:${offer.name}`}>{offer.name}</option>)}
-          <option value="custom">Custom rule…</option>
+          <option value="custom">{uiText("Custom rule…")}</option>
         </select></label>
-        {ruleMode === "" && <p className="footnote offer-rule-hint">Start with a preset such as Buy one, get one free. Choose Custom rule for your own terms.</p>}
+        {ruleMode === "" && <p className="footnote offer-rule-hint">{uiText("Start with a preset such as Buy one, get one free. Choose Custom rule for your own terms.")}</p>}
         {ruleMode === "custom" && <div className="offer-fields-row">
-          <label>Portions per offer<input type="number" min={1} max={200} placeholder="All selected" value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
-          <label>Cheapest portions discounted<input type="number" min={1} max={200} placeholder="All qualifying" value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
-          <label>Saving type<select value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">Percentage off</option><option value="amount">Amount off</option><option value="price">Set price</option></select></label>
+          <label>{uiText("Portions per offer")}<input type="number" min={1} max={200} placeholder={uiText("All selected")} value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
+          <label>{uiText("Cheapest portions discounted")}<input type="number" min={1} max={200} placeholder={uiText("All qualifying")} value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
+          <label>{uiText("Saving type")}<select value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">{uiText("Percentage off")}</option><option value="amount">{uiText("Amount off")}</option><option value="price">{uiText("Set price")}</option></select></label>
         </div>}
-        {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? "Percentage off" : benefit === "amount" ? "Amount off" : "Offer price"}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
+        {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? uiText("Percentage off") : benefit === "amount" ? uiText("Amount off") : uiText("Offer price")}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
         {ruleMode === "custom" && <div className="offer-fields-row">
-          <label>Maximum saving (optional)<input inputMode="decimal" value={cap} onChange={event => setCap(event.target.value)} /></label>
+          <label>{uiText("Maximum saving (optional)")}<input inputMode="decimal" value={cap} onChange={event => setCap(event.target.value)} /></label>
         </div>}
-        {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">A custom rule used more than once must keep each use’s saving with that use’s own items. TripTab checks this before you add it.</p>}
+        {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">{uiText("A custom rule used more than once must keep each use’s saving with that use’s own items. TripTab checks this before you add it.")}</p>}
         {buy && <details>
-          <summary>{limit ? `Offer limit · up to ${limit}` : "Offer limit · all complete groups"}</summary>
-          <label>Maximum uses (optional)<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
+          <summary>{limit ? uiText("Offer limit · up to {value0}", { value0: limit }) : uiText("Offer limit · all complete groups")}</summary>
+          <label>{uiText("Maximum uses (optional)")}<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
         </details>}
-        {ruleMode !== "" && <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
-        {rule && <details><summary>Save this rule for future receipts</summary>
-          <label>Rule name<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
-          <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>Save rule</button>
+        {ruleMode !== "" && <label>{uiText("Printed saving (optional)")}<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
+        {rule && <details><summary>{uiText("Save this rule for future receipts")}</summary>
+          <label>{uiText("Rule name")}<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
+          <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>{uiText("Save rule")}</button>
           {savedOffers.some(offer => offer.name.normalize("NFKC").toLowerCase() === savedName.trim().normalize("NFKC").toLowerCase()) && <>
-            <button type="button" className="quiet" disabled={savingRule} onClick={() => void saveRule(true)}>Update saved rule</button>
+            <button type="button" className="quiet" disabled={savingRule} onClick={() => void saveRule(true)}>{uiText("Update saved rule")}</button>
           </>}
-          {saveMessage && <p className="footnote" role="status">{saveMessage}</p>}
+          {saveMessage && <p className="footnote" role="status">{uiText(saveMessage)}</p>}
         </details>}
       </div>}
     <div className="segmented" role="radiogroup" aria-label={uiText("Applies to")}>
@@ -327,40 +327,40 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     </div>
     {scopeType === "items" && <fieldset className="adjustment-items">
       <legend>{uiText("Applies to these items")}</legend>
-      {kind === "discount" && existingGroups.length > 0 && <label>Group<select value={group} onChange={event => {
+      {kind === "discount" && existingGroups.length > 0 && <label>{uiText("Group")}<select value={group} onChange={event => {
         const letter = event.target.value;
         const existing = existingGroups.find(([key]) => key === letter)?.[1];
         setGroup(letter);
         setItemIds(existing?.itemIds ?? []);
         setPortions(existing?.portions ?? {});
-      }}><option value="">New group</option>{existingGroups.map(([letter]) => <option value={letter} key={letter}>Group {letter}</option>)}</select></label>}
+      }}><option value="">{uiText("New group")}</option>{existingGroups.map(([letter]) => <option value={letter} key={letter}>{uiText("Group {value0}", { value0: letter })}</option>)}</select></label>}
       {items.map((item, index) => <div key={item.id}>
         <label><input type="checkbox" checked={itemIds.includes(item.id)} onChange={event => setItemIds(previous => event.target.checked ? [...previous, item.id] : previous.filter(value => value !== item.id))} />
           <span>{item.name || uiText("Item {value0}", { value0: index + 1 })}</span>
           <small>{item.amount === null ? uiText("Unreadable") : money(item.amount, entry.currency)}</small></label>
         {itemIds.includes(item.id) && rule?.buy && !entry.items[index].quantity && (qualifyingCount < rule.buy || purchased[item.id]) && <label className="offer-portions">
-          <span>Purchased portions</span><input aria-label={`Purchased portions for ${item.name || index + 1}`} type="number" min={1} max={200} placeholder="1" value={purchased[item.id] ?? ""} onChange={event => setPurchased(previous => ({ ...previous, [item.id]: event.target.value }))} />
+          <span>{uiText("Purchased portions")}</span><input aria-label={uiText("Purchased portions for {value0}", { value0: item.name || index + 1 })} type="number" min={1} max={200} placeholder="1" value={purchased[item.id] ?? ""} onChange={event => setPurchased(previous => ({ ...previous, [item.id]: event.target.value }))} />
         </label>}
         {itemIds.includes(item.id) && Number.isSafeInteger(item.quantity?.total) && item.quantity!.total > 1 && <label className="offer-portions">
-          <span>Qualifying portions</span><input aria-label={`Qualifying portions for ${item.name || index + 1}`} type="number" min={1} max={Math.min(item.quantity!.total, 200)} value={portions[item.id] ?? item.quantity!.total} onChange={event => {
+          <span>{uiText("Qualifying portions")}</span><input aria-label={uiText("Qualifying portions for {value0}", { value0: item.name || index + 1 })} type="number" min={1} max={Math.min(item.quantity!.total, 200)} value={portions[item.id] ?? item.quantity!.total} onChange={event => {
             const value = Number(event.target.value);
             setPortions(previous => { const next = { ...previous }; if (value === item.quantity!.total) delete next[item.id]; else next[item.id] = value; return next; });
           }} />
         </label>}
       </div>)}
-      {(stacking || after?.errors.some(error => error.includes("overlap"))) && <label><input type="checkbox" checked={stacking} onChange={event => setStacking(event.target.checked)} />This offer stacks with the other discount</label>}
+      {(stacking || after?.errors.some(error => error.includes("overlap"))) && <label><input type="checkbox" checked={stacking} onChange={event => setStacking(event.target.checked)} />{uiText("This offer stacks with the other discount")}</label>}
     </fieldset>}
-    <details open={sharing === "equal" || sharing === "exact" ? true : undefined}><summary>{kind === "discount" ? "Change split" : "Change who pays the charge"}</summary>
-      <label>Split method<select value={sharing} onChange={event => setSharing(event.target.value as typeof sharing)}>
-        <option value="items">{sharesPromotion ? "Share across all the offer’s items" : "Follow item shares"}</option>
-        {rule?.cheapest && <option value="cheapest">Give saving to discounted portions</option>}
-        <option value="equal">Split equally between selected people</option>
-        <option value="exact">Set amounts per person</option>
+    <details open={sharing === "equal" || sharing === "exact" ? true : undefined}><summary>{kind === "discount" ? uiText("Change split") : uiText("Change who pays the charge")}</summary>
+      <label>{uiText("Split method")}<select value={sharing} onChange={event => setSharing(event.target.value as typeof sharing)}>
+        <option value="items">{sharesPromotion ? uiText("Share across all the offer’s items") : uiText("Follow item shares")}</option>
+        {rule?.cheapest && <option value="cheapest">{uiText("Give saving to discounted portions")}</option>}
+        <option value="equal">{uiText("Split equally between selected people")}</option>
+        <option value="exact">{uiText("Set amounts per person")}</option>
       </select></label>
-      {sharesPromotion && sharing === "items" && <p className="footnote offer-sharing-hint">The saving from every pair is shared across all the offer’s items in proportion to price, so the full-price items share it too.</p>}
+      {sharesPromotion && sharing === "items" && <p className="footnote offer-sharing-hint">{uiText("The saving from every pair is shared across all the offer’s items in proportion to price, so the full-price items share it too.")}</p>}
       {(sharing === "equal" || sharing === "exact") && members.map(member => <div className="offer-person" key={member.id}>
         <label><input type="checkbox" checked={selectedPeople.includes(member.id)} onChange={event => setPeople(event.target.checked ? [...selectedPeople, member.id] : selectedPeople.filter(id => id !== member.id))} />{member.name}</label>
-        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={`Amount for ${member.name}`} inputMode="decimal" value={memberAmounts[member.id] ?? ""} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
+        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={uiText("Amount for {value0}", { value0: member.name })} inputMode="decimal" value={memberAmounts[member.id] ?? ""} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
       </div>)}
     </details>
     {scopeType === "items" && mode === "amount" && chosen.length > 1 && <div className="adjustment-split">
@@ -373,9 +373,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
           value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
-    {problem ? <p id={`${formId}-error`} className="footnote" role="status">{problem}</p> : preview && <p className="adjustment-preview" role="status">
+    {problem ? <p id={`${formId}-error`} className="footnote" role="status">{uiText(problem)}</p> : preview && <p className="adjustment-preview" role="status">
       {uiText("Preview only · New total {value0}", { value0: money(preview.total, entry.currency) })}
-      {pairCount ? ` · ${pairCount} ${pairCount === 1 ? "pair" : "pairs"}` : ""}
+      {pairCount ? ` · ${pairCount === 1 ? uiText("1 pair") : uiText("{value0} pairs", { value0: pairCount })}` : ""}
       {preview.changes.map(value => <span className="adjustment-preview-share" key={value.id}>
         {` · ${value.name} ${value.change < 0 ? "−" : "+"}${money(Math.abs(value.change), entry.currency)}`}
       </span>)}
