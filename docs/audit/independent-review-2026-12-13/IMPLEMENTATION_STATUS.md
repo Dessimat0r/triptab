@@ -216,6 +216,10 @@ No merges, deployments, production data access or authorisation to activate side
 
 - #149’s previously green mounted recovery cases resumed an existing payment. `a4b69319` adds a separate synthetic new-payment journey: reload an unsaved £4.25 entry, reopen it under its original ID, require a fresh Review and Confirm, post once without altering the previously recorded payment, and verify the checkpoint was cleared. [Exact-head CI for `a4b69319`](https://github.com/Dessimat0r/triptab/actions/runs/50541911447) passed all six jobs, including Chromium and WebKit. The draft remains unmerged; this is not coverage for restoring a historical payment.
 
+### Confirmed offer groups (isolated)
+
+Added a read-only preview for explicit repeated uses and confirmed per-use cap or printed savings. The independent offer oracle compares 600 GBP and JPY cases. This does not change historical calculations or enable new writes. See the next allocation contract for exclusions.
+
 ### Financial integration order
 
 1. Prove and ship compatible readers across ledger reads, browser, exports, invitations, settlements, offline sync and MCP. Include both previous bundle generations and coherent reads of a trusted pointer plus revision. Missing/stale data must have a protected outcome.
