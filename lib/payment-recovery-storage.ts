@@ -5,16 +5,16 @@ import type { UnsavedEntryOwnership } from './unsaved-entry';
 type Identity = Readonly<{ accountId: string; tripId: string; entryId: string }>;
 type Epoch = string | null;
 type Scope = Identity & Readonly<{ accountEpoch: Epoch }>;
-type RecordValue = { savedAt: string; entry: PaymentRecoveryDraft; ownership: UnsavedEntryOwnership };
-type Slot = { revision: string | null; draft: RecordValue | null };
+type RecordValue<E = PaymentRecoveryDraft> = { savedAt: string; entry: E; ownership: UnsavedEntryOwnership };
+type Slot<E = PaymentRecoveryDraft> = { revision: string | null; draft: RecordValue<E> | null };
 type Result<T> = { status: 'current'; value: T } | { status: 'stale' | 'unavailable' };
-const empty: Slot = { revision: null, draft: null };
+const empty = { revision: null, draft: null };
 
 // Use the existing object store without a schema upgrade. This namespace
 // cannot match the old expense key, even with identical account/trip/ID.
 const slotNamespace = 'triptab:unsaved-entry:typed:v1:';
-const slotKey = ({ accountId, tripId, entryId }: Identity) =>
-  slotNamespace + JSON.stringify([accountId, tripId, 'payment', entryId]);
+const slotKey = ({ accountId, tripId, entryId }: Identity, kind = 'payment') =>
+  slotNamespace + JSON.stringify([accountId, tripId, kind, entryId]);
 const epochKey = (accountId: string) => 'triptab:payment-draft-account-epoch:v1:' + JSON.stringify(accountId);
 
 function readEpoch(value: unknown): Epoch {
@@ -80,9 +80,10 @@ export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpo
   } catch { return { status: 'unavailable' }; }
 }
 
-async function access<T>(
+async function access<T, E = PaymentRecoveryDraft>(
   scope: Scope, isCurrent: () => boolean, write: boolean,
-  action: (slot: Slot, put: (slot: Slot) => void, scope: Scope) => Result<T>,
+  action: (slot: Slot<E>, put: (slot: Slot<E>) => void, scope: Scope) => Result<T>,
+  kind: 'payment' | 'receipt' = 'payment',
 ): Promise<Result<T>> {
   const keyScope = { ...scope };
   if ([keyScope.accountId, keyScope.tripId, keyScope.entryId].some(id => !id)) return { status: 'stale' };
@@ -95,7 +96,7 @@ async function access<T>(
           ? db.transaction(RECOVERY_STORE, 'readwrite', { durability: 'strict' })
           : db.transaction(RECOVERY_STORE);
         const store = transaction.objectStore(RECOVERY_STORE);
-        const key = slotKey(keyScope);
+        const key = slotKey(keyScope, kind);
         const epoch = store.get(epochKey(keyScope.accountId));
         const read = store.get(key);
         let value: Result<T> = { status: 'unavailable' };
@@ -222,4 +223,22 @@ export function discardPaymentDraft(scope: Scope, expectedRevision: string, isCu
     put({ revision, draft: null });
     return { status: 'current', value: revision };
   });
+}
+
+// Receipt recovery uses the same logout epoch and account-range deletion.
+// A read is distinct from an explicit compare-and-swap to an empty slot.
+export function receiptSlot(scope: Scope, isCurrent: () => boolean,
+  change?: { expected: string | null; entry: unknown | null }) {
+  return access<Slot<unknown>, unknown>(scope, isCurrent, !!change, (slot, put, captured) => {
+    const owner = slot.draft?.ownership;
+    if (slot.draft && (!owner || owner.accountId !== captured.accountId || owner.tripId !== captured.tripId ||
+      owner.entryId !== captured.entryId || owner.revision !== slot.revision || !slot.revision)) return { status: 'unavailable' };
+    if (!change) return { status: 'current', value: slot };
+    if (change.expected !== slot.revision) return { status: 'stale' };
+    const revision = (change.entry ? 'generation:' : 'vacant:') + crypto.randomUUID();
+    const next = { revision, draft: change.entry ? { savedAt: new Date().toISOString(), entry: change.entry,
+      ownership: { accountId: captured.accountId, tripId: captured.tripId, entryId: captured.entryId, revision } } : null };
+    put(next);
+    return { status: 'current', value: next };
+  }, 'receipt');
 }

@@ -19,6 +19,7 @@ import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
+import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
 import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
@@ -543,6 +544,8 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
+  const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
+  const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
   const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
   const initialReceiptReview = useRef<InitialReceiptReview | null>(null);
@@ -1532,6 +1535,15 @@ export default function Home({ children }: { children: ReactNode }) {
     // Inbox upload starts reading in the same continuation, before React's
     // layout effect commits this editor. Bind its known values immediately.
     activeReceiptEditor.current = entry;
+    const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
+    if (accountId && draft.status === "review" && draft.receiptId) {
+      const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+        && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
+        && displayedTripId.current === trip.id;
+      allocationRecovery.current = receiptAllocationRecovery(accountId, trip, entry, current,
+        () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
+        setAllocationStatus);
+    }
     editorDraftBinding.current = { draftId: draft.id, receiptId: draft.receiptId, expenseId: draft.expenseId };
     if (draft.status === "review") {
       reviewedReceipt.current = { draftId: draft.id, receiptId: draft.receiptId, financial: receiptEditableValue(entry) };
@@ -1543,7 +1555,36 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     stageEditorReceiptPrompt(draft);
   }
+  useLayoutEffect(() => {
+    const recovery = allocationRecovery.current;
+    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing);
+  }, [editing]);
+
+  async function chooseAllocations(discard: boolean) {
+    const recovery = allocationRecovery.current;
+    if (!recovery || !trip || !editing || loading || saving) return;
+    if (discard && !await confirm({ title: "Discard saved draft?", message: "This draft will be removed from this device.", confirmLabel: "Discard draft", destructive: true })) return;
+    const fresh = await load({ fresh: true });
+    const current = fresh?.data.trips.find(value => value.id === trip.id);
+    if (allocationRecovery.current !== recovery) return;
+    if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
+    const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
+      && activeReceiptEditor.current?.items.length === editing.items.length
+      && activeReceiptEditor.current.items.every((item, index) => item.id === editing.items[index].id));
+    if (allocationRecovery.current !== recovery || discard) return;
+    const live = activeReceiptEditor.current;
+    const next = live && result && applyAllocations(live, result, current);
+    if (!next || latestSnapshot.current.revision !== fresh.revision) {
+      setError("Refresh your holiday before resuming these edits.");
+      return;
+    }
+    activeReceiptEditor.current = next;
+    setEditing(next);
+    setError("");
+  }
   function resetReceiptReview(sameExpense = false) {
+    allocationRecovery.current = null;
+    setAllocationStatus("clear");
     // Attaching or removing a photo must not waive a recovered expense's amount check.
     if (!sameExpense) setAmountReview(null);
     setSaveAttempted(false);
@@ -1588,6 +1629,7 @@ export default function Home({ children }: { children: ReactNode }) {
   function closeReceiptEditor(disposition: 'preserve' | 'discard' = 'preserve', ownership = savedExpenseWrite.current) {
     setCaptureNotes("");
     const baseline = editorBaseline.current;
+    if (disposition === 'discard') allocationRecovery.current?.clear();
     // Invalidate any queued writes from the closing form before the lock can
     // grant them. The close may only clear a revision this editor acquired.
     activeReceiptEditor.current = null;
@@ -4300,6 +4342,12 @@ export default function Home({ children }: { children: ReactNode }) {
                   <ReceiptPhotoViewer receiptId={editing.receiptId} variant="panel" />
                 </aside>}
                 <div className="edit-fields">
+                  {allocationStatus === "available" && <section className="saved-expense-recovery">
+                    <p>{uiText("Unsaved receipt shares on this device")}</p>
+                    <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
+                    <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
+                  </section>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>

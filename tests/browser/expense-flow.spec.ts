@@ -102,3 +102,46 @@ test('a rate typed while the automatic lookup is pending is kept', async ({ page
   expect(errors.filter(error => /same key|duplicate/i.test(error))).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('receipt shares survive interruption and resume only on a fresh matching receipt', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0, reads = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/ledger') {
+      if (request.method() === 'POST') posts++;
+      else reads++;
+    }
+  });
+  await openDraft(page);
+  const payer = page.getByRole('combobox', { name: 'Paid by' });
+  await payer.selectOption('flow-sam');
+  const first = page.getByRole('group', { name: 'People for 1', exact: true });
+  await first.locator('summary').click();
+  await first.getByRole('combobox', { name: 'Only this person on line 1' }).selectOption('flow-sam');
+  await expect.poll(() => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<string[] | undefined>((resolve, reject) => {
+        const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify(['flow-owner', 'flow-trip', 'receipt', 'flow-draft']);
+        const request = db.transaction('drafts').objectStore('drafts').get(key);
+        request.onsuccess = () => resolve(request.result?.draft?.entry?.fields?.items[0].members);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  })).toEqual(['flow-sam']);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  const recovery = page.locator('.saved-expense-recovery');
+  await expect(recovery).toBeVisible();
+  await expect(payer).toHaveValue('flow-gary');
+  const before = reads;
+  await recovery.getByRole('button', { name: 'Resume' }).click();
+  await expect(payer).toHaveValue('flow-sam');
+  await expect(first.locator('.item-share-summary .sr-only')).toHaveText('Sam');
+  expect(reads).toBeGreaterThan(before);
+  expect(posts).toBe(0);
+});
