@@ -51,7 +51,7 @@ export function equalItem<T extends DraftItem>(item: T, ids: string[]): T {
 
 /** Only marked defaults and genuinely new/unassigned lines follow selection. */
 export function defaultSplit<T extends SplitEntry>(entry: T, ids: string[], fillUnassigned = false): T {
-  if (!ids.length || entry.percentages !== undefined) return entry;
+  if ((!ids.length && !fillUnassigned) || entry.percentages !== undefined) return entry;
   let changed = false;
   const items = entry.items.map(item => {
     if (item.splitMode !== 'default' && !(fillUnassigned && item.splitMode !== 'custom' && !item.members.length && !item.percentages && !Object.keys(item.units?.allocations ?? {}).length)) return item;

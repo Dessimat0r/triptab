@@ -67,9 +67,9 @@ test('a traveller who left before the purchase is excluded, marked, and can be i
   await expect(chip(page, 'Cara')).toHaveAttribute('aria-pressed', 'true');
   await expect(chip(page, 'Cara')).toContainText('left 2 Aug');
   await shot(page, testInfo, 'departed-included.png');
-  await expect(page.locator('[data-absent-shares]')).toHaveCount(0);
-  await chip(page, 'Cara').click();
   await expect(page.locator('[data-absent-shares]')).toContainText('Cara');
+  await chip(page, 'Cara').click();
+  await expect(page.locator('[data-absent-shares]')).toHaveCount(0);
   await save(page).click();
   await expect.poll(() => state.trip.expenses.length).toBe(1);
   expect(state.trip.expenses[0].percentages).toEqual({ alice: 50, bob: 50 });

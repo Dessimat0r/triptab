@@ -1656,19 +1656,19 @@ export default function Home({ children }: { children: ReactNode }) {
     if (proposal && initial?.pendingFinancial && initial.accountId === (profile?.id || "") && initial.tripId === current.id
       && initial.editorId === editing.id && initial.draftId === proposal.id && initial.receiptId === editing.receiptId
       && equalSavedValue(initial.pendingFinancial, receiptEditableValue(editing))
-      && equalSavedValue(initial.pendingFinancial, receiptEditableValue(receiptProposalEditor(editing, proposal)))) {
+      && equalSavedValue(initial.pendingFinancial, receiptEditableValue(receiptProposalEditor(editing, proposal, current)))) {
       initialReceiptReview.current = null;
       reviewedReceipt.current = { draftId: proposal.id, receiptId: proposal.receiptId, financial: receiptEditableValue(editing) };
       setReceiptItemized(true); needsReview = null;
     } else if (proposal && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
-      next = { ...receiptProposalEditor(next, proposal), conversation: next.conversation, memory: next.memory };
+      next = { ...receiptProposalEditor(next, proposal, current), conversation: next.conversation, memory: next.memory };
       // A functional update can encounter a newer keystroke. Confirm filling
       // only after its accepted values render; a rejected update keeps Review.
       if (initial) initial.pendingFinancial = receiptEditableValue(next);
     } else if (proposal && reviewedReceipt.current?.draftId === proposal.id && reviewedReceipt.current.receiptId === proposal.receiptId
       // Apply the proposal to what was reviewed, not to later edits: a rate,
       // bank charge or split chosen since is not a newer proposal.
-      && equalSavedValue(reviewedReceipt.current.financial, receiptEditableValue(receiptProposalEditor({ ...editing, ...reviewedReceipt.current.financial }, proposal)))) {
+      && equalSavedValue(reviewedReceipt.current.financial, receiptEditableValue(receiptProposalEditor({ ...editing, ...reviewedReceipt.current.financial }, proposal, current)))) {
       needsReview = null;
     }
     if (!matching) initialReceiptReview.current = null;
@@ -2001,7 +2001,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     // F-07: a name or other detail the person typed always wins over the receipt.
-    const merged = receiptProposalEditor(editing, latest);
+    const merged = receiptProposalEditor(editing, latest, trip);
     const typed = (["title", "date", "time", "timezone", "payer", "location"] as const).filter(field => editing.fieldSources?.[field] === "user");
     openDraft({ ...latest, ...Object.fromEntries(typed.map(field => [field, merged[field]])), fieldSources: merged.fieldSources,
       icon: editing.icon, languageViewId: editing.languageViewId || editing.expenseId || editing.id, conversation: mergeReceiptConversation(latest.conversation, editing.conversation) });

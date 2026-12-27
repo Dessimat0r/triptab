@@ -982,3 +982,18 @@ test('F-08 both amounts changed: Save stays blocked until a choice is made and n
   await submit(editor);
   assert.equal(editor.updates.length, 1); assert.equal(editor.trip.expenses[0].items[0].amount, 2500);
 });
+
+test('fresh scan defaults use the purchase date and preserve an explicit override even when nobody attended', () => {
+  const initial = fixture({ ...pending(), expenseId: undefined, percentages: undefined }), editor = controller(initial);
+  editor.openDraft(initial.drafts[0]);
+  const proposal: Draft = { ...initial.drafts[0], expenseId: undefined, splitMembers: undefined,
+    date: '2026-08-06', fieldSources: { date: 'receipt' },
+    items: [{ id: 'meal', name: 'Dinner', amount: 1200, members: [] }] };
+  const members = [{ id: 'a', name: 'Alice', leftOn: '2026-08-04' }, { id: 'b', name: 'Ben', joinedOn: '2026-08-06' }];
+  const merge = (draft: Draft) => receiptProposalEditor(editor.editing!, draft, { members }).items[0].members;
+  assert.deepEqual(merge(proposal), ['b']);
+  const gap = { ...proposal, date: '2026-08-05' };
+  assert.deepEqual(merge(gap), []);
+  assert.deepEqual(merge({ ...gap, items: [{ ...gap.items[0], members: ['a','b'], splitMode: 'default' }] }), []);
+  assert.deepEqual(merge({ ...gap, splitMembers: ['a'] }), ['a']);
+});
