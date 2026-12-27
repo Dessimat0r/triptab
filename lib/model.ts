@@ -654,7 +654,20 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       for (const entry of [...trip.expenses, ...trip.drafts]) if (entry.adjustments?.length) entry.adjustments = claimEditedProposals(entry.adjustments, earlier);
     }
     if (prior?.currency === trip.currency) {
-      for (const entry of trip.expenses) if (sameStoredValue(entry, prior.expenses.find(old => old.id === entry.id))) unchanged.add(entry);
+      for (const entry of trip.expenses) {
+        const saved = prior.expenses.find(old => old.id === entry.id);
+        // Legacy ties follow insertion order. A JSON object reordering is not
+        // consent to move a penny, even if the title changed in the same save.
+        if (saved && sameStoredValue(financialValue(entry), financialValue(saved))) {
+          if (saved.percentages) entry.percentages = { ...saved.percentages };
+          entry.items.forEach((item, index) => {
+            const old = saved.items[index];
+            if (old.percentages) item.percentages = { ...old.percentages };
+            if (old.units && item.units) item.units.allocations = { ...old.units.allocations };
+          });
+        }
+        if (sameStoredValue(entry, saved)) unchanged.add(entry);
+      }
       for (const entry of trip.drafts) if (sameStoredValue(entry, prior.drafts.find(old => old.id === entry.id))) unchanged.add(entry);
     }
     for (const expense of [...trip.expenses, ...trip.drafts]) {

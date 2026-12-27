@@ -287,3 +287,17 @@ export const receiptInventory = sqliteTable('receipt_inventory', {
   cursor: text('cursor').notNull(),
   generation: integer('generation').notNull(),
 });
+
+// Kept independently of live trips, like activity history. Trip IDs cannot be reused.
+export const allocationRevisionEvents = sqliteTable('allocation_revision_events', {
+  tripId: text('trip_id').notNull(), expenseId: text('expense_id').notNull(),
+  revision: integer('revision').notNull(), sha256: text('sha256'), content: text('content'),
+}, table => [
+  primaryKey({ columns: [table.tripId, table.expenseId, table.revision] }),
+  check('allocation_revision_positive', sql`revision > 0`),
+  check('allocation_revision_identity', sql`(sha256 IS NULL AND content IS NULL) OR
+    (sha256 IS NOT NULL AND content IS NOT NULL AND length(sha256) = 64
+      AND json_extract(content, '$.tripId') IS trip_id
+      AND json_extract(content, '$.expenseId') IS expense_id
+      AND json_extract(content, '$.revision') IS revision)`),
+]);

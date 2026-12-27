@@ -1,6 +1,12 @@
-# Package 2.2: dormant allocation revision reader
+# Package 2.2 · Allocation recording
 
-This is groundwork for step 1, not completion of the compatible-reader release. No runtime endpoint, migration, revision writer, active pointer, or authoritative reads ship with this patch. Trip JSON and its format header are unchanged; reading a sidecar cannot recompute or change accepted amounts.
+Migration 0023 installs the append-only event table, triggers and latest-event view. Applying the migration alone leaves recording off. Reads and balances use the existing format-5 projection throughout this stage. No API accepts allocation events or an activation flag.
+
+For isolated staging with the migration installed, bind TRIPTAB_ALLOCATION_RECORDING_COMMIT to the exact deployed 40-character lowercase Git commit. An invalid binding blocks ledger writes. Each validated trip upsert is followed immediately by its gated appends. New or changed allocations create revisions. Deletion appends a tombstone and exact Undo requires both the stored deletion history and the preceding verified revision. No backfill occurs during metadata-only saves.
+
+Before any live recording, verify hosted batch size, latency and query budgets, all writer paths, previous deployed clients and the approved retention policy. A missing binding skips recording, so never mix recording and non-recording writers after starting a live capture. Quiesce writes on a configuration error or divergence. Preserve the database and receipt objects together, including the event table, triggers, view and activity history. Restore to isolation and compare per-person shares, revisions and tombstones before resuming. Do not truncate, rewrite or drop events during rollback.
+
+Removing a trip does not cascade into immutable history. Trip IDs cannot be reused. The reader requires a live authorised trip and must never expose orphaned history. Any future retention purge needs a separate policy and implementation. No authority cutover, format bump or roster-guard relaxation is included.
 
 ## Candidate storage contract
 
@@ -23,7 +29,7 @@ Missing pointers, missing records, wrong version/identity/digest, invalid proven
 
 The D1 test installs an append-only event table in an isolated previous-schema Worker fixture. The latest event supplies the pointer. A deletion appends a tombstone, so the previous revision stays available as evidence but stops being active. Undo requires the server's exact deletion before-image and last verified allocation. Undo reuses the stored vector and refuses it if the current legacy read would differ. The original calculation provenance stays intact; a separate restoration event identifies the prior revision and digest, restoring actor, time, source trip revision and operation commit. Ordinary reuse of a deleted ID is refused by the prototype. The append statements run consecutively after the trip compare-and-set in its D1 batch. The first requires one changed trip row, and subsequent statements require the expected count from the preceding append. Each bound JSON value stays under the existing storage budget. A 1,000-expense, 50-traveller fixture proves that a stale CAS writes nothing, that a failure in the last chunk rolls back earlier chunks, and that a successful batch records all revisions.
 
-The fixture SQL lives outside `drizzle/`. Before integrating the planner or reader into runtime routes, verify hosted D1 batch limits on the candidate, repeat compatibility with the actual prior rollout bundles, and define backup, restore, removal and retention handling. Integrate with each existing write shape in its CAS batch and verify runtime consistency while reads still recompute. Backfill, reconciliation, the writer fence, authoritative reads and F4 guard relaxation each require their own evidence in sequence.
+The original fixture is superseded by migration 0023. Before integrating the planner or reader into runtime routes, verify hosted D1 batch limits on the candidate, repeat compatibility with the actual prior rollout bundles, and define backup, restore, removal and retention handling. Integrate with each existing write shape in its CAS batch and verify runtime consistency while reads still recompute. Backfill, reconciliation, the writer fence, authoritative reads and F4 guard relaxation each require their own evidence in sequence.
 
 ## Compatible-reader evidence
 

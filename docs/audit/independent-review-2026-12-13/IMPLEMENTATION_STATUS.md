@@ -1,5 +1,20 @@
 # December audit implementation status
 
+## 27 December 2026 · Current engineering status
+
+The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
+
+| Work | Integrated evidence | Remaining |
+| --- | --- | --- |
+| 1.1–1.9 | All nine packages have implementation, including receipt confirmation #150 and CSV protections #151. Some measures are interim. | Hosted identity, real devices, release checks and the financial dependencies below. |
+| 2.1–2.3 | Oracle #112, read-only baseline #152, isolated recording #153. Migration 0023 and opt-in ledger recording now use the same D1 transaction. Equivalent percentage-map edits retain legacy tie order (F3). | Recording is off by default. See [rollout](../../remediation/allocation-revision-reader.md). Prove hosted capacity, prior clients, backup and restore, then reconstruct, reconcile and fence before activating reads. F4 remains guarded. |
+| 2.4 and 3 | No wider amount writes or new calculation version. | Confirm currency limits, offer precedence, attendance, bank charges and correction authority. Preserve the approved F2 rounding and tie rules. |
+| 4 | Regular payment recovery #157. #163 includes interrupted photo uploads, acknowledgement safeguards, offline persistence, receipt review and tip handling. | History-restored payments, wider draft coverage, device disposal, retention policy and historical redaction. |
+| 5 | #120 and #163 include navigation, readable totals, allocation shortcuts, range selection, error handling, accessibility and translation checks. | Real-device and assistive technology tests, outstanding localisation, navigation and stale state cases. |
+| 6 | #131 and #163 integrated CI coverage checks and runbooks. #163 passed 2,006 regressions, 299 oracle checks, 473 Chromium and 474 WebKit cases. | Candidate-specific replay, restore rehearsal, advisory checks, hosted identity, physical devices, consented receipt evaluation and release sign-off. |
+
+## Historical log from 18–21 December
+
 Baseline: main at [102e756](https://github.com/Dessimat0r/triptab/commit/102e756bae63a300e295203939cc149a050514ef), assessed 18 December 2026. The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain the requirements. This status document does not amend them. A merged change is not evidence of deployment or acceptance on a real device.
 
 ## Phase 1: immediate protection

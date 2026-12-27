@@ -4,7 +4,6 @@ import { allocationAppendsAfterTripCas, planAllocationDualWrite, type Allocation
 import { readActiveAllocationSidecar, readAllocationRevision } from '../lib/allocation-revision';
 import { expenseShares, validateLedger, type TravellerFinancialPreview, type Trip } from '../lib/model';
 import { sha256Hex } from '../lib/data-utils';
-import { installAllocationSidecar } from './helpers/allocation-sidecar';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 
 const provenance = {
@@ -16,7 +15,6 @@ test('isolated D1 dual writes are atomic with the trip CAS, including a zero-row
   const fixture = await createReceiptOperationWorker();
   try {
     const db = fixture.database as unknown as D1Database;
-    await installAllocationSidecar(db);
     const before = (await fixture.readLedger()).data.trips[0];
     const [payer, guest] = before.members;
     const proposed: Trip = { ...before, expenses: [{
@@ -170,13 +168,18 @@ test('saving renamed legacy percentages cannot replace an accepted allocation wi
   assert.deepEqual(expenseShares(trip.expenses[0], trip.members, trip.currency), [501, 500]);
   assert.deepEqual(expenseShares(edited.expenses[0], trip.members, trip.currency), [500, 501]);
   await assert.rejects(planAllocationDualWrite(trip, edited, new Map(), provenance), /accepted allocation/);
+  for (const title of ["Meal", "Renamed"]) {
+    edited.expenses[0].title = title;
+    const saved = validateLedger({ trips: [edited] }, { previous: { trips: [trip] } }).trips[0];
+    assert.deepEqual(expenseShares(saved.expenses[0], saved.members, saved.currency), [501, 500]);
+    assert.equal(saved.expenses[0].title, title);
+  }
 });
 
 test('a maximum-entry trip splits the append into bounded D1 values without partial commits', async () => {
   const fixture = await createReceiptOperationWorker();
   try {
     const db = fixture.database as unknown as D1Database;
-    await installAllocationSidecar(db);
     const before = (await fixture.readLedger()).data.trips[0];
     const members = [...before.members, ...Array.from({ length: 48 }, (_, i) => ({
       id: `traveller-${i}`, name: `Traveller ${i}`,
@@ -250,4 +253,55 @@ test('existing snapshots fail closed on invalid or divergent evidence for retain
   assert.equal((await planAllocationDualWrite(trip, amountEdit, good, provenance))[0].revision, 2);
   assert.deepEqual(await planAllocationDualWrite(trip, { ...trip, expenses: [] }, good, provenance),
     [{ tripId: trip.id, expenseId: 'meal', revision: 2, content: null, sha256: null }]);
+});
+
+test('ledger saves record exact revisions, preserve metadata, and bind Undo to the original vector', async () => {
+  const fixture = await createReceiptOperationWorker({ bindings: { TRIPTAB_ALLOCATION_RECORDING_COMMIT: provenance.calculationCommit } });
+  try {
+    const db = fixture.database as unknown as D1Database;
+    const read = async () => (await db.prepare('SELECT revision, content FROM allocation_revision_events ORDER BY revision')
+      .all<{ revision: number; content: string | null }>()).results;
+    let ledger = await fixture.readLedger();
+    const before = structuredClone(ledger.data);
+    const trip = ledger.data.trips[0];
+    trip.expenses.push({
+      id: 'meal', title: 'Meal', currency: trip.currency, payer: trip.members[0].id,
+      date: '2026-10-15', time: '20:00', timezone: 'Europe/London',
+      items: [{ id: 'line', name: 'Lunch', members: trip.members.map(m => m.id), amount: 1001 }],
+      tax: 0, tip: 0, discount: 0,
+    });
+    const stale = structuredClone(ledger);
+    ledger = await fixture.saveLedger(ledger.data, ledger.revision);
+    const initial = await read();
+    assert.equal(initial.length, 1);
+    const record = JSON.parse(initial[0].content!);
+    assert.equal(record.provenance.actorId, fixture.owner.id);
+    assert.equal(record.provenance.calculationCommit, provenance.calculationCommit);
+    assert.equal(record.settlementTotal, 1001);
+    await assert.rejects(fixture.saveLedger(stale.data, stale.revision), /409/);
+    ledger.data.trips[0].expenses[0].title = 'Renamed';
+    ledger = await fixture.saveLedger(ledger.data, ledger.revision);
+    assert.deepEqual(await read(), initial);
+    ledger.data.trips[0].expenses[0].items[0].amount = 1234;
+    ledger = await fixture.saveLedger(ledger.data, ledger.revision);
+    const amended = await read();
+    assert.equal(amended.length, 2);
+    assert.equal(JSON.parse(amended[1].content!).settlementTotal, 1234);
+    const restore = structuredClone(ledger.data);
+    ledger = await fixture.saveLedger(before, ledger.revision);
+    assert.deepEqual((await read())[2], { revision: 3, content: null });
+    const forged = structuredClone(restore);
+    forged.trips[0].expenses[0].items[0].amount++;
+    await assert.rejects(fixture.saveLedger(forged, ledger.revision));
+    assert.equal((await read()).length, 3);
+    ledger = await fixture.saveLedger(restore, ledger.revision);
+    const restored = JSON.parse((await read())[3].content!);
+    assert.equal(restored.restoration.restoredFromRevision, 2);
+    assert.deepEqual(restored.shares, JSON.parse(amended[1].content!).shares);
+    await db.prepare("CREATE TRIGGER reject_test BEFORE INSERT ON allocation_revision_events BEGIN SELECT RAISE(ABORT, 'rollback probe'); END").run();
+    ledger.data.trips[0].expenses[0].items[0].amount++;
+    await assert.rejects(fixture.saveLedger(ledger.data, ledger.revision));
+    assert.equal((await fixture.readLedger()).data.trips[0].expenses[0].items[0].amount, 1234);
+    assert.equal((await read()).length, 4);
+  } finally { await fixture.dispose(); }
 });
