@@ -234,10 +234,10 @@ test('a staged shared image offers attachment without posting an expense automat
   await expect(page.locator('.shared-photo')).toHaveCount(0);
 });
 
-for (const [language, add, travellers, close] of [
-  ['es', 'Añadir gasto', 'Viajeros', 'Cerrar'],
-  ['fr', 'Ajouter une dépense', 'Voyageurs', 'Fermer'],
-  ['de', 'Ausgabe hinzufügen', 'Reisende', 'Schließen'],
+for (const [language, add, travellers, close, original, suggested] of [
+  ['es', 'Añadir gasto', 'Viajeros', 'Cerrar', 'original', '1 pago sugerido'],
+  ['fr', 'Ajouter une dépense', 'Voyageurs', 'Fermer', 'd’origine', '1 paiement suggéré'],
+  ['de', 'Ausgabe hinzufügen', 'Reisende', 'Schließen', 'im Original', '1 vorgeschlagene Zahlung'],
 ]) {
   test(`${language} interface keeps traveller and expense names intact`, async ({
     page,
@@ -258,6 +258,9 @@ for (const [language, add, travellers, close] of [
       'Dinner at the river',
     );
     await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const foreignAmount = new Intl.NumberFormat(language, { style: 'currency', currency: 'EUR' }).format(10);
+    await expect(page.locator('.expense[data-entry-id="taxi"] .expense-original')).toHaveText(`${foreignAmount} ${original}`);
+    await expect(page.locator('.stats .stat').last().locator('small')).toHaveText(suggested);
     await page.reload();
     await expect(
       page.getByRole('button', { name: add, exact: true }),

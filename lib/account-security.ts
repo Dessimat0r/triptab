@@ -204,7 +204,14 @@ export async function deleteAccount(
       .first<{ member_id: string }>();
     const target = trip.members.find((member) => member.id === linked?.member_id);
     if (target) {
-      const before = { ...target };
+      // Do not copy contact or payment destinations into a fresh deletion
+      // event. Retain the stable financial and authoritative linkage evidence
+      // used by historical balances and the ever-linked permission check.
+      // Older append-only events are deliberately not rewritten here.
+      const before = {
+        id: target.id, name: target.name, userId: actor.id, retired: target.retired,
+        weight: target.weight, joinedOn: target.joinedOn, leftOn: target.leftOn,
+      };
       target.name = `Deleted traveller ${trip.members.indexOf(target) + 1}`;
       target.retired = true;
       delete target.userId;

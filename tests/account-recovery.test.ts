@@ -383,6 +383,16 @@ test('account deletion preserves shared money, removes contact and sign-in state
     b = await account(database, 'bob@example.test'),
     actor = b.state.profile!;
   const original = seedTrip(database, a.state.profile!.id, actor.id);
+  const member = original.members[1];
+  member.email = 'private-member@example.test';
+  member.payTo = { paypal: 'privateHandle', bank: 'Synthetic bank instructions' };
+  // The historical snapshot already exists; account deletion must not
+  // duplicate those fields or rewrite that immutable record.
+  database.sqlite.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(original), original.id);
+  database.sqlite.prepare(`INSERT INTO activity_events
+    (id,trip_id,actor_id,actor_name,created_at,entity_type,entity_id,action,before_data,after_data,revision,source)
+    VALUES ('old-contact','holiday',?,'Bob','2026-12-01T00:00:00Z','member','b','update',NULL,?,0,'web')`)
+    .run(actor.id, JSON.stringify(member));
   database.sqlite.prepare("UPDATE trips SET data=json_set(data,'$.billPhotoId','shared-photo') WHERE id='holiday'").run();
   database.sqlite.prepare("INSERT INTO receipts (id,owner,trip_id) VALUES ('shared-photo',?,'holiday')").run(actor.id);
   database.sqlite.prepare("UPDATE profiles SET ui_language='fr' WHERE id=?").run(actor.id);
@@ -416,6 +426,16 @@ test('account deletion preserves shared money, removes contact and sign-in state
   assert.equal(database.sqlite.prepare("SELECT receipt_id FROM receipt_object_purges WHERE receipt_id='shared-photo'").get(), undefined);
   assert.equal(saved.members[1].payTo, undefined);
   assert.equal(saved.members[1].retired, true);
+  assert.equal(saved.members[1].email, undefined);
+  const events = database.sqlite.prepare("SELECT id,before_data,after_data FROM activity_events WHERE entity_type='member' AND entity_id='b' ORDER BY sequence").all();
+  assert.equal(events.length, 2);
+  assert.equal(events[0].after_data, JSON.stringify(member), 'existing append-only history was not changed');
+  const before = JSON.parse(String(events[1].before_data));
+  const after = JSON.parse(String(events[1].after_data));
+  assert.deepEqual(before, { id: 'b', name: 'Bob', userId: actor.id });
+  assert.equal(after.id, 'b');
+  assert.equal(after.retired, true);
+  assert.doesNotMatch(JSON.stringify(events[1]), /private-member|privateHandle|Synthetic bank instructions|payTo|email/);
   assert.equal(
     (await readAuthState(request(b.cookie), database.asD1())).authenticated,
     false,
