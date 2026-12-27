@@ -190,18 +190,32 @@
     });
     return entry.id;
   }
-  async function clearCapture(accountId) {
+  async function clearCapture(accountId, approved) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['settings', 'contexts', 'shared'], 'readwrite');
+      const tx = db.transaction(['settings', 'contexts', 'shared', 'queue'], 'readwrite');
       const settings = tx.objectStore('settings');
       const active = settings.get('active');
       active.onsuccess = () => {
-        settings.delete('capture:' + accountId);
+        const key = 'capture:' + accountId;
+        const draft = settings.get(key);
+        draft.onsuccess = () => {
+          if (!approved || draft.result?.revision === approved.revision) settings.delete(key);
+        };
+        const queue = tx.objectStore('queue');
+        const entries = queue.getAll();
+        entries.onsuccess = () => {
+          for (const row of entries.result) {
+            if (row.accountId === accountId && (!approved ||
+                approved.entries.some(entry => entry.id === row.id && sameVersion(row, entry)))) queue.delete(row.id);
+          }
+        };
         tx.objectStore('contexts').delete(accountId);
         if (!active.result || active.result.accountId === accountId) {
           settings.delete('active');
-          tx.objectStore('shared').clear();
+          const shared = tx.objectStore('shared');
+          if (!approved) shared.clear();
+          else for (const id of approved.photos) shared.delete(id);
         }
       };
       tx.oncomplete = () => { db.close(); resolve(); };

@@ -2,7 +2,7 @@
 
 ## 27 December 2026 · Current engineering status
 
-Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Pending expenses remain account-scoped. Physical device eviction and installed-app testing remain open.
+Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. Physical device eviction and installed-app testing remain open.
 
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
 

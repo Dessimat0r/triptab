@@ -7,7 +7,7 @@ import { X, UserRound, LogOut } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
 import AccountSecurity from "./account-security";
-import { clearOfflineContext, hasOfflineWork } from "@/lib/offline-store";
+import { clearOfflineContext, inspectOfflineWork } from "@/lib/offline-store";
 import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from "@/lib/payment-logout-account";
 import { preparePaymentDraftSignOut } from "@/lib/payment-recovery-signout";
 import { clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
@@ -175,14 +175,18 @@ export default function AccountPanel({
                 setAccountBusy(true);
                 setAccountError("");
                 try {
-                  if (await hasOfflineWork(profile.id).catch(() => false) &&
-                    !window.confirm(uiText("Sign out? This removes the unfinished offline draft. Queued expenses stay on this device until you sign back in."))) return;
-                  const cleanup = await preparePaymentDraftSignOut(profile.id, capturePaymentDraftSessionGuard(profile.id));
+                  const current = capturePaymentDraftSessionGuard(profile.id);
+                  const offline = await inspectOfflineWork(profile.id).catch(() => undefined);
+                  if (offline?.count && !window.confirm(uiText("Unsynced expenses, drafts or photos on this device: {count}. Sign out and delete these local copies?", { count: offline.count }))) {
+                    setAccountBusy(false);
+                    return;
+                  }
+                  const cleanup = await preparePaymentDraftSignOut(profile.id, current);
                   const response = await fetch("/api/auth", {
                     method: "POST",
                     headers: {
                       "Content-Type": "application/json",
-                      ...(cleanup ? { [PAYMENT_LOGOUT_ACCOUNT_HEADER]: profile.id } : {}),
+                      [PAYMENT_LOGOUT_ACCOUNT_HEADER]: profile.id,
                     },
                     body: JSON.stringify({ action: "logout" }),
                   });
@@ -190,10 +194,11 @@ export default function AccountPanel({
                   // Start exact-epoch cleanup before locally fencing the old editor session.
                   const paymentCleanup = cleanup?.(response);
                   try { rememberActiveTrip(window.localStorage, profile.id, ""); } catch { /* Storage is optional. */ }
-                  clearAccountSavedExpenseEdits(profile.id);
+                  const confirmed = current() && response.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER) === profile.id;
+                  if (confirmed) clearAccountSavedExpenseEdits(profile.id);
                   await paymentCleanup;
                   await clearBrowserNotifications().catch(() => {});
-                  await clearOfflineContext(profile.id).catch(() => {});
+                  await clearOfflineContext(profile.id, confirmed && offline ? offline : { entries: [], photos: [] }).catch(() => {});
                   const destination =
                     profile.chatgptAvailable || profile.authMethod === "chatgpt"
                       ? "/signout-with-chatgpt?return_to=/"

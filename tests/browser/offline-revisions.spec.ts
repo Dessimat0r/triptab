@@ -56,3 +56,19 @@ test('consuming a shared photo commits with the expense exactly once', async ({ 
   }, row);
   expect(result).toEqual({ rejected: true, ids: ['a'], photo: 'synthetic', shared: [] });
 });
+
+test('sign-out consumes only approved local revisions for the confirmed account', async ({ page }) => {
+  await openStore(page);
+  const remaining = await page.evaluate(async entry => {
+    const store = window.TripTabOffline!;
+    const create = (id: string, accountId = 'alice') => store.enqueue({ ...entry, accountId, id, expense: { ...entry.expense, id } });
+    const first = await create('first'), second = await create('second');
+    await create('third', 'bob');
+    await store.replace(second, { ...second, expense: { ...second.expense, title: 'Updated' } });
+    await store.operation('settings', 'put', { key: 'capture:alice', revision: 'newer' });
+    await store.clearCapture!('alice', { entries: [first, second], photos: [], revision: 'older' });
+    const queue = await store.operation<OfflineExpense[]>('queue', 'getAll');
+    return { ids: queue.map(value => value.id), slot: await store.operation('settings', 'get', 'capture:alice') };
+  }, row);
+  expect(remaining).toEqual({ ids: ['second', 'third'], slot: { key: 'capture:alice', revision: 'newer' } });
+});
