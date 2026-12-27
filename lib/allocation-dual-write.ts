@@ -106,7 +106,7 @@ async function restoredRevision(expense: Expense, trip: Trip, tombstone: Removal
 }
 
 /** Build sidecar changes from a validated, server-owned trip and its CAS
- * preimage. This prototype has no runtime caller. Historical rows without
+ * preimage. Called only in the opt-in recording stage. Historical rows without
  * snapshots stay empty during a non-financial edit.
  */
 export async function planAllocationDualWrite(previous: Trip | null, next: Trip, latest: ReadonlyMap<string, AllocationRevisionRow>,
@@ -181,4 +181,31 @@ export function allocationAppendsAfterTripCas(database: D1Database, rows: readon
   }
   if (chunk.length) append();
   return statements;
+}
+
+// The preimage is pinned by the ledger CAS. Only request IDs in this write,
+// including removals. Unrelated old tombstones must not grow the read forever.
+export async function allocationStatements(database: D1Database, previous: Trip | null, next: Trip,
+  history: Trip | undefined, provenance: SaveProvenance) {
+  const ids = new Set([...previous?.expenses ?? [], ...next.expenses].map(entry => entry.id));
+  if (!ids.size) return [];
+  const { results } = await database.prepare(`
+    SELECT e.trip_id AS tripId, e.expense_id AS expenseId, e.revision, e.sha256, e.content
+    FROM latest_allocation_revision e
+    WHERE e.trip_id=? AND e.expense_id IN (SELECT value FROM json_each(?))
+  `).bind(next.id, JSON.stringify([...ids])).all<AllocationRevisionRow>();
+  const latest = new Map(results.map(row => [row.expenseId, row]));
+  const restores = new Map<string, RestoreEvidence>();
+  for (const row of results) {
+    if (row.content !== null) continue;
+    // Only the store adds verified delete before-images to validation history.
+    const beforeImage = history?.expenses.find(entry => entry.id === row.expenseId);
+    if (!beforeImage || previous?.expenses.some(entry => entry.id === row.expenseId)) continue;
+    const original = await database.prepare(`
+      SELECT trip_id AS tripId, expense_id AS expenseId, revision, sha256, content
+      FROM allocation_revision_events WHERE trip_id=? AND expense_id=? AND revision=? AND content IS NOT NULL
+    `).bind(next.id, row.expenseId, row.revision - 1).first<RevisionRow>();
+    if (original) restores.set(row.expenseId, { beforeImage, original });
+  }
+  return allocationAppendsAfterTripCas(database, await planAllocationDualWrite(previous, next, latest, provenance, restores));
 }

@@ -1,13 +1,12 @@
--- Isolated D1 prototype. This file is deliberately outside drizzle/ and is
--- loaded only by the allocation dual-write tests.
-CREATE TABLE allocation_revision_events (
-  trip_id TEXT NOT NULL REFERENCES trips(id),
-  expense_id TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision > 0),
-  sha256 TEXT,
-  content TEXT,
-  PRIMARY KEY (trip_id, expense_id, revision),
-  CHECK ((sha256 IS NULL AND content IS NULL) OR
+CREATE TABLE `allocation_revision_events` (
+	`trip_id` text NOT NULL,
+	`expense_id` text NOT NULL,
+	`revision` integer NOT NULL,
+	`sha256` text,
+	`content` text,
+	PRIMARY KEY(`trip_id`, `expense_id`, `revision`),
+	CONSTRAINT "allocation_revision_positive" CHECK(revision > 0),
+	CONSTRAINT "allocation_revision_identity" CHECK((sha256 IS NULL AND content IS NULL) OR
     (sha256 IS NOT NULL AND content IS NOT NULL AND length(sha256) = 64
       AND json_extract(content, '$.tripId') IS trip_id
       AND json_extract(content, '$.expenseId') IS expense_id

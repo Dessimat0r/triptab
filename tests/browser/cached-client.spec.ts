@@ -4,7 +4,6 @@ import { readActiveAllocationSidecar } from '../../lib/allocation-revision';
 import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_HEADER, FINANCIAL_FORMAT_REFUSAL } from '../../lib/financial-format';
 import { parseCsv } from '../../lib/import-ledger';
 import { expenseShares, settlements, validateLedger, type Trip } from '../../lib/model';
-import { installAllocationSidecar } from '../helpers/allocation-sidecar';
 import { bogofExpense } from '../helpers/bogof';
 import { createReceiptFlowWorker } from '../helpers/receipt-flow-worker';
 
@@ -217,7 +216,6 @@ for (const { label, url } of sidecarClientURLs) {
   test(`the ${label} format-5 client can read and edit metadata with an allocation sidecar present`, async ({ page }) => {
     await withFlow(page, async (flow, gate) => {
       const database = flow.database as unknown as D1Database;
-      await installAllocationSidecar(database);
       const before = await storedTrip(flow);
       const prior = await database.prepare('SELECT revision FROM trips WHERE id = ?').bind(before.id)
         .first<{ revision: number }>();

@@ -644,7 +644,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // D1 batches read one transactional snapshot. Reject future as well as stale
   // tokens before diffing, so every before-image belongs to that exact revision.
   const baseline = await db().batch([
-    db().prepare('SELECT id, owner, data, receipt_link_version FROM trips WHERE id IN (SELECT value FROM json_each(?))').bind(tripIdsJson),
+    db().prepare('SELECT id, owner, data, receipt_link_version, revision FROM trips WHERE id IN (SELECT value FROM json_each(?))').bind(tripIdsJson),
     db().prepare('SELECT m.trip_id, m.user_id, m.member_id, p.email FROM memberships m LEFT JOIN profiles p ON p.id = m.user_id WHERE m.trip_id IN (SELECT value FROM json_each(?))').bind(tripIdsJson),
     db().prepare("SELECT * FROM receipts WHERE state = 'active' AND trip_id IN (SELECT value FROM json_each(?))").bind(tripIdsJson),
     db().prepare('SELECT id, email, display_name, created_at FROM profiles WHERE id = ?').bind(id),
@@ -657,7 +657,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   const deletedTripIds = new Set((baseline[5].results as { id: string }[]).map(row => row.id));
   const baselineRevision = (baseline[4].results as { revision: number }[])[0].revision;
   if (!scoped && baselineRevision !== revision) throw new Error('CONFLICT');
-  const existingRows = { results: baseline[0].results as (StoredTrip & { receipt_link_version: number })[] };
+  const existingRows = { results: baseline[0].results as (StoredTrip & { receipt_link_version: number; revision: number })[] };
   const linkedRows = { results: baseline[1].results as MembershipRow[] };
   const receiptRows = { results: baseline[2].results as { id: string; trip_id: string; owner:string; created_at:string; content_type:string; size_bytes:number; sha256:string }[] };
   const profile = (baseline[3].results as ProfileRow[])[0];
@@ -856,8 +856,22 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   ];
   // R12: the operation's completion commits with the proposal, or not at all.
   if (operationCommit) statements.push(db().prepare(operationCommit.complete).bind(...operationCommit.completeBindings(marker)));
+  // A server-only binding opts a migrated environment into recording.
+  // Never read a commit, pointer or prior allocation from the request.
+  const calculationCommit = (env as unknown as Record<string, unknown>).TRIPTAB_ALLOCATION_RECORDING_COMMIT;
+  if (calculationCommit !== undefined && (typeof calculationCommit !== 'string' || !/^[a-f0-9]{40}$/.test(calculationCommit))) {
+    throw new Error('Invalid allocation recording configuration.');
+  }
   for (const trip of ledger.trips) {
     statements.push(db().prepare('INSERT INTO trips (id, owner, data) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data WHERE trips.data <> excluded.data AND EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) AND (trips.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = trips.id AND m.user_id = ?))').bind(trip.id, trip.ownerId!, JSON.stringify(trip), marker, marker, id, id));
+    if (calculationCommit) {
+      const { allocationStatements } = await import('./allocation-dual-write');
+      // Must immediately follow this exact trip upsert: changes() gates the first append.
+      statements.push(...await allocationStatements(db(), previousTrips.get(trip.id) ?? null, trip,
+        validationPrevious.find(value => value.id === trip.id), {
+          actorId: id, recordedAt: stampedAt, calculationCommit, sourceTripRevision: existing.get(trip.id)?.revision ?? 0,
+        }));
+    }
   }
   for (const trip of newTrips) {
     statements.push(db().prepare('INSERT INTO memberships (trip_id, user_id, member_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?)').bind(trip.id, id, ownerMembers.get(trip.id)!, marker));
