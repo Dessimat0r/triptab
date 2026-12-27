@@ -141,13 +141,23 @@ test('keyboard focus reveals a nested receipt reply in both scrolling areas', as
   await expect(retry).toBeVisible();
   expect(await thread.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
 
-  await thread.evaluate(element => element.focus({ preventScroll: true }));
+  await thread.evaluate(async element => {
+    element.focus({ preventScroll: true });
+    // Let the initial focus reveal settle before positioning the two
+    // scrollers. Otherwise the scheduled reveal can move the starting
+    // position between our scroll assignment and measurement.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
   await expect(thread).toBeFocused();
   // Simulate somebody scrolling down to later editor controls and then
   // tabbing from the conversation itself, without Playwright scrolling.
   await dialog.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await thread.evaluate(element => { element.scrollTop = 0; });
-  const editorStart = await dialog.evaluate(element => element.scrollTop);
+  const editorStart = await dialog.evaluate(element => {
+    const max = element.scrollHeight - element.clientHeight;
+    if (Math.abs(element.scrollTop - max) > 1) throw new Error('Editor not at requested starting scroll position');
+    return element.scrollTop;
+  });
   const pageStart = await page.evaluate(() => window.scrollY);
   await expect(retry).not.toBeInViewport({ ratio: .99 });
 

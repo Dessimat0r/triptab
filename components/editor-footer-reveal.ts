@@ -33,6 +33,9 @@ export function useStickyFooterReveal(scroller = ".editor") {
       const limit = footer.getBoundingClientRect().top - 12;
       // A keyboard pan or backward keyboard navigation can hide a focused
       // control above the dialog as well as beneath its sticky footer.
+      // A focusable nested scrollbox can be taller than the entire visible
+      // area. Do not jump between its edges when it is already partly visible.
+      if (rect.height > limit - top && rect.bottom > top && rect.top < limit) return;
       if (rect.top < top) dialog.scrollBy({ top: rect.top - top - 12 });
       else if (rect.bottom > limit) dialog.scrollBy({ top: rect.bottom - limit });
     };
