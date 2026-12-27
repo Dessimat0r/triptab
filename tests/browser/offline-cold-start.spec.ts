@@ -526,7 +526,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v14-receipt-replay');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v15-capture-drafts');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();
@@ -602,3 +602,76 @@ for (const granted of [true, false]) {
     }
   });
 }
+
+test('cold reload retains raw capture and photo, then consumes only the submitted revision', async ({ page, context, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    const saved = () => page.evaluate(async id => {
+      const row = await window.TripTabOffline!.operation<{ draft?: { photo?: { size: number } } }>('settings', 'get', 'capture:' + id);
+      return row?.draft?.photo?.size ?? 0;
+    }, accountId);
+    await expect.poll(saved).toBeGreaterThan(0);
+    const second = await context.newPage();
+    await second.goto(preview.url('/expenses'));
+    await expect(second.locator('#capture-title')).toHaveValue(title);
+    await expect(second.locator('#capture-amount')).toHaveValue('8.50');
+    await saveCapture(second);
+    expect(await saved()).toBe(0);
+    await page.getByRole('button', { name: 'Save on this device' }).click();
+    await expect(page.locator('#capture-status')).toContainText('Offline details changed');
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    const rows = await queued(page);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].photo).toBe(photoBytes);
+  } finally { await preview.close(); }
+});
+
+test('an account switch fences an open offline form before queue insertion', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await page.evaluate(() => window.TripTabOffline!.operation('settings', 'put', { key: 'active', accountId: 'other' }));
+    await page.getByRole('button', { name: 'Save on this device' }).click();
+    await expect(page.locator('#capture-status')).toContainText('Offline details changed');
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    expect(await queued(page)).toHaveLength(0);
+  } finally { await preview.close(); }
+});
+
+test('cancelling a holiday change preserves the original split and a slow save locks input', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    await page.locator('#capture-people input').last().uncheck();
+    await page.evaluate(() => {
+      const select = document.getElementById('capture-trip');
+      if (!(select instanceof HTMLSelectElement)) throw Error('Holiday selector missing');
+      select.add(new Option('Another holiday', 'another'));
+    });
+    page.once('dialog', dialog => void dialog.dismiss());
+    await page.locator('#capture-trip').selectOption('another');
+    await expect(page.locator('#capture-trip')).toHaveValue(trip.id);
+    await expect(page.locator('#capture-people input').last()).not.toBeChecked();
+    await page.evaluate(() => {
+      const store = window.TripTabOffline as unknown as { submitCapture: (...args: unknown[]) => Promise<unknown> };
+      const submit = store.submitCapture;
+      store.submitCapture = async (...args) => {
+        await new Promise(resolve => window.addEventListener('finish-save', resolve, { once: true }));
+        return submit(...args);
+      };
+    });
+    await page.getByRole('button', { name: 'Save on this device' }).click();
+    await expect(page.locator('#offline-expense')).toHaveJSProperty('inert', true);
+    await expect.poll(() => page.evaluate(() => {
+      window.dispatchEvent(new Event('finish-save'));
+      return document.querySelector<HTMLFormElement>('#offline-expense')!.inert;
+    })).toBe(false);
+    const rows = await queued(page);
+    expect(rows[0].expense.items[0].members).toEqual(['alice']);
+    expect(rows[0].photo).toBe(photoBytes);
+  } finally { await preview.close(); }
+});

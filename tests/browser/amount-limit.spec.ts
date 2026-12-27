@@ -223,9 +223,13 @@ test.describe('offline capture', () => {
     await page.getByRole('button', { name: 'Save on this device' }).click();
     await expect(page.locator('#capture-status')).toContainText(MAX_TEXT);
     expect(await queued(page)).toBe(0);
-    // Reloading never invents a different amount.
+    // Recovery keeps the exact unresolved text rather than truncating it or
+    // substituting an earlier valid amount. It must remain unsaveable.
+    await expect.poll(() => page.evaluate(async () => (await window.TripTabOffline!.operation<{ draft?: { amount: string } }>('settings', 'get', 'capture:limit-owner'))?.draft?.amount)).toBe('1500000');
     await page.reload();
-    await expect(page.locator('#capture-amount')).not.toHaveValue(/^[1-9]\d*(\.\d+)?$/);
+    await expect(page.locator('#capture-amount')).toHaveValue('1500000');
+    await expect(page.locator('#capture-amount-error')).toContainText(MAX_TEXT);
+    await expect(page.getByRole('button', { name: 'Save on this device' })).toBeDisabled();
     expect(await queued(page)).toBe(0);
   });
 
