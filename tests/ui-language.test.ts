@@ -96,3 +96,22 @@ test('all dedicated bill interface strings exist in Spanish, French and German',
     }
   }
 });
+
+test('receipt review localises warnings and missing-price counts without interpreting receipt values', () => {
+  for (const [language, currency, one, many] of [
+    ['es', 'Moneda leída como EUR', '· falta 1 precio', '· faltan 2 precios'],
+    ['fr', 'Devise lue : EUR', '· 1 prix manquant', '· 2 prix manquants'],
+    ['de', 'Erkannte Währung: EUR', '· 1 fehlender Preis', '· 2 fehlende Preise'],
+  ] as const) {
+    assert.equal(translateUi('Currency read as {value0}', language, { value0: 'EUR' }), currency);
+    assert.equal(translateUi('· {value0} missing price', language, { value0: 1 }), one);
+    assert.equal(translateUi('· {value0} missing prices', language, { value0: 2 }), many);
+    const catalog = getUiCatalog(language);
+    for (const warning of ['Item price is unreadable', 'Possible duplicate receipt lines', 'Unresolved discount, refund or charge', 'Tax may already be included', 'Receipt image may be incomplete', 'Receipt detail needs checking', 'Original currency needs confirmation', 'The itemised total differs from the printed total. Saving is blocked until you reconcile the difference or record an exception.']) {
+      assert.ok(catalog[warning] && catalog[warning] !== warning, `${language}: ${warning}`);
+    }
+    const literal = 'Café {value0} 7,50 €';
+    const summary = translateUi('Printed total not readable — saving the itemised {value0}', language, { value0: literal });
+    assert.ok(summary.includes(literal));
+  }
+});
