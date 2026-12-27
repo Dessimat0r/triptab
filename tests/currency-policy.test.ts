@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CURRENCIES, checkCandidateAmount, currencyPolicy, displayDecimals, type Currency } from '../lib/currency-policy';
 import { candidateExpenseTotal, expenseTotal, MAX_AMOUNT, NATIVE_SETTLEMENT_RULE, paymentSchema, type Expense } from '../lib/model';
+import { formatMoney, formatMoneyAverage, formatMoneyInput } from '../lib/money-format';
 import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_HEADER, financialFormatRefusal } from '../lib/financial-format';
 
 function dinner(currency: Currency, amount: number, rate?: number): Expense {
@@ -45,4 +46,16 @@ test('wider currency rehearsal checks both sides of FX and leaves format 5 close
     const request = new Request('https://local.test', { headers: { [FINANCIAL_FORMAT_HEADER]: String(format) } });
     assert.equal(financialFormatRefusal(request)?.status, 426);
   }
+});
+
+test('whole-unit editor text and derived averages keep historic monetary fractions exact', () => {
+  assert.equal(formatMoneyInput(70000, 'JPY'), '700');
+  assert.equal(formatMoneyInput(0, 'VND'), '0');
+  assert.equal(formatMoneyInput(70001, 'JPY'), '700.01');
+  assert.equal(formatMoneyInput(70000, 'GBP'), '700.00');
+  assert.equal(formatMoneyInput(123, null), '1.23');
+  assert.equal(formatMoneyAverage(70000, 6, 'JPY'), formatMoney(11700, 'JPY'));
+  assert.equal(formatMoneyAverage(701, 2, 'GBP'), formatMoney(351, 'GBP'));
+  assert.equal(formatMoneyAverage(0, 0, 'JPY'), formatMoney(0, 'JPY'));
+  assert.notEqual(formatMoney(70001, 'JPY'), formatMoney(70000, 'JPY'));
 });

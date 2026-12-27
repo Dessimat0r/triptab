@@ -6,7 +6,7 @@ import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
 import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
-import { formatMoney } from "@/lib/money-format";
+import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { reviewOfferGroups } from "@/lib/offer-review";
 import { previewAdjustment } from "@/lib/adjustment-preview";
 import { offerContainmentError, promotionSharing } from "@/lib/offer-containment";
@@ -18,7 +18,7 @@ import type { Currency, Draft, Expense } from "@/lib/model";
 export type AdjustmentDraft = Partial<Omit<Adjustment, "scope">> & { scope?: Adjustment["scope"]; editing?: string };
 export type AdjustmentDraftStatus = { draft: AdjustmentDraft; changed: boolean; kind: Adjustment["kind"]; previewTotal: number | null };
 
-const money = (amount: number, currency: string | null | undefined) => currency ? formatMoney(amount, currency) : (amount / 100).toFixed(2);
+const money = (amount: number, currency: string | null | undefined) => currency ? formatMoney(amount, currency) : formatMoneyInput(amount, currency);
 const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `adjustment-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 export function OfferBadge({ letter, onClick, active }: { letter: string; onClick?: () => void; active?: boolean }) {
@@ -131,7 +131,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const [savedName, setSavedName] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
   const [savingRule, setSavingRule] = useState(false);
-  const [printedText, setPrintedText] = useState(draft.printedAmount === undefined ? "" : (draft.printedAmount / 100).toFixed(2));
+  const [printedText, setPrintedText] = useState(draft.printedAmount === undefined ? "" : formatMoneyInput(draft.printedAmount, entry.currency));
   const [stacking, setStacking] = useState(draft.stacking ?? false);
   const [group, setGroup] = useState(draft.group ?? "");
   const [portions, setPortions] = useState(draft.scope?.type === "items" ? draft.scope.portions ?? {} : {});
@@ -139,7 +139,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const [sharing, setSharing] = useState<"items" | "cheapest" | "equal" | "exact">(draft.memberSplit?.mode ?? (draft.rewardOnly ? "cheapest" : "items"));
   const [people, setPeople] = useState<string[] | null>(draft.memberSplit?.mode === "equal" ? draft.memberSplit.memberIds : draft.memberSplit?.mode === "exact" ? Object.keys(draft.memberSplit.amounts) : null);
   const [memberAmounts, setMemberAmounts] = useState<Record<string, string>>(draft.memberSplit?.mode === "exact"
-    ? Object.fromEntries(Object.entries(draft.memberSplit.amounts).map(([id, amount]) => [id, (amount / 100).toFixed(2)])) : {});
+    ? Object.fromEntries(Object.entries(draft.memberSplit.amounts).map(([id, amount]) => [id, formatMoneyInput(amount, entry.currency)])) : {});
   useEffect(() => {
     if (mode !== "rule") return;
     const controller = new AbortController();
@@ -150,12 +150,12 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     }).catch(() => {});
     return () => controller.abort();
   }, [mode]);
-  const [amountText, setAmountText] = useState(draft.amount ? (draft.amount / 100).toFixed(2) : "");
+  const [amountText, setAmountText] = useState(draft.amount ? formatMoneyInput(draft.amount, entry.currency) : "");
   const [percentText, setPercentText] = useState(draft.percent !== undefined ? String(draft.percent) : "");
   const [scopeType, setScopeType] = useState<"receipt" | "items">(draft.scope?.type ?? "items");
   const [itemIds, setItemIds] = useState<string[]>(draft.scope?.type === "items" ? draft.scope.itemIds : []);
   const [manual, setManual] = useState(!!draft.allocation);
-  const [parts, setParts] = useState<Record<string, string>>(Object.fromEntries(Object.entries(draft.allocation ?? {}).map(([itemId, part]) => [itemId, (part / 100).toFixed(2)])));
+  const [parts, setParts] = useState<Record<string, string>>(Object.fromEntries(Object.entries(draft.allocation ?? {}).map(([itemId, part]) => [itemId, formatMoneyInput(part, entry.currency)])));
 
   const amount = parseAmountText(amountText)?.hundredths;
   const percent = /^\d{1,3}([.,]\d{1,2})?$/.test(percentText.trim()) ? Number(percentText.trim().replace(",", ".")) : undefined;
@@ -239,9 +239,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     ? reviewOfferGroups(entry, candidate) : undefined;
   function reviewFixed(byGroup: boolean) {
     if (!review) return;
-    setAmountText((review.amount / 100).toFixed(2));
+    setAmountText(formatMoneyInput(review.amount, entry.currency));
     setManual(byGroup);
-    setParts(byGroup ? Object.fromEntries(Object.entries(review.allocation).map(([id, part]) => [id, (part / 100).toFixed(2)])) : {});
+    setParts(byGroup ? Object.fromEntries(Object.entries(review.allocation).map(([id, part]) => [id, formatMoneyInput(part, entry.currency)])) : {});
     setSharing("items");
     setChanged(true);
     setMode("amount");
@@ -279,7 +279,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "percent"} onChange={() => { setMode("percent"); setManual(false); }} />{uiText("Percent")}</label>
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />Offer rule</label>}
     </div>
-    {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder="0.00" value={amountText}
+    {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder={formatMoneyInput(0, entry.currency)} value={amountText}
       onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
       : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
@@ -311,7 +311,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
           <summary>{limit ? `Offer limit · up to ${limit}` : "Offer limit · all complete groups"}</summary>
           <label>Maximum uses (optional)<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
         </details>}
-        {ruleMode !== "" && <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : (printedAmount / 100).toFixed(2)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
+        {ruleMode !== "" && <label>Printed saving (optional)<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : formatMoneyInput(printedAmount, entry.currency)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
         {rule && <details><summary>Save this rule for future receipts</summary>
           <label>Rule name<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
           <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>Save rule</button>
@@ -366,7 +366,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     {scopeType === "items" && mode === "amount" && chosen.length > 1 && <div className="adjustment-split">
       <label><input type="checkbox" checked={manual} onChange={event => {
         setManual(event.target.checked);
-        if (event.target.checked && defaultParts) setParts(Object.fromEntries(Object.entries(defaultParts).map(([itemId, part]) => [itemId, (part / 100).toFixed(2)])));
+        if (event.target.checked && defaultParts) setParts(Object.fromEntries(Object.entries(defaultParts).map(([itemId, part]) => [itemId, formatMoneyInput(part, entry.currency)])));
       }} />{uiText("Split between items manually")}</label>
       {manual ? chosen.map(itemId => <label key={itemId}>{entry.items.find(item => item.id === itemId)?.name || uiText("Item")}
         <input inputMode="decimal" autoComplete="off" aria-label={uiText("Part for {value0}", { value0: entry.items.find(item => item.id === itemId)?.name || uiText("item") })}

@@ -5,7 +5,7 @@ import { t as uiText } from "@/lib/ui-language";
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { balances, currencyQuantum, paymentSchema, type Payment, type Trip } from "@/lib/model";
-import { formatMoney } from "@/lib/money-format";
+import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { localDate } from "@/lib/dates";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { amountTextProblem } from "@/lib/amount-text";
@@ -49,9 +49,8 @@ export default function PaymentEditor({ trip, initial, busy, checkingSave, error
   const id = useId();
   const footerRef = useStickyFooterReveal(".payment-editor");
   const [paymentId] = useState(initial.id);
-  const wholeUnit = currencyQuantum(trip.currency) === 100;
   const [fields, setFields] = useState<PaymentRecoveryFields>(() => recovery?.initialFields ?? {
-    from: initial.from, to: initial.to, amountText: initial.amount ? (initial.amount / 100).toFixed(wholeUnit && initial.amount % 100 === 0 ? 0 : 2) : "",
+    from: initial.from, to: initial.to, amountText: initial.amount ? formatMoneyInput(initial.amount, trip.currency) : "",
     date: initial.date || localDate(), time: initial.time || "",
     timezone: initial.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London",
     method: initial.method || "", note: initial.note || "",
@@ -232,7 +231,7 @@ export default function PaymentEditor({ trip, initial, busy, checkingSave, error
                 </label>
               </div>
               <label htmlFor={`${id}-amount`}>{uiText("Amount (")}{trip.currency})
-                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder={wholeUnit ? "0" : "0.00"} aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => change("amountText", event.target.value)} />
+                <input id={`${id}-amount`} value={amount} disabled={locked} required inputMode="decimal" placeholder={formatMoneyInput(0, trip.currency)} aria-invalid={amountOverLimit || undefined} aria-describedby={amountOverLimit ? `${id}-amount-limit` : undefined} className={amountOverLimit ? "amount-invalid" : undefined} onChange={event => change("amountText", event.target.value)} />
               </label>
               {amountOverLimit && <span id={`${id}-amount-limit`} className="amount-limit-error" role="alert">{amountLimitMessage(trip.currency)}</span>}
               <div className="fieldpair fieldpair--keep">
