@@ -60,7 +60,7 @@ test('Back requests close without changing section; keeping the editor open cons
   assert.equal(browser.entries.length, 3);
   stop();
   await flush();
-  assert.equal(browser.index, 1);
+  assert.equal(browser.index, 2, 'Close does not navigate');
   browser.history.back();
   assert.equal(browser.location.pathname, '/balances');
   browser.history.forward();
@@ -80,7 +80,9 @@ test('closing then replacing an editor before history cleanup shares one entry',
   assert.equal(calls, 1);
   stopReplacement();
   await flush();
-  assert.equal(browser.index, 1);
+  assert.equal(browser.index, 2);
+  browser.history.back();
+  assert.equal(browser.index, 0);
 }));
 
 test('a committed section change cannot copy the editor marker or navigate on editor cleanup', async () => fixture(async () => {
@@ -104,7 +106,7 @@ test('a stale marker from a previous document is replaced before opening a new e
   assert.deepEqual(browser.entries[2].state, { framework: 'same' });
   stop();
   await flush();
-  assert.equal(browser.index, 2);
+  assert.equal(browser.index, 3);
   assert.equal(browser.location.pathname, '/expenses');
 }));
 
@@ -116,23 +118,21 @@ test('a context refusing history writes leaves ordinary close controls usable', 
   assert.equal(browser.index, 1);
 }));
 
-test('an asynchronous close traversal cannot close a replacement editor', async () => fixture(async () => {
+test('a close never schedules a traversal that might interrupt an immediate navigation', async () => fixture(async () => {
   const stop = watchEditorBack(() => assert.fail('closed editor must not be called'));
   const realBack = browser.history.back;
-  let completeBack: (() => void) | undefined;
-  browser.history.back = () => { completeBack = realBack; };
+  let backCalls = 0;
+  browser.history.back = () => { backCalls++; realBack(); };
   stop();
   await flush();
-  assert.ok(completeBack);
-  let closes = 0;
-  const stopReplacement = watchEditorBack(() => closes++);
-  completeBack();
-  assert.equal(closes, 0);
+  assert.equal(backCalls, 0);
+  assert.equal(navigateTripTab('/receipts', { replace: true }), true);
+  assert.equal(browser.location.pathname, '/receipts');
   assert.equal(browser.index, 2);
-  browser.history.back = realBack;
+  assert.deepEqual(browser.history.state, { framework: 'same' });
   browser.history.back();
-  assert.equal(closes, 1);
-  stopReplacement();
-  await flush();
-  assert.equal(browser.index, 1);
+  assert.equal(browser.location.pathname, '/expenses');
+  assert.equal(browser.index, 1, 'real section must not be skipped after a committed navigation');
+  browser.history.back();
+  assert.equal(browser.location.pathname, '/balances');
 }));

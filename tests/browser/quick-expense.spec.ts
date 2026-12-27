@@ -663,11 +663,24 @@ test('browser Back guards an expense editor and then returns to the real previou
   await expect(page.locator('.editor')).toHaveCount(0);
   await expect(page).toHaveURL(/\/expenses$/);
   await expect(add).toBeFocused();
-  await expect.poll(() => page.evaluate(() => !history.state?.__triptabEditorBack)).toBe(true);
+  await expect.poll(() => page.evaluate(() => history.state?.__triptabEditorBack?.closed === true)).toBe(true);
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(/\/balances$/);
   await page.evaluate(() => history.forward());
   await expect(page).toHaveURL(/\/expenses$/);
   await expect(page.locator('.editor')).toHaveCount(0);
+  expect(posted).toHaveLength(0);
+});
+
+test('closing an editor never interrupts an immediate independent navigation', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses');
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await expect(page.locator('.editor')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await page.goto('/balances?viewport-debug');
+  await expect(page).toHaveURL(/\/balances\?viewport-debug$/);
+  await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
   expect(posted).toHaveLength(0);
 });

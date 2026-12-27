@@ -462,7 +462,7 @@ test('browser Back uses the payment dirty guard without leaving Balances or subm
   await discard(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect(editPayment(page)).toBeFocused();
-  await expect.poll(() => page.evaluate(() => !history.state?.__triptabEditorBack)).toBe(true);
+  await expect.poll(() => page.evaluate(() => history.state?.__triptabEditorBack?.closed === true)).toBe(true);
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(/\/expenses$/);
   expect(posts).toHaveLength(0);

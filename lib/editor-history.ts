@@ -8,10 +8,10 @@ const markerKey = '__triptabEditorBack';
 // A previous document's marker may survive a reload. Do not traverse back
 // into that previous document when closing a newly opened/recovered editor.
 const documentId = Date.now().toString(36) + ':' + Math.random().toString(36).slice(2);
-type Marker = { url: string; id: string; documentId: string };
+type Marker = { url: string; id: string; documentId: string; closed?: true };
 let active: { marker: Marker; close: () => void } | null = null;
 let counter = 0;
-let pendingCleanup: Marker | undefined;
+let clearInactiveGuard: (() => void) | undefined;
 
 function marker(state: unknown): Marker | undefined {
   if (!state || typeof state !== 'object') return;
@@ -41,13 +41,38 @@ export function currentEditorHistoryEntry(): boolean {
   return current?.documentId === documentId && current.url === currentUrl();
 }
 
-function push(current: Marker) {
+function write(current: Marker, replace = false) {
   const state = withoutEditorHistoryMarker(window.history.state);
-  window.history.pushState({ ...(state && typeof state === 'object' ? state : {}), [markerKey]: current }, '', current.url);
+  window.history[replace ? 'replaceState' : 'pushState']({ ...(state && typeof state === 'object' ? state : {}), [markerKey]: current }, '', current.url);
+}
+
+// A committed navigation replaces the guard and cancels its skipped-entry
+// listener. In particular, a later Back into that section must not skip it.
+export function consumeEditorHistoryEntry(): boolean {
+  const current = currentEditorHistoryEntry();
+  if (current) clearInactiveGuard?.();
+  return current;
+}
+
+function armClosedGuard(entry: Marker) {
+  clearInactiveGuard?.();
+  const clear = () => {
+    window.removeEventListener('popstate', onPopState);
+    if (clearInactiveGuard === clear) clearInactiveGuard = undefined;
+  };
+  const onPopState = () => {
+    clear();
+    // This was an intentional Back from the closed guard. Skip the duplicate
+    // committed section, not a different destination or a Forward entry.
+    if (currentUrl() === entry.url && !marker(window.history.state)) window.history.back();
+  };
+  clearInactiveGuard = clear;
+  window.addEventListener('popstate', onPopState);
 }
 
 export function watchEditorBack(close: () => void) {
   if (!isTripSectionPathname(window.location.pathname)) return () => {};
+  clearInactiveGuard?.();
   const url = currentUrl();
   let existing = marker(window.history.state);
   if (existing && existing.documentId !== documentId) {
@@ -57,22 +82,18 @@ export function watchEditorBack(close: () => void) {
   }
   // A reload or Forward to an old entry must not restore an editor. If the
   // person explicitly opens a new one there, reuse the existing entry.
-  const entry = existing?.url === url ? existing : { url, id: String(++counter), documentId };
+  const entry: Marker = existing?.url === url ? { url, id: existing.id, documentId } : { url, id: String(++counter), documentId };
   // Some embedded contexts disallow history mutation. The normal X/Escape
   // close paths must remain usable even when Back cannot be enhanced.
-  try { if (existing !== entry) push(entry); } catch { return () => {}; }
+  try { if (!sameMarker(existing, entry)) write(entry); else if (existing?.closed) write(entry, true); } catch { return () => {}; }
   const registration = { marker: entry, close };
-  // A previous editor may have requested its asynchronous history cleanup
-  // just before this editor opened. That traversal is not another Back tap.
-  let ignoreCleanupTraversal = sameMarker(pendingCleanup, entry);
   active = registration;
 
   function onPopState() {
     if (active !== registration || currentUrl() !== entry.url || sameMarker(marker(window.history.state), entry)) return;
     // The previous entry is the same committed section. Restore one guard
     // before offering Close; Keep editing must not consume the next Back.
-    try { push(entry); } catch { /* still offer the ordinary guarded close */ }
-    if (ignoreCleanupTraversal) { ignoreCleanupTraversal = false; return; }
+    try { write(entry); } catch { /* still offer the ordinary guarded close */ }
     registration.close();
   }
   window.addEventListener('popstate', onPopState);
@@ -80,17 +101,13 @@ export function watchEditorBack(close: () => void) {
     window.removeEventListener('popstate', onPopState);
     if (active !== registration) return;
     active = null;
-    // React can replace an editor in the same commit (or replay effects in
-    // development). Let a new registration adopt the entry before removing it.
-    queueMicrotask(() => {
-      if (active || currentUrl() !== entry.url || !sameMarker(marker(window.history.state), entry)) return;
-      pendingCleanup = entry;
-      const finished = () => { if (sameMarker(pendingCleanup, entry)) pendingCleanup = undefined; };
-      window.addEventListener('popstate', finished, { once: true });
-      try { window.history.back(); } catch {
-        window.removeEventListener('popstate', finished);
-        finished(); // do not surface cleanup failure to the form
-      }
-    });
+    // Closing must not initiate a browser traversal. A receipt save or the
+    // next explicit navigation may occur immediately after this cleanup; an
+    // asynchronous history.back() here can cancel that navigation.
+    if (currentUrl() !== entry.url || !sameMarker(marker(window.history.state), entry)) return;
+    try {
+      write({ ...entry, closed: true }, true);
+      armClosedGuard(entry);
+    } catch { /* no asynchronous navigation, even if mutation is refused */ }
   };
 }

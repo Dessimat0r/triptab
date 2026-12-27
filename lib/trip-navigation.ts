@@ -1,4 +1,4 @@
-import { currentEditorHistoryEntry, withoutEditorHistoryMarker } from "./editor-history";
+import { consumeEditorHistoryEntry, withoutEditorHistoryMarker } from "./editor-history";
 import { isTripSectionPathname } from "./trip-routes";
 
 const navigationEvent = "triptab:navigation";
@@ -35,7 +35,8 @@ export function navigateTripTab(href: string, options: { replace?: boolean; scro
     // changes. Native section anchors also work before hydration and in a new tab.
     // An explicit section change consumes a transient editor entry rather
     // than leaving an invisible extra stop in the section history.
-    window.history[options.replace || currentEditorHistoryEntry() ? "replaceState" : "pushState"](withoutEditorHistoryMarker(window.history.state), "", next);
+    const transient = consumeEditorHistoryEntry();
+    window.history[options.replace || transient ? "replaceState" : "pushState"](withoutEditorHistoryMarker(window.history.state), "", next);
     window.dispatchEvent(new Event(navigationEvent));
     if (options.scroll !== false) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }
