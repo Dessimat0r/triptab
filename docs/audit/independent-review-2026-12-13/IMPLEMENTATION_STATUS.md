@@ -6,6 +6,10 @@ Package 5.5 follow-up: foreign original-amount labels and singular/plural sugges
 
 ## 27 December 2026 · Current engineering status
 
+Package 5.4 follow-up: #175 merged after all six exact-head checks passed, including the panned-keyboard focus and nested receipt discussion regressions. Physical-device verification is still separate.
+
+Package 4.4 minimises newly written account-deletion audit snapshots: contact fields and payment destinations are not copied into the new event. The shared financial entries, stable identity linkage and older append-only history remain intact. Read/export-time redaction of earlier records still depends on the retention decision; this is a partial safeguard, not closure of C03. Eight account recovery tests passed in isolated SQLite.
+
 Package 4.1 follow-up: ledger and profile bootstrap complete independently. A normal payment editor could open before authorisation and omit its checkpoint, explaining a credible race behind intermittent WebKit recovery failures. Payment entry points now require the same account-bound ledger and confirmed local session, and recheck them after loading. A deliberately delayed-profile browser regression verifies that editing remains disabled, then captures the first raw edit without any financial write. Eighty-six focused recovery and rendering tests passed; #179 merged after all six exact-head CI jobs passed. Native-device acceptance remains distinct.
 
 Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. The legacy enqueue path also checks the current account and trip atomically, so an older opened capture cannot write after those change. Over-limit text is recovered exactly and remains unrecordable. Physical device eviction and installed-app testing remain open.
