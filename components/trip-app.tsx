@@ -3981,7 +3981,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   </strong>
                   <small>
                     {calculationError ? uiText("Review flagged receipts") : due.length
-                      ? uiText(due.length === 1 ? "{count} suggested payment" : "{count} suggested payments", { count: due.length })
+                      ? (due.length === 1 ? uiText("{count} suggested payment", { count: due.length }) : uiText("{count} suggested payments", { count: due.length }))
                       : uiText("Everyone is square")}
                   </small>
                 </div>
