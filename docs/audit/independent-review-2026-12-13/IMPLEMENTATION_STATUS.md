@@ -94,6 +94,8 @@ Seven of nine packages have merged implementation. That count includes their exp
 | 6.2 Runbooks | Partial: [#118](https://github.com/Dessimat0r/triptab/pull/118) corrects migration, PWA, deletion and release docs in draft. A runbook is not evidence of a restore rehearsal. |
 | 6.3 Release candidate | Open. Requires exact-candidate reconciliation, restore/rollback, device and hosted identity evidence; CI alone is not sign-off. |
 
+- 27 Dec candidate (5.5 / U7): translated receipt reconciliation totals, hard-block and written-exception text, dynamic warnings, missing-price counts and Save for es/fr/de; retired 39 static catalogue-debt rows (285 → 246 on the base). Added synthetic discrepancy/exception journeys for all three languages; 45 focused tests, TypeScript and targeted lint pass, browser CI pending. U7 remains partial until the remaining catalogue and rendered-language checks pass.
+
 ## Long-lead acceptance
 
 - **L1:** Keep ChatGPT sign-in enabled for both existing accounts. Verify the hosted identity boundary in authorised staging and confirm current account continuity on the actual host. No production probing, sign-in changes or account relinking are part of this assessment.

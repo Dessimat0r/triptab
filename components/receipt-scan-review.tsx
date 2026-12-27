@@ -13,7 +13,7 @@ import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 
 export function receiptMoney(amount: number, currency: string | null | undefined) {
-  return currency ? formatMoney(amount, currency) : `${(amount / 100).toFixed(2)} · currency needed`;
+  return currency ? formatMoney(amount, currency) : uiText("{value0} · currency needed", { value0: (amount / 100).toFixed(2) });
 }
 const warningNames: Record<string, string> = {
   "unreadable-amount": "Item price is unreadable. Enter the full line price after checking the image.",
@@ -67,7 +67,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
   const unknown = entry.items.filter(item => item.amount === null).length;
   // A printed-total difference is explained and resolved once, under Check & save.
   const warnings = scan?.warnings.filter(warning => !warning.resolved && warning.code !== "unassigned-item" && !isDifference(warning.code) && !canConfirmReceiptWarning(entry, warning)) || [];
-  const name = (itemId?: string) => entry.items.find(item => item.id === itemId)?.name || "Item needing review";
+  const name = (itemId?: string) => entry.items.find(item => item.id === itemId)?.name || uiText("Item needing review");
   const body = <div className="receipt-scan-review-body">
       <h4 id={titleId}>{!scan ? uiText("Receipt not processed yet") : scan.status === "matched" ? uiText("Receipt totals match exactly") : uiText("Receipt needs review")}</h4>
       {!scan && <p>{uiText("Your photo is stored. Uploading a photo or copying a prompt does not mean its items have been read.")}</p>}
@@ -80,9 +80,9 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
         </>}
         {scan?.printedSubtotal !== undefined && scan.printedSubtotal !== null && <div><dt>{uiText("Printed subtotal")}</dt><dd>{receiptMoney(scan.printedSubtotal, scan.printedCurrency || entry.currency)}</dd></div>}
       </dl>
-      {(!entry.items.length || unknown > 0 || !entry.currency) && <p className="receipt-review-counts">{entry.items.length} {entry.items.length === 1 ? uiText("line") : uiText("lines")}{unknown ? uiText(" · {value0} missing {value1}", { value0: unknown, value1: unknown === 1 ? "price" : "prices" }) : ""}{!entry.currency ? uiText(" · currency needs review") : ""}</p>}
+      {(!entry.items.length || unknown > 0 || !entry.currency) && <p className="receipt-review-counts">{entry.items.length} {entry.items.length === 1 ? uiText("line") : uiText("lines")}{unknown ? uiText(unknown === 1 ? " · {value0} missing price" : " · {value0} missing prices", { value0: unknown }) : ""}{!entry.currency ? uiText(" · currency needs review") : ""}</p>}
       {!!warnings.length && <ul className="receipt-scan-warnings">{warnings.map((warning, index) => <li key={`${warning.code}:${warning.itemId || index}`}>
-        <strong>{warning.itemId ? `${name(warning.itemId)}: ` : ""}{warningNames[warning.code] || uiText("Check this receipt detail.")}</strong>
+        <strong>{warning.itemId ? `${name(warning.itemId)}: ` : ""}{uiText(warningNames[warning.code] || "Check this receipt detail.")}</strong>
         {"difference" in warning && typeof warning.difference === "number" && <span>{uiText("Difference: ")}{receiptMoney(warning.difference, entry.currency)}</span>}
         {warning.observedText && <span>{uiText("Printed: ")}{warning.observedText}</span>}
       </li>)}</ul>}
@@ -131,9 +131,9 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     // Missing financial values and empty names require correction, never acceptance.
     if (warning.code === 'uncertain-description' && ids.some(id => !entry.items.find(item => item.id === id)?.name.trim())) return [];
     let message: string;
-    if (warning.code === 'ambiguous-currency' && entry.currency) message = `Currency read as ${entry.currency}`;
-    else if (warning.code === 'missing-printed-total') message = `Printed total not readable — saving the itemised ${amount === null ? 'amount once prices are complete' : receiptMoney(amount, entry.currency)}`;
-    else if (resolvable.has(warning.code)) message = warning.code === "unmapped-adjustment" ? warningNames[warning.code] : receiptWarningLabel(warning.code);
+    if (warning.code === 'ambiguous-currency' && entry.currency) message = uiText("Currency read as {value0}", { value0: entry.currency });
+    else if (warning.code === 'missing-printed-total') message = amount === null ? uiText('Printed total not readable — saving the itemised amount once prices are complete') : uiText('Printed total not readable — saving the itemised {value0}', { value0: receiptMoney(amount, entry.currency) });
+    else if (resolvable.has(warning.code)) message = uiText(warning.code === "unmapped-adjustment" ? warningNames[warning.code] : receiptWarningLabel(warning.code));
     else return [];
     const names = ids.map(id => entry.items.find(item => item.id === id)?.name).filter(Boolean).join(', ');
     const printedLine = scan?.sourceLines?.find(line => line.lineIndex === warning.lineIndex
