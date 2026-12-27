@@ -327,7 +327,7 @@ for (const [width,columns] of [[360,3],[361,4],[480,4],[481,5]] as const) {
  * coordinates here are screen coordinates shifted by the pan.
  */
 async function setKeyboard(page: Page, keyboard: { height: number; pan: number } | null) {
-  await page.evaluate(keyboard => {
+  await page.evaluate(async keyboard => {
     const viewport = window.visualViewport!;
     if (keyboard) {
       Object.defineProperty(viewport, 'height', { configurable: true, get: () => innerHeight - keyboard.height });
@@ -337,6 +337,10 @@ async function setKeyboard(page: Page, keyboard: { height: number; pan: number }
       delete (viewport as unknown as Record<string, unknown>).offsetTop;
     }
     viewport.dispatchEvent(new Event('resize'));
+    // The viewport hook applies its CSS inputs in one animation frame and
+    // rechecks native focus on the following frame. Measure the resulting
+    // layout rather than the intermediate geometry between those callbacks.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }, keyboard);
 }
 

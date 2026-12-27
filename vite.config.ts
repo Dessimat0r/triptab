@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { sites } from "./build/sites-vite-plugin";
+import { dependencyInventory } from "./build/dependency-inventory";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
@@ -82,6 +83,7 @@ export default defineConfig(async ({ command }) => {
         : {}),
     },
     plugins: [
+      ...(process.env.TRIPTAB_BUNDLE_INVENTORY_DIR ? [dependencyInventory(process.env.TRIPTAB_BUNDLE_INVENTORY_DIR)] : []),
       vinext(),
       sites({ mockAuth: !managedLinux, copyMigrations: !backupOnly }),
       connectorPreview(),

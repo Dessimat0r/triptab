@@ -157,9 +157,10 @@ test('portable and managed Worker configurations retain a real 15-minute UTC Cro
   const viteUrl = dataUrl('export const defineConfig=config=>config;');
   const cloudflareUrl = dataUrl('export function cloudflare(options){return {name:"cloudflare-fixture",options};}');
   const hostingUrl = dataUrl('export default {d1:"DB",r2:"RECEIPTS"};');
-  const flags = ['RECEIPT_AI_OWNER_EMAIL', 'CLOUDFLARE_CF_FETCH_ENABLED', 'WRANGLER_SEND_METRICS', 'WRANGLER_WRITE_LOGS', 'WRANGLER_LOG_PATH', 'WRANGLER_REGISTRY_PATH', 'MINIFLARE_REGISTRY_PATH'];
+  const flags = ['TRIPTAB_BUNDLE_INVENTORY_DIR', 'RECEIPT_AI_OWNER_EMAIL', 'CLOUDFLARE_CF_FETCH_ENABLED', 'WRANGLER_SEND_METRICS', 'WRANGLER_WRITE_LOGS', 'WRANGLER_LOG_PATH', 'WRANGLER_REGISTRY_PATH', 'MINIFLARE_REGISTRY_PATH'];
   const previous = flags.map(name => [name, process.env[name]] as const);
   try {
+    delete process.env.TRIPTAB_BUNDLE_INVENTORY_DIR;
     for (const profile of ['portable', 'managed-linux']) {
       const profileUrl = dataUrl(`export const readExecutionProfile=()=>${JSON.stringify(profile)};`);
       const compiled = compile(source)
@@ -167,6 +168,7 @@ test('portable and managed Worker configurations retain a real 15-minute UTC Cro
         .replace('"./.openai/hosting.json"', JSON.stringify(hostingUrl))
         .replace('"./scripts/execution-profile.mjs"', JSON.stringify(profileUrl))
         .replace('"./build/sites-vite-plugin"', JSON.stringify(pluginUrl))
+        .replace('"./build/dependency-inventory"', JSON.stringify(new URL('../build/dependency-inventory.ts', import.meta.url).href))
         .replace('"./build/connector-preview-plugin.mjs"', JSON.stringify(pluginUrl))
         .replace('"@cloudflare/vite-plugin"', JSON.stringify(cloudflareUrl));
       for (const email of [undefined, '', 'not-an-email']) {
@@ -176,7 +178,9 @@ test('portable and managed Worker configurations retain a real 15-minute UTC Cro
       process.env.RECEIPT_AI_OWNER_EMAIL = ' CI-OWNER@EXAMPLE.INVALID ';
       const configure = (await import(dataUrl(compiled)) as { default: (context: { command: string }) => Promise<{ plugins: { name: string; options?: { config?: Record<string, unknown> } }[] }> }).default;
       for (const command of ['serve', 'build']) {
-        const config = (await configure({ command })).plugins.find(plugin => plugin.name === 'cloudflare-fixture')!.options!.config!;
+        const configured = await configure({ command });
+        assert.ok(!configured.plugins.some(plugin => plugin.name === 'triptab-dependency-inventory'));
+        const config = configured.plugins.find(plugin => plugin.name === 'cloudflare-fixture')!.options!.config!;
         assert.deepEqual(config.triggers, { crons: ['*/15 * * * *', '* * * * *'] });
         assert.equal(config.main, './build/sites-worker.ts');
         assert.deepEqual(config.vars, { RECEIPT_AI_OWNER_EMAIL: 'ci-owner@example.invalid' });
@@ -184,6 +188,12 @@ test('portable and managed Worker configurations retain a real 15-minute UTC Cro
         assert.deepEqual(config.r2_buckets, [{ binding: 'RECEIPTS', bucket_name: 'site-creator-r2' }]);
         assert.equal(Boolean(config.services), command === 'serve');
       }
+      process.env.TRIPTAB_BUNDLE_INVENTORY_DIR = '/unused-fixture-output';
+      try {
+        const configured = await configure({ command: 'build' });
+        assert.ok(configured.plugins.some(plugin => plugin.name === 'triptab-dependency-inventory'));
+        assert.deepEqual(configured.plugins.find(plugin => plugin.name === 'cloudflare-fixture')!.options!.config!.triggers, { crons: ['*/15 * * * *', '* * * * *'] });
+      } finally { delete process.env.TRIPTAB_BUNDLE_INVENTORY_DIR; }
     }
   } finally {
     for (const [name, value] of previous) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
