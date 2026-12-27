@@ -6,7 +6,9 @@ Package 5.5 follow-up: foreign original-amount labels and singular/plural sugges
 
 ## 27 December 2026 · Current engineering status
 
-Package 5.4 (A6): private account and shared history now keep one stable Retry/Refresh control during background reads, retain the previous error until the read settles, and coalesce concurrent requests. The new labels use the existing translation catalogue. Nineteen focused history and localisation tests passed; browser verification covers focus during and after a synthetic outage in both panels. The integrated main and candidate CI also exposed a WebKit focus race when a keyboard pans the viewport. The viewport hook now publishes its applied layout before paint; the sticky editor immediately rechecks focus and verifies it again on the next frame. A same-height pan regression covers the missing event path; prior viewport assertions remain unchanged.
+#178 merged to c3c8b3d after all six exact-head checks passed (52184537803). Whole-unit inputs and neutral status wording now use the shared formatter; historical fractions and amounts are preserved.
+
+Package 5.4 (A6): private account and shared history now keep one stable Retry/Refresh control during background reads, retain the previous error until the read settles, and coalesce concurrent requests. The new labels use the existing translation catalogue. Nineteen focused history and localisation tests passed; browser verification covers focus during and after a synthetic outage in both panels. The integrated main and candidate CI also exposed a WebKit focus race when a keyboard pans the viewport. The viewport hook now publishes its applied layout before paint; the sticky editor immediately rechecks focus and verifies it again on the next frame. A same-height pan regression covers the missing event path; prior viewport assertions remain unchanged. #177 and #182 are merged and main CI (52182433796) passed all six jobs.
 
 Package 5.4 follow-up: #175 merged after all six exact-head checks passed, including the panned-keyboard focus and nested receipt discussion regressions. Physical-device verification is still separate.
 
@@ -66,6 +68,8 @@ Seven of nine packages have merged implementation. That count includes their exp
 | 1.7 Import guards | Baseline quantises equal splits in hundredths; literal unknown traveller names can still become debtors | Draft [#121](https://github.com/Dessimat0r/triptab/pull/121) adds whole-unit guards, explicit disambiguation, traveller approval and per-expense previews. Stacked draft [#133](https://github.com/Dessimat0r/triptab/pull/133) adds reversible protected text and stable traveller IDs; 200-record route-to-preview round trip and 28 focused tests passed. Saved original item detail remains a JSON copy feature. |
 | 1.8 Payment destinations and invitations | [#108](https://github.com/Dessimat0r/triptab/pull/108) merged and adds mailbox verification; [#106](https://github.com/Dessimat0r/triptab/pull/106) retains private ChatGPT sign-in | Hosted identity provenance, both existing accounts' continuity, and acceptance checks not established |
 | 1.9 Request bounds and errors | [#117](https://github.com/Dessimat0r/triptab/pull/117) merged: bounds parsing and classifies stored-record failures separately | Current bundle/reachability and advisory disposition belong to L2 |
+
+Package 5.1 follow-up (OPUS-04/14): same-currency expense rows no longer repeat Paid in the FX-source slot; the payer remains visible. Whole-unit amount controls, recorded printed values and existing adjustment fields use a shared exact text formatter, while derived per-day and per-traveller averages round only their display to the currency quantum. Historical fractional records remain exact and all existing entry/write limits remain unchanged. 116 focused input, receipt, currency and catalogue checks passed locally; full browser CI verifies the revised status, whole-yen averages and VND controls.
 
 ## Financial critical path
 

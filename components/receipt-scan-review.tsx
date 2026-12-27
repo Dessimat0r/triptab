@@ -8,7 +8,7 @@ import { CURRENCIES } from "@/lib/model";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
 import { acknowledgeReceiptDifference, canConfirmReceiptWarning, excludeReceiptAdjustment, linkedPrintedAdjustments, requiresPrintedAdjustmentLink, receiptOfferReviewScopes, receiptReviewPoints, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
-import { formatMoney } from "@/lib/money-format";
+import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 
@@ -32,14 +32,14 @@ const warningNames: Record<string, string> = {
 };
 
 function PrintedAmount({ label, value, currency, onChange }: { label: string; value?: number | null; currency?: string | null; onChange: (value: number | null) => void }) {
-  const [text, setText] = useState(value === null || value === undefined ? "" : (value / 100).toFixed(2));
+  const [text, setText] = useState(value === null || value === undefined ? "" : formatMoneyInput(value, currency));
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
-      if (active) setText(previous => (!previous && (value === null || value === undefined)) || (previous && Math.round(Number(previous.replace(",", ".")) * 100) === value) ? previous : value === null || value === undefined ? "" : (value / 100).toFixed(2));
+      if (active) setText(previous => (!previous && (value === null || value === undefined)) || (previous && Math.round(Number(previous.replace(",", ".")) * 100) === value) ? previous : value === null || value === undefined ? "" : formatMoneyInput(value, currency));
     });
     return () => { active = false; };
-  }, [value]);
+  }, [value, currency]);
   const overLimit = amountTextProblem(text) === "limit";
   return <label>{label}<input aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={text} aria-invalid={overLimit || undefined} className={overLimit ? "amount-invalid" : undefined} onChange={event => {
     const next = event.target.value.replace(",", ".");
@@ -93,7 +93,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
           <li key={adjustment.id}>{line.observedText || uiText("Receipt line {value0}", { value0: (line.lineIndex ?? 0) + 1 })}
             {" · "}{uiText("Linked to adjustment")}{adjustment.label && `: ${adjustment.label}`}</li>)}</ul>}
         <label>{uiText("Printed currency")}<select aria-label={uiText("Printed currency")} value={scan.printedCurrency || ""} onChange={event => onChange({ ...entry, receiptScan: { ...scan, printedCurrency: event.target.value || null, fieldSources: { ...scan.fieldSources, printedCurrency: "user" }, acknowledgement: undefined } })}><option value="">{uiText("Not readable")}</option>{CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
-        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} currency={entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
+        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} currency={scan.printedCurrency || entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
           onChange({ ...entry, receiptScan: { ...scan, [field]: value, fieldSources: { ...scan.fieldSources, [field]: "user" }, acknowledgement: undefined } });
         }} />)}</div>
       </details>}

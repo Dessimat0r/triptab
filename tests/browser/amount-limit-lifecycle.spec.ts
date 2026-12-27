@@ -552,7 +552,7 @@ test('failed unresolved publication leaves the earlier committed copy requiring 
   await invalidAndBlocked(page, quickAmount(page));
   expect(await recoveryRecord(other)).toBe(original);
   await resumeRecovery(other).click();
-  await expect(quickAmount(other)).toHaveValue('250000.00');
+  await expect(quickAmount(other)).toHaveValue('250000');
   await expect(save(other)).toBeDisabled();
 
   await page.evaluate(() => (window as Window & { restoreRecoveryWrites?: () => void }).restoreRecoveryWrites!());
@@ -560,7 +560,7 @@ test('failed unresolved publication leaves the earlier committed copy requiring 
   await expect.poll(() => recoveryRecord(page)).toContain('26000000');
   await page.reload();
   await resumeRecovery(page).click();
-  await expect(quickAmount(page)).toHaveValue('260000.00');
+  await expect(quickAmount(page)).toHaveValue('260000');
   await expect(save(page)).toBeDisabled();
 });
 
@@ -724,7 +724,7 @@ test('a real lock holder cannot make a pending ₫1,500,000 amount recover as �
   test.slow();
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
-  await expect(quickAmount(page)).toHaveValue('250000.00');
+  await expect(quickAmount(page)).toHaveValue('250000');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
@@ -751,7 +751,7 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
     if (refusal === 'genuine quota') test.slow();
     const other = await twoRecoveryTabs(page);
     await resumeRecovery(page).click();
-    await expect(quickAmount(page)).toHaveValue('250000.00');
+    await expect(quickAmount(page)).toHaveValue('250000');
     const release = await holdRecoveryLock(other);
     try {
       await quickAmount(page).fill(OVER);
@@ -796,7 +796,7 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
       await page.reload();
     } finally { await release(); }
     await resumeRecovery(page).click();
-    await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000.00' : '250000.00');
+    await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000' : '250000');
     await expect(save(page)).toBeDisabled();
     await expect(page.getByText('Recovery may contain earlier amounts.', { exact: false })).toBeVisible();
     const total = page.getByLabel('Enter the total from your records', { exact: false });
@@ -812,7 +812,7 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
 test('discard of a tab checkpoint removes its matching shared predecessor', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
-  await expect(quickAmount(page)).toHaveValue('250000.00');
+  await expect(quickAmount(page)).toHaveValue('250000');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
@@ -835,8 +835,8 @@ for (const discard of ['tab', 'shared'] as const) {
     const other = await twoRecoveryTabs(page);
     await resumeRecovery(page).click();
     await resumeRecovery(other).click();
-    await expect(quickAmount(page)).toHaveValue('250000.00');
-    await expect(quickAmount(other)).toHaveValue('250000.00');
+    await expect(quickAmount(page)).toHaveValue('250000');
+    await expect(quickAmount(other)).toHaveValue('250000');
     const release = await holdRecoveryLock(other);
     try {
       await quickAmount(page).fill(OVER);
@@ -858,14 +858,14 @@ for (const discard of ['tab', 'shared'] as const) {
       expect(await recoveryRecord(other)).toBe(otherCopy);
       await expect(tabDraft(page)).toHaveCount(0);
       await separate.getByRole('button', { name: 'Resume' }).click();
-      await expect(quickAmount(page)).toHaveValue('450000.00');
+      await expect(quickAmount(page)).toHaveValue('450000');
     } else {
       await other.keyboard.press('Escape');
       await discardRecovery(other).getByRole('button', { name: 'Discard changes' }).click();
       await expect(separate).toHaveCount(0);
       await page.reload();
       await tabDraft(page).getByRole('button', { name: 'Resume' }).click();
-      await expect(quickAmount(page)).toHaveValue('310000.00');
+      await expect(quickAmount(page)).toHaveValue('310000');
       await quickAmount(page).fill('320000');
       await expect(recoveryUnavailable(page)).toContainText('The shared recovery changed');
       expect(await recoveryRecord(other)).toBeNull();
@@ -884,7 +884,7 @@ test('failed transactional discard reports the surviving record and blocks unver
   await expect(page.getByText('Recovery could not remove this draft.', { exact: false })).toBeVisible();
   await other.reload();
   await resumeRecovery(other).click();
-  await expect(quickAmount(other)).toHaveValue('250000.00');
+  await expect(quickAmount(other)).toHaveValue('250000');
   await expect(save(other)).toBeDisabled();
 });
 
@@ -913,7 +913,7 @@ test('an unconfirmed expense save keeps the editor and recovery before a success
   await expect(page.getByRole('alert').filter({ hasText: 'Couldn’t confirm whether this saved. Your edits are still here.' })).toBeVisible();
   expect(posted).toHaveLength(1);
   expect(await recoveryRecord(page)).toBe(record);
-  await expect(quickAmount(page)).toHaveValue('420000.00');
+  await expect(quickAmount(page)).toHaveValue('420000');
   await save(page).click();
   await expect(name(page)).toHaveCount(0);
   await expect.poll(() => recoveryRecord(page)).toBeNull();
@@ -926,7 +926,7 @@ test('discard reports a tab copy that session storage refuses to remove', async 
   test.slow();
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
-  await expect(quickAmount(page)).toHaveValue('250000.00');
+  await expect(quickAmount(page)).toHaveValue('250000');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);
@@ -983,7 +983,7 @@ test('editing and saving the shared choice preserves a separate unpublished tab 
   const posted = await fixtures(page);
   const other = await twoRecoveryTabs(page, Promise.resolve(posted));
   await resumeRecovery(page).click();
-  await expect(quickAmount(page)).toHaveValue('250000.00');
+  await expect(quickAmount(page)).toHaveValue('250000');
   const release = await holdRecoveryLock(other);
   try {
     await quickAmount(page).fill(OVER);

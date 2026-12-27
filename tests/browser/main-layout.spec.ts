@@ -161,7 +161,8 @@ test('expense rows only describe an FX source when one is recorded', async ({ pa
   await expect(source('manual-rate')).toContainText('Manual rate');
   await expect(source('reference-rate')).toContainText('Reference estimate');
   await expect(source('bank-charge')).toContainText('Bank charge');
-  await expect(source(expenses[0].id)).toContainText('Paid');
+  await expect(source(expenses[0].id)).not.toContainText(/Paid|reference|rate|charge/i);
+  await expect(source(expenses[0].id).locator('..').locator('span')).toContainText(/paid ·/);
 });
 
 test('pagination preserves tab counts, resets holiday scope and focuses the new row', async ({ page }) => {
@@ -387,7 +388,7 @@ test('editing a draft icon preserves saved ledger order while rendering recently
 
 test('whole-unit payments have whole-yen defaults and matching review amounts', async ({ page }) => {
   const yenTrip = {
-    ...trip, currency: 'JPY',
+    ...trip, currency: 'JPY', startDate: '2026-07-26', endDate: '2026-07-28',
     expenses: [{ ...expenses[0], currency: 'JPY', items: [{ id: 'jpy-item', name: 'Lunch', amount: 70000, members: [ids[1]] }] }],
     payments: [],
   };
@@ -396,6 +397,7 @@ test('whole-unit payments have whole-yen defaults and matching review amounts', 
   const average = page.locator('.stat').filter({ hasText: 'Average per traveller' }).locator('strong');
   const wholeYen = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'JPY' });
   await expect(average).toHaveText(wholeYen.format(117));
+  await expect(page.locator('.budget-card .budget-figures > div').filter({ hasText: 'Per day' }).locator('strong')).toHaveText(wholeYen.format(233));
   const suggestedAmount = page.locator('.settlement b').first();
   await expect(suggestedAmount).toHaveText(wholeYen.format(700));
   await page.getByRole('button', { name: 'Record paid', exact: true }).first().click();
