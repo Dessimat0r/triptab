@@ -1,3 +1,4 @@
+import { sharedSnapshot } from '@/lib/history-privacy';
 import { db, ensureProfile, failure, owner, RequestError, tripAccess } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ type Metadata = {
   beforeCharacters: number; afterCharacters: number; snapshotBytes: number;
 };
 
-/** Download the original shared audit entry without loading large snapshots into memory. */
+/** Download the privacy-filtered shared audit entry without loading large snapshots into memory. */
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
           const characters = before ? beforeCharacters : afterCharacters;
           const column = before ? 'before_data' : 'after_data';
           const part = await database.prepare(`
-            SELECT substr(COALESCE(NULLIF(e.${column}, ''), 'null'), ?, ?) AS chunk
+            SELECT substr(COALESCE(NULLIF(${sharedSnapshot(column)}, ''), 'null'), ?, ?) AS chunk
             FROM activity_events e JOIN trips t ON t.id = e.trip_id
             WHERE e.trip_id = ? AND e.id = ? AND ${ACCESS}
           `).bind(offset, CHUNK_CHARACTERS, tripId, eventId, actor, actor).first<{ chunk: string }>();

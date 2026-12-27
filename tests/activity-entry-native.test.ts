@@ -27,3 +27,33 @@ test('native D1 Worker downloads immutable shared snapshots in valid UTF-8 witho
     assert.equal((await fixture.browserRequest(path)).status, 401);
   } finally { await fixture.dispose(); }
 });
+
+test('deleted traveller contacts disappear from pages, streams and both history export formats without rewriting evidence', async () => {
+  const fixture = await createReceiptFlowWorker();
+  try {
+    const { db, tripId, browserRequest } = fixture;
+    const email = 'removed@example.test', now = '2026-10-05T12:00:00Z';
+    const details = { id: 'bob', name: 'Bob', email, payTo: { paypal: 'private-handle', bank: 'private-bank' }, weight: 2 };
+    await db.prepare('INSERT INTO profiles(id,email,display_name,created_at,deleted_at) VALUES(?,?,?,?,?)')
+      .bind('former', 'deleted@example.test', 'Deleted traveller', now, now).run();
+    for (const [id, actor, name, before, after] of [
+      ['earlier', fixture.owner.id, 'Owner', null, details],
+      ['removal', 'former', 'Deleted traveller', { ...details, userId: 'former' }, { id: 'bob', name: 'Deleted traveller 2', retired: true }],
+    ] as const) {
+      await db.prepare(`INSERT INTO activity_events(id,trip_id,actor_id,actor_name,created_at,entity_type,entity_id,action,before_data,after_data,revision,source)
+        VALUES(?,?,?,?,?,'member','bob','update',?,?,1,'web')`)
+        .bind(id, tripId, actor, name, now, before && JSON.stringify(before), JSON.stringify(after)).run();
+    }
+    for (const path of ['activity?', 'activity-entry?eventId=earlier&', 'activity-entry?eventId=removal&',
+      'export?scope=activity&format=json&', 'export?scope=activity&format=csv&']) {
+      const response = await browserRequest('/api/' + path + 'tripId=' + tripId);
+      const body = await response.text();
+      assert.equal(response.status, 200, body);
+      assert.match(body, /Bob/);
+      assert.doesNotMatch(body, /removed@example|private-bank|private-handle/, path);
+      if (path.startsWith('activity-entry?eventId=earlier')) assert.equal(JSON.parse(body).after.weight, 2);
+    }
+    const raw = await db.prepare("SELECT after_data FROM activity_events WHERE id='earlier'").first<{ after_data: string }>();
+    assert.deepEqual(JSON.parse(raw!.after_data), details);
+  } finally { await fixture.dispose(); }
+});
