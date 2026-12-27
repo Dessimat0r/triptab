@@ -4,6 +4,8 @@ See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and finding
 
 ## 27 December 2026 · Current engineering status
 
+Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. The legacy enqueue path also checks the current account and trip atomically, so an older opened capture cannot write after those change. Over-limit text is recovered exactly and remains unrecordable. Physical device eviction and installed-app testing remain open.
+
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
 
 | Work | Integrated evidence | Remaining |
@@ -14,6 +16,8 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 | 4 | Regular payment recovery #157. #163 includes interrupted photo uploads, acknowledgement safeguards, offline persistence, receipt review and tip handling. | History-restored payments, wider draft coverage, device disposal, retention policy and historical redaction. |
 | 5 | #120 and #163 include navigation, readable totals, allocation shortcuts, range selection, error handling, accessibility and translation checks. | Real-device and assistive technology tests, outstanding localisation, navigation and stale state cases. |
 | 6 | #131 and #163 integrated CI coverage checks and runbooks. #163 passed 2,006 regressions, 299 oracle checks, 473 Chromium and 474 WebKit cases. | Candidate-specific replay, restore rehearsal, advisory checks, hosted identity, physical devices, consented receipt evaluation and release sign-off. |
+
+Package 4.1 also covers saved manual expenses with an unchanged photo. Only the attachment ID binds the draft to the fresh ledger. Accepting another traveller’s version resets the dirty comparison even when the editor ID is unchanged. Scanned and pending receipt drafts require their own recovery checks.
 
 ### Financial follow-up and decisions on 27 December
 

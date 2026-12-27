@@ -388,6 +388,9 @@ const expenseEdit = z.object({
 type ExpenseEdit = z.infer<typeof expenseEdit>;
 const storedEdit = z.object({
   accountId: z.string().min(1).max(512), tripId: id, expenseId: id, savedAt: z.string().datetime(),
+  // Attachment identity is a guard only. The editor always takes the photo
+  // from the freshly authorised record, never from the local projection.
+  attachment: id.optional(),
   generation: z.string().uuid(), revision: z.number().int().nonnegative(), base: expenseEdit, changes: expenseEdit,
   amountDrafts: z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)).optional(),
 });
@@ -395,7 +398,7 @@ export type SavedExpenseEdit = z.infer<typeof storedEdit>;
 export type SavedExpenseEditOwnership = Pick<SavedExpenseEdit, 'accountId' | 'tripId' | 'expenseId' | 'generation'>;
 
 export function supportsSavedExpenseEdit(entry: Expense | ReceiptEditor): boolean {
-  return !('draftId' in entry && entry.draftId) && !entry.receiptId && !entry.sourceDraftId && !entry.receiptScan
+  return !('draftId' in entry && entry.draftId) && !entry.sourceDraftId && !entry.receiptScan
     && entry.source !== 'ai' && !Object.values(entry.fieldSources || {}).some(source => source === 'receipt' || source === 'ai')
     && !entry.items.some(item => item.scanSource || Object.values(item.fieldSources || {}).some(source => source === 'receipt' || source === 'ai'))
     && !entry.adjustments?.some(adjustment => adjustment.source === 'receipt' || adjustment.sourceLineIndex !== undefined);
@@ -435,16 +438,16 @@ export function readSavedExpenseEdit(storage: Storage | undefined, accountId: st
 }
 export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
   original: Expense, edited: ReceiptEditor, revision: number, now = new Date(), expectedGeneration?: string, amountDrafts: AmountDrafts = {}): SavedExpenseEditOwnership | null {
-  if (!storage || edited.id !== original.id || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return null;
+  if (!storage || edited.id !== original.id || original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return null;
   const key = editKey(accountId, tripId, original.id);
   try {
     const current = readSavedExpenseEdit(storage, accountId, tripId, original.id, now.getTime());
     // A clean original editor did not adopt a pending draft. An old editor
     // must not overwrite a generation written by another tab.
-    if (current?.generation !== expectedGeneration) return null;
+    if (current?.generation !== expectedGeneration || (current && current.attachment !== original.receiptId)) return null;
     const ownership = { accountId, tripId, expenseId: original.id, generation: crypto.randomUUID() };
     const drafts = Object.keys(amountDrafts).length ? cleanAmountDrafts(amountDrafts) : undefined;
-    const parsed = storedEdit.safeParse({ ...ownership, revision, savedAt: now.toISOString(), base: original, changes: edited, ...(drafts ? { amountDrafts: drafts } : {}) });
+    const parsed = storedEdit.safeParse({ ...ownership, attachment: original.receiptId, revision, savedAt: now.toISOString(), base: original, changes: edited, ...(drafts ? { amountDrafts: drafts } : {}) });
     if (!parsed.success || (!drafts && equalSavedValue(parsed.data.base, parsed.data.changes))) return null;
     if (current && equalSavedValue(current.base, parsed.data.base) && equalSavedValue(current.changes, parsed.data.changes)
       && JSON.stringify(current.amountDrafts ?? {}) === JSON.stringify(drafts ?? {})) {
@@ -461,7 +464,7 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
 export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
   original: Expense, edited: ReceiptEditor, generation: string, amountDrafts: AmountDrafts = {}): boolean {
   if (Object.keys(amountDrafts).length) return false;
-  if (!supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
+  if (original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
   const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
   if (!base.success || !changes.success || !equalSavedValue(base.data, changes.data)) return false;
   clearSavedExpenseEditIfCurrent(storage, { accountId, tripId, expenseId: original.id, generation });
@@ -470,7 +473,7 @@ export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, acco
 
 export function savedExpenseStillNeedsRecovery(draft: SavedExpenseEdit, latest: Expense) {
   const current = expenseEdit.safeParse(latest);
-  return latest.id === draft.expenseId && supportsSavedExpenseEdit(latest)
+  return latest.id === draft.expenseId && draft.attachment === latest.receiptId && supportsSavedExpenseEdit(latest)
     && current.success && (!equalSavedValue(current.data, draft.changes) || Object.keys(draft.amountDrafts ?? {}).length > 0);
 }
 
@@ -513,7 +516,7 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
         continue;
       }
       const draft = readSavedExpenseEdit(storage, accountId, tripId, expenseId);
-      if (draft && !savedExpenseStillNeedsRecovery(draft, expense)) clearSavedExpenseEditIfCurrent(storage, draft);
+      if (draft && draft.attachment === expense.receiptId && !savedExpenseStillNeedsRecovery(draft, expense)) clearSavedExpenseEditIfCurrent(storage, draft);
     } catch { try { storage?.removeItem(key); } catch { /* Corrupt keys or unavailable storage. */ } }
   }
 }

@@ -1360,10 +1360,14 @@ export default function Home({ children }: { children: ReactNode }) {
     editorBaseline.current = { tripId: trip.id, expense: structuredClone(expense) };
     setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null); resetReceiptReview();
     if (pending) editorDraftBinding.current = { draftId: pending.id, receiptId: pending.receiptId, expenseId: pending.expenseId };
-    setEditing(structuredClone({ ...expense, adjustmentAllocation: CURRENT_CALCULATION_RULE, expenseId: expense.id,
+    const opened: ReceiptEditor = structuredClone({ ...expense, adjustmentAllocation: CURRENT_CALCULATION_RULE, expenseId: expense.id,
       draftId: pending?.id, conversation: mergeReceiptConversation(expense.conversation, pending?.conversation),
       memory: pending?.memory ?? expense.memory,
-    }));
+    });
+    // Keeping the server version can reopen the same ID in a single render.
+    // React then never observes the intervening closed editor.
+    editorSnapshot.current = { key: [opened.id, opened.draftId, opened.expenseId].join("|"), value: editorWorkValue(opened) };
+    setEditing(opened);
   }
   async function resumeSavedExpense(draft: SavedExpenseEdit) {
     if (!profile || !trip || draft.accountId !== profile.id || draft.tripId !== trip.id || editing || offline) return;
@@ -1379,6 +1383,10 @@ export default function Home({ children }: { children: ReactNode }) {
     const stored = readSavedExpenseEdit(safeStorage(), draft.accountId, draft.tripId, draft.expenseId);
     if (!stored || stored.generation !== draft.generation) {
       setUnsavedVersion(value => value + 1);
+      return;
+    }
+    if (latest && stored.attachment !== latest.receiptId) {
+      setError("Refresh your holiday before resuming these edits.");
       return;
     }
     if (!latest || current?.drafts.some(value => value.expenseId === draft.expenseId)

@@ -28,7 +28,7 @@ const home = syntax.statements.find(statement => isFunctionDeclaration(statement
 assert(home && isFunctionDeclaration(home) && home.body);
 const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'captureEditorReceipt', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
-const handlers = ['mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
+const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
   assert(declaration, `Missing production handler: ${name}`);
   return declaration.getText(syntax);
@@ -60,7 +60,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const activeReceiptEditor={current:null};
   const receiptProcessRequest={current:0},receiptProcessInFlight={current:false};
   const receiptAIStatusRequest={current:0},receiptAIStatusInFlight={current:null};
-  const updates = [], editorBaseline = {current:null};
+  const updates = [], editorBaseline = {current:null}, editorSnapshot = {current:null};
   const savedExpenseWrite = {current:null}, savedExpenseOpened = {current:null}, resumedExpense = {current:null};
   const savedExpenseDraftSession = {current:null};
   // This handler fixture has no browser recovery epoch; storage behaviour is
