@@ -13,6 +13,8 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 | 5 | #120 and #163 include navigation, readable totals, allocation shortcuts, range selection, error handling, accessibility and translation checks. | Real-device and assistive technology tests, outstanding localisation, navigation and stale state cases. |
 | 6 | #131 and #163 integrated CI coverage checks and runbooks. #163 passed 2,006 regressions, 299 oracle checks, 473 Chromium and 474 WebKit cases. | Candidate-specific replay, restore rehearsal, advisory checks, hosted identity, physical devices, consented receipt evaluation and release sign-off. |
 
+Package 4.1 also covers saved manual expenses with an unchanged photo. Only the attachment ID binds the draft to the fresh ledger. Accepting another traveller’s version resets the dirty comparison even when the editor ID is unchanged. Scanned and pending receipt drafts require their own recovery checks.
+
 ### Financial follow-up and decisions on 27 December
 
 - The editor shows inferred price groups for independent, complete repeated offers. The traveller can review a fixed saving spread by price or allocated to those groups before adding it. Existing format-5 readers replay these ordinary fixed discounts. Binding caps, mismatched printed totals, partial portions and overlapping groups retain the existing safeguards.
