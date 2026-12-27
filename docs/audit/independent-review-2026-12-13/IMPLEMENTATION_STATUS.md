@@ -144,6 +144,10 @@ Combined 11 exact draft heads against `main` at `102e756bae63a300e295203939cc149
 
 TypeScript and production-style build passed, as did 195 targeted tests and 11 combined Chromium browser cases. The 45-line receipt received HTTP 200 from a synthetic route applying the real ledger validator; the receipt draft was removed, the editor closed, and the three shares remained exactly £77.70, £79.95 and £82.20. This verifies composition on the synthetic ledger, not the hosted database, all browser/device cases, or payment-draft persistence. Combined WebKit and physical-device acceptance remain open. No combined branch was published, merged or deployed. Later exact-head CI passed all six jobs for #136 (`9992cb78`) and #141 (`eb982680`), including both browser suites. #140 at `f4b29347` completed green after rerunning the unchanged WebKit job that initially stopped with a closed Service Worker context.
 
+### Receipt purchase details
+
+Reviewed drafts now recover explicitly changed purchase dates, times and zones through the same revision-checked slot as names and shares. Resume drops the rate for the old instant and restores explicit payer provenance. No amount, receipt image, approval or OCR evidence is stored by this projection. Structural line and financial edits remain outside it.
+
 ### Payment checkpoint storage (18 December)
 
 [#142](https://github.com/Dessimat0r/triptab/pull/142) at `2f02f193` reuses the existing IndexedDB object store and schema. The new namespace uses an exact tuple and never imports the old expense keys. In a native transaction only the observed revision may be replaced or explicitly discarded; discard writes a vacancy revision to stop a stale tab with an earlier empty-slot snapshot. Native Chromium tests exercised close/reopen within the browser profile and a two-page race. Nine focused recovery unit tests passed. After explicitly typing the result and browser globals, final strict TypeScript and both Chromium cases passed. This is not persistence of forms in the running app. Before wiring: checkpoint only an authenticated active dirty editor, use a same-account logout epoch, reload authorised current trip data and the exact selected generation before offering fresh Review, clear only upon exact authoritative acknowledgement or an explicit discard of that generation, and clear personal checkpoints on sign-out. Check stale/conflicting saves, false acknowledgement, same/different account, reload and full browser-session restart before live acceptance. No sign-in or ledger behaviour changed.
@@ -215,10 +219,6 @@ No merges, deployments, production data access or authorisation to activate side
 ### New-payment recovery verification (19 December)
 
 - #149’s previously green mounted recovery cases resumed an existing payment. `a4b69319` adds a separate synthetic new-payment journey: reload an unsaved £4.25 entry, reopen it under its original ID, require a fresh Review and Confirm, post once without altering the previously recorded payment, and verify the checkpoint was cleared. [Exact-head CI for `a4b69319`](https://github.com/Dessimat0r/triptab/actions/runs/50541911447) passed all six jobs, including Chromium and WebKit. The draft remains unmerged; this is not coverage for restoring a historical payment.
-
-### Receipt purchase details
-
-Reviewed drafts now recover explicitly changed purchase dates, times and zones through the same revision-checked slot as names and shares. Resume drops the rate for the old instant and restores explicit payer provenance. No amount, receipt image, approval or OCR evidence is stored by this projection. Structural line and financial edits remain outside it.
 
 ### Financial integration order
 
