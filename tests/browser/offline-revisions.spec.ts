@@ -45,6 +45,8 @@ test('consuming a shared photo commits with the expense exactly once', async ({ 
   await openStore(page);
   const result = await page.evaluate(async entry => {
     const store = window.TripTabOffline!;
+    await store.operation('settings', 'put', { key: 'active', accountId: entry.accountId });
+    await store.operation('contexts', 'put', { accountId: entry.accountId, trips: [{ id: entry.tripId, currency: 'GBP', members: [{ id: 'alice' }] }] });
     const photo = new Blob(['synthetic'], { type: 'image/png' });
     const id = await store.receivePhoto(photo);
     await store.enqueue({ ...entry, photo }, id);
@@ -61,7 +63,11 @@ test('sign-out consumes only approved local revisions for the confirmed account'
   await openStore(page);
   const remaining = await page.evaluate(async entry => {
     const store = window.TripTabOffline!;
-    const create = (id: string, accountId = 'alice') => store.enqueue({ ...entry, accountId, id, expense: { ...entry.expense, id } });
+    const create = async (id: string, accountId = 'alice') => {
+      await store.operation('settings', 'put', { key: 'active', accountId });
+      await store.operation('contexts', 'put', { accountId, trips: [{ id: entry.tripId, currency: 'GBP', members: [{ id: 'alice' }] }] });
+      return store.enqueue({ ...entry, accountId, id, expense: { ...entry.expense, id } });
+    };
     const first = await create('first'), second = await create('second');
     await create('third', 'bob');
     await store.replace(second, { ...second, expense: { ...second.expense, title: 'Updated' } });
@@ -71,4 +77,29 @@ test('sign-out consumes only approved local revisions for the confirmed account'
     return { ids: queue.map(value => value.id), slot: await store.operation('settings', 'get', 'capture:alice') };
   }, row);
   expect(remaining).toEqual({ ids: ['second', 'third'], slot: { key: 'capture:alice', revision: 'newer' } });
+});
+
+
+test('a legacy opened capture cannot write after the active account or holiday changes', async ({ page }) => {
+  await openStore(page);
+  const result = await page.evaluate(async entry => {
+    const store = window.TripTabOffline!;
+    const ctx = { accountId: entry.accountId, trips: [{ id: entry.tripId, currency: 'GBP', members: [{ id: 'alice' }] }] };
+    await store.operation('contexts', 'put', ctx);
+    await store.operation('settings', 'put', { key: 'active', accountId: 'bob' });
+    const photo = new Blob(['synthetic'], { type: 'image/png' });
+    const id = await store.receivePhoto(photo);
+    const attempt = () => store.enqueue({ ...entry, photo }, id).then(() => 'saved', (error: Error) => error.message);
+    const changed = await attempt();
+    await store.operation('settings', 'put', { key: 'active', accountId: entry.accountId });
+    await store.operation('contexts', 'put', { ...ctx, trips: [] });
+    const removed = await attempt();
+    const before = await store.operation('queue', 'getAll');
+    const photos = await store.operation<unknown[]>('shared', 'getAll');
+    await store.operation('contexts', 'put', ctx);
+    const saved = await attempt();
+    return { changed, removed, before, photoCount: photos.length, saved, after: (await store.operation<OfflineExpense[]>('queue', 'getAll')).map(row => row.id), shared: await store.operation('shared', 'getAll') };
+  }, row);
+  expect(result).toEqual({ changed: expect.stringContaining('Offline details changed'), removed: expect.stringContaining('Offline details changed'),
+    before: [], photoCount: 1, saved: 'saved', after: ['a'], shared: [] });
 });

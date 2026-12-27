@@ -109,7 +109,7 @@
     const db = await open();
     return new Promise((resolve, reject) => {
       const stores = sharedId ? ['queue', 'shared'] : ['queue'];
-      if (scope) stores.push('settings', 'contexts');
+      if (scope || !expected) stores.push('settings', 'contexts');
       const tx = db.transaction(stores, 'readwrite');
       const revision = scope && crypto.randomUUID();
       const queue = tx.objectStore('queue');
@@ -117,6 +117,21 @@
       function stop(message) {
         error = message;
         tx.abort();
+      }
+      // A cached capture bundle may still call enqueue without a revision.
+      // Refuse stale accounts and removed holidays even on that legacy path.
+      if (!expected) {
+        const active = tx.objectStore('settings').get('active');
+        const context = tx.objectStore('contexts').get(entry.accountId);
+        context.onsuccess = () => {
+          const holiday = Array.isArray(context.result?.trips) && context.result.trips.find(trip => trip.id === entry.tripId);
+          if (active.result?.accountId !== entry.accountId || (scope && scope.accountId !== entry.accountId)
+            || !holiday || !Array.isArray(holiday.members)
+            || (entry.expense.currency !== holiday.currency && !entry.expense.fx)
+            || !holiday.members.some(member => member.id === entry.expense.payer)
+            || entry.expense.items.some(item => item.members.some(id => !holiday.members.some(member => member.id === id))))
+            return stop('Offline details changed. Reopen TripTab before saving.');
+        };
       }
       if (scope) guardCapture(tx, scope, stop, (settings, key) => settings.put({ key, revision }));
       const current = queue.getAll();

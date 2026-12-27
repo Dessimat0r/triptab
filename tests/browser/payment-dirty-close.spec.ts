@@ -390,3 +390,34 @@ test('same-task payment inputs preserve both values in the editor and checkpoint
   ]);
   expect(posts).toHaveLength(0);
 });
+
+test('History payment retains provenance through interruption and requires a new Review', async ({ page }) => {
+  const posts = await setup(page);
+  const before = { ...trip.payments[0], id: 'deleted' };
+  await page.route('**/api/activity**', route => route.fulfill({ json: { events: [{
+    id: 'deletion', sequence: 7, tripId: trip.id, entityType: 'payment', entityId: before.id,
+    action: 'delete', before, after: null, actorId: ownerId, actorName: 'Alex',
+    createdAt: '2026-11-21T13:05:00Z', revision: 6, source: 'web',
+  }], nextCursor: null } }));
+  await page.goto('/history');
+  await page.getByRole('button', { name: 'Review payment to restore' }).click();
+  await amount(page).fill('03,75');
+  await expect.poll(() => localPaymentSlot(page, before.id)).toMatchObject({
+    draft: { entry: { kind: 'restore', fields: { amountText: '03,75' } } },
+  });
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  page.once('dialog', dialog => void dialog.accept());
+  await page.goto('/balances');
+  await page.getByRole('button', { name: 'Recover a payment draft' }).click();
+  await page.getByRole('button', { name: /^Reopen draft/ }).click();
+  await expect(amount(page)).toHaveValue('03,75');
+  await expect(editor(page).getByLabel('Restoration source')).toContainText('removed by Alex');
+  await expect(editor(page).getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+  expect(posts[0].trips[0].payments.filter(value => value.id === before.id)).toEqual([expect.objectContaining({ amount: 375 })]);
+  await expect.poll(() => localPaymentSlot(page, before.id)).toMatchObject({ draft: null });
+});

@@ -14,7 +14,12 @@ const shared = {
   version: z.literal(1), id: z.string().min(1).max(100),
   currency: z.string().refine(value => currencyCodes.has(value)), fields: fieldsSchema,
 };
+const sourceSchema = z.object({
+  actorName: z.string().max(500), createdAt: z.string().min(1).max(100),
+}).strict();
+export type PaymentRestoration = z.infer<typeof sourceSchema>;
 const draftSchema = z.discriminatedUnion('kind', [
+  z.object({ ...shared, kind: z.literal('restore'), source: sourceSchema }).strict(),
   z.object({ ...shared, kind: z.literal('new') }).strict(),
   z.object({ ...shared, kind: z.literal('edit'), originalDigest: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
 ]);
@@ -34,13 +39,13 @@ function paymentDigest(payment: Payment) {
 
 /** Prepare an editor-only payload, never a ledger payment or a stored Review state. */
 export async function createPaymentRecoveryDraft(id: string, currency: string, fields: PaymentRecoveryFields,
-  original?: Payment): Promise<PaymentRecoveryDraft | null> {
-  if (original && original.id !== id) return null;
+  original?: Payment, source?: PaymentRestoration): Promise<PaymentRecoveryDraft | null> {
+  if (original && (source || original.id !== id)) return null;
   const common = { version: 1, id, currency, fields };
   try {
     const result = draftSchema.safeParse(original
       ? { ...common, kind: 'edit', originalDigest: await paymentDigest(original) }
-      : { ...common, kind: 'new' });
+      : source ? { ...common, kind: 'restore', source } : { ...common, kind: 'new' });
     return result.success ? result.data : null;
   } catch { return null; }
 }
@@ -48,7 +53,7 @@ export async function createPaymentRecoveryDraft(id: string, currency: string, f
 type BlockedReason = 'not-current' | 'invalid-draft' | 'currency-changed' | 'member-unavailable'
   | 'id-already-recorded' | 'original-removed' | 'original-changed';
 export type PaymentRecoveryResume =
-  | { status: 'fresh-entry'; id: string; fields: PaymentRecoveryFields; original?: Payment }
+  | { status: 'fresh-entry'; id: string; fields: PaymentRecoveryFields; original?: Payment; source?: PaymentRestoration }
   | { status: 'blocked'; reason: BlockedReason };
 
 /**
@@ -77,7 +82,7 @@ export async function reviewRecoveredPayment(
 
   const currentPayment = trip.payments.find(payment => payment.id === data.id);
   const live = currentPayment && { ...currentPayment };
-  if (data.kind === 'new' && live) return blocked('id-already-recorded');
+  if (data.kind !== 'edit' && live) return blocked('id-already-recorded');
   if (data.kind === 'edit') {
     if (!live) return blocked('original-removed');
     let digest: string;
@@ -85,5 +90,6 @@ export async function reviewRecoveredPayment(
     if (!isCurrent()) return blocked('not-current');
     if (digest !== data.originalDigest) return blocked('original-changed');
   }
-  return { status: 'fresh-entry', id: data.id, fields: data.fields, ...(live ? { original: live } : {}) };
+  return { status: 'fresh-entry', id: data.id, fields: data.fields,
+    ...(data.kind === 'restore' ? { source: data.source } : {}), ...(live ? { original: live } : {}) };
 }
