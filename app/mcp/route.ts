@@ -7,7 +7,7 @@ import { offerContainmentError } from '@/lib/offer-containment';
 import { receiptExpenseIconSchema, receiptExpenseIconJsonSchema, nextSuggestedIcon } from '@/lib/receipt-proposals';
 import { languageSchema, receiptLanguageSchema, itemTranslationsSchema, RECEIPT_LANGUAGES } from '@/lib/receipt-languages';
 import { readTripLanguagePreferences } from '@/lib/trip-language-preferences';
-import { readLedger, writeLedger, bucket, receiptKey, receiptAccess, ensureProfile, db } from '@/lib/store';
+import { financialBuildError, readLedger, writeLedger, bucket, receiptKey, receiptAccess, ensureProfile, db } from '@/lib/store';
 import { AuthError, hashToken, resolveIdentity, identityWriteAuthorization, type RequestWriteAuthorization } from '@/lib/auth';
 import { notifyReceiptReply } from '@/lib/notifications';
 import { LedgerValidationError, draftSchema, tripSchema, draftUnitsSchema, receiptQuantitySchema, CURRENCIES, type Currency, type Trip, type Ledger, type Draft, type Expense } from '@/lib/model';
@@ -565,6 +565,11 @@ export async function POST(request: Request) {
     if (req.method === 'ping') return respond({});
     if (req.method === 'tools/list') return respond({ tools });
     if (req.method !== 'tools/call') throw new RpcError(-32601, 'Method not found.');
+
+    // MCP has no browser format header. Gate the worker itself before identity
+    // bootstrap, rate-limit writes, receipt reads or financial tool execution.
+    const incompatible = financialBuildError();
+    if (incompatible) throw new RpcError(-32000, incompatible.message, incompatible.status);
 
     // AI tools require a trusted provider identity, mapped to its TripTab
     // profile. Browser sessions alone never authorize MCP calls, even when a

@@ -18,6 +18,7 @@ import { hasPaymentDetails, paymentDetailsLeftByTraveller, payToProblem, type Pa
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
 import { RequestError } from './request-body';
+import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
 import { validationIssues } from './bounded-validation';
 export { RequestError, readBoundedBody } from './request-body';
 
@@ -30,7 +31,28 @@ export class OperationUnauthorizedError extends RequestError {
   constructor() { super('Your sign-in changed before this reading finished, so nothing was saved. Open the receipt and read it again.', 409); }
 }
 
+class FinancialBuildMismatch extends RequestError {
+  constructor(readonly required: string) {
+    super(FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_STATUS);
+  }
+}
+
+// Independent of any declaration in the request. A stale worker must not
+// authorise a write just because the client also uses its older format.
+export function financialBuildError() {
+  const required = (env as unknown as Record<string, unknown>).TRIPTAB_REQUIRED_FINANCIAL_FORMAT;
+  if (required === undefined || required === String(FINANCIAL_FORMAT)) return null;
+  if (typeof required !== 'string' || !/^[1-9]\d{0,3}$/.test(required)) return new RequestError('Financial services are paused.', 503);
+  return new FinancialBuildMismatch(required);
+}
+
+function checkFinancialBuild() {
+  const error = financialBuildError();
+  if (error) throw error;
+}
+
 export async function owner(request: Request) {
+  checkFinancialBuild();
   return (await resolveIdentity(request, { ...sitePolicy, allowSession: true }, db())).id;
 }
 
@@ -239,6 +261,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
 }
 
 export async function ensureProfile(request: Request, options: { allowSession?: boolean } = { allowSession: true }): Promise<Profile> {
+  checkFinancialBuild();
   const { state, identity } = await readAuthContext(request, db(), { ...options, ...sitePolicy, requireIdentityEmail: true });
   if (!state.authenticated || !state.profile) throw new Error('UNAUTHORIZED');
   // Identity, profile and access flags come from one coherent indexed read.
@@ -295,6 +318,7 @@ export async function checkAllocationRead(trip: Trip, revision: number) {
 export async function readLedgerSnapshot(id: string): Promise<LedgerSnapshot>;
 export async function readLedgerSnapshot(id: string, options: { includeFreshness: false }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
 export async function readLedgerSnapshot(id: string, options: { includeFreshness?: boolean } = {}) {
+  checkFinancialBuild();
   // Drive these reads from the indexed owner/member ID sets rather than scanning
   // every trip (or every membership) in the database. Archived holidays stay
   // accessible but are not part of the editable ledger or its 50-holiday limit.
@@ -641,6 +665,7 @@ function stampPaymentDetails(trip: Trip, previous: Trip | undefined, actor: { id
 export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness: true; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<LedgerSnapshot>;
 export async function writeLedger(id: string, data: unknown, revision: unknown, options?: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness?: false; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> }): Promise<{ data: Ledger; revision: number; revisions: Record<string, number> }>;
 export async function writeLedger(id: string, data: unknown, revision: unknown, options: { authorization?: RequestWriteAuthorization; correction?: string; source?: ActivitySource; includeFreshness?: boolean; tripSnapshot?: Trip; preserveCalculationRules?: boolean; operation?: OperationFence; ownerMemberIds?: Record<string,string>; tripRevisions?: Record<string, number> } = {}) {
+  checkFinancialBuild();
   // Parse bounded structure first. New financial rules are applied after access
   // checks, with trusted stored snapshots allowing unchanged legacy entries to
   // remain available until their owner explicitly repairs them.
@@ -1005,6 +1030,9 @@ for (const field of ['kind', 'payment', 'splitMembers', 'adjustments', 'scope', 
 
 export function failure(e: unknown) {
   const headers = { 'Cache-Control': 'private, no-store' };
+  if (e instanceof FinancialBuildMismatch) {
+    return Response.json({ error: e.message }, { status: e.status, headers: { ...headers, [FINANCIAL_FORMAT_REQUIRED_HEADER]: e.required } });
+  }
   if (e instanceof ZodError) {
     const issues = validationIssues(e, knownFields);
     const first = issues[0];

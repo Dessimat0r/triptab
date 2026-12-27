@@ -249,3 +249,53 @@ test('allocation rehearsal resumes, pins the baseline and never writes the sourc
   copy.close();
   await assert.rejects(verifyAllocations(input, output, rehearsal), /revision changed/);
 });
+
+test('isolated restore reproduces all scored review cases with zero changed shares and keeps the source unchanged', async t => {
+  const { rehearseRestore } = await import('../scripts/rehearse-restore');
+  const { scored } = JSON.parse(readFileSync(new URL('./fixtures/expected/review-f2/python-oracle-verdicts.json', import.meta.url), 'utf8'));
+  const ids = new Set<string>(scored);
+  const rows = loadClass('review-f2').filter(f => ids.has(f.id)).map(f => {
+    const saved = validateLedger({ trips: [f.trip] }, { previous: { trips: [] }, source: 'web', claimEditedProposals: true }).trips[0];
+    return [f.id, 1, JSON.stringify({ ...saved, id: f.id })] as [string, number, string];
+  });
+  assert.equal(rows.length, 1102);
+  const { input, output } = setup(t, rows);
+  const before = readFileSync(input);
+  const summary = captureReconciliationBaseline(input, output, metadata);
+  assert.equal(summary.namedRounding['same-currency'].flagged, 36);
+  assert.equal(summary.namedRounding.foreign.flagged, 191);
+  const report = await rehearseRestore(input, output, 'audit-fixture', metadata.calculationCommit);
+  assert.equal(report.match, true);
+  assert.equal(report.reconstructed, rows.length);
+  assert.equal(report.verifiedTrips, rows.length);
+  assert.equal(report.verifiedBalances, rows.reduce((sum, [, , data]) => sum + JSON.parse(data).members.length, 0));
+  assert.equal(report.verifiedBalances, 6026);
+  assert.deepEqual(readFileSync(input), before);
+});
+
+test('partial recording survives a restore, including exact payments, but tombstones and stale builds never pass', async t => {
+  const { rehearseRestore } = await import('../scripts/rehearse-restore');
+  const { newRevision } = await import('../lib/allocation-dual-write');
+  const saved = validateLedger({ trips: [{ ...trip, expenses: [expense, { ...expense, id: 'second' }],
+    payments: [{ id: 'payment', from: 'a', to: 'b', amount: 100, date: '2026-12-18' }] }] }).trips[0];
+  const { input, output } = setup(t, [[saved.id, 6, JSON.stringify(saved)]]);
+  const db = new DatabaseSync(input);
+  db.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
+  const original = await newRevision(saved.expenses[0], saved, 1, {
+    calculationCommit: metadata.calculationCommit, actorId: 'original', recordedAt: metadata.asOf, sourceTripRevision: 5,
+  });
+  db.prepare('INSERT INTO allocation_revision_events VALUES (?,?,?,?,?)').run(saved.id, original.expenseId, 1, original.sha256, original.content);
+  captureReconciliationBaseline(input, output, metadata);
+  const before = readFileSync(input);
+  const run = () => rehearseRestore(input, output, 'test-runner', metadata.calculationCommit);
+  const report = await run();
+  assert.equal(report.match, true);
+  assert.equal(report.retained, 1);
+  assert.equal(report.reconstructed, 1);
+  assert.equal(report.verifiedPayments, 1);
+  assert.deepEqual(readFileSync(input), before);
+  await assert.rejects(rehearseRestore(input, output, 'test-runner', 'b'.repeat(40)), /build mismatch/);
+  db.prepare('INSERT INTO allocation_revision_events VALUES (?,?,2,NULL,NULL)').run(saved.id, original.expenseId);
+  db.close();
+  await assert.rejects(run(), /removal history/);
+});

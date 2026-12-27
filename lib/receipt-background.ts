@@ -1,5 +1,5 @@
 import { privateReceiptCandidates } from './site-access';
-import { db } from './store';
+import { db, financialBuildError } from './store';
 import { receiptAICredential, ReceiptAIAccessError, type ReceiptAIEnvironment } from './receipt-ai-access';
 import { BACKGROUND_TIMEOUT_MS, backgroundResumeEnabled, claimResume, finishOperation, operationFence } from './receipt-operations';
 import { errorCategory, executeOperation, loadOperationSource, logOperation, type OperationLog } from './receipt-operation-work';
@@ -32,7 +32,7 @@ import { errorCategory, executeOperation, loadOperationSource, logOperation, typ
 export type ReceiptBackgroundEnvironment = ReceiptAIEnvironment & { RECEIPT_BACKGROUND_RESUME?: string };
 
 export async function runReceiptOperationTick(environment: ReceiptBackgroundEnvironment, options: { now?: number; limit?: number } = {}) {
-  if (!backgroundResumeEnabled(environment)) {
+  if (!backgroundResumeEnabled(environment) || financialBuildError()) {
     console.info('TripTab receipt operation', { event: 'native-background-disabled' });
     return { resumed: 0, skipped: 0, stored: 0, failed: 0, disabled: true };
   }

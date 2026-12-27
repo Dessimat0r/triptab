@@ -58,3 +58,9 @@ The checks add a D1 batch per trip and replay each recorded expense. Measure lat
 The proposed limits are one billion major units for VND, IDR, KRW, COP, CLP and ARS per entry or payment. Other currencies retain one million. The candidate checks receipt and converted totals independently. Existing writers and schemas retain the old cap. Test every input path and prove the future format fence before accepting a larger amount.
 
 The per-use calculator assumes the proposed price ordering has been confirmed. It preserves shared pair presets and rejects multi-use overrides or caps without an exact breakdown. Keep containment enabled until the editor can show inferred groups and let the traveller select a proportional split or confirm each use. Never reinterpret a historical offer.
+
+## Worker compatibility rehearsal
+
+TRIPTAB_REQUIRED_FINANCIAL_FORMAT is a server binding independent of browser declarations. Leave it unset by default. A value of `5` matches this build. In isolation, `6` simulates a newer required build. A mismatch pauses routes using the shared profile and owner checks, ledger reads and writes, MCP tool execution and scheduled receipt processing. A malformed binding fails closed. Check for HTTP 426 on stale clients and workers, an unchanged ledger and no provider or MCP budget spend. The binding does not switch on any new calculation.
+
+A worker that predates the binding cannot enforce it. The disposable clone uses scripts/freeze-trips.sql to reject trip inserts, replacements, updates and deletes even from those writers. The D1 test verifies the preceding batch statements roll back. These triggers belong only to rehearsal databases. They do not pause external services, protect receipt objects or distinguish current writers from old ones. Discard the clone after testing. Keep production unchanged until old deployments are drained and every hosted writer and recovery path has been verified.
