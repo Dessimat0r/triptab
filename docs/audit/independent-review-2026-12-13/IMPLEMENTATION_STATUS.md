@@ -4,6 +4,8 @@ See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and finding
 
 ## 27 December 2026 · Current engineering status
 
+Package 4.4 minimises newly written account-deletion audit snapshots: contact fields and payment destinations are not copied into the new event. The shared financial entries, stable identity linkage and older append-only history remain intact. Read/export-time redaction of earlier records still depends on the retention decision; this is a partial safeguard, not closure of C03. Eight account recovery tests passed in isolated SQLite.
+
 Package 4.2 now checkpoints unfinished offline captures in the existing store. Queue insertion checks the active session, holiday context and draft revision and consumes the checkpoint in one transaction. Sign-out warns about offline work. Only explicitly approved revisions are removed on account-confirmed logout. The legacy enqueue path also checks the current account and trip atomically, so an older opened capture cannot write after those change. Over-limit text is recovered exactly and remains unrecordable. Physical device eviction and installed-app testing remain open.
 
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
