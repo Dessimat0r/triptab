@@ -446,10 +446,9 @@ export function memberPresent(member: { joinedOn?: string; leftOn?: string; reti
   return (!member.joinedOn || member.joinedOn <= date) && (!member.leftOn || date <= member.leftOn);
 }
 
-/** Travellers to select by default for a new expense on this date; everyone when nobody matches. */
+/** Travellers to select by default for a new expense on this date. Leave the split open if nobody attended. */
 export function defaultParticipants(members: readonly { id: string; joinedOn?: string; leftOn?: string; retired?: boolean }[], date: string | undefined): string[] {
-  const present = members.filter(member => memberPresent(member, date)).map(member => member.id);
-  return present.length ? present : members.filter(member => !member.retired).map(member => member.id);
+  return members.filter(member => memberPresent(member, date)).map(member => member.id);
 }
 
 /** A stable starting position in [0, count) derived from an entry ID (FNV-1a). */

@@ -81,7 +81,7 @@ test('joining and leaving dates guide default participants and are validated', (
   assert.deepEqual(defaultParticipants(travellers, '2026-08-11'), ['a', 'b', 'c']);
   assert.deepEqual(defaultParticipants(travellers, '2026-08-09'), ['b', 'c']);
   assert.deepEqual(defaultParticipants(travellers, '2026-08-13'), ['a', 'c']);
-  assert.deepEqual(defaultParticipants([{ id: 'a', leftOn: '2026-01-01' }], '2026-08-13'), ['a']);
+  assert.deepEqual(defaultParticipants([{ id: 'a', leftOn: '2026-01-01' }], '2026-08-13'), []);
   assert.equal(memberPresent({}, undefined), true);
   assert.throws(() => validateLedger({ trips: [trip({ members: [{ id: 'a', name: 'Alice', joinedOn: '2026-08-12', leftOn: '2026-08-10' }, members[1], members[2]] })] }), /leaving date/);
   const saved = validateLedger({ trips: [trip({ members: [{ id: 'a', name: 'Alice', joinedOn: '2026-08-12', leftOn: '2026-08-20' }, members[1], members[2]] })] });

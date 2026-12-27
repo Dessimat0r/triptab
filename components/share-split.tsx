@@ -162,7 +162,7 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
   function chooseMode(next: SplitMode) {
     setMode(next);
     // With nothing chosen, a whole-bill split starts from those present on its date, never from everyone.
-    const ids = selected.length ? selected : next === "units" ? [] : members.filter(member => !alwaysPercent || memberPresent(member, date)).map(member => member.id);
+    const ids = selected.length ? selected : next === "units" ? [] : members.filter(member => memberPresent(member, date)).map(member => member.id);
     if (next === "equal") {
       onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined);
     } else if (next === "units") {

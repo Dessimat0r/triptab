@@ -157,3 +157,24 @@ test('a percentage off the cheaper item used twice is refused, and its suggested
   await form.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(discounts(page).locator('.adjustment-form')).toHaveCount(0);
 });
+
+for (const byGroup of [true, false]) {
+  test(`a repeated offer can be reviewed and added as a fixed discount ${byGroup ? 'by group' : 'by price'}`, async ({ page }) => {
+    await fixtures(page, { ...structuredClone(base), drafts: [draft()] });
+    await open(page);
+    await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
+    const form = discounts(page).locator('.adjustment-form');
+    await form.getByRole('radio', { name: 'Offer rule' }).check();
+    await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('custom');
+    await form.getByLabel('Portions per offer').fill('2');
+    await form.getByLabel('Saving type').selectOption('price');
+    await form.getByRole('textbox', { name: 'Offer price' }).fill('5');
+    for (let i = 0; i < 4; i++) await form.getByRole('checkbox', { name: new RegExp(`Item ${i}`) }).check();
+    await expect(form.locator('.offer-review li')).toHaveText(['Item 0 + Item 1 · £1.50', 'Item 2 + Item 3 · £0.30']);
+    await form.getByRole('button', { name: byGroup ? 'Use these groups' : 'Spread by item price' }).click();
+    await expect(form.locator('.adjustment-preview')).toContainText('New total £10.00');
+    await expect(form.locator('.adjustment-preview')).toContainText(byGroup ? 'Alice −£1.50' : 'Alice −£0.99');
+    await form.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('.editor .expense-shares')).toContainText(byGroup ? 'Alice £5.00' : 'Alice £5.51');
+  });
+}

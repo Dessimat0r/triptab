@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allocate, expenseShares, validateLedger, type Trip } from '../lib/model';
-import { absenceNote, wholeBillParticipantIds } from '../lib/default-split';
+import { absenceNote, followPurchaseDate, wholeBillParticipantIds } from '../lib/default-split';
 
 // Same body as equalPercentages in components/share-split.tsx (that module imports CSS).
 const equal = (ids: string[]) => { const values = allocate(10000, ids.map(() => 1)); return Object.fromEntries(ids.map((id, i) => [id, values[i] / 100])); };
@@ -57,4 +57,18 @@ test('markers name the reason a traveller is not selected', () => {
 test('a stored whole-bill split that includes an absent traveller is accepted and unchanged', () => {
   const stored = { alice: 33.34, bob: 33.33, cara: 33.33 };
   assert.deepEqual(shares(stored), { alice: 3000, bob: 3000, cara: 3000 });
+});
+
+test('a purchase date correction updates implicit lines only and never guesses when nobody attended', () => {
+  const first = { id: 'i', name: 'Meal', amount: 125, members: ['alice','bob','cara'], splitMode: 'default' as const };
+  const custom = { ...first, id: 'j', splitMode: 'custom' as const };
+  const entry = { items: [first, custom] };
+  const trip = { members };
+  const next = followPurchaseDate(entry, trip, '2026-08-05');
+  assert.deepEqual(next.items[0].members, ['alice','bob']);
+  assert.equal(next.items[1], custom);
+  assert.deepEqual(followPurchaseDate(next, { members: [members[2]] }, '2026-08-05').items[0].members, []);
+  for (const pinned of [{ ...entry, expenseId: 'e' }, { ...entry, splitMembers: ['cara'] }, { ...entry, percentages: { alice: 100 } }]) {
+    assert.equal(followPurchaseDate(pinned, trip, '2026-08-05'), pinned);
+  }
 });

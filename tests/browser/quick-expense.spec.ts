@@ -616,3 +616,23 @@ test.describe('split mode focus timing', () => {
     expect(posted).toHaveLength(0); await expect(page.locator('.saved-banner')).toHaveCount(0);
   });
 });
+
+test('the bank debit replaces a manual estimate and never labels it as the daily reference', async ({ page }) => {
+  const posted = await fixtures(page);
+  await openNew(page);
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Lunch');
+  await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('20');
+  await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
+  await page.locator('.manual-rate summary').click();
+  const rate = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  await rate.fill('0.85');
+  await page.getByLabel('Use the actual bank charge').check();
+  await expect(rate).toHaveCount(0);
+  await page.locator('#expense-bank-amount').fill('18');
+  await expect(page.locator('.manual-rate .bank-diff')).toContainText('Difference from manual rate');
+  await expect(page.locator('.manual-rate .bank-diff')).toContainText('£1.00');
+  await expect(page.locator('.editor .expense-shares')).toContainText('Gary £9.00');
+  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(posted.at(-1)!.data.trips[0].expenses[0]).toMatchObject({ bankAmount: 1800 });
+});
