@@ -1,5 +1,7 @@
 # December audit implementation status
 
+See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and findings. Package 4.1 now routes History payments through the existing checkpoint and fresh authorisation path. Reopening still requires Review. No financial migration or rule change is included.
+
 ## 27 December 2026 · Current engineering status
 
 The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) remain operative. The dated notes below preserve earlier evidence. Their draft labels are historical.
