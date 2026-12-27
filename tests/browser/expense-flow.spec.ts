@@ -158,6 +158,12 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   await openDraft(page);
   const title = page.getByRole('textbox', { name: 'Expense name', exact: true });
   const item = page.getByRole('textbox', { name: 'Item 1 name', exact: true });
+  const openLine = async (index: number) => {
+    const details = page.locator('.item-edit').nth(index);
+    if (!(await details.evaluate(el => el.hasAttribute('open')))) await details.locator('summary').first().click();
+    await expect(details).toHaveAttribute('open', '');
+  };
+  await openLine(0);
   await title.fill('  Personal café correction  ');
   await item.fill('  Coffee edit  ');
   const readSlot = () => page.evaluate(async () => {
@@ -187,6 +193,7 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   page.once('dialog', dialog => void dialog.accept());
   await openDraft(page);
   await expect(title).toHaveValue('Café Central');
+  await openLine(0);
   await expect(item).toHaveValue('Melange');
   const recovery = page.locator('.saved-expense-recovery');
   await expect(recovery).toContainText('Unsaved receipt names and shares on this device');
@@ -194,6 +201,7 @@ test('only edited receipt names are backed up and restored with fresh ledger evi
   await recovery.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(title).toHaveValue('  Personal café correction  ');
   await expect(item).toHaveValue('  Coffee edit  ');
+  await openLine(1);
   await expect(page.getByRole('textbox', { name: 'Item 2 name', exact: true })).toHaveValue('Sachertorte');
   await expect(page.getByRole('combobox', { name: 'Currency', exact: true })).toHaveValue('EUR');
   expect(reads).toBeGreaterThan(before);
