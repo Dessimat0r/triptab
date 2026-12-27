@@ -4,7 +4,7 @@ import { t as uiText } from "@/lib/ui-language";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { balances, currencyQuantum, paymentSchema, type Payment, type Trip } from "@/lib/model";
+import { balances, paymentSchema, type Payment, type Trip } from "@/lib/model";
 import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { localDate } from "@/lib/dates";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
