@@ -26,6 +26,7 @@ export type OperationRow = { operation_key: string; provider: string | null; sta
   auto_resumes: number | null; lease_until: number };
 type Hooks = { pauseNextCommit: boolean; atCommit: boolean; proceed: boolean; failNextCommit?: 'before' | 'after'; commitBatches: number;
   failNextReceiptPut?: boolean;
+  requiredFormat?: string;
   pauseBeforeSpend?: boolean; atSpend?: boolean; releaseSpend?: boolean;
   providerChecks?: number; pauseProviderAdmission?: number; atProviderAdmission?: boolean; releaseProviderAdmission?: boolean;
   provider: { calls: number; holdNext: number; held: number; release: boolean; output: unknown; fail?: number }; detached: number };

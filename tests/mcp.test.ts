@@ -74,6 +74,7 @@ function reset() {
   state.receiptNotificationFailure = false;
 }
 const mockStore = {
+  financialBuildError: () => null,
   async readLedger(actor: string) {
     state.ledgerReaders.push(actor);
     return { data: actor === user ? structuredClone(state.data) : {

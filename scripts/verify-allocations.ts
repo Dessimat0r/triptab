@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { readCapture } from './compare-reconciliation';
 import { replayInputs } from './reconcile';
 import { newRevision } from '../lib/allocation-dual-write';
-import { readAllocationRevision } from '../lib/allocation-revision';
+import { verifyBalances } from './verify-balances';
+import { readAllocationRevision, type AllocationRevision } from '../lib/allocation-revision';
 import { parseStoredTrip, total } from '../lib/model';
 
 function rehearsalDatabase(path: string, digest: string) {
@@ -38,7 +39,7 @@ export async function verifyAllocations(input: string, baseline: string, rehears
   const source = new DatabaseSync(input, { readOnly: true });
   let events = source;
   const result = { entries: 0, reconstructed: 0, matched: 0, missing: 0, invalid: 0, unavailable: 0,
-    differentTotals: 0, differentMemberShares: 0, unexpected: 0 };
+    verifiedTrips: 0, verifiedBalances: 0, verifiedPayments: 0, balanceFailures: 0, differentTotals: 0, differentMemberShares: 0, unexpected: 0 };
   try {
     source.exec('BEGIN');
     if (source.prepare('SELECT count(*) AS n FROM trips').get()?.n !== trips.size) throw Error('Trip set changed.');
@@ -58,6 +59,7 @@ export async function verifyAllocations(input: string, baseline: string, rehears
         throw Error('Baseline inputs changed.');
       }
       if (insert) events.exec('BEGIN IMMEDIATE');
+      const accepted: AllocationRevision[] = [];
       const records = new Map(latest.all(id).map(r => [String(r.expense_id), r]));
       for (const [index, expense] of trip.expenses.entries()) {
         result.entries++;
@@ -94,13 +96,23 @@ export async function verifyAllocations(input: string, baseline: string, rehears
         differences += [...amounts.values()].filter(Boolean).length;
         result.differentMemberShares += differences;
         if (record.settlementTotal !== expected.total) result.differentTotals++;
-        else if (!differences) result.matched++;
+        else if (!differences) {
+          accepted.push(record);
+          result.matched++;
+        }
       }
       result.unexpected += [...records.values()].filter(r => r.content !== null).length;
+      if (accepted.length === trip.expenses.length) {
+        if (verifyBalances(trip, accepted)) {
+          result.verifiedTrips++;
+          result.verifiedBalances += trip.members.length;
+          result.verifiedPayments += trip.payments.length;
+        } else result.balanceFailures++;
+      }
       if (insert) events.exec('COMMIT');
     }
     return { ...result, mode: rehearsal ? 'rehearsal' : 'verification',
-      match: result.entries > 0 && result.entries === result.matched && result.unexpected === 0 };
+      match: result.entries > 0 && result.entries === result.matched && result.unexpected === 0 && result.verifiedTrips === trips.size };
   } finally {
     if (events !== source) events.close();
     source.close();

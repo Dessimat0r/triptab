@@ -18,6 +18,7 @@ type Hooks = {
   failNextCommit?: 'before' | 'after';
   commitBatches: number;
   failNextReceiptPut?: boolean;
+  requiredFormat?: string;
   pauseBeforeSpend?: boolean; atSpend?: boolean; releaseSpend?: boolean;
   providerChecks?: number; pauseProviderAdmission?: number; atProviderAdmission?: boolean; releaseProviderAdmission?: boolean;
   provider: { calls: number; holdNext: number; held: number; release: boolean; output: unknown; fail?: number };
@@ -97,6 +98,7 @@ function wrapDatabase(database: D1Database): D1Database {
 
 const wrapped = new Map<string, unknown>();
 export const env = new Proxy(runtimeEnv as unknown as Record<string, unknown>, { get(target, property) {
+  if (property === 'TRIPTAB_REQUIRED_FINANCIAL_FORMAT' && hooks.requiredFormat !== undefined) return hooks.requiredFormat;
   if (property === 'RECEIPTS') {
     return new Proxy(target.RECEIPTS as R2Bucket, { get(bucket, method) {
       if (method === 'put' && hooks.failNextReceiptPut) {

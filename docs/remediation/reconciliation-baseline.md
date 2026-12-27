@@ -64,3 +64,20 @@ node --import tsx scripts/verify-allocations.ts copy.sqlite baseline.jsonl --reh
 The second command simulates reconstruction in a separate private event database. Use a fresh output path in a private directory. Repeating the command resumes the same capture by digest and validates existing events. It reconstructs from scratch, ignoring source events. The rehearsal output contains sensitive replay data and is never a production import. Protect it like the baseline. Use the actual calculation build pinned by the baseline and a real operator ID. The recorded time is distinct from the as-of timestamp.
 
 Both commands check trip coverage, revisions, ordered financial inputs, roster and payments. Each active record must pass the digest and schema checks and agree on payer, rule, currencies, totals and per-person amounts. A zero-share roster change may omit a zero. A match requires at least one comparable entry. Exit 2 means discrepancies, 1 means the check could not complete. A rehearsal match does not establish source coverage. Neither command verifies hosted API consumers or authorises cutover.
+
+## Rehearse on a clone with existing allocation history
+
+Use the same isolated source, private baseline and clean calculation checkout as above. Choose a local private temporary directory with space for a complete database copy. Keep it outside synced storage and source control.
+
+```sh
+umask 077
+TMPDIR=/private/temp node --import tsx scripts/rehearse-restore.ts \
+  /path/to/isolated-copy.sqlite /private/path/new-baseline.jsonl \
+  operator-id "$(git rev-parse HEAD)"
+```
+
+The operator supplies the real actor ID and calculation commit. The script checks the commit against the capture. It opens the source read-only and uses SQLite backup to create a private disposable clone. It checks integrity and foreign keys, applies 0023 only if absent and freezes trip writes on the clone. Existing active allocations must match. The rehearsal fills only missing records, guarded by trip revision, in a single transaction. An active expense with a removal record stops the run. The final check reopens the clone and verifies the original baseline. The temporary directory is removed on normal exit and handled errors. After an interruption securely remove any residual private copies before retrying.
+
+Both verification commands now independently accumulate the recorded shares, payer totals and sent and received payments for every traveller. They check the ledger balance and invitation breakdown and apply proposed settlements in memory to confirm each balance clears. A zero difference means compatibility with the captured result. It does not resolve known rounding findings or establish that all historical transfers are recordable. A successful clone rehearsal can include reconstructed records. Check the retained and reconstructed counts separately and verify the actual restored source before any cutover.
+
+The fixture test recreates all 1,102 scored review cases with 6,026 traveller balances, including 36 same-currency and 191 foreign rounding findings. It checks the source bytes are unchanged. Actual database and receipt-object restore evidence, capacity tests and hosted-client comparisons remain separate requirements.

@@ -15,6 +15,9 @@ The [plan](FINAL_REMEDIATION_PLAN.md) and [acceptance matrix](RELEASE_ACCEPTANCE
 
 ### Financial follow-up and decisions on 27 December
 
+- The isolated SQLite clone rehearsal now preserves recorded allocations, reconstructs missing ones and checks balances, invitation breakdowns and settlement residuals. All 6,026 traveller balances in 1,102 synthetic cases matched the captured data. The existing 227 rounding findings remain unchanged.
+- The server format check and disposable database write freeze have isolated coverage. Live format 5, the roster guard and current writer limits remain in effect. No private hosted restore or receipt-object recovery has been verified.
+
 - #164 merged at b55b199. Recording stays off until a migrated environment is configured. The F3 regression protects the previous penny allocation on equivalent percentage edits.
 - Package 2.3b now has a [private restore verifier and resumable rehearsal](../../remediation/reconciliation-baseline.md). A synthetic match cannot substitute for a verified restore and every downstream consumer.
 - The owner chose multiple recordable payments with the full debt visible. For F5 the suggested first payment is the existing maximum, then the remaining debt is refreshed. Each payment needs its own confirmation. Aggregate debt, reminder and ledger values remain exact. Higher currency limits still require the compatible writer rollout.
