@@ -12,7 +12,7 @@ const trip: Trip = {
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
 
 async function setup(page: Page, reply?: (count: number) => Promise<boolean>,
-  outcome?: 'old-record' | 'foreign-account' | 'lost-response' | 'already-recorded') {
+  outcome?: 'old-record' | 'foreign-account' | 'lost-response' | 'already-recorded', holdProfile?: Promise<void>) {
   let data: Ledger = { trips: [structuredClone(trip)] };
   let revision = 1;
   const posts: Ledger[] = [];
@@ -34,6 +34,7 @@ async function setup(page: Page, reply?: (count: number) => Promise<boolean>,
       }
       return route.fulfill({ json: { data, revision }, headers });
     }
+    if (path === '/api/profile' && holdProfile) await holdProfile;
     const json = path === '/api/profile' ? { id: ownerId, displayName: 'Alex', email: 'alex@example.invalid', authMethod: 'password' }
       : path === '/api/receipt/ai-status' ? { configured: false, connected: false, provider: 'api', eligible: false, manageable: false, siwcAvailable: false }
       : path === '/api/trip-language' ? { accountId: ownerId, tripId: trip.id, revision: 1,
@@ -42,7 +43,8 @@ async function setup(page: Page, reply?: (count: number) => Promise<boolean>,
     return route.fulfill({ json });
   });
   await page.goto('/balances');
-  await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeEnabled();
+  if (holdProfile) await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
+  else await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeEnabled();
   return posts;
 }
 
@@ -420,4 +422,23 @@ test('History payment retains provenance through interruption and requires a new
   expect(posts).toHaveLength(1);
   expect(posts[0].trips[0].payments.filter(value => value.id === before.id)).toEqual([expect.objectContaining({ amount: 375 })]);
   await expect.poll(() => localPaymentSlot(page, before.id)).toMatchObject({ draft: null });
+});
+
+test('ledger loaded before the profile cannot open a payment without authorised checkpoint ownership', async ({ page }) => {
+  let releaseProfile!: () => void;
+  const pendingProfile = new Promise<void>(resolve => { releaseProfile = resolve; });
+  const posts = await setup(page, undefined, undefined, pendingProfile);
+  try {
+    await expect(editPayment(page)).toBeVisible();
+    await expect(editPayment(page)).toBeDisabled();
+    await expect(recordPayment(page)).toBeDisabled();
+    await expect(editor(page)).toHaveCount(0);
+    expect(posts).toHaveLength(0);
+  } finally { releaseProfile(); }
+  await expect(editPayment(page)).toBeEnabled();
+  await expect(recordPayment(page)).toBeEnabled();
+  await openExisting(page);
+  await amount(page).fill('03,75');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { amountText: '03,75' } } } });
+  expect(posts).toHaveLength(0);
 });

@@ -11,8 +11,8 @@ import './bills.css';
 
 const subscribeCapabilities = () => () => {};
 
-export default function BillView({ trip, receipts, payments, calculationError, due, busy, onStatement, onPayment, onArchive, onPhotoChange }: {
-  trip: Trip; receipts: ReactNode; payments: ReactNode; calculationError: string; due: { from: string; to: string; amount: number }[]; busy: boolean;
+export default function BillView({ trip, receipts, payments, calculationError, due, busy, paymentReady, onStatement, onPayment, onArchive, onPhotoChange }: {
+  trip: Trip; receipts: ReactNode; payments: ReactNode; calculationError: string; due: { from: string; to: string; amount: number }[]; busy: boolean; paymentReady: boolean;
   onStatement: (memberId: string) => void; onPayment: (suggestion: { from: string; to: string; amount: number } | undefined, opener: HTMLButtonElement) => void; onArchive: () => Promise<void>;
   onPhotoChange: (file: File | null) => Promise<boolean>;
 }) {
@@ -66,8 +66,8 @@ export default function BillView({ trip, receipts, payments, calculationError, d
           {!!(preview.paymentsSent || preview.paymentsReceived) && <small>{uiText('Payments sent {value0} · received {value1}', { value0: money(preview.paymentsSent, trip.currency), value1: money(preview.paymentsReceived, trip.currency) })}</small>}
         </button>;
       })}</div>}
-      {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || trip.members.length < 2} onClick={event => onPayment(undefined, event.currentTarget)}>{uiText('Record payment')}</button></div><div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
-        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy || !settlementPlan(transfer.amount, trip.currency)} aria-describedby={transfer.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${transfer.from}-${transfer.to}` : undefined} onClick={event => onPayment(transfer, event.currentTarget)}>{transfer.amount > MAX_AMOUNT_HUNDREDTHS ? uiText('Record next payment') : uiText('Mark paid')}</button>
+      {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || !paymentReady || trip.members.length < 2} onClick={event => onPayment(undefined, event.currentTarget)}>{uiText('Record payment')}</button></div><div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
+        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy || !paymentReady || !settlementPlan(transfer.amount, trip.currency)} aria-describedby={transfer.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${transfer.from}-${transfer.to}` : undefined} onClick={event => onPayment(transfer, event.currentTarget)}>{transfer.amount > MAX_AMOUNT_HUNDREDTHS ? uiText('Record next payment') : uiText('Mark paid')}</button>
         {transfer.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${transfer.from}-${transfer.to}`} className="settlement-limit" role="note">{settlementPlanText(transfer.amount, trip.currency)}</p>}
         {settlementPlan(transfer.amount, trip.currency) && <SettlementPayActions payee={trip.members.find(member => member.id === transfer.to)!} amount={settlementPlan(transfer.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
       </div>) : !trip.expenses.length && !trip.payments.length ? <div className="empty"><h3>{uiText('Add a receipt to see who owes what.')}</h3></div> : <div className="empty"><h3>{uiText('Everyone’s settled')}</h3>{trip.expenses.length > 0 && <button type="button" className="quiet" disabled={busy || trip.drafts.length > 0} onClick={() => void onArchive()}>{uiText('Archive bill')}</button>}</div>}</div></>}
