@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
 
@@ -26,4 +26,42 @@ test('local sharing projection excludes evidence and restores explicit people on
   assert.equal(applyAllocations(receipt, { ...mine, items: [{ ...mine.items[0], amount: 1 }] }, trip), null);
   assert.equal(applyAllocations(receipt, { ...mine, items: [{ ...mine.items[0], id: 'different' }] }, trip), null);
   assert.equal(applyAllocations(receipt, mine, { ...trip, members: [trip.members[0]] }), null);
+});
+
+test('version-two projection includes only changed user-entered names and restores the exact raw values', () => {
+  const changed: ReceiptEditor = { ...receipt, title: '  Corrected café  ', fieldSources: { title: 'user' },
+    items: [{ ...receipt.items[0], name: '', fieldSources: { name: 'user' } }] };
+  const data = receiptEdits(changed, receipt);
+  assert.deepEqual(data.text, { title: '  Corrected café  ', names: [{ id: 'line', name: '' }] });
+  assert.doesNotMatch(JSON.stringify(data), /Personal|private-image|1250/);
+  const restored = applyAllocations(receipt, data, trip)!;
+  assert.equal(restored.title, changed.title);
+  assert.equal(restored.fieldSources?.title, 'user');
+  assert.equal(restored.items[0].name, '');
+  assert.equal(restored.items[0].fieldSources?.name, 'user');
+  assert.equal(restored.items[0].amount, 1250);
+  assert.equal(restored.currency, 'GBP');
+  assert.equal(restored.receiptId, 'private-image');
+  assert.equal(receiptEdits(receipt, receipt).text, undefined);
+  assert.equal(receiptEdits({ ...changed, fieldSources: { title: 'receipt' },
+    items: [{ ...changed.items[0], fieldSources: { name: 'receipt' } }] }, receipt).text, undefined);
+  assert.equal(receiptEdits({ ...receipt, items: [{ ...changed.items[0], nameLanguage: 'fr' }] }, receipt).text, undefined);
+});
+
+test('recovered text refuses extra fields, duplicate or unknown line identifiers and overlong input', () => {
+  const data = allocations(receipt);
+  assert.equal(applyAllocations(receipt, { ...data, text: { title: 'x', receiptScan: {} } }, trip), null);
+  assert.equal(applyAllocations(receipt, { ...data, text: { title: 'x'.repeat(201) } }, trip), null);
+  assert.equal(applyAllocations(receipt, { ...data, text: { names: [{ id: 'other', name: 'x' }] } }, trip), null);
+  assert.equal(applyAllocations(receipt, { ...data, text: { names: [{ id: 'line', name: 'x' }, { id: 'line', name: 'y' }] } }, trip), null);
+  assert.equal(applyAllocations(receipt, { ...data, text: { names: [{ id: 'line', name: 'x', amount: 1 }] } }, trip), null);
+});
+
+test('resume refuses competing editor changes, but permits a background reference-rate result', () => {
+  assert.equal(sameReceiptRecoveryBasis(receipt, receipt), true);
+  assert.equal(sameReceiptRecoveryBasis({ ...receipt, tax: 10 }, receipt), false);
+  assert.equal(sameReceiptRecoveryBasis({ ...receipt, title: 'other' }, receipt), false);
+  assert.equal(sameReceiptRecoveryBasis({ ...receipt, items: [{ ...receipt.items[0], amount: 1200 }] }, receipt), false);
+  assert.equal(sameReceiptRecoveryBasis({ ...receipt, fx: { rate: 0.86, source: 'reference', asOf: receipt.date } }, receipt), true);
+  assert.equal(sameReceiptRecoveryBasis({ ...receipt, fx: { rate: 0.86, source: 'manual', asOf: receipt.date } }, receipt), false);
 });

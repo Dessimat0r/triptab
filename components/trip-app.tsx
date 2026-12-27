@@ -1581,8 +1581,8 @@ export default function Home({ children }: { children: ReactNode }) {
     if (allocationRecovery.current !== recovery) return;
     if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
     const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
-      && activeReceiptEditor.current?.items.length === editing.items.length
-      && activeReceiptEditor.current.items.every((item, index) => item.id === editing.items[index].id));
+      && !!activeReceiptEditor.current
+      && (discard || recovery.canResume(activeReceiptEditor.current)));
     if (allocationRecovery.current !== recovery || discard) return;
     const live = activeReceiptEditor.current;
     const next = live && result && applyAllocations(live, result, current);
@@ -4358,11 +4358,11 @@ export default function Home({ children }: { children: ReactNode }) {
                 </aside>}
                 <div className="edit-fields">
                   {allocationStatus === "available" && <section className="saved-expense-recovery">
-                    <p>{uiText("Unsaved receipt shares on this device")}</p>
+                    <p>{uiText("Unsaved receipt names and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>

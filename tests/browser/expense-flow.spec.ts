@@ -145,3 +145,57 @@ test('receipt shares survive interruption and resume only on a fresh matching re
   expect(reads).toBeGreaterThan(before);
   expect(posts).toBe(0);
 });
+
+test('only edited receipt names are backed up and restored with fresh ledger evidence, without submitting', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0, reads = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/ledger') {
+      if (request.method() === 'POST') posts++;
+      else reads++;
+    }
+  });
+  await openDraft(page);
+  const title = page.getByRole('textbox', { name: 'Expense name', exact: true });
+  const item = page.getByRole('textbox', { name: 'Item 1 name', exact: true });
+  await title.fill('  Personal café correction  ');
+  await item.fill('  Coffee edit  ');
+  const readSlot = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<unknown>((resolve, reject) => {
+        const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify(['flow-owner', 'flow-trip', 'receipt', 'flow-draft']);
+        const request = db.transaction('drafts').objectStore('drafts').get(key);
+        request.onsuccess = () => resolve(request.result?.draft?.entry);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  await expect.poll(readSlot).toMatchObject({ version: 2, fields: { text: {
+    title: '  Personal café correction  ', names: [{ id: 'flow-coffee', name: '  Coffee edit  ' }],
+  } } });
+  const stored = JSON.stringify(await readSlot());
+  expect(stored).not.toContain('Café Central');
+  expect(stored).not.toContain('Sachertorte');
+  expect(stored).not.toContain('flow-photo');
+  expect(stored).not.toContain('Read 2 items.');
+  expect(stored).not.toContain('printedTotal');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expect(title).toHaveValue('Café Central');
+  await expect(item).toHaveValue('Melange');
+  const recovery = page.locator('.saved-expense-recovery');
+  await expect(recovery).toContainText('Unsaved receipt names and shares on this device');
+  const before = reads;
+  await recovery.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(title).toHaveValue('  Personal café correction  ');
+  await expect(item).toHaveValue('  Coffee edit  ');
+  await expect(page.getByRole('textbox', { name: 'Item 2 name', exact: true })).toHaveValue('Sachertorte');
+  await expect(page.getByRole('combobox', { name: 'Currency', exact: true })).toHaveValue('EUR');
+  expect(reads).toBeGreaterThan(before);
+  expect(posts).toBe(0);
+});
