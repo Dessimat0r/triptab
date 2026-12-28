@@ -4283,6 +4283,7 @@ export default function Home({ children }: { children: ReactNode }) {
       {editing && trip && editorBaseline.current?.tripId === trip.id && (
         <ModalA11y
           className="overlay editor-overlay"
+          editorHistory
           onClose={() => void requestCloseEditor()}
           // Opening a saved expense is mostly for reading, so start on the dialog
           // rather than a field that would raise the phone keyboard.
