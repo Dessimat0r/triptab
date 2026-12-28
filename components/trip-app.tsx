@@ -21,7 +21,7 @@ import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
 import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
-import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, startInboxOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
+import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, reviewOnlineReceiptTarget, startOnlineReceipt, startInboxOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
 import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
 import TripControls, { ArchivedHolidays, runTripAction, type TripAction } from "@/components/trip-controls";
@@ -478,6 +478,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [scanFirst, setScanFirst] = useState(false),
     [uploadOpen, setUploadOpen] = useState(false),
     [inboxRecoveryVersion, setInboxRecoveryVersion] = useState(0),
+    [attachment, setAttachment] = useState<{ accountId: string; tripId: string; entryId: string; revision: string } | null>(null),
     [inboxRecovery, setInboxRecovery] = useState<{accountId:string;tripId:string;revision:string;attempt:string}|null>(null),
     [captureNotes, setCaptureNotes] = useState(""),
     [receiptPending, setReceiptPending] = useState(false),
@@ -1763,7 +1764,7 @@ export default function Home({ children }: { children: ReactNode }) {
       && previous.receiptId === editing.receiptId && equalSavedValue(receiptEditableValue(previous), receiptEditableValue(editing))
       ? { ...next, icon: previous.icon, conversation: mergeReceiptConversation(next.conversation, previous.conversation) } : previous);
   }
-  async function storeEditorReceipt(entry: ReceiptEditor, receiptId?: string, keepProposal = false) {
+  async function storeEditorReceipt(entry: ReceiptEditor, receiptId?: string, keepProposal = false, upload?: { snapshot: LedgerSaveResponse; draftId: string }) {
     if (!trip) return null;
     if (!editorIsCurrent()) return null;
     const session = receiptSession.current, tripId = trip.id, accountId = profile?.id || "";
@@ -1787,7 +1788,7 @@ export default function Home({ children }: { children: ReactNode }) {
       items.push(fallback.data);
     }
     const draft: Draft = {
-      id: previous?.id || entry.draftId || uid(),
+      id: previous?.id || entry.draftId || upload?.draftId || uid(),
       expenseId: target?.id,
       title: source.title.trim() || "Receipt",
       icon: entry.icon,
@@ -1820,6 +1821,17 @@ export default function Home({ children }: { children: ReactNode }) {
       adjustmentAllocation: source.adjustmentAllocation || CURRENT_CALCULATION_RULE,
       status: keepProposal && previous ? previous.status : "waiting",
     };
+    if (upload) {
+      const { data, revision } = upload.snapshot;
+      const current = data.trips.find(value => value.id === tripId);
+      if (!current || revision !== latestSnapshot.current.revision || !editorIsCurrent(current)
+        || draft.id !== upload.draftId || !equalSavedValue(current, trip)) return null;
+      await save({ trips: data.trips.map(value => value.id !== tripId ? value : { ...current,
+        drafts: previous ? current.drafts.map(row => row.id === draft.id ? draft : row) : [...current.drafts, draft] }) },
+        { data, revision, purpose: "receipt" });
+      // The caller confirms the exact link through an authorised read.
+      return null;
+    }
     const saved = await updateTrip({
       ...trip,
       drafts: previous ? trip.drafts.map(value => value.id === previous.id ? draft : value) : [...trip.drafts, draft],
@@ -1865,7 +1877,107 @@ export default function Home({ children }: { children: ReactNode }) {
     void promise.then(() => { if (receiptAIStatusInFlight.current?.promise === promise) receiptAIStatusInFlight.current = null; });
     return promise;
   }
+  // A saved expense has a stable ID across reloads. Bind the photo to that
+  // exact editor and target, never to the next expense the person opens.
+  useEffect(() => {
+    const accountId = profile?.id, tripId = trip?.id, entryId = editing?.expenseId;
+    if (auth || !accountId || !tripId || !entryId || editing?.id !== entryId) { setAttachment(null); return; }
+    let live = true;
+    const current = () => live && inboxScope(tripId, accountId) && activeReceiptEditor.current?.id === entryId;
+    const read = async () => {
+      const pending = await readOnlineReceipt({ accountId, tripId, entryId }, current);
+      if (!current()) return;
+      setAttachment(pending.status === "available" && pending.value.entry.expenseId === entryId
+        ? { accountId, tripId, entryId, revision: pending.value.revision } : null);
+    };
+    void read();
+    const refresh = () => void read();
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, [auth, profile?.id, trip?.id, editing?.id, editing?.expenseId, uploading]);
+
+  async function attachSavedExpense(action: File | "resume" | "discard") {
+    if (!trip || !editing?.expenseId || editing.id !== editing.expenseId || !profile?.id || uploading || saving) return;
+    const entry = editing, accountId = profile.id, tripId = trip.id, entryId = entry.id, session = receiptSession.current;
+    const identity = { accountId, tripId, entryId };
+    const current = () => inboxScope(tripId, accountId) && isReceiptSessionCurrent(session, tripId, accountId)
+      && activeReceiptEditor.current?.id === entryId;
+    const conflict = "This holiday or receipt changed. Your pending photo is still on this device.";
+    if (action === "discard" && !await confirm({ title: "Discard saved draft?", message: "This draft will be removed from this device.", confirmLabel: "Discard draft", destructive: true })) return;
+    if (!current()) return;
+    setUploading(true); setError("");
+    try {
+      const draft = await withOnlineReceiptLock(identity, current, async () => {
+        const previous = await readOnlineReceipt(identity, current);
+        let owned: OwnedOnlineReceipt;
+        if (typeof action === "string") {
+          if (previous.status !== "available" || previous.value.revision !== attachment?.revision
+            || previous.value.entry.expenseId !== entryId) throw Error("The pending photo changed. Review the latest saved version.");
+          owned = previous.value;
+        } else {
+          if (previous.status !== "empty") throw Error("The pending photo changed. Review the latest saved version.");
+          const note = captureNotes.trim();
+          if (note && (entry.conversation?.length ?? 0) >= 100) throw Error("This receipt conversation has reached its message limit.");
+          const result = await startOnlineReceipt(identity, entry, trip, entry.draftId ?? uid(), action, current, {
+            blank: false, ...(note ? { note: { id: uid(), text: note, createdAt: new Date().toISOString() } } : {}),
+          });
+          if (result.status !== "ready") throw Error("This device could not safely store the pending photo. Keep the form open and try again.");
+          owned = result.value;
+        }
+        if (action === "discard") {
+          if ((await clearOnlineReceipt(owned, current, { discard: true })).status !== "current") throw Error(conflict);
+          return null;
+        }
+        const refresh = async () => {
+          const snapshot = await receiptUploadLedger(accountId, current);
+          const ledger = snapshot?.data.trips.find(value => value.id === tripId);
+          if (!ledger || !snapshot || !current() || snapshot.revision !== latestSnapshot.current.revision) throw Error(conflict);
+          return { snapshot, ledger };
+        };
+        let { snapshot, ledger } = await refresh();
+        const check = async () => {
+          const live = activeReceiptEditor.current;
+          if (!live || !current()) throw Error(conflict);
+          const state = await reviewOnlineReceiptTarget(owned, ledger, live, current);
+          if (state === "linked") return true;
+          if (state !== "ready" || !current() || snapshot.revision !== latestSnapshot.current.revision
+            || !equalSavedValue(receiptEditableValue(entry), receiptEditableValue(activeReceiptEditor.current!))) throw Error(conflict);
+          return false;
+        };
+        if (!await check()) {
+          const upload = await uploadPreparedOnlineReceipt(owned, current, fetch);
+          if (upload.status !== "ready") throw Error(conflict);
+          owned = upload.value;
+          ({ snapshot, ledger } = await refresh());
+          if (!await check()) {
+            const note = owned.entry.capture?.note;
+            const withNote = note ? { ...entry, conversation: [...entry.conversation ?? [], { ...note, role: "user" as const }] } : entry;
+            await storeEditorReceipt(withNote, owned.entry.uploadedReceiptId, false, { snapshot, draftId: owned.entry.draftId });
+            ({ ledger } = await refresh());
+          }
+        }
+        if (!onlineReceiptLinked(owned.entry, ledger)) throw Error("The photo is saved on this device. TripTab could not confirm the receipt draft yet; review it before retrying.");
+        if ((await clearOnlineReceipt(owned, current, { ledger })).status !== "current") throw Error("The receipt is saved, but this device could not remove its recovery copy. Review it before trying another upload.");
+        return ledger.drafts.find(row => row.id === owned.entry.draftId && row.receiptId === owned.entry.uploadedReceiptId);
+      });
+      if (!current() || !draft) return;
+      setCaptureNotes(value => value === captureNotes ? "" : value);
+      editorDraftBinding.current = { draftId: draft.id, receiptId: draft.receiptId, expenseId: draft.expenseId };
+      setEditing(prev => prev?.id === entryId ? { ...prev, draftId: draft.id, receiptId: draft.receiptId,
+        conversation: mergeReceiptConversation(prev.conversation, draft.conversation) } : prev);
+      stageEditorReceiptPrompt(draft);
+      if (action !== "resume") {
+        const service = await refreshReceiptAIStatus(accountId);
+        if (current() && service?.connected && service.eligible) await processEditorReceipt(draft, service);
+      }
+    } catch (cause) {
+      if (current()) setError(cause instanceof Error ? cause.message : conflict);
+    } finally {
+      if (session === receiptSession.current) setUploading(false);
+    }
+  }
   async function captureEditorReceipt(file: File) {
+    if (editing?.expenseId && editing.id === editing.expenseId && !editing.draftId) return attachSavedExpense(file);
     if (!trip || !editing) return;
     const entry = editing, tripId = trip.id, accountId = profile?.id || "";
     // F-07: a name typed before the photo leaves the receipt blank for reading.
@@ -4599,6 +4711,12 @@ export default function Home({ children }: { children: ReactNode }) {
                   <ReceiptPhotoViewer receiptId={editing.receiptId} variant="panel" />
                 </aside>}
                 <div className="edit-fields">
+                  {attachment && attachment.entryId === editing.expenseId && attachment.accountId === profile?.id && attachment.tripId === trip.id &&
+                    <section className="saved-expense-recovery" role="status">
+                      <p>{uiText("A pending receipt upload is saved on this device.")}</p>
+                      <button type="button" disabled={saving || uploading || offline} onClick={() => void attachSavedExpense("resume")}>{uiText("Resume receipt upload")}</button>
+                      <button type="button" disabled={saving || uploading} onClick={() => void attachSavedExpense("discard")}>{uiText("Discard")}</button>
+                    </section>}
                   {allocationStatus === "available" && <section className="saved-expense-recovery">
                     <p>{uiText("Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
