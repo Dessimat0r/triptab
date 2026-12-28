@@ -1104,3 +1104,65 @@ test('failed receipt attachment cannot bypass recovered amount review', async ({
   await verifyRecovery(page);
   await expect(save(page)).toBeEnabled();
 });
+
+test('saved-expense storage failure preserves the earlier owned draft and warns that current input is not durable', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await name(page).fill('Villa (earlier durable edit)');
+  const key = 'triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved';
+  const read = () => page.evaluate(key => localStorage.getItem(key), key);
+  await expect.poll(read).toContain('Villa (earlier durable edit)');
+  const earlier = await read();
+  await page.evaluate(key => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (slot, value) {
+      if (this === localStorage && slot === key) throw new DOMException('Saved edit refused', 'QuotaExceededError');
+      set.call(this, slot, value);
+    };
+  }, key);
+  await quickAmount(page).fill(OVER);
+  await expect(page.getByText('Local recovery could not store your latest changes.', { exact: false })).toBeVisible();
+  await invalidAndBlocked(page, quickAmount(page));
+  expect(await read()).toBe(earlier);
+  expect([...posted]).toEqual([]);
+  page.once('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(name(page)).toHaveValue('Villa (earlier durable edit)');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  expect([...posted]).toEqual([]);
+});
+
+for (const origin of ['new', 'existing'] as const) {
+  test(`unfinished FX text survives interruption in a ${origin} manual expense`, async ({ page }) => {
+    const posted = await fixtures(page);
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    if (origin === 'new') await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+    else await page.locator('.expense-open').first().click();
+    await name(page).fill('Foreign manual expense');
+    await quickAmount(page).fill('20');
+    await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
+    const manual = page.getByRole('textbox', { name: /1 EUR in VND/ });
+    if (!await manual.isVisible()) await page.locator('.manual-rate summary').click();
+    await manual.fill('0,');
+    await expect(manual).toHaveValue('0,');
+    await expect(manual).toHaveAttribute('aria-invalid', 'true');
+    await expect(save(page)).toBeDisabled();
+    const read = origin === 'new' ? () => recoveryRecord(page) : () => page.evaluate(() => localStorage.getItem('triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved'));
+    await expect.poll(read).toContain('"fx":"0,"');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.reload();
+    await (origin === 'new' ? resumeRecovery(page) : page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' })).click();
+    await expect(manual).toHaveValue('0,');
+    await expect(manual).toHaveAttribute('aria-invalid', 'true');
+    await expect(save(page)).toBeDisabled();
+    await manual.fill('24500');
+    await expect(manual).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.locator('.rate-result')).toContainText('Manual rate');
+    await expect(page.locator('.recovery-review')).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    expect([...posted]).toEqual([]);
+  });
+}

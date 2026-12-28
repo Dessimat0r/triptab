@@ -48,7 +48,7 @@ import { calculationHealth } from "@/lib/calculation-health";
 import { adoptLegacyUnsavedEntry, applySavedExpenseEdit, bindSavedExpenseDraftSession, canMutateUnsavedEntries, checkpointRelation,
   clearPendingUnsavedEntry, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, cleanAmountDrafts, clearUnsavedEntry,
   isLegacyUnsavedEntry, isUnsavedEntryStorageKey, purgeUnavailableExpenseEdits, readPendingUnsavedEntries, readSavedExpenseEdit,
-  readUnsavedEntries, savedExpenseDraftSessionIsCurrent, savedExpenseEdits, savedExpenseStillNeedsRecovery,
+  readUnsavedEntries, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseStillNeedsRecovery,
   subscribeToUnsavedEntries, supportsSavedExpenseEdit, writePendingUnsavedEntry, writeSavedExpenseEdit, writeUnsavedEntry,
   type AmountDrafts, type PendingUnsavedEntry, type SavedExpenseDraftSession, type SavedExpenseEdit, type SavedExpenseEditOwnership,
   type UnsavedEntry, type UnsavedEntryOwnership } from "@/lib/unsaved-entry";
@@ -463,7 +463,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [manualRecoveryNotice, setManualRecoveryNotice] = useState<{ accountId: string; tripId: string; message: string } | null>(null),
     [unavailableManualRecovery, setUnavailableManualRecovery] = useState<{ owner: UnsavedEntryOwnership; message: string } | null>(null),
     [amountReview, setAmountReview] = useState<AmountReview | null>(null),
-    [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState(false),
+    [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState<false | "competing" | "write-failed">(false),
     [checkingSave, setCheckingSave] = useState(false),
     [readingTick, setReadingTick] = useState(0),
     [help, setHelp] = useState(false),
@@ -2745,17 +2745,21 @@ export default function Home({ children }: { children: ReactNode }) {
     const owned = wrote?.accountId === profile.id && wrote.tripId === trip.id && wrote.expenseId === editing.id ? wrote : null;
     const existing = readSavedExpenseEdit(storage, profile.id, trip.id, editing.id);
     const anotherDraft = !!existing && existing.generation !== owned?.generation;
-    setSavedExpenseRecoveryUnavailable(anotherDraft);
-    if (anotherDraft) return;
+    if (anotherDraft) { setSavedExpenseRecoveryUnavailable("competing"); return; }
     const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts);
-    if (next) savedExpenseWrite.current = next;
-    else if (hasAmountDrafts) {
-      // Could not store the unresolved amounts: drop the older copy rather than let it be recovered in their place.
-      if (existing) clearSavedExpenseEditIfCurrent(storage, { accountId: profile.id, tripId: trip.id, expenseId: editing.id, generation: existing.generation });
-    }
-    else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
-      savedExpenseWrite.current = null;
-    }
+    if (next) {
+      savedExpenseWrite.current = next;
+      setSavedExpenseRecoveryUnavailable(false);
+    } else if (hasAmountDrafts || savedExpenseEditDiffers(baseline.expense, editing)) {
+      // A refused write is not a discard. Preserve the exact previously
+      // owned generation and make clear that the current form is not durable.
+      setSavedExpenseRecoveryUnavailable("write-failed");
+    } else if (owned) {
+      if (clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
+        savedExpenseWrite.current = null;
+        setSavedExpenseRecoveryUnavailable(false);
+      } else setSavedExpenseRecoveryUnavailable("write-failed");
+    } else setSavedExpenseRecoveryUnavailable(false);
   }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts]);
   useEffect(() => {
     function updateRecovery(event: StorageEvent) {
@@ -4776,7 +4780,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 {error ? uiText(error) : null}
               </div>
               {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
-              {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
+              {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{savedExpenseRecoveryUnavailable === "competing" ? uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.") : uiText("Local recovery could not store your latest changes. An earlier draft, if any, is unchanged. Keep this form open to correct or save it.")}</p>}
               {editorBaseline.current?.draftAccountId && !canMutateUnsavedEntries()
                 && <p className="connection-banner" role="status">{uiText("This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.")}</p>}
               {unavailableManualRecovery && unavailableManualRecovery.owner === editorBaseline.current?.recovery?.owner

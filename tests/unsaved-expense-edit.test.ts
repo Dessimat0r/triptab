@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit } from '../lib/unsaved-entry';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit } from '../lib/unsaved-entry';
 import { mergeExpenseEdits } from '../lib/expense-merge';
 import type { Expense, Trip } from '../lib/model';
 
@@ -113,4 +113,18 @@ test('photo-linked manual edits never project a local attachment or replace anot
   assert.equal(applySavedExpenseEdit({ ...base, receiptId: 'server' }, draft.changes).receiptId, 'server');
   assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', original, mine, 10, new Date(), owner.generation), null);
   assert.equal(savedExpenseEdits(storage, 'owner', 'trip')[0].generation, owner.generation);
+});
+
+test('saved edit storage refusal leaves its exact prior generation and does not report successful removal', () => {
+  const { storage, entries } = store();
+  const owned = writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1)!;
+  const [before] = entries.values();
+  storage.setItem = () => { throw new DOMException('Quota refused', 'QuotaExceededError'); };
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 2, new Date(), owned.generation, { 'item:line': '1000001' }), null);
+  assert.equal([...entries.values()][0], before);
+  assert.equal(savedExpenseEditDiffers(base, mine), true);
+  assert.equal(savedExpenseEditDiffers(base, base), false);
+  storage.removeItem = () => { throw new Error('Removal refused'); };
+  assert.equal(clearRevertedSavedExpenseEdit(storage, 'owner', 'trip', base, base, owned.generation), false);
+  assert.equal([...entries.values()][0], before);
 });
