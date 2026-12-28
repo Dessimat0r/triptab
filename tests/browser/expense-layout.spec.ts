@@ -432,7 +432,9 @@ test.describe('phone keyboard', () => {
         const footer = dialog.querySelector<HTMLElement>('.editor-footer')!;
         // Position the active control at the bottom of the visible area as
         // the normal viewport reveal does, with a 12px safety gap.
-        dialog.scrollTop += element.getBoundingClientRect().bottom - footer.getBoundingClientRect().top + 12;
+        // WebKit quantises scroll offsets to device pixels. Round the
+        // requested offset upward so the achieved gap cannot be below 12px.
+        dialog.scrollTop = Math.ceil(dialog.scrollTop + element.getBoundingClientRect().bottom - footer.getBoundingClientRect().top + 12);
         return {
           body: dialog.querySelector('.editor-body')!.getBoundingClientRect().height,
           viewport: dialog.clientHeight,
@@ -440,7 +442,8 @@ test.describe('phone keyboard', () => {
           gap: Math.round(footer.getBoundingClientRect().top - element.getBoundingClientRect().bottom),
         };
       });
-      expect(before.gap).toBe(12);
+      expect(before.gap).toBeGreaterThanOrEqual(12);
+      expect(before.gap).toBeLessThanOrEqual(13);
       releaseRate();
       await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
       await expect.poll(() => field.evaluate((element, previousBodyHeight) => {
