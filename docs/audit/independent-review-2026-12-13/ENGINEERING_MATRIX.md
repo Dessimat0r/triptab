@@ -30,7 +30,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 5.4 | P | I U9, A5, U5, A1, A2, V A6, P U6, U11 | Panned keyboard focus #175 merged; merged #177 keeps history Retry/Refresh focus; stale screen cases remain |
 | 5.5 | P | P U7 | Original-amount/count (#174) and adjustment controls (#182) merged; remaining catalogue/rendered-language gaps |
 | 6.1 | I | - | CI coverage and prior clients, candidate replay pending |
-| 6.2 | P | V C02, C06 | README corrected, rollout runbooks pending |
+| 6.2 | P | V C02, C06 | README corrected; #190 candidate readiness and 0022–0024 rollout runbook; hosted acceptance pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
 Of 59 findings, 14 are V, 27 I, 17 P and one B. This estimates 69% implemented (41/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages, three are V, twelve I, eleven P and two B. Neither release gate has passed. The classification includes #178, merged after all six exact-head CI jobs passed; #177 and #182 are merged and main CI passed. The merged deletion event mitigation does not close C03.
