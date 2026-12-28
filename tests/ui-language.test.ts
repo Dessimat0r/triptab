@@ -127,3 +127,21 @@ test('receipt review localises warnings and missing-price counts without interpr
     assert.ok(summary.includes(literal));
   }
 });
+
+test('dynamic receipt states, location hints and image warnings have actual translated catalogue entries',()=>{
+  const keys=[
+    'Reading receipt with AI…','Reading receipt with ChatGPT…','You can leave this screen; the items appear when ready.',
+    'Cancel upload','Receipt location','Use current location','Your position is unavailable. Enter a place or leave it to the receipt.',
+    'This photo has little detail. Check that small receipt prices are readable, or take a closer photo.',
+    'This large photo needed substantial resizing. Check the stored image for readable text before processing it.',
+    'This photo looks almost blank or has very little contrast. Check that it shows the complete receipt.',
+    'Save holiday details','Shared holiday ledger, saved securely.',
+  ];
+  for(const language of ['es','fr','de'] as const){
+    const catalogue=getUiCatalog(language);
+    for(const key of keys) {
+      assert.ok(catalogue[key]?.trim(),`Missing ${language}: ${key}`);
+      assert.notEqual(catalogue[key],key);
+    }
+  }
+});

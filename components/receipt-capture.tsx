@@ -182,47 +182,47 @@ export default function ReceiptCapture({
   const automaticAvailable = aiConfigured && aiEligible && (aiProvider === "api" || aiSiwcAvailable);
   const handoffNeedsPaste = Boolean(prompt && chatgptUrl === "https://chatgpt.com/");
   // F-11: reading continues on the server, so the person may lock the phone or leave.
-  const readingText = (aiProvider === "api" ? "Reading receipt with AI…" : "Reading receipt with ChatGPT…") + " You can leave this screen; the items appear when ready.";
-  const handoffStatus = "Request prepared. TripTab cannot verify tools in an external conversation. Enable TripTab there and send this request; no external processing is confirmed until a proposal arrives.";
+  const readingText = (aiProvider === "api" ? uiText("Reading receipt with AI…") : uiText("Reading receipt with ChatGPT…")) + uiText(" You can leave this screen; the items appear when ready.");
+  const handoffStatus = uiText("Request prepared. TripTab cannot verify tools in an external conversation. Enable TripTab there and send this request; no external processing is confirmed until a proposal arrives.");
   let assistanceStatus: string;
   if (ready) {
-    assistanceStatus = "Processed items are ready to review. Saving the expense applies your reviewed items.";
+    assistanceStatus = uiText("Processed items are ready to review. Saving the expense applies your reviewed items.");
   } else if (itemized) {
-    assistanceStatus = "Receipt details received. Check printed totals, warnings and item shares before saving.";
+    assistanceStatus = uiText("Receipt details received. Check printed totals, warnings and item shares before saving.");
   } else if (receiptUrl && !aiConnected && aiManagementReason === "verification_required") {
-    assistanceStatus = "Verify your account with ChatGPT in Your account before managing shared receipt AI. You can enter items manually at any time.";
+    assistanceStatus = uiText("Verify your account with ChatGPT in Your account before managing shared receipt AI. You can enter items manually at any time.");
   } else if (receiptUrl && aiEligible && aiProvider === "api") {
     assistanceStatus = aiConnected
       ? (assistantError
-        ? "Your image is saved. Retry reading it with receipt AI, use the request below, or enter items yourself."
-        : "Receipt AI is provided by TripTab. TripTab can read this image and suggest receipt items.")
+        ? uiText("Your image is saved. Retry reading it with receipt AI, use the request below, or enter items yourself.")
+        : uiText("Receipt AI is provided by TripTab. TripTab can read this image and suggest receipt items."))
       : (aiManageable
-        ? "Set up shared receipt AI in Your account to read uploaded receipts automatically for all signed-in users. You can enter items manually at any time."
-        : "TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time.");
+        ? uiText("Set up shared receipt AI in Your account to read uploaded receipts automatically for all signed-in users. You can enter items manually at any time.")
+        : uiText("TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time."));
   } else if (receiptUrl && automaticAvailable) {
     assistanceStatus = aiConnected
       ? (assistantError
-        ? "Your image is saved. Retry reading it with ChatGPT, use the request below, or enter items yourself."
-        : "Your ChatGPT plan is connected. TripTab can read this image and suggest receipt items.")
-      : "Connect your ChatGPT plan to let TripTab read uploaded receipts automatically. You can enter items manually at any time.";
+        ? uiText("Your image is saved. Retry reading it with ChatGPT, use the request below, or enter items yourself.")
+        : uiText("Your ChatGPT plan is connected. TripTab can read this image and suggest receipt items."))
+      : uiText("Connect your ChatGPT plan to let TripTab read uploaded receipts automatically. You can enter items manually at any time.");
   } else if (receiptUrl) {
     assistanceStatus = aiEligible && aiProvider === "siwc" && !aiSiwcAvailable
-      ? "ChatGPT plan processing is switched off. You can use a ChatGPT conversation with TripTab tools enabled or enter items yourself."
+      ? uiText("ChatGPT plan processing is switched off. You can use a ChatGPT conversation with TripTab tools enabled or enter items yourself.")
       : (aiEligible
         ? (aiReason === "not_connected"
-          ? "TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time."
+          ? uiText("TripTab's shared receipt AI is not connected yet. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time.")
           : (connected
-          ? "Automatic receipt reading is not available for this site yet. Use the request below with a ChatGPT conversation with TripTab tools enabled, or enter items yourself."
-          : "Automatic receipt reading is not available for this site yet. Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to use this request. You can enter items manually at any time."))
-        : "Sign in to use TripTab's shared receipt AI. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time.");
+          ? uiText("Automatic receipt reading is not available for this site yet. Use the request below with a ChatGPT conversation with TripTab tools enabled, or enter items yourself.")
+          : uiText("Automatic receipt reading is not available for this site yet. Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to use this request. You can enter items manually at any time.")))
+        : uiText("Sign in to use TripTab's shared receipt AI. You can use a ChatGPT conversation with TripTab tools enabled or enter items manually at any time."));
   } else if (!connected) {
-    assistanceStatus = "Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to ask about these receipt details. You can enter items manually at any time.";
+    assistanceStatus = uiText("Link your ChatGPT identity in Your account, then enable TripTab tools in the external conversation to ask about these receipt details. You can enter items manually at any time.");
   } else if (handoffOpened) {
     assistanceStatus = handoffStatus;
   } else if (stored && prompt) {
-    assistanceStatus = "Your receipt request is ready; processing has not started. Open a ChatGPT conversation with TripTab tools enabled and send it to help with these receipt details.";
+    assistanceStatus = uiText("Your receipt request is ready; processing has not started. Open a ChatGPT conversation with TripTab tools enabled and send it to help with these receipt details.");
   } else {
-    assistanceStatus = "Prepare a receipt request for a ChatGPT conversation with TripTab tools enabled.";
+    assistanceStatus = uiText("Prepare a receipt request for a ChatGPT conversation with TripTab tools enabled.");
   }
 
   async function capture(event: ChangeEvent<HTMLInputElement>) {
@@ -274,12 +274,12 @@ export default function ReceiptCapture({
   const captureProblems = <>
     {captureError && <p id={errorId} className="receipt-chat-error" role="alert">{uiText(captureError)}</p>}
     {captureWarnings.length > 0 && <div className="receipt-capture-hint" role="status" aria-live="polite">
-      {captureWarnings.map(warning => <p key={warning.code}>{warning.message}</p>)}
+      {captureWarnings.map(warning => <p key={warning.code}>{uiText(warning.message)}</p>)}
       <p>{uiText("Your image can still be uploaded and reviewed.")}</p>
     </div>}
   </>;
   const privacy = <p id={hintId} className="receipt-capture-hint">{uiText("Photos are resized and camera metadata is removed before uploading.")}</p>;
-  const busyText = <p>{processing ? readingText : (preparing ? "Preparing receipt photo…" : "Please wait…")}</p>;
+  const busyText = <p>{processing ? readingText : uiText(preparing ? "Preparing receipt photo…" : "Please wait…")}</p>;
   if (part === "compact") return (
     <section id="expense-receipt-capture" className="receipt-capture receipt-capture--compact" aria-labelledby={titleId} aria-busy={locked}>
       {contextFields ? <details className="receipt-capture-context-toggle">
@@ -290,7 +290,7 @@ export default function ReceiptCapture({
       {inputs}
       {privacy}
       {captureProblems}
-      {assistantError && <p className="receipt-chat-error" role="alert">{assistantError}</p>}
+      {assistantError && <p className="receipt-chat-error" role="alert">{uiText(assistantError)}</p>}
     </section>
   );
   if (part === "status") return (
@@ -306,12 +306,12 @@ export default function ReceiptCapture({
           </>
         )}
       </div>
-      {assistantError && <p className="receipt-chat-error" role="alert">{assistantError}</p>}
+      {assistantError && <p className="receipt-chat-error" role="alert">{uiText(assistantError)}</p>}
       {(receiptUrl || prompt) && <div className="receipt-capture-processing">
         {ready && <button type="button" className="primary" disabled={locked} onClick={onUseProcessed}>{uiText("Review processed receipt")}</button>}
         {!ready && !itemized && receiptUrl && automaticAvailable && aiConnected && onProcess && <button type="button" className="primary" disabled={locked || !stored} onClick={onProcess}>
           <RefreshCw size={17} aria-hidden="true" />
-          {processing ? readingText : (assistantError ? "Retry reading receipt" : (aiProvider === "api" ? "Read receipt with AI" : "Read receipt with ChatGPT"))}
+          {processing ? readingText : uiText(assistantError ? "Retry reading receipt" : (aiProvider === "api" ? "Read receipt with AI" : "Read receipt with ChatGPT"))}
         </button>}
         {!ready && !itemized && receiptUrl && aiManageable && aiProvider === "api" && !aiConnected && onConnectPlan && <button type="button" className="primary" disabled={locked} onClick={onConnectPlan}>{uiText("Set up receipt AI")}</button>}
         {!ready && !itemized && receiptUrl && !aiManageable && !aiConnected && aiManagementReason === "verification_required" && onConnectPlan && <button type="button" className="primary" disabled={locked} onClick={onConnectPlan}>{uiText("Verify receipt AI setup")}</button>}

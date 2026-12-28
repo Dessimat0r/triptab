@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
+import { getUiCatalog } from '../../lib/ui-language';
 import { receiptScanFingerprint } from '../../lib/receipt-scan';
 
 const photoId = (index:number) => `00000000-0000-4000-8000-${String(index).padStart(12,'0')}`;
@@ -607,4 +608,28 @@ test('another tab cannot discard or resume an inbox photo while the original upl
   expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(1);expect(state.trip.drafts).toHaveLength(1);
   await other.reload();await expect(resume).toHaveCount(0);
   await other.close();
+});
+
+for(const language of ['es','fr','de'] as const) test(`receipt capture and asynchronous reading states are translated in ${language}`,async({page})=>{
+  const holdPhoto=deferred(),holdScan=deferred();
+  const state=await fixtures(page,{language,holdUpload:()=>holdPhoto.promise,holdScan:holdScan.promise});
+  const t=(key:string)=>getUiCatalog(language)[key] || key;
+  await page.goto('/receipts');await expect(page.locator('html')).toHaveAttribute('lang',language);
+  await page.getByRole('button',{name:t('Add receipt'),exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:t('Add a receipt')});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(t('Choose image'),{exact:true})).toBeVisible();
+  await dialog.locator('summary').click();
+  await expect(dialog.getByPlaceholder(t('City or venue · otherwise read from receipt'))).toBeVisible();
+  await dialog.locator('input[type=file]').last().setInputFiles(photo);
+  await expect.poll(()=>state.uploads).toBe(1);
+  await expect(dialog.getByRole('button',{name:t('Cancel upload'),exact:true})).toBeVisible();
+  await expect(dialog.getByRole('status').filter({hasText:t('Uploading photo…')})).toBeVisible();
+  holdPhoto.resolve();
+  await expect.poll(()=>state.scans).toBe(1);
+  await expect(page.locator('.receipt-capture-status').filter({hasText:t('Reading receipt with AI…')}).first()).toBeVisible();
+  expect(state.posts).toBe(0);
+  holdScan.resolve();
+  await expect(page.locator('.editor')).toBeVisible();
+  await expect.poll(()=>state.trip.drafts[0]?.status).toBe('review');
 });
