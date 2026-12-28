@@ -187,3 +187,31 @@ test('0020: readiness requires upload fencing, a cursor row and R2 list capabili
     sqlite.exec('ROLLBACK');
   }
 });
+
+test('0022 and 0024: receipt replay and affected-traveller approval storage must be ready', async context => {
+  for (const [limit, missing] of [[21, 'receipt replay'], [23, 'calculation consent']] as const) {
+    await context.test(missing, async () => {
+      sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
+      for (const name of (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql') && Number(name.slice(0, 4)) <= limit).sort()) {
+        sqlite.exec(await readFile(new URL('../drizzle/' + name, import.meta.url), 'utf8'));
+      }
+      const response = await GET();
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { status: 'unavailable' });
+    });
+  }
+});
+
+test('0022 and 0024: readiness detects incomplete required storage even if later migrations exist', async context => {
+  for (const change of ['DROP INDEX receipt_upload_attempts_expiry_idx', 'DROP TABLE receipt_upload_attempts', 'DROP TABLE calculation_approvals',
+    'ALTER TABLE calculation_approvals DROP COLUMN approved_at']) await context.test(change, async () => {
+    sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
+    for (const name of (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql')).sort()) {
+      sqlite.exec(await readFile(new URL('../drizzle/' + name, import.meta.url), 'utf8'));
+    }
+    sqlite.exec(change);
+    const response = await GET();
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { status: 'unavailable' });
+  });
+});

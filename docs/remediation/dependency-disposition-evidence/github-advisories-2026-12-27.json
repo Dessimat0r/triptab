@@ -1,0 +1,1604 @@
+{
+  "batches": [
+    {
+      "advisories": [
+        "GHSA-4x5r-pxfx-6jf8"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-3jxr-9vmj-r5cp",
+        "GHSA-6j4f-fj2g-mc7p",
+        "GHSA-73wf-gq98-2v4g",
+        "GHSA-c83g-rgw3-j3cx",
+        "GHSA-mh99-v99m-4gvg",
+        "GHSA-q2hr-2g5m-vwhr",
+        "GHSA-qhr7-859c-m2p7",
+        "GHSA-rgw5-rvv9-x895",
+        "GHSA-vfj7-8cjw-p6xm",
+        "GHSA-w5vr-8v7q-w6rv"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-ghv9-86vm-4v8m",
+        "GHSA-m6qr-m48x-3xhh",
+        "GHSA-w3gc-668g-rf8f"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-67mh-4wv8-2f99",
+        "GHSA-9v68-h8q2-7w96",
+        "GHSA-g7r4-m6w7-qqqr",
+        "GHSA-gv7w-rqvm-qjhr",
+        "GHSA-mc5p-3gj7-h877"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-333x-w4r6-6crp",
+        "GHSA-hrr3-gc8f-f4qj",
+        "GHSA-px8p-9vwx-vf98",
+        "GHSA-w74x-v6f9-j3xg",
+        "GHSA-wjr9-j795-jxcr",
+        "GHSA-xhq7-xmqj-769h"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-5p2g-fcmc-qvqq",
+        "GHSA-w3rx-r6r6-pgpr"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-2883-xcg3-v3hh",
+        "GHSA-52cp-r559-cp3m",
+        "GHSA-5p4m-2wfm-xmqj",
+        "GHSA-h67p-54hq-rp68"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-c859-jr93-m5j4",
+        "GHSA-g3hv-75wg-m249"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-2464-fhr4-w9xw",
+        "GHSA-39w2-rjm5-chcv",
+        "GHSA-3w37-wq28-93x7",
+        "GHSA-4jqv-mc3x-m676",
+        "GHSA-673q-mjm6-r5xr",
+        "GHSA-7qx7-33qx-rqx2",
+        "GHSA-cjq9-62q9-8jv4",
+        "GHSA-f3mh-rxg3-f5g2",
+        "GHSA-f87g-xv8r-7p7x",
+        "GHSA-fc5q-39xc-vjpf",
+        "GHSA-h694-7cp9-m8p3",
+        "GHSA-mcj8-r9mp-w47p",
+        "GHSA-mfr8-8qww-v76h",
+        "GHSA-p3m5-59mp-jv5r",
+        "GHSA-pc58-hwjq-p385",
+        "GHSA-rhh4-g77r-r9qj",
+        "GHSA-vc7v-qv4w-wrv8",
+        "GHSA-vcvr-r3jv-pc5j"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-rfgr-cjwv-66j6",
+        "GHSA-wx4j-mvgx-mqwp"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-68fv-2mgg-jv7q",
+        "GHSA-6jpm-p5cq-9q44",
+        "GHSA-wq5f-xc86-pv6w"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-2gqq-gqf2-x968",
+        "GHSA-2jfj-6hjv-fm6j",
+        "GHSA-2m5v-pch6-74hx",
+        "GHSA-35p6-xmwp-9g52",
+        "GHSA-3xpg-4rpp-hhhm",
+        "GHSA-4cwx-7wf7-3272",
+        "GHSA-4qv8-2p9j-2685",
+        "GHSA-4w7w-5xrc-9h26",
+        "GHSA-55wc-3pg8-jfw6",
+        "GHSA-587h-7wmj-h5pm",
+        "GHSA-698v-4r3x-3vcv",
+        "GHSA-8436-99hf-9mmv",
+        "GHSA-8xcm-r25x-g524",
+        "GHSA-9fm3-97px-rjf6",
+        "GHSA-9jrq-w75r-8gcw",
+        "GHSA-f72v-6w45-q472",
+        "GHSA-fx2h-pf6j-xcff",
+        "GHSA-g8m3-5g58-fq7m",
+        "GHSA-hm92-r4w5-c3mj",
+        "GHSA-jr45-8vmc-qm54",
+        "GHSA-m8rv-5g2x-5cg5",
+        "GHSA-p4f5-76q4-ffq7",
+        "GHSA-p88m-4jfj-68fv",
+        "GHSA-pmjh-fq2x-6v4x",
+        "GHSA-pr7r-676h-xcf6",
+        "GHSA-qrxm-fqhp-jwvm",
+        "GHSA-r53p-7pc4-xj5r",
+        "GHSA-r825-w8mm-5pxw",
+        "GHSA-rfgv-xxqx-mfg5",
+        "GHSA-rq7h-c2jc-7f22",
+        "GHSA-rx4f-c7p8-82vq",
+        "GHSA-v3r7-h72x-cjcm",
+        "GHSA-v6wh-96g9-6wx3",
+        "GHSA-vmh5-mc38-953g",
+        "GHSA-vxpw-j846-p89q",
+        "GHSA-w293-vg96-wgc3",
+        "GHSA-xjj6-f33q-929c"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-37g9-w4hg-h9qr",
+        "GHSA-58qx-3vcg-4xpx",
+        "GHSA-96hv-2xvq-fx4p",
+        "GHSA-mrhx-c7xc-m3w5"
+      ],
+      "entries": 16,
+      "pages": 1
+    }
+  ],
+  "candidateDelta": {
+    "advisoryCount": 0,
+    "batches": [
+      {
+        "advisories": [],
+        "entries": 40,
+        "pages": 1
+      }
+    ],
+    "candidateLockfileSha256": "5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b",
+    "deltaManifestSha256": "ee0897c73bc505abf4ae95a39fcbcbbcda05556e0971206dcb5a8ef03e274975",
+    "queriedPackageVersions": 40,
+    "remainingBaselineAdvisories": 79,
+    "retiredAdvisories": 18
+  },
+  "checkedAt": "2026-12-27T23:58:00Z",
+  "lockfileSha256": "6d271dac5ec65a5dfc3f0ba4a9da5fdb6af0b9d233f9a90f7faa659184a58a1e",
+  "matchedPackageAdvisories": [
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.6",
+      "id": "GHSA-4x5r-pxfx-6jf8",
+      "name": "@babel/core",
+      "rendered": false,
+      "severity": "low",
+      "summary": "@babel/core: Arbitrary File Read via sourceMappingURL Comment",
+      "versions": [
+        "7.29.0"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "2.11.0",
+      "id": "GHSA-w5vr-8v7q-w6rv",
+      "name": "baseline-browser-mapping",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "baseline-browser-mapping process termination on invalid input causes denial of service",
+      "versions": [
+        "2.10.30"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.7",
+      "id": "GHSA-3jxr-9vmj-r5cp",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via exponential-time expansion of consecutive non-expanding {} groups",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.16",
+      "id": "GHSA-3jxr-9vmj-r5cp",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via exponential-time expansion of consecutive non-expanding {} groups",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.10",
+      "id": "GHSA-6j4f-fj2g-mc7p",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via uncontrolled recursion in parseCommaParts causing stack exhaustion",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.19",
+      "id": "GHSA-6j4f-fj2g-mc7p",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via uncontrolled recursion in parseCommaParts causing stack exhaustion",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.8",
+      "id": "GHSA-mh99-v99m-4gvg",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via unbounded expansion length causing an out-of-memory process crash",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.17",
+      "id": "GHSA-mh99-v99m-4gvg",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via unbounded expansion length causing an out-of-memory process crash",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.12",
+      "id": "GHSA-q2hr-2g5m-vwhr",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "brace-expansion: Quadratic-time expansion of the `{a},b}` rewrite causes CPU denial of service",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.21",
+      "id": "GHSA-q2hr-2g5m-vwhr",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "brace-expansion: Quadratic-time expansion of the `{a},b}` rewrite causes CPU denial of service",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.11",
+      "id": "GHSA-qhr7-859c-m2p7",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via uncontrolled recursion on nested brace groups causing stack exhaustion",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.20",
+      "id": "GHSA-qhr7-859c-m2p7",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via uncontrolled recursion on nested brace groups causing stack exhaustion",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "1.1.18",
+      "id": "GHSA-rgw5-rvv9-x895",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via unbounded intermediate arrays, bypassing the CVE-2026-14257 mitigation",
+      "versions": [
+        "1.1.14"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.0.9",
+      "id": "GHSA-rgw5-rvv9-x895",
+      "name": "brace-expansion",
+      "rendered": false,
+      "severity": "high",
+      "summary": "brace-expansion: DoS via unbounded intermediate arrays, bypassing the CVE-2026-14257 mitigation",
+      "versions": [
+        "5.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": null,
+      "id": "GHSA-vfj7-8cjw-p6xm",
+      "name": "braces",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Withdrawn Advisory: braces vulnerable to stack-exhaustion denial of service through deeply nested patterns",
+      "versions": [
+        "3.0.3"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.28.7",
+      "id": "GHSA-73wf-gq98-2v4g",
+      "name": "browserslist",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Browserslist: Uncaught crash / prototype write via untrusted browserslist-stats.json custom stats (normalizeStats)",
+      "versions": [
+        "4.28.2"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.28.7",
+      "id": "GHSA-c83g-rgw3-j3cx",
+      "name": "browserslist",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Browserslist: Unbounded memory growth (no cache eviction) via distinct query results, leading to eventual OOM",
+      "versions": [
+        "4.28.2"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.1.0",
+      "id": "GHSA-ghv9-86vm-4v8m",
+      "name": "cross-spawn",
+      "rendered": false,
+      "severity": "critical",
+      "summary": "cross-spawn: Command injection on Windows when spawning batch files",
+      "versions": [
+        "7.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.1.0",
+      "id": "GHSA-m6qr-m48x-3xhh",
+      "name": "cross-spawn",
+      "rendered": false,
+      "severity": "high",
+      "summary": "cross-spawn: Argument injection on Windows via backslashes before a double quote",
+      "versions": [
+        "7.0.6"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.1.1",
+      "id": "GHSA-w3gc-668g-rf8f",
+      "name": "cross-spawn",
+      "rendered": false,
+      "severity": "high",
+      "summary": "cross-spawn: Command injection on Windows when the command is not a plain program name or path",
+      "versions": [
+        "7.0.6"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": null,
+      "id": "GHSA-9v68-h8q2-7w96",
+      "name": "es-toolkit",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Duplicate Advisory: es-toolkit `compat` `template` compiles attacker-controlled options into executable source (three injection sites)",
+      "versions": [
+        "1.50.0"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "1.53.1",
+      "id": "GHSA-mc5p-3gj7-h877",
+      "name": "es-toolkit",
+      "rendered": false,
+      "severity": "high",
+      "summary": "es-toolkit `compat` `template` compiles attacker-controlled options into executable source (three injection sites)",
+      "versions": [
+        "1.50.0"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "0.25.0",
+      "id": "GHSA-67mh-4wv8-2f99",
+      "name": "esbuild",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "esbuild enables any website to send any requests to the development server and read the response",
+      "versions": [
+        "0.18.20"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "0.28.1",
+      "id": "GHSA-g7r4-m6w7-qqqr",
+      "name": "esbuild",
+      "rendered": false,
+      "severity": "low",
+      "summary": "esbuild allows arbitrary file read when running the development server on Windows",
+      "versions": [
+        "0.27.3",
+        "0.28.0"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "0.28.1",
+      "id": "GHSA-gv7w-rqvm-qjhr",
+      "name": "esbuild",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Withdrawn Advisory: esbuild: Missing binary integrity verification in Deno module enables remote code execution via NPM_CONFIG_REGISTRY",
+      "versions": [
+        "0.18.20",
+        "0.25.12",
+        "0.27.3",
+        "0.28.0"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "3.1.9",
+      "id": "GHSA-333x-w4r6-6crp",
+      "name": "fast-uri",
+      "rendered": false,
+      "severity": "low",
+      "summary": "fast-uri vulnerable to scheme injection via an unescaped first-segment colon in suffix references",
+      "versions": [
+        "3.1.7"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "3.1.8",
+      "id": "GHSA-hrr3-gc8f-f4qj",
+      "name": "fast-uri",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "fast-uri vulnerable to inconsistent host case normalization via percent-encoded octets",
+      "versions": [
+        "3.1.7"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "3.1.9",
+      "id": "GHSA-w74x-v6f9-j3xg",
+      "name": "fast-uri",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "fast-uri vulnerable to URI scheme spoofing via percent-encoded scheme decoding",
+      "versions": [
+        "3.1.7"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "3.1.9",
+      "id": "GHSA-wjr9-j795-jxcr",
+      "name": "fast-uri",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "fast-uri vulnerable to host confusion via unchecked WHATWG host canonicalization",
+      "versions": [
+        "3.1.7"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "3.1.9",
+      "id": "GHSA-xhq7-xmqj-769h",
+      "name": "fast-uri",
+      "rendered": false,
+      "severity": "low",
+      "summary": "fast-uri vulnerable to improper path equivalence in relative reference normalization",
+      "versions": [
+        "3.1.7"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "0.7.5",
+      "id": "GHSA-px8p-9vwx-vf98",
+      "name": "fflate",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "fflate unzipSync can enter an infinite loop when parsing malformed ZIP64 archives",
+      "versions": [
+        "0.7.4"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "2.0.3",
+      "id": "GHSA-5p2g-fcmc-qvqq",
+      "name": "image-size",
+      "rendered": false,
+      "severity": "high",
+      "summary": "image-size: JXL and HEIF parsers allow denial of service through infinite loops",
+      "versions": [
+        "2.0.2"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "2.0.3",
+      "id": "GHSA-w3rx-r6r6-pgpr",
+      "name": "image-size",
+      "rendered": false,
+      "severity": "high",
+      "summary": "image-size: ICNS parser allows denial of service through an infinite loop",
+      "versions": [
+        "2.0.2"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.3.2",
+      "id": "GHSA-2883-xcg3-v3hh",
+      "name": "js-yaml",
+      "rendered": false,
+      "severity": "high",
+      "summary": "js-yaml: maxTotalMergeKeys does not limit CPU use for empty merge sources",
+      "versions": [
+        "4.1.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.3.0",
+      "id": "GHSA-52cp-r559-cp3m",
+      "name": "js-yaml",
+      "rendered": false,
+      "severity": "high",
+      "summary": "js-yaml: YAML merge-key chains can force quadratic CPU consumption",
+      "versions": [
+        "4.1.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.3.1",
+      "id": "GHSA-5p4m-2wfm-xmqj",
+      "name": "js-yaml",
+      "rendered": false,
+      "severity": "high",
+      "summary": "JS-YAML: Quadratic CPU consumption in !!omap resolution (3.x and 4.x) \u2014 CVE-2026-59870 fix not backported",
+      "versions": [
+        "4.1.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "4.2.0",
+      "id": "GHSA-h67p-54hq-rp68",
+      "name": "js-yaml",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "JS-YAML: Quadratic-complexity DoS in merge key handling via repeated aliases",
+      "versions": [
+        "4.1.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "11.0.8",
+      "id": "GHSA-c859-jr93-m5j4",
+      "name": "minimatch",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "minimatch: minimatch.escape() output matches more or less than the literal input",
+      "versions": [
+        "10.2.5"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "11.0.1",
+      "id": "GHSA-g3hv-75wg-m249",
+      "name": "minimatch",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "minimatch has potential denial of service via globparts amplification",
+      "versions": [
+        "10.2.5"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.1",
+      "id": "GHSA-2464-fhr4-w9xw",
+      "name": "next",
+      "rendered": false,
+      "severity": "critical",
+      "summary": "Next.js: Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-39w2-rjm5-chcv",
+      "name": "next",
+      "rendered": false,
+      "severity": "low",
+      "summary": "Next.js has information disclosure in development server's Model Context Protocol endpoint",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-3w37-wq28-93x7",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: Pending `use cache` fill can leak Draft Mode content into regular responses and persisted pages",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-4jqv-mc3x-m676",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js has cache poisoning of SSG and ISR pages in self-hosted applications",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.1",
+      "id": "GHSA-673q-mjm6-r5xr",
+      "name": "next",
+      "rendered": false,
+      "severity": "critical",
+      "summary": "Next.js: Unauthenticated Remote Code Execution in `use cache` functions returning typed arrays",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-7qx7-33qx-rqx2",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: SVG rejection bypass in the image optimization",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-cjq9-62q9-8jv4",
+      "name": "next",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Next.js has Server-Side Request Forgery in Image Optimization",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-f3mh-rxg3-f5g2",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: HttpOnly cookie exposure through internal response header on Next.js Edge runtime routes",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-f87g-xv8r-7p7x",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js has information disclosure in App Router metadata image routes via dynamicParams bypass",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-h694-7cp9-m8p3",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "next.js cache leak across root param values in nested 'use cache' functions",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.8",
+      "id": "GHSA-mcj8-r9mp-w47p",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js has cache poisoning in SSG/ISR rendering that leads to cross-user content substitution and persistent denial of service",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-mfr8-8qww-v76h",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: Information disclosure across root params when a 'use cache' function is called through unstable_cache()",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.1",
+      "id": "GHSA-p3m5-59mp-jv5r",
+      "name": "next",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Next.js: Denial of Service in App Router using Server Actions",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-pc58-hwjq-p385",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: Cross-client response injection and disclosure in self-hosted Next.js applications forwarding fetched responses",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-rhh4-g77r-r9qj",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: Cross-user cache disclosure and poisoning in Next.js use cache with binary arguments",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.4.5",
+      "id": "GHSA-vc7v-qv4w-wrv8",
+      "name": "next",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Next.js: Cache leak across root param values in nested 'use cache' functions via delayed inner stream metadata",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "16.3.6",
+      "id": "GHSA-vcvr-r3jv-pc5j",
+      "name": "next",
+      "rendered": false,
+      "severity": "critical",
+      "summary": "Next.js: Remote Code Execution in next/og ImageResponse",
+      "versions": [
+        "16.3.4"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": null,
+      "id": "GHSA-fc5q-39xc-vjpf",
+      "name": "picomatch",
+      "rendered": false,
+      "severity": "high",
+      "summary": "Withdrawn Advisory: picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+      "versions": [
+        "2.3.2",
+        "4.0.4"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "0.33.5",
+      "id": "GHSA-wx4j-mvgx-mqwp",
+      "name": "satori",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Satori-generated SVG has improper escaping",
+      "versions": [
+        "0.16.0"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "6.3.2",
+      "id": "GHSA-rfgr-cjwv-66j6",
+      "name": "semver",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
+      "versions": [
+        "6.3.1"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "7.8.6",
+      "id": "GHSA-rfgr-cjwv-66j6",
+      "name": "semver",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
+      "versions": [
+        "7.8.0",
+        "7.8.5"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "0.35.5",
+      "id": "GHSA-wq5f-xc86-pv6w",
+      "name": "sharp",
+      "rendered": false,
+      "severity": "high",
+      "summary": "sharp : Vulnerability in librsvg dependency CVE-2026-96889",
+      "versions": [
+        "0.35.4"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "1.2.2",
+      "id": "GHSA-68fv-2mgg-jv7q",
+      "name": "source-map-js",
+      "rendered": false,
+      "severity": "high",
+      "summary": "source-map-js allows event-loop denial of service through indexed source-map section offsets",
+      "versions": [
+        "1.2.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "5.51.3",
+      "id": "GHSA-6jpm-p5cq-9q44",
+      "name": "terser",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Terser: Input sourcemap sourcesContent leaks, revealing input source code",
+      "versions": [
+        "5.47.1"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-2gqq-gqf2-x968",
+      "name": "undici",
+      "rendered": false,
+      "severity": "low",
+      "summary": "undici vulnerable to response truncation via oversized chunked responses in the dump interceptor",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-2jfj-6hjv-fm6j",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user cookie disclosure via Set-Cookie caching in shared caches",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-2m5v-pch6-74hx",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-35p6-xmwp-9g52",
+      "name": "undici",
+      "rendered": false,
+      "severity": "low",
+      "summary": "undici vulnerable to HTTP response queue poisoning via keep-alive socket reuse",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-3xpg-4rpp-hhhm",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unbounded decompression of compressed responses",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.0",
+      "id": "GHSA-4cwx-7wf7-3272",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to cross-user information disclosure and parse-time crash via degenerate private cache directives",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-4qv8-2p9j-2685",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unbounded memory in the EventSource parser",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-4w7w-5xrc-9h26",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to cache poisoning and cross-user disclosure via cross-origin redirects",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-55wc-3pg8-jfw6",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unhandled exception in the decompress interceptor",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-8436-99hf-9mmv",
+      "name": "undici",
+      "rendered": false,
+      "severity": "low",
+      "summary": "undici vulnerable to caching and replay of unsafe HTTP method responses",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.0",
+      "id": "GHSA-8xcm-r25x-g524",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to downstream response desynchronization via retry interceptor",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-9fm3-97px-rjf6",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici WebSocket client vulnerable to Denial of Service via unbounded automatic PONG buffering",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-f72v-6w45-q472",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Subresource Integrity bypass via non-lowercase algorithm tokens",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-g8m3-5g58-fq7m",
+      "name": "undici",
+      "rendered": false,
+      "severity": "low",
+      "summary": "undici vulnerable to Set-Cookie SameSite attribute downgrade via permissive substring matching",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-hm92-r4w5-c3mj",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to cross-origin request routing via SOCKS5 proxy pool reuse",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.0",
+      "id": "GHSA-jr45-8vmc-qm54",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user information disclosure via whitespace around equals in Cache-Control directives",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.0",
+      "id": "GHSA-m8rv-5g2x-5cg5",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to CRLF Injection via blob-like body 'type' property",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-p88m-4jfj-68fv",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to HTTP header injection via Set-Cookie percent-decoding",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-pmjh-fq2x-6v4x",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via orphaned RetryHandler response body",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-pr7r-676h-xcf6",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user information disclosure via shared cache whitespace bypass",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-qrxm-fqhp-jwvm",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via TLS 1.2 certificate-changing renegotiation",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-r53p-7pc4-xj5r",
+      "name": "undici",
+      "rendered": false,
+      "severity": "low",
+      "summary": "undici vulnerable to downstream response splitting via retry interceptor",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-rfgv-xxqx-mfg5",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via unrequested WebSocket subprotocol",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-rx4f-c7p8-82vq",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via WebSocketStream unclean close",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.0",
+      "id": "GHSA-v3r7-h72x-cjcm",
+      "name": "undici",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "undici vulnerable to cookie attribute injection via unsanitized domain and unparsed setCookie fields",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-vmh5-mc38-953g",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped requestTls in SOCKS5 ProxyAgent",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.28.0",
+      "id": "GHSA-vxpw-j846-p89q",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici WebSocket client vulnerable to denial of service via fragment count bypass",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.29.1",
+      "id": "GHSA-w293-vg96-wgc3",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped connect options in BalancedPool",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "7.30.1",
+      "id": "GHSA-xjj6-f33q-929c",
+      "name": "undici",
+      "rendered": false,
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via unhandled error on excessive content-encodings",
+      "versions": [
+        "7.24.8"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.6",
+      "id": "GHSA-587h-7wmj-h5pm",
+      "name": "vite",
+      "rendered": false,
+      "severity": "high",
+      "summary": "launch-editor: `fs.existsSync()` existence check can be bypassed on Windows",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.6",
+      "id": "GHSA-698v-4r3x-3vcv",
+      "name": "vite",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "launch-editor: escapeCmdArgs() omits % escaping on Windows",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.6",
+      "id": "GHSA-9jrq-w75r-8gcw",
+      "name": "vite",
+      "rendered": false,
+      "severity": "low",
+      "summary": "Vite: Cross origin script execution through Vite custom middleware",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.0.16",
+      "id": "GHSA-fx2h-pf6j-xcff",
+      "name": "vite",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "vite: `server.fs.deny` bypass on Windows alternate paths",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.7",
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "name": "vite",
+      "rendered": false,
+      "severity": "critical",
+      "summary": "Vite: Network-exposed development server permits remote code execution",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.6",
+      "id": "GHSA-r825-w8mm-5pxw",
+      "name": "vite",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "launch-editor: Editor CLI flag misinterpretation causing arbitrary command execution for some editors",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.1.6",
+      "id": "GHSA-rq7h-c2jc-7f22",
+      "name": "vite",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.0.16",
+      "id": "GHSA-v6wh-96g9-6wx3",
+      "name": "vite",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "launch-editor: NTLMv2 hash disclosure via UNC path handling on Windows",
+      "versions": [
+        "8.0.13"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.23.0",
+      "id": "GHSA-37g9-w4hg-h9qr",
+      "name": "ws",
+      "rendered": false,
+      "severity": "high",
+      "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+      "versions": [
+        "8.18.0"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.20.1",
+      "id": "GHSA-58qx-3vcg-4xpx",
+      "name": "ws",
+      "rendered": false,
+      "severity": "medium",
+      "summary": "ws: Uninitialized memory disclosure",
+      "versions": [
+        "8.18.0"
+      ]
+    },
+    {
+      "devOnly": true,
+      "external": false,
+      "fixed": "8.21.0",
+      "id": "GHSA-96hv-2xvq-fx4p",
+      "name": "ws",
+      "rendered": false,
+      "severity": "high",
+      "summary": "ws: Memory exhaustion DoS from tiny fragments and data chunks",
+      "versions": [
+        "8.18.0"
+      ]
+    },
+    {
+      "devOnly": false,
+      "external": false,
+      "fixed": "4.6.6",
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "name": "zod",
+      "rendered": true,
+      "severity": "high",
+      "summary": "Zod can exhaust memory while validating oversized constrained collections",
+      "versions": [
+        "3.25.76"
+      ]
+    }
+  ],
+  "queriedPackageVersions": 856,
+  "source": "https://api.github.com/advisories",
+  "uniqueMatchedAdvisories": 97
+}

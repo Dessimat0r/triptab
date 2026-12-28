@@ -121,7 +121,8 @@ test('editing a saved expense into an over-limit amount cannot re-save the store
   await page.getByText('Villa first', { exact: true }).first().click();
   await expect(page.locator('.editor')).toBeVisible();
   const amount = amountField(page);
-  await expect(amount).toHaveValue('250000.00');
+  await expect(amount).toHaveValue('250000');
+  await expect(amount).toHaveAttribute('placeholder', '0');
   await amount.fill('2500000');
   await expect(amount).toHaveValue('2500000');
   await expect(save(page)).toBeDisabled();

@@ -1,4 +1,4 @@
-import { sharedSnapshot } from '@/lib/history-privacy';
+import { deletedMemberHistory, sharedSnapshot } from '@/lib/history-privacy';
 import { db, ensureProfile, failure, owner, RequestError, tripAccess } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,7 @@ const ACCESS = '(t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip
 type Metadata = {
   id: string; sequence: number; tripId: string; actorId: string; actorName: string;
   createdAt: string; entityType: string; entityId: string; action: string; revision: number; source: string;
-  beforeCharacters: number; afterCharacters: number; snapshotBytes: number;
+  beforeCharacters: number; afterCharacters: number; snapshotBytes: number; redacted: number;
 };
 
 /** Download the privacy-filtered shared audit entry without loading large snapshots into memory. */
@@ -30,14 +30,16 @@ export async function GET(request: Request) {
     const row = await database.prepare(`
       SELECT e.id, e.sequence, e.trip_id AS tripId, e.actor_id AS actorId, e.actor_name AS actorName,
         e.created_at AS createdAt, e.entity_type AS entityType, e.entity_id AS entityId, e.action, e.revision, e.source,
-        length(COALESCE(e.before_data, '')) AS beforeCharacters, length(COALESCE(e.after_data, '')) AS afterCharacters,
+        length(COALESCE(${sharedSnapshot('before_data')}, '')) AS beforeCharacters,
+        length(COALESCE(${sharedSnapshot('after_data')}, '')) AS afterCharacters,
+        ${deletedMemberHistory} AS redacted,
         length(CAST(COALESCE(e.before_data, '') AS BLOB)) + length(CAST(COALESCE(e.after_data, '') AS BLOB)) AS snapshotBytes
       FROM activity_events e JOIN trips t ON t.id = e.trip_id
       WHERE e.trip_id = ? AND e.id = ? AND ${ACCESS}
     `).bind(tripId, eventId, actor, actor).first<Metadata>();
     if (!row) throw new RequestError('This shared history entry is unavailable to your account.', 404);
     if (row.snapshotBytes > MAX_ENTRY_BYTES) throw new RequestError('This legacy history entry exceeds the safe download limit. Its saved history has been retained.', 413);
-    const { beforeCharacters, afterCharacters, snapshotBytes: _, ...metadata } = row;
+    const { beforeCharacters, afterCharacters, redacted, snapshotBytes: _, ...metadata } = row;
     void _;
     const encoder = new TextEncoder();
     let stage = 0, offset = 1, cancelled = false;
@@ -60,8 +62,11 @@ export async function GET(request: Request) {
             SELECT substr(COALESCE(NULLIF(${sharedSnapshot(column)}, ''), 'null'), ?, ?) AS chunk
             FROM activity_events e JOIN trips t ON t.id = e.trip_id
             WHERE e.trip_id = ? AND e.id = ? AND ${ACCESS}
-          `).bind(offset, CHUNK_CHARACTERS, tripId, eventId, actor, actor).first<{ chunk: string }>();
-          if (!part) throw Error('History access changed.');
+              AND (${deletedMemberHistory}) = ?
+          `).bind(offset, CHUNK_CHARACTERS, tripId, eventId, actor, actor, redacted).first<{ chunk: string }>();
+          // Deletion can change the projected bytes between stream pulls.
+          // Abort rather than concatenate two different versions of a snapshot.
+          if (!part) throw Error('History access or privacy changed.');
           controller.enqueue(encoder.encode(part.chunk));
           offset += CHUNK_CHARACTERS;
           if (offset > characters) {

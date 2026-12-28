@@ -57,3 +57,26 @@ test('deleted traveller contacts disappear from pages, streams and both history 
     assert.deepEqual(JSON.parse(raw!.after_data), details);
   } finally { await fixture.dispose(); }
 });
+
+test('large retired-member snapshots stream the projected bytes without changing stored evidence', async () => {
+  const fixture = await createReceiptFlowWorker();
+  try {
+    const { db, tripId, browserRequest } = fixture;
+    const now = '2026-10-05T12:00:00Z';
+    const details = { id: 'bob', name: 'Bob', email: 'deleted@example.test', userId: 'former', notes: 'Shared history 🥐 '.repeat(20_000), payTo: { bank: 'private-bank' }, weight: 2 };
+    await db.prepare('INSERT INTO profiles(id,email,display_name,created_at,deleted_at) VALUES(?,?,?,?,?)')
+      .bind('former', 'deleted@example.test', 'Deleted traveller', now, now).run();
+    await db.prepare(`INSERT INTO activity_events(id,trip_id,actor_id,actor_name,created_at,entity_type,entity_id,action,before_data,after_data,revision,source)
+      VALUES(?,?,?,?,?,'member','bob','update',?,?,1,'web')`)
+      .bind('large-retired', tripId, fixture.owner.id, 'Owner', now, JSON.stringify(details), JSON.stringify({...details,weight:3})).run();
+    const response = await browserRequest('/api/activity-entry?tripId=' + tripId + '&eventId=large-retired');
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.doesNotMatch(body, /deleted@example|private-bank|"userId"|"redacted"/);
+    const result = JSON.parse(body);
+    assert.deepEqual(result.before, { id:'bob', name:'Bob', notes:details.notes, weight:2 });
+    assert.deepEqual(result.after, { id:'bob', name:'Bob', notes:details.notes, weight:3 });
+    const raw = await db.prepare("SELECT before_data FROM activity_events WHERE id='large-retired'").first<{before_data:string}>();
+    assert.deepEqual(JSON.parse(raw!.before_data), details);
+  } finally { await fixture.dispose(); }
+});

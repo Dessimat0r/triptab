@@ -151,7 +151,7 @@ import {
   type Payment,
   type Item,
 } from "@/lib/model";
-import { formatMoney as money } from "@/lib/money-format";
+import { formatMoney as money, formatMoneyAverage, formatMoneyInput } from "@/lib/money-format";
 import { readActiveTrip, rememberActiveTrip } from "@/lib/active-trip";
 import { FINANCIAL_FORMAT_REFUSAL, financialFormatHeaders, refusedFinancialFormat } from "@/lib/financial-format";
 const uid = () => crypto.randomUUID();
@@ -284,7 +284,7 @@ function Amount({
 }) {
   // A required amount of zero shows as an empty field, so typing starts a
   // new number instead of having to delete "0.00" first.
-  const shown = (amount: number | null) => amount === null || (!nullable && amount === 0) ? "" : (amount / 100).toFixed(2);
+  const shown = (amount: number | null) => amount === null || (!nullable && amount === 0) ? "" : formatMoneyInput(amount, currency);
   const drafts = useContext(AmountDrafts);
   const held = draftKey ? drafts?.drafts[draftKey] : undefined;
   // Held text means an earlier entry here was above the limit and is still unresolved, whatever the field shows now.
@@ -313,14 +313,14 @@ function Amount({
       });
     });
     return () => { active = false; };
-    // `shown` only depends on `nullable`, which is fixed for a field.
+    // Reformat only a changed numeric value. Switching currency never silently replaces typed text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (<>
     <input
       id={fieldId}
       aria-label={label}
-      placeholder={nullable ? uiText("Unreadable / missing") : "0.00"}
+      placeholder={nullable ? uiText("Unreadable / missing") : formatMoneyInput(0, currency)}
       aria-invalid={overLimit || unresolved || (nullable && value === null)}
       aria-describedby={overLimit || unresolved ? `${fieldId}-limit` : undefined}
       className={overLimit || unresolved ? "amount-invalid" : undefined}
@@ -3206,14 +3206,13 @@ export default function Home({ children }: { children: ReactNode }) {
                                   {e.items.length === 1 ? uiText("item") : uiText("items")}
                                 </span>
                                 <small>
-                                  {expenseDate(e.date)}{" "}
-                                  · {e.time} ·{" "}
+                                  {expenseDate(e.date)}{e.time && <>{" · "}{e.time}</>}
                                   {e.bankAmount !== undefined
-                                    ? uiText("Bank charge")
+                                    ? <>{" · "}{uiText("Bank charge")}</>
                                     : e.currency !== trip.currency
-                                      ? e.fx?.source === "manual" ? uiText("Manual rate")
-                                        : e.fx?.source === "reference" ? uiText("Reference estimate") : uiText("Needs review")
-                                      : uiText("Paid")}
+                                      ? <>{" · "}{e.fx?.source === "manual" ? uiText("Manual rate")
+                                        : e.fx?.source === "reference" ? uiText("Reference estimate") : uiText("Needs review")}</>
+                                      : null}
                                   {e.source === "ai" ? uiText(" · AI assisted") : ""}
                                 </small>
                               </span>
@@ -4018,10 +4017,7 @@ export default function Home({ children }: { children: ReactNode }) {
                   <span>{uiText("Average per traveller ")}<Users size={17} />
                   </span>
                   <strong>
-                    {calculationError ? uiText("Unavailable") : money(
-                      Math.round(spent / trip.members.length / currencyQuantum(trip.currency)) * currencyQuantum(trip.currency),
-                      trip.currency,
-                    )}
+                    {calculationError ? uiText("Unavailable") : formatMoneyAverage(spent, trip.members.length, trip.currency)}
                   </strong>
                   <small>{uiText("Actual shares depend on your items")}</small>
                 </div>

@@ -4,6 +4,7 @@ import { useEffect, type RefObject } from "react";
 
 /** Below this, a shortfall is browser chrome or rounding, not a keyboard. */
 const KEYBOARD_THRESHOLD = 120;
+export const VISUAL_VIEWPORT_LAYOUT_EVENT = "triptab:viewport-layout";
 const keyboardOpenFor = new Set<HTMLElement>();
 
 function markKeyboard(root: HTMLElement, open: boolean) {
@@ -68,6 +69,10 @@ export function useVisualViewportBounds(ref: RefObject<HTMLElement | null>) {
       root.style.setProperty("--viewport-height", `${height}px`);
       root.style.setProperty("--keyboard-inset", `${inset}px`);
       markKeyboard(root, inset > KEYBOARD_THRESHOLD);
+      // Publish only after all layout inputs have been set. A sticky editor
+      // can reveal its focused field before the next paint, including on a
+      // pan where only the viewport offset (not its height) changed.
+      root.dispatchEvent(new Event(VISUAL_VIEWPORT_LAYOUT_EVENT));
       if (readout) {
         const bounds = root.getBoundingClientRect();
         const round = (value: number) => Math.round(value * 10) / 10;

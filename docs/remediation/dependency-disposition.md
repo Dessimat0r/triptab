@@ -1,0 +1,59 @@
+# Candidate dependency disposition (C05 / L2)
+
+## Repeatable, local build evidence
+
+This is an opt-in build diagnostic, not a production hook. It records package names from the bundler's rendered module graph, zero-length modules, bare external imports, and counts of unresolved dependency/edge identifiers. Reports include the lockfile SHA-256, never module paths, source code, environment values or account data. Keep the evidence directory outside the published build.
+
+```sh
+npm run install:ci
+evidence="$(mktemp -d)"
+RECEIPT_AI_OWNER_EMAIL=ci-owner@example.invalid \
+  TRIPTAB_BUNDLE_INVENTORY_DIR="$evidence" npm run build
+ls "$evidence"
+sha256sum package-lock.json
+npm audit --json --ignore-scripts > "$evidence/npm-audit.json"
+```
+
+The final command may return nonzero for findings; inspect its result and distinguish transport or registry errors from advisory results. Never interpret an unavailable scan as a clean audit. The CI owner address above is fictional, and this build does not deploy or access production.
+
+## 27 December 2026 baseline
+
+An isolated production build of main `c3c8b3d` with the opt-in diagnostic succeeded. The original lockfile SHA-256 was `b6a1d62a681a2d4613ed3822f9d6ba3c8c6d8e39e46161176574702cedd987c1`. The browser, RSC and SSR graphs emitted 8, 83 and 9 rendered chunks respectively, plus one-entry RSC and SSR outputs. All five reports had zero unclassified dependency modules. The four server reports each had two unclassified external edges, so absence from the rendered package list alone is **not proof of runtime exclusion**.
+
+| Package | Locked baseline | Observed in build | Disposition |
+| --- | --- | --- | --- |
+| zod | 3.25.76 | Rendered (client, RSC, SSR) | [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) remains applicable; the existing package 1.9 byte and collection bounds mitigate request exhaustion. A fixed-major migration and reachability review remain open. |
+| react-server-dom-webpack | 19.2.6 | Rendered (client, RSC, SSR) | [GHSA-xqc2-xf4c-x3h3](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3), critical, and [GHSA-h3gv-c5rc-p453](https://github.com/react/react/security/advisories/GHSA-h3gv-c5rc-p453), high, apply to earlier 19.2 releases. The corresponding fixed patch is 19.2.9. Upgrade React, React DOM and the RSC package together, then rerun the whole candidate suite. Bundle presence is established; actual exploitation or the serving production revision is not established. |
+| next | 16.3.4 | Not observed as rendered or named external import | [GHSA-2464-fhr4-w9xw](https://github.com/advisories/GHSA-2464-fhr4-w9xw) concerns a Next image optimiser using a native dependency. Vinext is the actual bundler/runtime; confirm the optimiser and external-edge exclusions before claiming the advisory is inapplicable. |
+| sharp | 0.35.4 | Not observed | Same image-optimiser dependency path requires reachability evidence; do not count a lockfile-only exclusion as a completed check. |
+| source-map-js | 1.2.1 | Not observed | Confirm external and tooling-only paths against current advisories. |
+| baseline-browser-mapping | 2.10.30 | Not observed | Confirm external and tooling-only paths against current advisories. |
+| fast-uri | 3.1.7 | Not observed | [GHSA-qw65-cvwx-89v3](https://github.com/advisories/GHSA-qw65-cvwx-89v3) lists 3.1.7 as a fixed release for that particular issue; this is not an all-advisories clearance. |
+
+The GitHub advisory pages above were checked on 27 December. The full live npm audit request from the earlier isolated workspace did not return a report; the advisory list is therefore targeted, not comprehensive. The original historical audit is not superseded by this partial evidence.
+
+For every release candidate, retain the build reports, lockfile hash and current advisory inventory. Resolve each advisory using the specific affected code and actual external/runtime paths. C05/L2 remains open until those dispositions have been completed, including the Zod path and all current bundle dependencies. Production backup, hosted identity and real-device gates remain independent.
+
+## Patched candidate
+
+Updated the three React packages together to the advisory-fixed 19.2.9 release, using the registry-generated lockfile rather than editing integrity metadata manually. No other locked dependency was changed. A clean locked install confirmed all three actual installed package versions; TypeScript, focused lint, the three inventory/lock regression tests and a second isolated production build succeeded. The patched lockfile SHA-256 is `6d271dac5ec65a5dfc3f0ba4a9da5fdb6af0b9d233f9a90f7faa659184a58a1e`. The [baseline](dependency-disposition-evidence/baseline) and [patched](dependency-disposition-evidence/patched) reports are stored with this record. The complete candidate CI suite and production rollout verification are separate requirements. A second bounded npm audit request timed out without a report; no claim of complete advisory coverage is made.
+
+The 19.2.9 change addresses the cited React advisories in the candidate dependencies. It is **not deployed**, and it does not establish the deployed version, previous exploitation, or completion of C05/L2.
+
+## Public GitHub advisory enumeration on the patched RSC lockfile (27 December)
+
+The public GitHub advisory API successfully answered all 22 batches for the **856 distinct package/version pairs** in the patched RSC lockfile. Each request used the exact package/version filter and followed pagination. Independently matching the returned affected semver ranges to the lockfile yielded **97 unique advisories across 24 locked package names (104 package/advisory rows)**. The [dated evidence](dependency-disposition-evidence/github-advisories-2026-12-27.json) records the lock hash, query counts and matched rows. This includes dev-only and optional packages; it is not proof of exploitable server code, a complete view of unpublished flaws, or a production deployment scan.
+
+Repeat the public advisory query on a later candidate if its lockfile changes:
+
+```sh
+python3 scripts/github-advisories.py package-lock.json /tmp/triptab-advisories-new.json
+```
+
+The script writes only after every page has succeeded and refuses to overwrite an existing output. The response is public advisory metadata; the only inputs sent are registry package names and versions. The earlier npm-audit timeout still does not count as a clean scan.
+
+The patched RSC package was not among the matches. Of the eight package names observed as rendered in the prior build, **only Zod 3.25.76** matched; GHSA-mrhx-c7xc-m3w5 is fixed in Zod 4.6.6. Migration must preserve the current early-abort issue cap, request/collection limits, sparse language records, exact saved ledger keys and validation-message privacy. Do not drop these protections solely to change a dependency version.
+
+The next candidate updates locked Next and its ESLint config from 16.3.4 to 16.4.5, and the shared Sharp/Miniflare pin from 0.35.4 to 0.35.5. This retires 18 of the 97 identified advisory matches (17 Next, one Sharp, including all three listed critical Next advisories). The registry-generated lockfile adds 40 distinct package/version pairs; a separate exact GitHub query returned no advisories for those new pairs. There are still 79 known matches from the preceding scan. Neither absence from Vite's named rendered graph nor a dev-only lock marker proves no runtime reachability. Vite, cross-spawn, es-toolkit, source-map-js, fast-uri, Zod and other remaining matches require separate disposition. Keep deployment and actual serving revision verification separate.
+
+The candidate was installed from the new lockfile and passed TypeScript, targeted lint, all 12 inventory and Worker configuration checks, and a complete isolated production build. The [five new build reports](dependency-disposition-evidence/next-sharp-patched) match lockfile SHA-256 `5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b`. The same eight named client packages appear, with two unclassified external edges in each server report. Full integrated CI and a deployed revision remain separate gates.
