@@ -6,6 +6,7 @@ import { amountTextProblem, parseAmountText } from './amount-text';
 import { boundedArray, boundedRecord } from './bounded-validation';
 import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt-languages';
 import { cleanAmountDrafts } from './unsaved-entry';
+import { adjustmentIntents, adjustmentRecoverySchema, applyAdjustmentRecovery, projectAdjustmentRecovery, recordAdjustmentIntents, type AdjustmentIntents } from './receipt-adjustment-recovery';
 import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
 
 const id = z.string().min(1).max(100);
@@ -58,6 +59,7 @@ const printedFields = z.object({
   printedCurrency: currencyCode.nullable().optional(),
 }).strict();
 const evidenceFields = lineFields.extend({ printed: printedFields.optional() }).strict();
+const adjustmentFields = evidenceFields.extend({ adjustments: adjustmentRecoverySchema.optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
@@ -70,6 +72,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(9), digest: z.string(), fields: lineFields }).strict(),
   z.object({ version: z.literal(10), digest: z.string(), fields: evidenceFields }).strict(),
   z.object({ version: z.literal(11), digest: z.string(), fields: evidenceFields }).strict(),
+  z.object({ version: z.literal(12), digest: z.string(), fields: adjustmentFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -112,10 +115,11 @@ function matchingLineIds(entry: ReceiptEditor, basis: ReceiptEditor) {
   return entry.items.length === basis.items.length && entry.items.every((item, index) => item.id === basis.items[index].id);
 }
 
-export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency, lineIntent?: LineChange) {
+export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency, lineIntent?: LineChange, adjustmentIntent?: AdjustmentIntents) {
   const lineBasis = lineIntent && receiptLineBasis(initial, lineIntent);
   const lineChange = lineBasis && matchingLineIds(entry, lineBasis) ? lineIntent : undefined;
   if (lineChange && lineBasis) initial = lineBasis;
+  const adjustmentChange = projectAdjustmentRecovery(entry, initial, adjustmentIntent).data;
   const currencyChange = currencyIntent === entry.currency && entry.fieldSources?.currency === 'user' ? currencyIntent : undefined;
   const title = entry.fieldSources?.title === 'user' && entry.title !== initial.title ? entry.title : undefined;
   const names: { id: string; name: string }[] = [];
@@ -182,7 +186,7 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const money = (entry.currency === initial.currency || !!currencyChange) && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank || fx)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
         ...(bank ? { bank } : {}), ...(fx ? { fx } : {}), unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
-  return { ...allocations(entry), ...(Object.keys(printed).length ? { printed } : {}), ...(lineChange ? { lineChange } : {}), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+  return { ...allocations(entry), ...(adjustmentChange ? { adjustments: adjustmentChange } : {}), ...(Object.keys(printed).length ? { printed } : {}), ...(lineChange ? { lineChange } : {}), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
 }
 
 /** A changed explicit pair that cannot be reconstructed must not silently
@@ -199,7 +203,7 @@ export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: Recei
     if (!before || before.id !== item.id) return false;
     // New lines represent deliberate blank-row additions, not new OCR or
     // provider output. Keep only their typed values and chosen allocations.
-    if (added.has(item.id) && (item.scanSource || item.quantity || item.nameLanguage
+    if (added.has(item.id) && (item.scanSource || item.quantity && !data.adjustments?.quantities.some(value => value.id === item.id && value.total === item.quantity?.total) || item.nameLanguage
       || item.name !== '' && item.fieldSources?.name !== 'user'
       || item.amount !== 0 && item.fieldSources?.amount !== 'user'
       || Object.values(item.translations ?? {}).some(next => next?.provenance !== 'user'))) return false;
@@ -216,7 +220,13 @@ export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: Recei
  * all resumed money/evidence edits require a fresh review.
  */
 export function receiptEvidenceRecoveryComplete(entry: ReceiptEditor, initial: ReceiptEditor, data: ReturnType<typeof receiptEdits>) {
-  if (canonicalJson(entry.adjustments ?? []) !== canonicalJson(initial.adjustments ?? [])
+  const basis = receiptLineBasis(initial, data.lineChange);
+  if (!basis) return false;
+  const members = new Set((entry.adjustments ?? []).flatMap(row => row.memberSplit?.mode === 'equal' ? row.memberSplit.memberIds : row.memberSplit?.mode === 'exact' ? Object.keys(row.memberSplit.amounts) : []));
+  const knownItems = new Set([...initial.items, ...basis.items].map(item => item.id));
+  const reconstructed = data.adjustments ? applyAdjustmentRecovery(basis, data.adjustments, members, knownItems) : basis;
+  if (!reconstructed || canonicalJson(entry.adjustments ?? []) !== canonicalJson(reconstructed.adjustments ?? [])
+    || canonicalJson(entry.items.map(item => item.quantity)) !== canonicalJson(reconstructed.items.map(item => item.quantity))
     || canonicalJson([entry.location, entry.locationHint]) !== canonicalJson([initial.location, initial.locationHint])) return false;
   if (!!entry.receiptScan !== !!initial.receiptScan
     || canonicalJson(entry.receiptScan?.sourceLines ?? []) !== canonicalJson(initial.receiptScan?.sourceLines ?? [])) return false;
@@ -225,9 +235,10 @@ export function receiptEvidenceRecoveryComplete(entry: ReceiptEditor, initial: R
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = evidenceFields.safeParse(input);
+  const parsed = adjustmentFields.safeParse(input);
   if (!parsed.success) return null;
-  const { items, payer, splitMembers, percentages, text, money, translated, currencyChange, lineChange, printed } = parsed.data;
+  const { items, payer, splitMembers, percentages, text, money, translated, currencyChange, lineChange, printed, adjustments } = parsed.data;
+  const originalItemIds = entry.items.map(item => item.id);
   const lineBasis = receiptLineBasis(entry, lineChange);
   if (!lineBasis) return null;
   entry = lineBasis;
@@ -285,9 +296,9 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     updated = { ...updated, receiptScan: scan };
   }
   // An earlier confirmation must never authorise recovered financial edits.
-  if ((money || currencyChange || lineChange || printed) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
+  if ((money || currencyChange || lineChange || printed || adjustments) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
     acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
-  return { ...updated, payer, splitMembers, percentages,
+  const restoredEntry = { ...updated, payer, splitMembers, percentages,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
     items: entry.items.map((item, i) => {
       let restored = {
@@ -304,6 +315,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
       }
       return restored;
     }) };
+  return adjustments ? applyAdjustmentRecovery(restoredEntry, adjustments, known, new Set([...originalItemIds, ...restoredEntry.items.map(item => item.id)])) : restoredEntry;
 }
 
 /** A daily rate can arrive while the editor opens; other local edits must
@@ -329,6 +341,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
   let bankIntent: BankIntent | undefined;
   let fxIntent: FxIntent | undefined;
   let currencyIntent: Currency | undefined;
+  const appliedAdjustmentIntents = adjustmentIntents();
   let lineIntent: LineChange = { added: [], removed: [] };
   let revision: string | null = null;
   let owned = false, blocked = false;
@@ -354,7 +367,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -365,6 +378,10 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     entryId,
     canResume(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
+    },
+    recordAdjustmentChange(before: ReceiptEditor, after: ReceiptEditor) {
+      if (!current() || before.draftId !== entryId || after.draftId !== entryId || before.id !== after.id) return;
+      recordAdjustmentIntents(appliedAdjustmentIntents, before, after);
     },
     recordLineAdd(entry: ReceiptEditor, id: string) {
       if (!current() || entry.draftId !== entryId || entry.items.some(item => item.id === id)
@@ -397,7 +414,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
       const basis = receiptLineBasis(initial, changes);
       if (!basis || !matchingLineIds(entry, basis) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
-      const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes);
+      const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents);
       if (changes && !data.lineChange) { alert('unavailable'); return; }
       if (currencyIntent && !data.currencyChange) { alert('unavailable'); return; }
       const manualChanged = canonicalJson(entry.fx?.source === 'manual' ? entry.fx : undefined)
@@ -431,14 +448,15 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const recoveredFields = evidenceFields.parse(parsed.data.fields);
+      const recoveredFields = adjustmentFields.parse(parsed.data.fields);
       lineIntent = recoveredFields.lineChange ?? { added: [], removed: [] };
       const recoveredMoney = recoveredFields.money;
       currencyIntent = recoveredFields.currencyChange;
       const raw = recoveredMoney?.unfinished ?? {};
       bankIntent = recoveredMoney?.bank ? { ...recoveredMoney.bank, receiptCurrency: restored.currency } : undefined;
       fxIntent = recoveredMoney?.fx ? { ...recoveredMoney.fx, receiptCurrency: restored.currency } : undefined;
-      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange));
+      if (recoveredFields.adjustments) recordAdjustmentIntents(appliedAdjustmentIntents, receiptLineBasis(initial, recoveredFields.lineChange)!, restored);
+      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange, appliedAdjustmentIntents));
       owned = true;
       blocked = false;
       alert('clear');

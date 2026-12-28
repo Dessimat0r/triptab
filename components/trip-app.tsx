@@ -1595,7 +1595,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed) {
+    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments) {
       setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
@@ -4669,7 +4669,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     </div>
                     {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
-                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
+                      onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
                     <div className="adjustments" id="expense-adjustments">
                       {(["tax", "tip", "discount"] as const).map((k) => (

@@ -530,3 +530,80 @@ test('unfinished printed evidence stays visible and blocks saving through reload
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('applied discount removal and edited charge recover exactly without submitting the receipt', async ({ page }) => {
+  const draft = trip.drafts[0];
+  await fixtures(page, undefined, { ...trip, drafts: [{ ...draft,
+    adjustments: [{ id: 'old-discount', kind: 'discount', label: 'Earlier coupon', amount: 100, scope: { type: 'receipt' }, source: 'receipt' }],
+    receiptScan: { ...draft.receiptScan, printedTotal: 1210 },
+  }] });
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const section = page.locator('.adjustment-list');
+  await section.getByRole('button', { name: 'Remove Earlier coupon', exact: true }).click();
+  await section.getByRole('button', { name: 'Add charge', exact: true }).click();
+  const form = section.locator('.adjustment-form');
+  await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Typed service');
+  await form.getByRole('radio', { name: 'Whole receipt' }).check();
+  await form.getByRole('textbox', { name: 'Charge amount' }).fill('1.00');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await section.getByRole('button', { name: 'Edit Typed service', exact: true }).click();
+  await form.getByRole('textbox', { name: 'Charge amount' }).fill('1.25');
+  await form.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 12, fields: { adjustments: {
+    added: [{ id: expect.any(String), set: { kind: 'charge', label: 'Typed service', amount: 125, scope: { type: 'receipt' } }, unset: [] }],
+    edited: [], removed: ['old-discount'], quantities: [],
+  } } });
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Earlier coupon|flow-photo|Melange|Sachertorte|acknowledgement/);
+  const id = await section.locator('[data-adjustment-id]').getAttribute('data-adjustment-id');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expect(section).toContainText('Earlier coupon');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(section).not.toContainText('Earlier coupon');
+  await expect(section.locator('[data-adjustment-id]')).toHaveAttribute('data-adjustment-id', id!);
+  await expect(section).toContainText('Typed service');
+  await expect(section).toContainText('€1.25');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€14.35');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€12.10');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('a linked offer and explicitly entered purchased portions survive receipt recovery', async ({ page }) => {
+  const draft = trip.drafts[0];
+  await fixtures(page, undefined, { ...trip, drafts: [{ ...draft, receiptScan: {
+    version: 1, printedCurrency: 'EUR', printedTotal: 1050, status: 'needs-review',
+    sourceLines: [{ lineIndex: 7, observedText: 'Printed coffee offer', kind: 'adjustment', mappedTo: 'unmapped', amount: -260 }],
+    warnings: [{ code: 'unmapped-adjustment', lineIndex: 7, observedText: 'Printed coffee offer' }],
+  } }] });
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
+  const form = page.locator('.adjustment-form');
+  await form.getByRole('radio', { name: 'Offer rule' }).check();
+  await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('bogof');
+  await form.getByRole('checkbox', { name: /Melange/ }).check();
+  await form.getByRole('spinbutton', { name: 'Purchased portions for Melange' }).fill('2');
+  await expect(form.locator('.adjustment-preview')).toContainText('New total €10.50');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 12, fields: { adjustments: {
+    added: [{ id: expect.any(String), set: { kind: 'discount', rule: { buy: 2, cheapest: 1, benefit: 'price', value: 0 } }, evidence: { lineIndex: 7, printedAmount: true } }],
+    edited: [], removed: [], quantities: [{ id: 'flow-coffee', total: 2 }],
+  } } });
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Printed coffee offer|flow-photo|Melange|Sachertorte|"printedAmount":260/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.locator('.adjustment-list')).toContainText('Buy one, get one free');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€10.50');
+  const line = page.locator('.item-edit').first();
+  if (!(await line.evaluate(el => el.hasAttribute('open')))) await line.locator('summary').first().click();
+  await expect(line.locator('.receipt-item-quantity')).toContainText('2 units');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
