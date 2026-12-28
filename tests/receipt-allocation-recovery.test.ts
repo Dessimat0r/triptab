@@ -736,3 +736,84 @@ test('an explicitly selected pre-recognition revision cannot replace a newer or 
   assert.equal(await untrusted.choose(reviewed,false,current),undefined);
   assert.deepEqual(await receiptSlot(scope,current),forged);
 });
+
+test('explicit pre-recognition lines, shares and unresolved amount text resume only against the unchanged waiting draft',async()=>{
+  const account='waiting-manual-unchanged',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-manual-trip');
+  const controller=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  controller.recordLineAdd(initial,'manual-line');
+  const entry:ReceiptEditor={...personalised,items:[{id:'manual-line',name:'Manual bread',amount:1250,members:['b'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  controller.recordPlaceEdit(initial,entry);
+  const raw={'item:manual-line':'1000001'};
+  assert.equal(await controller.flush(entry,raw),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const saved=await receiptSlot(scope,current);if(saved.status!=='current'||!saved.value.draft)throw Error('missing checkpoint');
+  assert.equal((saved.value.draft.entry as {version:number}).version,18);
+  assert.doesNotMatch(JSON.stringify(saved.value.draft.entry),/Recognised bread|scan-line|private-image/);
+  const reopened=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,waiting,initial,current,current,notify),'waiting-manual');
+  const fields=await reopened.choose(waiting,false,current);
+  assert.ok(fields);
+  assert.deepEqual(fields.money?.unfinished,raw);
+  const restored=applyAllocations(initial,fields,waiting)!;
+  assert.equal(restored.title,entry.title);assert.equal(restored.payer,entry.payer);assert.equal(restored.date,entry.date);
+  assert.deepEqual(restored.items.map(({id,name,amount,members})=>({id,name,amount,members})),entry.items.map(({id,name,amount,members})=>({id,name,amount,members})));
+  assert.equal(await reopened.flush(restored,raw),true);
+  // A provider result is a different basis; inspect only, never merge old
+  // manual IDs, amounts or splits into the recognised receipt automatically.
+  const changed=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await changed.choose(reviewed,false,current),undefined);
+  const prior=await changed.inspectPriorManual(reviewed,current);
+  assert.ok(prior);
+  assert.equal(prior.fields.text?.names?.[0].name,'Manual bread');
+  assert.deepEqual(prior.fields.money?.unfinished,raw);
+  assert.equal(prior.currency,entry.currency);
+  changed.update({...scanned,title:'Another title',fieldSources:{title:'user'}});
+  assert.deepEqual(await receiptSlot(scope,current),saved,'recognised edits must not replace an unresolved manual checkpoint');
+  assert.equal(await changed.inspectPriorManual({...reviewed,members:[...reviewed.members,{id:'c',name:'C'}]},current),undefined);
+  await changed.choose(reviewed,true,current);
+  const discarded=await receiptSlot(scope,current);assert.equal(discarded.status,'current');if(discarded.status==='current')assert.equal(discarded.value.draft,null);
+});
+
+test('unsupported waiting edits retain the older exact manual line rather than replacing it with personal fields',async()=>{
+  const account='waiting-manual-refusal',current=()=>true;
+  const {initial,waiting,personalised,reviewed,scanned}=waitingFixture('waiting-manual-refusal-trip');
+  const controller=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  controller.recordLineAdd(initial,'manual-line');
+  const entry:ReceiptEditor={...initial,items:[{id:'manual-line',name:'Earlier line',amount:100,members:['a'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  assert.equal(await controller.flush(entry),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const before=await receiptSlot(scope,current);
+  assert.equal(await controller.flush({...personalised,items:entry.items},{'item:forged':'1000001'}),false);
+  assert.deepEqual(await receiptSlot(scope,current),before);
+  const wrong=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,{...reviewed,drafts:reviewed.drafts.map(d=>({...d,receiptId:'other'}))},
+    {...scanned,receiptId:'other'},current,current,notify),'available');
+  assert.equal(await wrong.inspectPriorManual(reviewed,current),undefined);
+  assert.deepEqual(await receiptSlot(scope,current),before);
+});
+
+test('a stale manual comparison cannot show or discard a newer generation or another account',async()=>{
+  const account='waiting-manual-cas',current=()=>true;
+  const {initial,waiting,reviewed,scanned}=waitingFixture('waiting-manual-cas-trip');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  first.recordLineAdd(initial,'manual');
+  const entry:ReceiptEditor={...initial,items:[{id:'manual',name:'My earlier line',amount:500,members:['a'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  assert.equal(await first.flush(entry),true);
+  const other=receiptAllocationRecovery('different-account',reviewed,scanned,current,current,()=>{});
+  assert.equal(await other.unresolvedManual(),false);
+  assert.equal(await other.inspectPriorManual(reviewed,current),undefined);
+  const stale=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await stale.unresolvedManual(),true);
+  const initialView=await stale.inspectPriorManual(reviewed,current);assert.ok(initialView);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const before=await receiptSlot(scope,current);if(before.status!=='current'||!before.value.draft)throw Error('missing checkpoint');
+  const newer=await receiptSlot(scope,current,{expected:before.value.revision,entry:{...before.value.draft.entry as object,
+    manual:{...initialView,fields:{...initialView.fields,text:{names:[{id:'manual',name:'Newer deliberate edit'}]}}}}});
+  assert.equal(newer.status,'current');
+  assert.equal(await stale.inspectPriorManual(reviewed,current),undefined);
+  await stale.choose(reviewed,true,current);
+  assert.equal(await stale.unresolvedManual(),true);
+  assert.deepEqual(await receiptSlot(scope,current),newer);
+});
