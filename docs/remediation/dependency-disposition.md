@@ -95,3 +95,21 @@ The [stored-corpus comparison](dependency-disposition-evidence/zod-v4/stored-cor
 The inventory distinguishes Zod's v3 compatibility API from v4 and separately records external Zod subpath families. The current-build CI gate requires all five same-lock graphs, the expected browser/RSC/SSR environments, v4 only and zero unknown module/edge identifiers. It checks only the new build, not the intentionally pinned previous clients. The existing independent oracle and both browser suites remain required without any expected-vector refresh or relaxed coverage.
 
 A final isolated build passed the new gate: [five exact-lock reports and inert sidecar hashes](dependency-disposition-evidence/zod-v4) record v4 only, no Zod external edges, and zero unknown modules or external edges. The initial 340 focused checks passed; 146 focused request/MCP/stored-record checks, a six-case bounded parser regression, the positive real-parser control, ten inventory/gate tests and the frozen corpus digest also passed. Full local suites were started for additional evidence; full exact CI remains the merge gate. Full exact CI and remaining tooling advisories are independent requirements. The candidate does not activate a financial format, change stored records or deploy. C05 remains partial until remaining reachable/tooling dispositions are completed.
+
+### Complete current-lock advisory disposition
+
+On 28 December, the public GitHub scanner successfully queried all **856 distinct package/version pairs** in 22 batches, including all pages, against the candidate lock hash above. Exact npm semver-range matching of the returned advisories produced **39 active matched IDs and three withdrawn IDs**. The [current-lock disposition record](dependency-disposition-evidence/zod-v4/current-advisory-disposition.json) identifies every affected locked path and its dev/optional scope. All active matches are in dev-marked tooling paths; none of their package names appears in any of the five named rendered graphs or external edge sets, and all graphs have zero unknown module/edge identifiers. This is evidence about this candidate, not a claim that the tooling is safe or that the deployed app serves it.
+
+The five specific exclusions requested by C05 (Next, Sharp, source-map-js, baseline-browser-mapping and fast-uri) are absent from the rendered/external inventory and have no active matched advisory at their current locked versions. React, React DOM, React Server Components and Zod are rendered and have zero current matched advisories. The Zod API-family gate additionally excludes the packaged v3 compatibility API. The verified generated sidecars are inert data. This completes the requested candidate-side runtime disposition subject to exact integrated CI; hosted release verification remains separate.
+
+Remaining **development-tooling** advisory exposure merits its own backlog, rather than forcing incompatible overrides into the release:
+
+| Package | Current dev dependency path or pin | Next safe work |
+| --- | --- | --- |
+| undici, ws | Miniflare 4.20260515.0 pins undici 7.24.8 and ws 8.18.0; Cloudflare Vite plugin 1.37.1 also pins ws 8.18.0 | Evaluate coordinated Wrangler/Miniflare/plugin upgrade; current later releases move to substantially newer dependencies and majors. Do not force their exact pins. |
+| esbuild | Deprecated esbuild-kit core-utils 3.3.2 pins ~0.18.20; Wrangler pins 0.27.3; tsx admits ~0.28.0 | Review compatible patch updates and replacement of deprecated tooling; build and migration command compatibility required. |
+| image-size | Vinext 1.0.0-beta.5 pins 2.0.2 | Evaluate a compatible reviewed Vinext release with generated-asset and full browser tests. |
+| minimatch | TypeScript ESLint estree pins ^10.2.2 while affected-range fixes include 11.x | Review matched paths and compatible ESLint tooling update; no cross-major forced override. |
+| satori | @vercel/og 0.8.6 pins 0.16.0 | Review compatible parent update and image/build behaviour. |
+
+These tools still run on developer or CI computers; avoid exposing local development endpoints or processing untrusted inputs there. No production deployment, data read, backup or financial activation was performed.
