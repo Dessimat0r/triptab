@@ -9,7 +9,6 @@
   "components/receipt-scan-review.tsx · es/fr/de · Enter only amounts you can read on the receipt. These are evidence from the image, separate from the itemised calculation.",
   "components/receipt-scan-review.tsx · es/fr/de · Exception recorded for saving. This receipt remains unreconciled. Reason:",
   "components/receipt-scan-review.tsx · es/fr/de · Incomplete prices",
-  "components/receipt-scan-review.tsx · es/fr/de · It is not used as the printed total.",
   "components/receipt-scan-review.tsx · es/fr/de · Itemised total",
   "components/receipt-scan-review.tsx · es/fr/de · Not processed",
   "components/receipt-scan-review.tsx · es/fr/de · Not readable",

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
+import { adjustmentIntents, recordAdjustmentIntents } from '../lib/receipt-adjustment-recovery';
+import type { Adjustment } from '../lib/adjustments';
+import { adjustmentCandidates } from '../lib/adjustment-preview';
 import { editReadingName, setPairedTranslation } from '../lib/receipt-languages';
 
 const receipt: ReceiptEditor = {
@@ -394,4 +397,117 @@ test('unsupported adjustment, location and provider evidence edits cannot replac
   // Derived status/acknowledgement does not masquerade as another typed edit.
   const reviewed={...newerName,receiptScan:{...start.receiptScan!,status:'needs-review' as const}};
   assert.equal(receiptEvidenceRecoveryComplete(reviewed,start,receiptEdits(reviewed,start)),true);
+});
+
+test('unfinished printed evidence stays separate from line money and the last independently valid evidence', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedSubtotal: 1250, printedTotal: 1250, printedCurrency: 'GBP', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'f'.repeat(64), reason: 'Old review' } } };
+  const raw = { printedSubtotal: '.', printedTotal: '1000001,25' };
+  const data = receiptEdits(start, start, raw);
+  assert.deepEqual(data.money?.unfinished, raw);
+  assert.equal(data.printed, undefined);
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old review|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.equal(restored.receiptScan?.printedTotal, 1250);
+  assert.equal(restored.receiptScan?.printedCurrency, 'GBP');
+  assert.equal(restored.items[0].amount, 1250);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(receiptEdits(receipt, receipt, raw).money, undefined);
+  assert.equal(applyAllocations(receipt, { ...allocations(receipt), money: { currency: 'GBP', unfinished: raw } }, trip), null);
+  for (const value of ['', '12.30', 'not money']) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, unfinished: { printedTotal: value } } }, trip), null);
+  }
+});
+
+test('applied adjustment deltas recover in order without duplicating unchanged original evidence', () => {
+  const retained: Adjustment = { id: 'keep', kind: 'discount', amount: 20, label: 'Private unchanged coupon', scope: { type: 'receipt' }, source: 'receipt' };
+  const edited: Adjustment = { id: 'edit', kind: 'discount', amount: 100, label: 'Private scanned reduction', scope: { type: 'items', itemIds: ['line'] }, source: 'receipt' };
+  const removed: Adjustment = { id: 'remove', kind: 'charge', amount: 50, scope: { type: 'receipt' }, source: 'user' };
+  const start: ReceiptEditor = { ...receipt, adjustments: [retained, edited, removed],
+    receiptScan: { version: 1, status: 'matched', warnings: [], printedTotal: 1130,
+      acknowledgement: { fingerprint: 'scan-v1:' + 'a'.repeat(64), reason: 'Earlier consent' } } };
+  const candidate: Adjustment = { ...edited, amount: undefined, percent: 10, source: 'user' };
+  const added: Adjustment = { id: 'new', kind: 'charge', amount: 75, label: 'Typed service', scope: { type: 'receipt' }, source: 'user' };
+  const changed: ReceiptEditor = { ...start, adjustments: [retained, candidate, added] };
+  const intent = adjustmentIntents();
+  recordAdjustmentIntents(intent, start, changed);
+  assert.equal(receiptEvidenceRecoveryComplete(changed, start, receiptEdits(changed, start)), false);
+  const data = receiptEdits(changed, start, {}, undefined, undefined, undefined, undefined, intent);
+  assert.ok(data.adjustments);
+  assert.deepEqual(data.adjustments.removed, ['remove']);
+  assert.deepEqual(data.adjustments.edited, [{ id: 'edit', set: { percent: 10 }, unset: ['amount'], evidence: undefined }]);
+  assert.deepEqual(data.adjustments.added[0].set, { kind: 'charge', label: 'Typed service', amount: 75, scope: { type: 'receipt' } });
+  assert.doesNotMatch(JSON.stringify(data), /Private|Earlier consent|1130|private-image/);
+  assert.equal(receiptEvidenceRecoveryComplete(changed, start, data), true);
+  const resumed = applyAllocations(start, data, trip)!;
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.adjustments)), JSON.parse(JSON.stringify(changed.adjustments)));
+  assert.equal(resumed.receiptScan?.acknowledgement, undefined);
+  assert.equal(resumed.items[0].amount, 1250);
+  // A later changed provider proposal must not borrow the form's permission.
+  const raced = { ...changed, adjustments: [retained, { ...candidate, percent: 20 }, added] };
+  assert.equal(receiptEvidenceRecoveryComplete(raced, start, receiptEdits(raced, start, {}, undefined, undefined, undefined, undefined, intent)), false);
+  for (const bad of [
+    { ...data.adjustments, removed: ['unknown'] },
+    { ...data.adjustments, edited: [...data.adjustments.edited, ...data.adjustments.edited] },
+    { ...data.adjustments, edited: [{ ...data.adjustments.edited[0], set: { percent: 10, sourceLineIndex: 8 } }] },
+    { ...data.adjustments, edited: [{ id: 'edit', set: { scope: { type: 'items', itemIds: ['unknown'] } }, unset: [] }] },
+    { ...data.adjustments, added: [{ ...data.adjustments.added[0], set: { ...data.adjustments.added[0].set, memberSplit: { mode: 'equal', memberIds: ['other'] } } }] },
+  ]) assert.equal(applyAllocations(start, { ...data, adjustments: bad }, trip), null);
+});
+
+test('applied printed-line linkage and offer quantities recover by reference, not copied OCR', () => {
+  const start: ReceiptEditor = { ...receipt, receiptScan: { version: 1, status: 'needs-review', warnings: [],
+    sourceLines: [{ lineIndex: 7, observedText: 'Private offer text', amount: -400, kind: 'adjustment', mappedTo: 'unmapped' }] } };
+  const offer: Adjustment = { id: 'offer', kind: 'discount', label: 'Private offer text', scope: { type: 'items', itemIds: ['line'] }, group: 'A',
+    rule: { version: 1, benefit: 'price', value: 0, buy: 2, cheapest: 1, pairing: 'highest-lowest' },
+    printedAmount: 400, sourceLineIndex: 7, source: 'user' };
+  const changed: ReceiptEditor = { ...start, adjustments: [offer],
+    items: [{ ...start.items[0], quantity: { total: 2 }, fieldSources: { quantity: 'user' } }] };
+  const intent = adjustmentIntents();
+  recordAdjustmentIntents(intent, start, changed);
+  const data = receiptEdits(changed, start, {}, undefined, undefined, undefined, undefined, intent);
+  assert.deepEqual(data.adjustments?.added[0].evidence, { lineIndex: 7, label: true, printedAmount: true });
+  assert.deepEqual(data.adjustments?.quantities, [{ id: 'line', total: 2 }]);
+  assert.doesNotMatch(JSON.stringify(data), /Private offer text|400|sourceLineIndex/);
+  const resumed = applyAllocations(start, data, trip)!;
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.adjustments)), [offer]);
+  assert.deepEqual(resumed.items[0].quantity, { total: 2 });
+  assert.equal(resumed.items[0].fieldSources?.quantity, 'user');
+  assert.equal(receiptEvidenceRecoveryComplete(changed, start, data), true);
+  // Editing an existing linked adjustment can reconstruct newly confirmed
+  // printed data from its existing link, but cannot relink that record.
+  const originalLinked: ReceiptEditor = { ...start, adjustments: [{ id: 'offer', kind: 'discount', amount: 400,
+    scope: { type: 'items', itemIds: ['line'] }, sourceLineIndex: 7, source: 'receipt' }] };
+  const updatedLinked = { ...changed, adjustments: [offer] };
+  const linkedIntent = adjustmentIntents();
+  recordAdjustmentIntents(linkedIntent, originalLinked, updatedLinked);
+  const linkedData = receiptEdits(updatedLinked, originalLinked, {}, undefined, undefined, undefined, undefined, linkedIntent);
+  assert.deepEqual(linkedData.adjustments?.edited[0].evidence, { lineIndex: 7, label: true, printedAmount: true });
+  assert.doesNotMatch(JSON.stringify(linkedData), /Private offer text|400/);
+  assert.deepEqual(JSON.parse(JSON.stringify(applyAllocations(originalLinked, linkedData, trip)?.adjustments)), [offer]);
+  assert.equal(applyAllocations(originalLinked, { ...linkedData, adjustments: { ...linkedData.adjustments!, edited: [{
+    ...linkedData.adjustments!.edited[0], evidence: { lineIndex: 8, label: true },
+  }] } }, trip), null);
+  const noSource = { ...start, receiptScan: { ...start.receiptScan!, sourceLines: [] } };
+  assert.equal(applyAllocations(noSource, data, trip), null);
+  const duplicateSource = { ...start, receiptScan: { ...start.receiptScan!, sourceLines: [...start.receiptScan!.sourceLines!, ...start.receiptScan!.sourceLines!] } };
+  assert.equal(applyAllocations(duplicateSource, data, trip), null);
+  const backgroundQuantity = { ...start, items: [{ ...start.items[0], quantity: { total: 2 }, fieldSources: { quantity: 'receipt' as const } }] };
+  assert.equal(receiptEvidenceRecoveryComplete(backgroundQuantity, start, receiptEdits(backgroundQuantity, start)), false);
+});
+
+test('confirmed common offer-scope edits preserve the exact reviewed ordered list and only changed fields', () => {
+  const first: Adjustment = { id: 'a1', kind: 'discount', amount: 100, scope: { type: 'items', itemIds: ['line'] }, group: 'A', source: 'user' };
+  const second: Adjustment = { ...first, id: 'a2', amount: 200, label: 'Unchanged other rule' };
+  const start: ReceiptEditor = { ...receipt, items: [...receipt.items, { id: 'two', name: 'Other', amount: 1000, members: ['a'] }], adjustments: [first, second] };
+  const changed: ReceiptEditor = { ...start, adjustments: adjustmentCandidates(start.adjustments!, { ...first, scope: { type: 'items', itemIds: ['line', 'two'] } }, first.id)! };
+  const intent = adjustmentIntents();
+  recordAdjustmentIntents(intent, start, changed);
+  const data = receiptEdits(changed, start, {}, undefined, undefined, undefined, undefined, intent);
+  assert.deepEqual(data.adjustments?.edited.map(value => [value.id, value.set]), [['a1', { scope: { type: 'items', itemIds: ['line', 'two'] } }], ['a2', { scope: { type: 'items', itemIds: ['line', 'two'] } }]]);
+  assert.doesNotMatch(JSON.stringify(data), /Unchanged other rule|1000/);
+  assert.deepEqual(JSON.parse(JSON.stringify(applyAllocations(start, data, trip)?.adjustments)), changed.adjustments);
+  assert.equal(receiptEvidenceRecoveryComplete(changed, start, data), true);
+  assert.equal(receiptEvidenceRecoveryComplete({ ...changed, adjustments: [...changed.adjustments!].reverse() }, start, receiptEdits({ ...changed, adjustments: [...changed.adjustments!].reverse() }, start, {}, undefined, undefined, undefined, undefined, intent)), false);
 });
