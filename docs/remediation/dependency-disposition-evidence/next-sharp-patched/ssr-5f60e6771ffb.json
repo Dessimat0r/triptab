@@ -1,0 +1,17 @@
+{
+  "environment": "ssr",
+  "lockfileSha256": "5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b",
+  "chunks": 1,
+  "renderedPackages": [],
+  "zeroLengthPackages": [
+    "@vitejs/plugin-rsc",
+    "vinext"
+  ],
+  "externalImports": [
+    "node:async_hooks",
+    "node:module",
+    "node:path"
+  ],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 2
+}

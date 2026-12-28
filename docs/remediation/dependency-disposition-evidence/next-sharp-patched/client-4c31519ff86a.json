@@ -1,0 +1,19 @@
+{
+  "environment": "client",
+  "lockfileSha256": "5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b",
+  "chunks": 8,
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "lucide-react",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "scheduler",
+    "vinext",
+    "zod"
+  ],
+  "zeroLengthPackages": [],
+  "externalImports": [],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 0
+}
