@@ -1,0 +1,176 @@
+{
+  "advisories": [
+    {
+      "ghsa_id": "GHSA-fc5q-39xc-vjpf",
+      "html_url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf",
+      "severity": "high",
+      "summary": "Withdrawn Advisory: picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+      "updated_at": "2026-11-19T16:07:41Z",
+      "vulnerabilities": [
+        {
+          "first_patched_version": null,
+          "package": {
+            "ecosystem": "npm",
+            "name": "picomatch"
+          },
+          "vulnerable_functions": [],
+          "vulnerable_version_range": "<= 4.0.7"
+        }
+      ],
+      "withdrawn_at": "2026-11-18T15:38:56Z"
+    }
+  ],
+  "batches": [
+    {
+      "advisories": [
+        "GHSA-fc5q-39xc-vjpf"
+      ],
+      "entries": 28,
+      "pages": 1
+    }
+  ],
+  "candidateLockfileSha256": "77fcf366aaea437154305abe1761323b2b9c454cdcc3d2b62533cfb33d0e4619",
+  "confirmedWithdrawnFromOriginalScan": {
+    "GHSA-9v68-h8q2-7w96": "2026-12-22T18:43:09Z",
+    "GHSA-fc5q-39xc-vjpf": "2026-11-18T15:38:56Z",
+    "GHSA-gv7w-rqvm-qjhr": "2026-06-17T13:42:24Z",
+    "GHSA-vfj7-8cjw-p6xm": "2026-10-23T12:53:02Z"
+  },
+  "deltaInputSha256": "33632d4cbdf61927641d0d2c0846013bb2b046c3ae6c6bb5ddddf619809a9954",
+  "queriedPackageVersions": 28,
+  "queriedPairs": [
+    {
+      "name": "@emnapi/core",
+      "version": "1.11.1"
+    },
+    {
+      "name": "@emnapi/runtime",
+      "version": "1.11.1"
+    },
+    {
+      "name": "@emnapi/wasi-threads",
+      "version": "1.2.2"
+    },
+    {
+      "name": "@napi-rs/wasm-runtime",
+      "version": "1.1.6"
+    },
+    {
+      "name": "@oxc-project/types",
+      "version": "0.139.0"
+    },
+    {
+      "name": "@rolldown/binding-android-arm64",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-darwin-arm64",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-darwin-x64",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-freebsd-x64",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-arm-gnueabihf",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-arm64-gnu",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-arm64-musl",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-ppc64-gnu",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-s390x-gnu",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-x64-gnu",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-linux-x64-musl",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-openharmony-arm64",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-wasm32-wasi",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-win32-arm64-msvc",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@rolldown/binding-win32-x64-msvc",
+      "version": "1.1.8"
+    },
+    {
+      "name": "@tybys/wasm-util",
+      "version": "0.10.5"
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.1.1"
+    },
+    {
+      "name": "fast-uri",
+      "version": "3.1.9"
+    },
+    {
+      "name": "picomatch",
+      "version": "4.0.7"
+    },
+    {
+      "name": "rolldown",
+      "version": "1.1.8"
+    },
+    {
+      "name": "source-map-js",
+      "version": "1.2.2"
+    },
+    {
+      "name": "tinyglobby",
+      "version": "0.2.17"
+    },
+    {
+      "name": "vite",
+      "version": "8.1.7"
+    }
+  ],
+  "remainingOriginalMatchesExcludingWithdrawn": 58,
+  "retiredMatchedAdvisories": [
+    "GHSA-333x-w4r6-6crp",
+    "GHSA-587h-7wmj-h5pm",
+    "GHSA-68fv-2mgg-jv7q",
+    "GHSA-698v-4r3x-3vcv",
+    "GHSA-9jrq-w75r-8gcw",
+    "GHSA-fx2h-pf6j-xcff",
+    "GHSA-ghv9-86vm-4v8m",
+    "GHSA-hrr3-gc8f-f4qj",
+    "GHSA-m6qr-m48x-3xhh",
+    "GHSA-p4f5-76q4-ffq7",
+    "GHSA-r825-w8mm-5pxw",
+    "GHSA-rq7h-c2jc-7f22",
+    "GHSA-v6wh-96g9-6wx3",
+    "GHSA-w3gc-668g-rf8f",
+    "GHSA-w74x-v6f9-j3xg",
+    "GHSA-wjr9-j795-jxcr",
+    "GHSA-xhq7-xmqj-769h"
+  ],
+  "source": "https://api.github.com/advisories"
+}
