@@ -1415,6 +1415,12 @@ export default function Home({ children }: { children: ReactNode }) {
     // React then never observes the intervening closed editor.
     editorSnapshot.current = { key: [opened.id, opened.draftId, opened.expenseId].join("|"), value: editorWorkValue(opened) };
     setEditing(opened);
+    if (!pending && expense.receiptId && !supportsSavedExpenseEdit(expense)) {
+      // The manual store must never receive the complete scanned expense.
+      savedExpenseOpened.current = null;
+      activeReceiptEditor.current = opened;
+      beginReceiptAllocationRecovery(trip, opened);
+    }
   }
   async function resumeSavedExpense(draft: SavedExpenseEdit) {
     if (!profile || !trip || draft.accountId !== profile.id || draft.tripId !== trip.id || editing || offline) return;
@@ -1623,13 +1629,18 @@ export default function Home({ children }: { children: ReactNode }) {
     const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
     const draft = trip.drafts.find(value => value.id === entry.draftId && value.receiptId === entry.receiptId
       && value.expenseId === entry.expenseId && (value.status === "review" || isWaitingPersonalDraft(value)));
-    if (!accountId || !draft?.receiptId || allocationRecovery.current) return;
+    const saved = !entry.draftId && entry.id === entry.expenseId && !!entry.receiptId
+      && trip.expenses.some(expense => expense.id === entry.id && expense.receiptId === entry.receiptId && !supportsSavedExpenseEdit(expense))
+      && !trip.drafts.some(value => value.expenseId === entry.id);
+    if (!accountId || (!draft?.receiptId && !saved) || allocationRecovery.current) return;
     const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
       && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
       && displayedTripId.current === trip.id;
-    const baseline = receiptDraftEditor(draft, trip);
+    const baseline = draft ? receiptDraftEditor(draft, trip) : entry;
     const recovery = receiptAllocationRecovery(accountId, trip, baseline, current,
-      () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
+      () => current() && recoveryMounted.current && receiptSession.current === editor
+        && (draft ? activeReceiptEditor.current?.draftId === draft.id
+          : activeReceiptEditor.current?.expenseId === entry.id && !activeReceiptEditor.current?.draftId),
       setAllocationStatus, handoff);
     allocationRecovery.current = recovery;
     setPriorReceiptReview(null);
@@ -1672,7 +1683,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (priorPersonal || result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
+    if (recovery.saved || priorPersonal || result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
       setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
@@ -2011,6 +2022,8 @@ export default function Home({ children }: { children: ReactNode }) {
     if(entry.expenseId) {
       const original=currentTrip.expenses.find(value=>value.id===entry.expenseId);
       if(!original)return false;
+      const recovery = allocationRecovery.current;
+      if (recovery?.saved && recovery.matchesEditor(entry)) return recovery.matchesFresh(currentTrip) && await recovery.flush(entry) && same();
       if(onlineReceiptBasisValue({...original,expenseId:original.id})===basis)return same();
       const storage=safeStorage(),owned=savedExpenseWrite.current;
       if(!savedExpenseDraftSessionIsCurrent(storage,savedExpenseDraftSession.current,accountId)
@@ -2129,7 +2142,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if(included&&stillBasis()&&saved?.expenseId===entry.id&&saved.accountId===accountId&&saved.tripId===tripId
       && clearSavedExpenseEditIfCurrent(safeStorage(),saved))savedExpenseWrite.current=null;
     const allocation=allocationRecovery.current;
-    if(included&&stillBasis()&&allocation?.entryId===entry.draftId&&allocation)await allocation.clearConfirmed();
+    if(included&&stillBasis()&&allocation?.matchesEditor(entry))await allocation.clearConfirmed();
     if(!stillBasis())return true;
     resetReceiptReview(true);
     const session=receiptSession.current;
@@ -2799,7 +2812,11 @@ export default function Home({ children }: { children: ReactNode }) {
               setManualRecoveryNotice({ ...owner, message: "The expense was saved, but recovery could not store the newer form changes. An earlier recovery copy may still be available." });
             }
           }
-          closeReceiptEditor(newer ? 'preserve' : 'discard', committedDraft);
+          const laterReceiptEdit = recovery && recovery === allocationRecovery.current &&
+            (activeReceiptEditor.current !== editing && (!activeReceiptEditor.current ||
+              !equalSavedValue(receiptEditableValue(activeReceiptEditor.current), receiptEditableValue(editing)))
+              || Object.keys(activeReceiptAmounts.current).length > 0 || activePendingAdjustment.current);
+          closeReceiptEditor(newer || laterReceiptEdit ? 'preserve' : 'discard', committedDraft);
         }
         return true;
       }
@@ -3175,7 +3192,7 @@ export default function Home({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     activeReceiptAmounts.current = amountDrafts;
     const recovery = allocationRecovery.current;
-    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing, amountDrafts, adjustmentCheckpoint);
+    if (editing && recovery?.matchesEditor(editing)) recovery.update(editing, amountDrafts, adjustmentCheckpoint);
   }, [editing, amountDrafts, adjustmentCheckpoint]);
   // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
   useEffect(() => {
