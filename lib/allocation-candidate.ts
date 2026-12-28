@@ -1,6 +1,8 @@
 // Package 3.1 candidate only. No saved rule, API or client selects this path.
 import { sha256Hex } from './data-utils';
-import { allocateExact, currencyQuantum, expenseTotal, namedEntitlements, type Currency, type Expense } from './model';
+import { allocateExact, currencyQuantum, expenseTotal, namedEntitlements, total, type Currency, type Expense } from './model';
+import { adjustmentSchema } from './adjustments';
+import { previewConfirmedPortionUses } from './offer-evidence-candidate';
 
 export async function allocateStableUnits(expenseId: string, units: number, ids: string[], weights: bigint[]) {
   if (!expenseId || !Number.isSafeInteger(units) || units <= 0 || ids.length !== weights.length
@@ -32,4 +34,54 @@ export async function namedCandidateShares(entry: Expense, members: { id: string
   const amount = expenseTotal(entry, currency);
   const units = await allocateStableUnits(entry.id, amount / quantum, members.map(m => m.id), namedEntitlements(entry, members));
   return units.map(value => value * quantum);
+}
+
+type ConfirmedOfferAllocation = {
+  adjustmentId: string;
+  prices: Parameters<typeof previewConfirmedPortionUses>[3];
+  groups: Parameters<typeof previewConfirmedPortionUses>[4];
+};
+
+/**
+ * Isolated combined rehearsal: use explicitly confirmed per-use line savings
+ * as fixed parts in an in-memory projection before the named single rounding.
+ * No persisted rule, adjustment record, history or approval is changed.
+ * Reject overlapping item scopes until a stacked-offer policy is accepted.
+ */
+export async function namedConfirmedOfferCandidateShares(entry: Expense, members: { id: string }[], currency: Currency,
+  evidence: readonly ConfirmedOfferAllocation[], confirmedReceiptTotal: number) {
+  const adjustments = entry.adjustments ?? [];
+  const offers = adjustments.filter(row => row.rule);
+  const byId = new Map(evidence.map(row => [row.adjustmentId, row]));
+  if (!entry.currency || !offers.length || evidence.length > 20 || byId.size !== evidence.length
+      || byId.size !== offers.length || new Set(adjustments.map(row => row.id)).size !== adjustments.length
+      || !offers.every(row => byId.has(row.id)) || !Number.isSafeInteger(confirmedReceiptTotal)
+      || confirmedReceiptTotal <= 0 || confirmedReceiptTotal % currencyQuantum(entry.currency)) {
+    throw Error('Confirm the receipt total and one set of evidence for each offer.');
+  }
+  const lines = entry.items.map(item => {
+    if (item.amount === null) throw Error('Confirm every item amount.');
+    return { id: item.id, amount: item.amount, quantity: item.quantity };
+  });
+  const projected = adjustments.map(row => {
+    if (!row.rule) return row;
+    if (row.scope.type !== 'items' || row.stacking) throw Error('Stacked or receipt-wide offers require separate evidence.');
+    const scope = row.scope;
+    // The fixed line projection is exact for non-overlapping offers only.
+    // A shared line may contain differently priced units; do not infer how
+    // another discount would affect those units from the aggregated values.
+    if (adjustments.some(other => other.id !== row.id && other.scope.type === 'items'
+      && other.scope.itemIds.some(id => scope.itemIds.includes(id)))) {
+      throw Error('Overlapping item adjustments require separate evidence.');
+    }
+    const confirmed = byId.get(row.id)!;
+    const preview = previewConfirmedPortionUses(lines, row, entry.currency, confirmed.prices, confirmed.groups);
+    if (preview.total <= 0) throw Error('A zero-saving offer needs separate review.');
+    return adjustmentSchema.parse({ id: row.id, kind: row.kind, label: row.label, source: row.source,
+      sourceLineIndex: row.sourceLineIndex, amount: preview.total,
+      scope: { type: 'items', itemIds: scope.itemIds }, allocation: preview.allocation });
+  });
+  const projection = { ...entry, adjustments: projected };
+  if (total(projection) !== confirmedReceiptTotal) throw Error('Confirmed offer savings do not reconcile to the receipt total.');
+  return namedCandidateShares(projection, members, currency);
 }
