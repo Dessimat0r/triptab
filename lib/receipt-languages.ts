@@ -48,6 +48,14 @@ export function displayLanguageName(code: unknown): string {
   if (!formatter) displayNames.set(locale, formatter = new Intl.DisplayNames(locale, { type: 'language' }));
   return formatter.of(code as string) || languageName(code);
 }
+/** DisplayNames casing varies between browser/ICU versions. Spanish and
+ * French language names used inside a sentence are common nouns, not titles.
+ * Keep standalone picker labels and the underlying language code unchanged. */
+export function inlineLanguageName(code: unknown): string {
+  const name = displayLanguageName(code);
+  const locale = getUiLanguage();
+  return locale === 'es' || locale === 'fr' ? name.toLocaleLowerCase(locale) : name;
+}
 export function receiptLanguageHint(trip:{receiptLanguage?:ReceiptLanguage|'auto'},receipt?:{receiptLanguage?:ReceiptLanguage|'auto';detectedLanguage?:ReceiptLanguage}):ReceiptLanguage|undefined {
   const chosen=receipt?.receiptLanguage ?? trip.receiptLanguage;
   return chosen==='auto'?undefined:chosen;
