@@ -36,6 +36,7 @@ import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage, amountUnfinishedMessage, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
+import { parseExchangeRateText } from "@/lib/exchange-rate-text";
 import { applyAdjustments } from "@/lib/adjustments";
 import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
@@ -197,9 +198,10 @@ function rateText(rate: number) {
  */
 const AmountDrafts = createContext<{ drafts: Record<string, string>; set: (key: string, text: string | null) => void } | null>(null);
 /** The drafts that still have a field to correct them in. */
-function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>) {
+function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>, settlement?: Currency) {
   if (!entry) return {};
   return Object.fromEntries(Object.entries(fields).filter(([key]) => key.startsWith("item:") ? entry.items.some(item => `item:${item.id}` === key)
+    : key === "fx" ? !!entry.currency && entry.currency !== settlement && entry.bankAmount === undefined
     : key === "bank" ? entry.bankAmount !== undefined : key === "printedSubtotal" || key === "printedTotal" ? !!entry.receiptScan : ["tax", "tip", "discount"].includes(key)));
 }
 type AmountReview = { signature: string; checked: Set<number>; total: string };
@@ -1606,6 +1608,7 @@ export default function Home({ children }: { children: ReactNode }) {
     setError("");
   }
   function resetReceiptReview(sameExpense = false) {
+    setTypedFxRate(null);
     allocationRecovery.current = null;
     setAllocationStatus("clear");
     // Attaching or removing a photo must not waive a recovered expense's amount check.
@@ -2307,6 +2310,8 @@ export default function Home({ children }: { children: ReactNode }) {
         && active.currency === transaction.currency && active.date === transaction.date
         && active.time === transaction.time && active.timezone === transaction.timezone) {
         allocationRecovery.current?.recordFxEdit(transaction, undefined);
+        setTypedFxRate(null);
+        setAmountDraft("fx", null);
       }
       setEditing((prev) =>
         prev &&
@@ -2593,7 +2598,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }, [profile?.id, trip?.id, editingSavedId]);
   // Over-limit amount text belongs to the entry being edited; opening another
   // entry (or closing this one) leaves it behind.
-  const amountDrafts = useMemo(() => liveAmountDrafts(editing, editing && amountDraftState.id === editing.id ? amountDraftState.fields : {}), [editing, amountDraftState]);
+  const amountDrafts = useMemo(() => liveAmountDrafts(editing, editing && amountDraftState.id === editing.id ? amountDraftState.fields : {}, trip?.currency), [editing, amountDraftState, trip?.currency]);
   const editingAmountId = editing?.id;
   const setAmountDraft = useCallback((key: string, text: string | null) => setAmountDraftState(previous => {
     const fields = previous.id === editingAmountId ? previous.fields : {};
@@ -2699,7 +2704,7 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     if (!scopeIsCurrent()) return;
     const stored = trip.expenses.some(expense => expense.id === latest.entry.id) ? { ...latest.entry, id: uid() } : latest.entry;
-    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {});
+    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {}, trip.currency);
     newExpense(undefined, trip);
     if (editorBaseline.current) {
       editorBaseline.current.resumedNewDraft = true;
@@ -2894,6 +2899,7 @@ export default function Home({ children }: { children: ReactNode }) {
     })}</span>;
   }
   const [fxDetailsOpen, setFxDetailsOpen] = useState("");
+  const [typedFxRate, setTypedFxRate] = useState<{ scope: string; rate: number; text: string } | null>(null);
   if (editing && editorMode?.id !== editing.id) setEditorMode({ id: editing.id,
     itemised: editing.items.length > 1 || (editing.items.length === 1 && !quickEligible(editing) && !singleReceiptLineEligible(editing)) });
   else if (editing && editorMode && !editorMode.itemised && editing.items.length > 1) setEditorMode({ ...editorMode, itemised: true });
@@ -2968,6 +2974,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
   const amountLimitProblems = useMemo(() => Object.entries(amountDrafts).map(([key, text]) => {
+    if (key === "fx") return { message: uiText("Add an exchange rate or the amount your bank charged."), text, target: EXPENSE_TARGETS.fx, focus: "#expense-fx-rate" };
     const itemId = key.startsWith("item:") ? key.slice(5) : "";
     const first = !!editing && editing.items[0]?.id === itemId;
     const printed = key === "printedSubtotal" || key === "printedTotal";
@@ -2998,7 +3005,7 @@ export default function Home({ children }: { children: ReactNode }) {
   // reference rate once per currency/date/time/zone instead of asking for a
   // tap; a manual rate or bank charge always takes priority.
   const autoFxKey = !billEditorAdopts && editing && trip && editing.currency && editing.currency !== trip.currency && !editing.fx
-    && editing.bankAmount === undefined && editing.date && editing.time && editing.timezone && !receiptHistoryOpen
+    && !Object.hasOwn(amountDrafts, "fx") && editing.bankAmount === undefined && editing.date && editing.time && editing.timezone && !receiptHistoryOpen
     ? [trip.id, editing.id, editing.currency, trip.currency, editing.date, editing.time, editing.timezone].join("|") : "";
   const autoFxAttempted = useRef("");
   useEffect(() => {
@@ -3565,6 +3572,8 @@ export default function Home({ children }: { children: ReactNode }) {
         required
         onChange={(e) => {
           setFxError("");
+          setTypedFxRate(null);
+          setAmountDraft("fx", null);
           allocationRecovery.current?.recordCurrencyEdit(editing, e.target.value as Currency);
           setEditing({
             ...userReceiptField(editing, "currency", e.target.value as Currency),
@@ -3644,7 +3653,11 @@ export default function Home({ children }: { children: ReactNode }) {
     const missing = entry.bankAmount === undefined && !entry.fx?.rate;
     // Opens by itself only when a value is needed from the person: a failed or
     // impossible lookup, a suspicious manual rate, or a bank charge to enter.
-    const attention = !!fxError || !!manualFxWarning || entry.bankAmount === 0 || (missing && offline);
+    const rawRate = amountDrafts.fx;
+    const rateScope = canonicalJson([receiptSession.current, current.id, entry.id, entry.currency, current.currency, entry.date, entry.time, entry.timezone]);
+    const shownRate = typedFxRate?.scope === rateScope && entry.fx?.source === "manual" && entry.fx.rate === typedFxRate.rate
+      ? typedFxRate.text : entry.fx?.rate ?? "";
+    const attention = rawRate !== undefined || !!fxError || !!manualFxWarning || entry.bankAmount === 0 || (missing && offline);
     const estimate = estimatedCharge && "amount" in estimatedCharge ? money(estimatedCharge.amount, current.currency)
       : estimatedCharge?.unavailable === "range" ? "outside the supported amount range" : null;
     return <div className="fx-panel" id={EXPENSE_TARGETS.fx}>
@@ -3672,28 +3685,28 @@ export default function Home({ children }: { children: ReactNode }) {
           <label>
             1 {entry.currency}{uiText(" in ")}{current.currency}
             <input
-              type="number"
+              id="expense-fx-rate"
+              type="text"
               inputMode="decimal"
-              min="0.00000001"
-              max="100000000"
-              step="any"
-              value={entry.fx?.rate || ""}
+              autoComplete="off"
+              maxLength={400}
+              aria-invalid={rawRate !== undefined}
+              aria-describedby={rawRate !== undefined ? "expense-fx-rate-error" : undefined}
+              value={rawRate ?? shownRate}
               onChange={(e) => {
-                const rate = Number(e.target.value);
-                allocationRecovery.current?.recordFxEdit(entry, rate > 0 ? rate : undefined);
-                setEditing({
-                  ...entry,
-                  fx:
-                    rate > 0
-                      ? {
-                          rate,
-                          asOf: entry.date,
-                          source: "manual",
-                        }
-                      : undefined,
-                });
+                const text = e.target.value, rate = parseExchangeRateText(text);
+                // An incomplete explicit entry must not be replaced by an
+                // in-flight or automatic reference lookup. It is not a rate.
+                if (rate === undefined) { fxRequest.current++; setFxLoading(false); setFxError(""); }
+                setTypedFxRate(rate === undefined ? null : { scope: rateScope, rate, text });
+                setAmountDraft("fx", rate === undefined ? text : null);
+                allocationRecovery.current?.recordFxEdit(entry, rate);
+                setEditing({ ...entry, fx: rate === undefined ? undefined : {
+                  rate, asOf: entry.date, source: "manual",
+                } });
               }}
             />
+            {rawRate !== undefined && <span id="expense-fx-rate-error" className="amount-limit-error" role="alert">{uiText("Add an exchange rate or the amount your bank charged.")}</span>}
           </label>
           {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={() => void lookupFx(true)}>
             <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
@@ -3706,6 +3719,8 @@ export default function Home({ children }: { children: ReactNode }) {
             checked={entry.bankAmount !== undefined}
             onChange={(e) => {
               const bankAmount = e.target.checked ? 0 : undefined;
+              setTypedFxRate(null);
+              setAmountDraft("fx", null);
               allocationRecovery.current?.recordBankEdit(entry, bankAmount);
               setEditing({ ...entry, bankAmount });
             }}
@@ -4445,35 +4460,35 @@ export default function Home({ children }: { children: ReactNode }) {
                             type="date"
                             required
                             value={editing.date}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              setTypedFxRate(null);
+                              setAmountDraft("fx", null);
                               setEditing(carryReviewAcknowledgements(editing, followPurchaseDate({
                                 ...userReceiptField(editing, "date", e.target.value),
                                 fx: undefined,
-                              }, trip, e.target.value)))
-                            }
+                              }, trip, e.target.value)));
+                            }}
                           />
                         </label>
                         <label>{uiText("Transaction time")}<input
                             type="time"
                             required
                             value={editing.time}
-                            onChange={(e) =>
-                              setEditing({
-                                ...userReceiptField(editing, "time", e.target.value),
-                                fx: undefined,
-                              })
-                            }
+                            onChange={(e) => {
+                              setTypedFxRate(null);
+                              setAmountDraft("fx", null);
+                              setEditing({ ...userReceiptField(editing, "time", e.target.value), fx: undefined });
+                            }}
                           />
                         </label>
                       </div>
                       <label>{uiText("Transaction time zone")}<select
                           value={editing.timezone}
-                          onChange={(e) =>
-                            setEditing({
-                              ...userReceiptField(editing, "timezone", e.target.value),
-                              fx: undefined,
-                            })
-                          }
+                          onChange={(e) => {
+                            setTypedFxRate(null);
+                            setAmountDraft("fx", null);
+                            setEditing({ ...userReceiptField(editing, "timezone", e.target.value), fx: undefined });
+                          }}
                         >
                           {receiptTimezones.map((z) => (
                             <option value={z} key={z}>

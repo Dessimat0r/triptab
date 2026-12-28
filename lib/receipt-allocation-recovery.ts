@@ -3,6 +3,7 @@ import { canonicalJson, sha256Hex } from './data-utils';
 import { draftSchema, draftUnitsSchema, MAX_AMOUNT, CURRENCIES, type Currency, type Trip } from './model';
 import { receiptEditableValue, userReceiptField, type ReceiptEditor } from './receipt-processing';
 import { amountTextProblem, parseAmountText } from './amount-text';
+import { parseExchangeRateText } from './exchange-rate-text';
 import { boundedArray, boundedRecord } from './bounded-validation';
 import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt-languages';
 import { cleanAmountDrafts } from './unsaved-entry';
@@ -73,6 +74,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(10), digest: z.string(), fields: evidenceFields }).strict(),
   z.object({ version: z.literal(11), digest: z.string(), fields: evidenceFields }).strict(),
   z.object({ version: z.literal(12), digest: z.string(), fields: adjustmentFields }).strict(),
+  z.object({ version: z.literal(13), digest: z.string(), fields: adjustmentFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -90,6 +92,7 @@ export function allocations(entry: ReceiptEditor) {
  */
 function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>) {
   return Object.fromEntries(Object.entries(cleanAmountDrafts(values)).filter(([key, text]) => {
+    if (key === 'fx') return !!entry.currency && entry.bankAmount === undefined && parseExchangeRateText(text) === undefined;
     const known = key.startsWith('item:') ? entry.items.some(item => key === 'item:' + item.id)
       : key === 'bank' ? entry.bankAmount !== undefined
       : key === 'printedSubtotal' || key === 'printedTotal' ? !!entry.receiptScan : moneyKeys.some(value => key === value);
@@ -178,11 +181,12 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
     && entry.date === fxIntent.date && entry.time === fxIntent.time && entry.timezone === fxIntent.timezone
     && (fxIntent.rate === null ? entry.fx?.source !== 'manual'
       : entry.fx?.source === 'manual' && entry.fx.rate === fxIntent.rate && entry.fx.asOf === entry.date);
-  const fx = fxMatches && canonicalJson(entry.fx) !== canonicalJson(currencyChange ? undefined : initial.fx)
+  const fx = fxMatches && (canonicalJson(entry.fx) !== canonicalJson(currencyChange ? undefined : initial.fx) || Object.hasOwn(raw, 'fx'))
     ? { date: fxIntent.date, time: fxIntent.time, timezone: fxIntent.timezone,
         settlementCurrency: fxIntent.settlementCurrency, rate: fxIntent.rate } : undefined;
   const unfinished = unfinishedAmounts(entry, raw);
   if (bankChanged && !bank) delete unfinished.bank;
+  if (!fx || fx.rate !== null) delete unfinished.fx;
   const money = (entry.currency === initial.currency || !!currencyChange) && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank || fx)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
         ...(bank ? { bank } : {}), ...(fx ? { fx } : {}), unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
@@ -274,6 +278,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     if (value !== undefined) updated = { ...userReceiptField(updated, key, value), fx: undefined };
   }
   const fx = money?.fx;
+  if (money?.unfinished && Object.hasOwn(money.unfinished, 'fx') && (!fx || fx.rate !== null || updated.bankAmount !== undefined)) return null;
   if (fx) {
     if (!updated.currency || updated.currency === trip.currency || fx.settlementCurrency !== trip.currency
       || fx.date !== updated.date || fx.time !== updated.time || fx.timezone !== updated.timezone) return null;
@@ -367,7 +372,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -415,6 +420,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const basis = receiptLineBasis(initial, changes);
       if (!basis || !matchingLineIds(entry, basis) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
       const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents);
+      if (Object.hasOwn(raw, 'fx') && !Object.hasOwn(data.money?.unfinished ?? {}, 'fx')) { alert('unavailable'); return; }
       if (changes && !data.lineChange) { alert('unavailable'); return; }
       if (currencyIntent && !data.currencyChange) { alert('unavailable'); return; }
       const manualChanged = canonicalJson(entry.fx?.source === 'manual' ? entry.fx : undefined)

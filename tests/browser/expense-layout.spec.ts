@@ -232,7 +232,7 @@ test.describe('foreign receipt with a failed rate lookup', () => {
     await page.locator('.item-edit > summary').first().click();
     await expect(page.getByRole('combobox', { name: 'Show first for item 1', exact: true })).toBeEnabled();
     await fits(page);
-    await page.locator('.manual-rate input[type=number]').fill('0.85');
+    await page.locator('#expense-fx-rate').fill('0.85');
     await expect(page.locator('.rate-result')).toContainText('1 EUR = 0.85 GBP');
   });
 });
