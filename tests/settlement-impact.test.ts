@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { translateUi } from '../lib/ui-language';
 import { describeSettlementImpact, settlementImpact } from '../lib/settlement-impact';
 import { validateLedger, type Expense, type Trip } from '../lib/model';
 
@@ -37,4 +38,23 @@ test('no recorded payments means no warning; an unchanged result says everyone i
   const trip = settled();
   const renamed = settlementImpact(trip, { replace: { ...trip.expenses[0], title: 'Supper' } });
   assert.equal(describeSettlementImpact(renamed, { kind: 'holiday', name, money, action: 'change' }), 'This holiday was settled. After this change, everyone is still settled.');
+});
+
+test('settlement warnings localise the complete consequence without changing exact participants, payment or balance',()=>{
+  const trip=settled(), snapshot=structuredClone(trip), impact=settlementImpact(trip,{remove:'dinner'});
+  const literalName=(id:string)=>id==='gary'?'Gary {to}':'Sam $&';
+  for(const [locale,expected] of [
+    ['es','Esta cuenta estaba liquidada. Después de esta eliminación, Gary {to} paga a Sam $& £10.00.'],
+    ['fr','Cette addition était réglée. Après cette suppression, Gary {to} paie £10.00 à Sam $&.'],
+    ['de','Diese Rechnung war beglichen. Nach diesem Löschen gilt: Gary {to} zahlt £10.00 an Sam $&.'],
+  ] as const){
+    const translate=(key:string,values?:Parameters<typeof translateUi>[2])=>translateUi(key,locale,values);
+    assert.equal(describeSettlementImpact(impact,{kind:'bill',name:literalName,money,action:'deletion',translate}),expected);
+    const unavailable=describeSettlementImpact({...impact,available:false},{kind:'bill',name:literalName,money,action:'change',translate})!;
+    assert.doesNotMatch(unavailable,/Recorded payments|£10.00/);
+    const unchanged=describeSettlementImpact({...impact,after:[]},{kind:'holiday',name:literalName,money,action:'change',translate})!;
+    assert.doesNotMatch(unchanged,/This holiday|everyone is still settled/);
+  }
+  assert.deepEqual(trip,snapshot);
+  assert.deepEqual(impact.after,[{from:'gary',to:'sam',amount:1000}]);
 });
