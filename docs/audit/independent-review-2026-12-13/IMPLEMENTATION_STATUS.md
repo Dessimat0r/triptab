@@ -236,6 +236,10 @@ No merges, deployments, production data access or authorisation to activate side
 
 - #149’s previously green mounted recovery cases resumed an existing payment. `a4b69319` adds a separate synthetic new-payment journey: reload an unsaved £4.25 entry, reopen it under its original ID, require a fresh Review and Confirm, post once without altering the previously recorded payment, and verify the checkpoint was cleared. [Exact-head CI for `a4b69319`](https://github.com/Dessimat0r/triptab/actions/runs/50541911447) passed all six jobs, including Chromium and WebKit. The draft remains unmerged; this is not coverage for restoring a historical payment.
 
+### Confirmed offer groups (isolated)
+
+Added a read-only preview for explicit repeated uses and confirmed per-use cap or printed savings. The independent offer oracle compares 600 GBP and JPY cases. This does not change historical calculations or enable new writes. See the next allocation contract for exclusions.
+
 ### Financial integration order
 
 1. Prove and ship compatible readers across ledger reads, browser, exports, invitations, settlements, offline sync and MCP. Include both previous bundle generations and coherent reads of a trusted pointer plus revision. Missing/stale data must have a protected outcome.
@@ -319,6 +323,8 @@ Gate A and Gate B still require one release candidate, the signed real-device ch
 
 - 28 Dec #191 merged (C05/L2, all six exact-head CI jobs passed, run 52191933788): public GitHub advisory enumeration covered all 856 locked package versions in 22 batches, yielding 97 matched advisories across 24 package names. Only Zod among named rendered packages matched. Updated Next and matching ESLint tooling to 16.4.5, Sharp to 0.35.5; the exact ranges retire 18 known matches, and no result matched the 40 new package/version pairs. 12 focused tests, TypeScript, targeted lint and isolated production build pass. See the [dated advisory evidence and remaining limitations](../../remediation/dependency-disposition.md). C05/L2 stays partial; no deployment or data changes.
 - 27 Dec #190 candidate (6.2): the readiness probe returned 200 on a synthetic schema missing 0022 or 0024, even though receipt replay and affected-member consent use these tables. Six negative cases reproduced the false readiness; all 85 health checks passed after a read-only schema compilation probe including the expiry index. The operator runbook now distinguishes required migrations, dormant allocation recording and rollback safeguards. No migration is executed or activated by this change. On the first exact-head CI (52188129070) regression, quality, oracle and Chromium passed; WebKit had a 30-second page navigation timeout and the required verify job failed. Integrated exact-head CI 52191206922 passed all six jobs. Re-integrated #191; all six exact-head checks passed on run 52194795118, merged as #190. No browser assertions or per-test timeout changed.
+
+- 28 Dec #186 integrated with #190. Four independent offer candidate tests (including the 600 exact oracle comparisons) passed again locally. Preview remains isolated, no rule activation or historic replay change.
 
 - 28 Dec #185 integrates #180 and current #190 main; observed static debt 220 → 0, all 9 language/catalogue checks and independent printed-debt comparison passed. The prior WebKit job was cancelled at its job deadline, subsequently increased in merged #188 without altering test assertions. Full exact-head browser CI and dynamic/physical acceptance remain necessary.
 

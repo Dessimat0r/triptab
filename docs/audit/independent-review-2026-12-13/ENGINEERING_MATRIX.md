@@ -18,7 +18,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
 | 2.4 | P | - | Isolated currency limits |
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
-| 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
+| 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending; #186 candidate rehearses explicit repeated-use grouping and exact per-use caps (dormant) |
 | 3.3 | P | - | FX consent only |
 | 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), typed translated-name recovery merged (#193); #196 and #197 merged explicit currency, FX, added/removed lines, printed raw text and applied adjustment recovery. #198 and the later pending form/place candidates remain subject to exact-head CI; automatic pairing refresh and pending photos remain |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); physical-device checks pending |
