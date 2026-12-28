@@ -2,7 +2,7 @@ import { onlineReceiptBasisValue } from './online-receipt-upload';
 import { z } from 'zod';
 import { canonicalJson, sha256Hex } from './data-utils';
 import { draftSchema, draftUnitsSchema, MAX_AMOUNT, CURRENCIES, type Currency, type Trip } from './model';
-import { receiptEditableValue, userReceiptField, type ReceiptEditor } from './receipt-processing';
+import { receiptEditableValue, receiptProposalEditor, userReceiptField, type ReceiptEditor } from './receipt-processing';
 import { amountTextProblem, parseAmountText } from './amount-text';
 import { parseExchangeRateText } from './exchange-rate-text';
 import { boundedArray, boundedRecord } from './bounded-validation';
@@ -69,6 +69,35 @@ const placeEdit = z.object({ label: z.string().min(1).max(300).refine(value => !
 type PlaceIntent = z.infer<typeof placeEdit>;
 const placeFields = formFields.extend({ place: placeEdit.optional() }).strict();
 const pairFields = placeFields.extend({ pairs: boundedArray(pairEditSchema, 200).optional() }).strict();
+// Before a receipt is read, only explicitly typed personal details may
+// follow a changed proposal. No prices, OCR, shares, evidence or confirmation.
+const waitingPersonal = z.object({
+  title: z.string().max(200).optional(), purchase: purchase.optional(), payer: id.optional(),
+  place: z.object({ label: z.string().min(1).max(300).refine(value=>!!value.trim()).nullable() }).strict().optional(),
+}).strict();
+type WaitingPersonal = z.infer<typeof waitingPersonal>;
+export function isWaitingPersonalDraft(draft: Trip['drafts'][number] | undefined) {
+  return !!draft && draft.status==='waiting' && !!draft.receiptId && !draft.expenseId && !draft.items.length
+    && !draft.tax && !draft.tip && !draft.discount && !draft.adjustments?.length && !draft.receiptScan
+    && !draft.bankAmount && !draft.fx && !draft.percentages;
+}
+function waitingProjection(initial:ReceiptEditor,entry:ReceiptEditor):WaitingPersonal|null {
+  const changed=(key:'title'|'date'|'time'|'timezone'|'payer'|'location')=>entry.fieldSources?.[key]==='user'
+    && canonicalJson([entry[key],entry.fieldSources?.[key]])!==canonicalJson([initial[key],initial.fieldSources?.[key]]);
+  const dates=Object.fromEntries(purchaseKeys.filter(changed).map(key=>[key,entry[key]]));
+  const result=waitingPersonal.safeParse({
+    ...(changed('title')?{title:entry.title}:{}),...(Object.keys(dates).length?{purchase:dates}:{}),
+    ...(changed('payer')?{payer:entry.payer}:{}),
+    ...(changed('location')&&(!entry.location||entry.location.source==='user')?{place:{label:entry.location?.label??null}}:{}),
+  });
+  return result.success?result.data:null;
+}
+function waitingFields(initial:ReceiptEditor,personal:WaitingPersonal) {
+  const parsed=pairFields.safeParse({...allocations(initial),payer:personal.payer??initial.payer,
+    ...(personal.title!==undefined?{text:{title:personal.title}}:{}),...(personal.purchase?{purchase:personal.purchase}:{}),
+    ...(personal.place?{place:personal.place}:{})});
+  return parsed.success?parsed.data:null;
+}
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
@@ -86,6 +115,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(14), digest: z.string(), fields: formFields }).strict(),
   z.object({ version: z.literal(15), digest: z.string(), fields: placeFields }).strict(),
   z.object({ version: z.literal(16), digest: z.string(), fields: pairFields }).strict(),
+  z.object({ version: z.literal(17), digest: z.string().regex(/^[a-f0-9]{64}$/), binding: z.string().regex(/^[a-f0-9]{64}$/), personal: waitingPersonal }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -391,14 +421,18 @@ export function sameReceiptRecoveryBasis(entry: ReceiptEditor, initial: ReceiptE
   return basis(entry) === basis(initial);
 }
 
-export type ReceiptRecoveryStatus = 'available' | 'unavailable' | 'clear';
+export type ReceiptRecoveryStatus = 'available' | 'prior-personal' | 'unavailable' | 'clear';
+export type WaitingRecoveryHandoff = { settled:Promise<string|null>; displayed:ReceiptEditor };
 export function receiptAllocationRecovery(accountId: string, trip: Trip, initial: ReceiptEditor,
-  current: () => boolean, mounted: () => boolean, notify: (status: ReceiptRecoveryStatus) => void) {
+  current: () => boolean, mounted: () => boolean, notify: (status: ReceiptRecoveryStatus) => void, handoff?:WaitingRecoveryHandoff) {
   const entryId = initial.draftId!;
   const source = (value: Trip) => canonicalJson([value.currency, value.members, value.drafts.find(d => d.id === entryId),
     value.expenses.find(e => e.id === initial.expenseId)]);
   const original = source(trip);
-  const baseline = canonicalJson(receiptEdits(initial, initial));
+  const draft=trip.drafts.find(value=>value.id===entryId);
+  const waiting=isWaitingPersonalDraft(draft);
+  const bindingSource=canonicalJson([trip.id,trip.currency,trip.members,entryId,initial.receiptId,initial.expenseId]);
+  const baseline = waiting?canonicalJson({}):canonicalJson(receiptEdits(initial, initial));
   let previous = baseline;
   let bankIntent: BankIntent | undefined;
   let fxIntent: FxIntent | undefined;
@@ -407,23 +441,47 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
   const appliedAdjustmentIntents = adjustmentIntents();
   let lineIntent: LineChange = { added: [], removed: [] };
   let revision: string | null = null;
-  let owned = false, blocked = false;
+  let owned = false, blocked = false, closed = false;
   let latestSupported = true, requested = 0;
   const alert = (status: ReceiptRecoveryStatus) => { if (mounted()) notify(status); };
   const fail = () => { blocked = true; alert('unavailable'); };
+  function encodeCheckpoint(digest:string,data:ReturnType<typeof receiptEdits>&{adjustmentForm?:AdjustmentFormCheckpoint}) {
+    return checkpoint.parse({ version: data.pairs ? 16 : data.place ? 15 : data.adjustmentForm ? 14 : data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: digest, fields: data });
+  }
+
   const ready = (async () => {
     const epoch = await capturePaymentDraftEpoch(accountId, current);
     if (epoch.status !== 'current') return;
     const scope = { accountId, tripId: trip.id, entryId, accountEpoch: epoch.value };
-    const digest = await sha256Hex(original);
+    const digest = await sha256Hex(original), binding = await sha256Hex(bindingSource);
+    const priorRevision=handoff?await handoff.settled:null;
     const read = await receiptSlot(scope, current);
     if (read.status !== 'current') return;
     revision = read.value.revision;
     if (read.value.draft) {
+      const parsed=checkpoint.safeParse(read.value.draft.entry);
+      const personal=parsed.success&&parsed.data.version===17&&parsed.data.binding===binding
+        && !initial.expenseId && (waiting?parsed.data.digest===digest:draft?.status==='review')?parsed.data.personal:null;
+      // Only a handoff from this same still-mounted waiting editor may adopt
+      // its exact checkpoint automatically, and only when the accepted scan
+      // rendered the identical personal edits. A reopened editor must Review.
+      if(!waiting&&personal&&handoff&&priorRevision===revision){
+        const fields=waitingFields(initial,personal),restored=fields&&applyAllocations(initial,fields,trip);
+        if(restored&&(sameReceiptRecoveryBasis(restored,handoff.displayed)||draft&&sameReceiptRecoveryBasis(receiptProposalEditor(restored,draft,trip),handoff.displayed))){
+          if(personal.place)placeIntent=personal.place;
+          const data=receiptEdits(handoff.displayed,initial,{},undefined,undefined,undefined,undefined,undefined,placeIntent);
+          const next=canonicalJson(data)===baseline?null:encodeCheckpoint(digest,data);
+          const replaced=await receiptSlot(scope,current,{expected:revision,entry:next});
+          if(replaced.status==='current'){
+            revision=replaced.value.revision;owned=!!next;alert('clear');
+            return {scope,digest,binding};
+          }
+        }
+      }
       blocked = true;
-      alert('available');
+      alert(personal&&!waiting?'prior-personal':'available');
     }
-    return { scope, digest };
+    return { scope, digest, binding };
   })().catch(() => undefined);
   let queue = Promise.resolve();
   function write(data: (ReturnType<typeof receiptEdits> & { adjustmentForm?: AdjustmentFormCheckpoint }) | null) {
@@ -431,15 +489,34 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.pairs ? 16 : data.place ? 15 : data.adjustmentForm ? 14 : data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && encodeCheckpoint(context.digest,data);
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
       owned = !!entry;
     }).catch(fail);
   }
+  function writeWaiting(personal:WaitingPersonal|null) {
+    queue=queue.then(async()=>{
+      const context=await ready;
+      if(!context||blocked){if(personal)fail();return;}
+      if(!personal&&!owned)return;
+      const entry=personal&&checkpoint.parse({version:17,digest:context.digest,binding:context.binding,personal});
+      const result=await receiptSlot(context.scope,current,{expected:revision,entry});
+      if(result.status!=='current')return fail();
+      revision=result.value.revision;owned=!!entry;
+      if(latestSupported)alert('clear');
+    }).catch(fail);
+  }
   return {
-    entryId,
+    entryId,waiting,
+    finishWaiting(displayed:ReceiptEditor):WaitingRecoveryHandoff|undefined {
+      if(!waiting)return;
+      closed=true;
+      return {displayed:structuredClone(displayed),settled:(async()=>{
+        await ready;await queue;return owned&&!blocked?revision:null;
+      })()};
+    },
     matchesFresh(fresh:Trip) { return fresh.id===trip.id && source(fresh)===original; },
     canResume(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
@@ -483,8 +560,24 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null, requireExact = false) {
+      if(closed)return;
       requested++;
       latestSupported = false;
+      if(waiting){
+        const personal=waitingProjection(initial,entry);
+        const fields=personal&&waitingFields(initial,personal);
+        const rebuilt=fields&&applyAllocations(initial,fields,trip);
+        latestSupported=!Object.keys(raw).length&&adjustmentForm===undefined&&((!!rebuilt&&sameReceiptRecoveryBasis(rebuilt,entry))
+          || (!!personal&&!Object.keys(personal).length&&sameReceiptRecoveryBasis(initial,entry)));
+        if(!latestSupported)alert('unavailable');
+        // Retain the last supported private details even when an intervening
+        // unsupported edit or a newer scan changes the financial form.
+        if(!personal)return;
+        const value=canonicalJson(personal);
+        if(previous===value)return;
+        previous=value;writeWaiting(value===baseline?null:personal);
+        return;
+      }
       if (adjustmentForm === null || adjustmentForm && !restoreAdjustmentForm(adjustmentForm, entry, trip.members, trip.currency)) { alert('unavailable'); return; }
       const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
       const basis = receiptLineBasis(initial, changes);
@@ -529,8 +622,8 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         && latestSupported && !blocked && persisted.value.revision === revision
         && !!persisted.value.draft === owned;
     },
-    clear() { write(null); },
-    async clearConfirmed() { write(null); await queue; },
+    clear() { if(waiting)writeWaiting(null);else write(null); },
+    async clearConfirmed() { if(waiting)writeWaiting(null);else write(null); await queue; },
     async choose(fresh: Trip, discard: boolean, stillCurrent: () => boolean) {
       const context = await ready;
       if (!context || !mounted() || !blocked || !revision || previous !== baseline || fresh.id !== trip.id) return;
@@ -545,7 +638,25 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       }
       if (source(fresh) !== original || read.value.revision !== revision) return;
       const parsed = checkpoint.safeParse(read.value.draft?.entry);
-      if (!parsed.success || parsed.data.digest !== context.digest) return;
+      if (!parsed.success) return;
+      if(parsed.data.version===17){
+        const personal=parsed.data.personal;
+        if(parsed.data.binding!==context.binding||initial.expenseId||(waiting?parsed.data.digest!==context.digest:draft?.status!=='review'))return;
+        const fields=waitingFields(initial,personal),restored=fields&&applyAllocations(initial,fields,fresh);
+        if(!fields||!restored)return;
+        if(personal.place)placeIntent=personal.place;
+        if(waiting)previous=canonicalJson(personal);
+        else{
+          const data=receiptEdits(restored,initial,{},undefined,undefined,undefined,undefined,undefined,placeIntent);
+          const next=canonicalJson(data)===baseline?null:encodeCheckpoint(context.digest,data);
+          const replaced=await receiptSlot(context.scope,valid,{expected:revision,entry:next});
+          if(replaced.status!=='current'||!valid())return;
+          revision=replaced.value.revision;previous=canonicalJson(data);owned=!!next;
+        }
+        if(waiting)owned=true;
+        blocked=false;alert('clear');return fields;
+      }
+      if (parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
       const recoveredFields = pairFields.parse(parsed.data.fields);

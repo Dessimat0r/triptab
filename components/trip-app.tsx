@@ -19,7 +19,7 @@ import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
-import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
+import { applyAllocations, isWaitingPersonalDraft, receiptAllocationRecovery, type ReceiptRecoveryStatus, type WaitingRecoveryHandoff } from "@/lib/receipt-allocation-recovery";
 import { manualRecoveryAcknowledged, settleConfirmedManualRecovery } from "@/lib/confirmed-manual-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
 import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, clearPhotoReviewConsent, inboxReceiptDraft, listOnlineReceiptUploads, onlineReceiptBasis, onlineReceiptBasisValue, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, reviewOnlineReceiptTarget, startInboxOnlineReceipt, startOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
@@ -1582,7 +1582,7 @@ export default function Home({ children }: { children: ReactNode }) {
     };
   }
 
-  function openDraft(d: Draft, currentTrip = trip) {
+  function openDraft(d: Draft, currentTrip = trip, handoff?:WaitingRecoveryHandoff) {
     const trip = currentTrip;
     if (!trip) return;
     savedExpenseWrite.current = null;
@@ -1603,7 +1603,7 @@ export default function Home({ children }: { children: ReactNode }) {
     // Inbox upload starts reading in the same continuation, before React's
     // layout effect commits this editor. Bind its known values immediately.
     activeReceiptEditor.current = entry;
-    if (draft.status === "review") beginReceiptAllocationRecovery(trip, entry);
+    if (draft.status === "review" || isWaitingPersonalDraft(draft)) beginReceiptAllocationRecovery(trip, entry, handoff);
     editorDraftBinding.current = { draftId: draft.id, receiptId: draft.receiptId, expenseId: draft.expenseId };
     if (draft.status === "review") {
       reviewedReceipt.current = { draftId: draft.id, receiptId: draft.receiptId, financial: receiptEditableValue(entry) };
@@ -1616,10 +1616,10 @@ export default function Home({ children }: { children: ReactNode }) {
     stageEditorReceiptPrompt(draft);
   }
 
-  function beginReceiptAllocationRecovery(trip: Trip, entry: ReceiptEditor) {
+  function beginReceiptAllocationRecovery(trip: Trip, entry: ReceiptEditor, handoff?:WaitingRecoveryHandoff) {
     const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
     const draft = trip.drafts.find(value => value.id === entry.draftId && value.receiptId === entry.receiptId
-      && value.expenseId === entry.expenseId && value.status === "review");
+      && value.expenseId === entry.expenseId && (value.status === "review" || isWaitingPersonalDraft(value)));
     if (!accountId || !draft?.receiptId || allocationRecovery.current) return;
     const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
       && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
@@ -1627,7 +1627,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const baseline = receiptDraftEditor(draft, trip);
     const recovery = receiptAllocationRecovery(accountId, trip, baseline, current,
       () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
-      setAllocationStatus);
+      setAllocationStatus, handoff);
     allocationRecovery.current = recovery;
     // The accepted scan may have been merged with a name, date, payer or
     // typed location entered while the scan was in flight. Its server draft
@@ -1640,6 +1640,7 @@ export default function Home({ children }: { children: ReactNode }) {
   async function chooseAllocations(discard: boolean) {
     const recovery = allocationRecovery.current;
     if (!recovery || !trip || !editing || loading || saving) return;
+    const priorPersonal=allocationStatus==="prior-personal";
     if (discard && !await confirm({ title: "Discard saved draft?", message: "This draft will be removed from this device.", confirmLabel: "Discard draft", destructive: true })) return;
     const fresh = await load({ fresh: true });
     const current = fresh?.data.trips.find(value => value.id === trip.id);
@@ -1656,7 +1657,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
+    if (priorPersonal || result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
       setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
@@ -1803,7 +1804,9 @@ export default function Home({ children }: { children: ReactNode }) {
       // The editor may have opened as a waiting draft, before any itemised
       // proposal existed. Adopt the precise authorised, accepted baseline
       // now, not only when the person reopens Receipts after an interruption.
-      beginReceiptAllocationRecovery(current, editing);
+      const handoff=allocationRecovery.current?.finishWaiting(editing);
+      if(handoff){allocationRecovery.current=null;setAllocationStatus("clear");}
+      beginReceiptAllocationRecovery(current, editing, handoff);
       setReceiptItemized(true); needsReview = null;
     } else if (proposal && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
       next = { ...receiptProposalEditor(next, proposal, current), conversation: next.conversation, memory: next.memory };
@@ -2092,6 +2095,7 @@ export default function Home({ children }: { children: ReactNode }) {
     setCaptureNotes("");
     if(owned.entry.capture?.blank && canonical.receiptId)initialReceiptReview.current={accountId,tripId,editorId:entry.id,draftId:canonical.id,
       receiptId:canonical.receiptId,financial:structuredClone(receiptEditableValue(source))};
+    if(isWaitingPersonalDraft(canonical))beginReceiptAllocationRecovery(ledger,attached);
     stageEditorReceiptPrompt(canonical);
     setUploading(false);
     if(!included)setError("The receipt photo is saved. An earlier recovery copy remains because some form values differ; review the saved receipt before discarding it.");
@@ -2322,8 +2326,9 @@ export default function Home({ children }: { children: ReactNode }) {
     // F-07: a name or other detail the person typed always wins over the receipt.
     const merged = receiptProposalEditor(editing, latest, trip);
     const typed = (["title", "date", "time", "timezone", "payer", "location"] as const).filter(field => editing.fieldSources?.[field] === "user");
+    const handoff=allocationRecovery.current?.finishWaiting(merged);
     openDraft({ ...latest, ...Object.fromEntries(typed.map(field => [field, merged[field]])), fieldSources: merged.fieldSources,
-      icon: editing.icon, languageViewId: editing.languageViewId || editing.expenseId || editing.id, conversation: mergeReceiptConversation(latest.conversation, editing.conversation) });
+      icon: editing.icon, languageViewId: editing.languageViewId || editing.expenseId || editing.id, conversation: mergeReceiptConversation(latest.conversation, editing.conversation) },trip,handoff);
   }
   // Always obtain an account-attributed, uncached ledger before resuming or
   // acknowledging an interrupted photo. A successful HTTP status or a prior
@@ -4988,12 +4993,12 @@ export default function Home({ children }: { children: ReactNode }) {
                     <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void chooseEditorPhoto(scopedEditorPhoto)}>{uiText("Resume receipt upload")}</button>
                     <button type="button" className="quiet danger" disabled={uploading||saving} onClick={()=>void chooseEditorPhoto(scopedEditorPhoto,true)}>{uiText("Discard photo")}</button>
                   </section>}
-                  {allocationStatus === "available" && <section className="saved-expense-recovery">
-                    <p>{uiText("Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
+                  {(allocationStatus === "available" || allocationStatus === "prior-personal") && <section className="saved-expense-recovery">
+                    <p>{uiText(allocationStatus==="prior-personal"?"Saved purchase details from before this receipt was read. Resume to review them with the recognised receipt.":allocationRecovery.current?.waiting?"Unsaved purchase details entered before recognition on this device.":"Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText(allocationRecovery.current?.waiting?"Before recognition, only typed purchase details can be backed up. Keep this form open to preserve other edits.":"Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>
