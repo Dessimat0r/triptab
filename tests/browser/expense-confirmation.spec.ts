@@ -662,8 +662,11 @@ test('editor photo and its existing manual form survive reload with the same upl
   await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('Train coffee');
   await page.getByRole('textbox',{name:'Amount',exact:true}).fill('3.75');
   await page.locator('.editor input[type=file]').last().setInputFiles(photo);
-  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeVisible();
-  expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(0);expect(state.posts).toBe(0);
+  // The recovery banner is published before dispatch; wait for the lost
+  // response and completion of the first attempt, not merely its visibility.
+  await expect.poll(()=>state.uploads).toBe(1);
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeEnabled();
+  expect(state.draftPosts).toBe(0);expect(state.posts).toBe(0);
   page.once('dialog',dialog=>void dialog.accept());await page.reload();
   const open=page.getByRole('button',{name:'Open receipt form',exact:true});
   await expect(open).toBeVisible();expect(state.uploads).toBe(1);

@@ -68,7 +68,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const clipboard = [], requests = [];
   const navigator = {clipboard:{writeText:async value=>{if(clipboardFailure)throw Error('Blocked clipboard');clipboard.push(value)}}};
   const inboxRun={current:null},inboxLastAttempt={current:null},setInboxRecoveryVersion=()=>{},setInboxRecovery=()=>{};
-  const editorPhotoRun={current:false},activeAdjustmentDraft={current:null},activeReceiptAmounts={current:{}};
+  const editorPhotoRun={current:false},activeAdjustmentDraft={current:null},activePendingAdjustment={current:undefined},activeReceiptAmounts={current:{}};
   let scopedEditorPhoto=null;const setEditorPhotoPending=value=>{scopedEditorPhoto=value},setEditorPhotoVersion=()=>{};
   const pendingAdjustment=undefined;
   const receiptSession={current:0}, receiptSessionScope={current:{accountId:'owner',tripId:trip.id}}, initialReceiptReview={current:null}, reviewedReceipt={current:null}, blankReceiptEditor={current:null};
