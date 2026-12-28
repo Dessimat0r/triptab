@@ -1595,9 +1595,12 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money) {
-      setAmountDraftState({ id: next.id, fields: result.money.unfinished ?? {} });
+    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed) {
+      setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
+      // A restored request to drop the old rate needs a fresh authorised
+      // reference lookup rather than reusing a stale local attempt marker.
+      if (result.currencyChange || result.money?.fx?.rate === null) autoFxAttempted.current = "";
     }
     setEditing(next);
     setError("");
@@ -2274,7 +2277,7 @@ export default function Home({ children }: { children: ReactNode }) {
       );
     }
   }
-  async function lookupFx() {
+  async function lookupFx(userRequested = false) {
     if (!editing || !trip || !editing.currency) return;
     setFxLoading(true);
     setFxError("");
@@ -2299,6 +2302,12 @@ export default function Home({ children }: { children: ReactNode }) {
           b.error ||
             "No historical rate available. Enter a manual rate or your bank charge.",
         );
+      const active = activeReceiptEditor.current;
+      if (userRequested && active && equalSavedValue(active.fx, transaction.fx)
+        && active.currency === transaction.currency && active.date === transaction.date
+        && active.time === transaction.time && active.timezone === transaction.timezone) {
+        allocationRecovery.current?.recordFxEdit(transaction, undefined);
+      }
       setEditing((prev) =>
         prev &&
         prev.id === transaction.id &&
@@ -3555,6 +3564,7 @@ export default function Home({ children }: { children: ReactNode }) {
         required
         onChange={(e) => {
           setFxError("");
+          allocationRecovery.current?.recordCurrencyEdit(editing, e.target.value as Currency);
           setEditing({
             ...userReceiptField(editing, "currency", e.target.value as Currency),
             fx: undefined,
@@ -3669,6 +3679,7 @@ export default function Home({ children }: { children: ReactNode }) {
               value={entry.fx?.rate || ""}
               onChange={(e) => {
                 const rate = Number(e.target.value);
+                allocationRecovery.current?.recordFxEdit(entry, rate > 0 ? rate : undefined);
                 setEditing({
                   ...entry,
                   fx:
@@ -3683,7 +3694,7 @@ export default function Home({ children }: { children: ReactNode }) {
               }}
             />
           </label>
-          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={lookupFx}>
+          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={() => void lookupFx(true)}>
             <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
             {fxLoading ? uiText("Finding rate…") : fxError ? uiText("Try the reference rate again") : uiText("Use the daily reference rate")}
           </button>}
@@ -3692,12 +3703,11 @@ export default function Home({ children }: { children: ReactNode }) {
           <input
             type="checkbox"
             checked={entry.bankAmount !== undefined}
-            onChange={(e) =>
-              setEditing({
-                ...entry,
-                bankAmount: e.target.checked ? 0 : undefined,
-              })
-            }
+            onChange={(e) => {
+              const bankAmount = e.target.checked ? 0 : undefined;
+              allocationRecovery.current?.recordBankEdit(entry, bankAmount);
+              setEditing({ ...entry, bankAmount });
+            }}
           />{uiText("Use the actual bank charge")}</label>
         {entry.bankAmount !== undefined && (
           <label>{uiText("Amount charged in ")}{current.currency}
@@ -3707,11 +3717,10 @@ export default function Home({ children }: { children: ReactNode }) {
               currency={current.currency}
               draftKey="bank"
               value={entry.bankAmount}
-              onChange={(bankAmount) =>
-                setEditing(
-                  (prev) => prev && { ...prev, bankAmount: bankAmount ?? 0 },
-                )
-              }
+              onChange={(bankAmount) => {
+                allocationRecovery.current?.recordBankEdit(entry, bankAmount ?? 0);
+                setEditing(prev => prev && { ...prev, bankAmount: bankAmount ?? 0 });
+              }}
             />
           </label>
         )}
@@ -4601,14 +4610,10 @@ export default function Home({ children }: { children: ReactNode }) {
                                   className="iconbutton"
                                   aria-label={"Remove item " + (i + 1)}
                                   disabled={editing.items.length === 1}
-                                  onClick={() =>
-                                    setEditing({
-                                      ...editing,
-                                      items: editing.items.filter(
-                                        (x) => x.id !== item.id,
-                                      ),
-                                    })
-                                  }
+                                  onClick={() => {
+                                    allocationRecovery.current?.recordLineRemove(editing, item.id);
+                                    setEditing({ ...editing, items: editing.items.filter(x => x.id !== item.id) });
+                                  }}
                                 >
                                   <X size={17} />
                                 </button>
@@ -4642,6 +4647,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         disabled={editing.items.length >= 200}
                         onClick={() => {
                           const itemId = uid();
+                          allocationRecovery.current?.recordLineAdd(editing, itemId);
                           pendingEditorFocus.current = { editorId: editing.id, target: expenseItemTarget(itemId), focus: "input[required]" };
                           setEditorMode({ id: editing.id, itemised: true });
                           setEditing({

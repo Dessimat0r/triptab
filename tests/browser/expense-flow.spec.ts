@@ -315,3 +315,180 @@ test('typed translated receipt names survive reload and explicit resume without 
   await expect(page.locator('.item-edit').first().locator('.translation-stale').filter({hasText:'refresh suggested'})).toBeVisible();
   expect(posts).toBe(0);
 });
+
+test('explicit bank debit and unfinished bank amount survive reload and need fresh review', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  const panel = page.locator('.manual-rate');
+  const useBank = page.getByRole('checkbox', { name: 'Use the actual bank charge' });
+  const bank = page.getByRole('textbox', { name: 'Actual bank charge' });
+  if (!await useBank.isVisible()) await panel.locator('summary').click();
+  await useBank.check();
+  await bank.fill('14.79');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 6, fields: {
+    money: { currency: 'EUR', bank: { settlementCurrency: 'GBP', amount: 1479 } },
+  } });
+  await bank.fill('1000001.25');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 6, fields: {
+    money: { bank: { settlementCurrency: 'GBP', amount: 1479 }, unfinished: { bank: '1000001.25' } },
+  } });
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(panel.locator('summary')).toContainText('£14.79');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  if (!(await panel.evaluate(el => el.hasAttribute('open')))) await panel.locator('summary').click();
+  await expect(useBank).toBeChecked();
+  await expect(bank).toHaveValue('1000001.25');
+  await expect(bank).toHaveAttribute('aria-invalid', 'true');
+  await bank.fill('14.79');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.recovery-review')).toContainText('Bank charge');
+  await expect(page.locator('.recovery-review')).toContainText('£14.79');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('a manually entered receipt rate survives reload and explicit resume without copying a reference result', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  const panel = page.locator('.manual-rate');
+  const manual = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  if (!await manual.isVisible()) await panel.locator('summary').click();
+  await manual.fill('0.75234567');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 7, fields: { money: {
+    currency: 'EUR', fx: { date: '2026-10-05', time: '13:42', timezone: 'Europe/Vienna', settlementCurrency: 'GBP', rate: 0.75234567 },
+  } } });
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toContain('"rate":0.86');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  if (!await manual.isVisible()) await panel.locator('summary').click();
+  await expect(manual).toHaveValue('0.75234567');
+  await expect(page.locator('.rate-result')).toContainText('Manual rate');
+  await expect(page.locator('.recovery-review')).toContainText('Exchange rate');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('choosing the daily reference instead of a saved manual rate recovers a fresh lookup', async ({ page }) => {
+  const ledger = { ...trip, drafts: [{ ...trip.drafts[0], fx: { source: 'manual', rate: 0.73, asOf: '2026-10-05' } }] };
+  await fixtures(page, undefined, ledger);
+  let posts = 0, rates = 0;
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path === '/api/ledger') posts++;
+    if (path === '/api/fx') rates++;
+  });
+  await openDraft(page);
+  const panel = page.locator('.manual-rate');
+  await expect(page.locator('.rate-result')).toContainText('Manual rate');
+  const lookup = page.getByRole('button', { name: 'Use the daily reference rate', exact: true });
+  if (!await lookup.isVisible()) await panel.locator('summary').click();
+  await lookup.click();
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 7, fields: { money: {
+    fx: { settlementCurrency: 'GBP', rate: null },
+  } } });
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expect(page.locator('.rate-result')).toContainText('Manual rate');
+  const before = rates;
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  expect(rates).toBeGreaterThan(before);
+  await expect(page.locator('.recovery-review')).toContainText('Exchange rate');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('explicit receipt currency correction survives reload, preserves the printed currency and requires review', async ({ page }) => {
+  const ledger = { ...trip, drafts: [{ ...trip.drafts[0], fx: { source: 'manual', rate: 0.73, asOf: '2026-10-05' }, bankAmount: 1479 }] };
+  await fixtures(page, undefined, ledger);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const currency = page.getByRole('combobox', { name:'Currency', exact:true });
+  await expect(currency).toHaveValue('EUR');
+  await currency.selectOption('GBP');
+  await page.locator('.item-edit > summary').first().click();
+  const amount = page.getByRole('textbox', { name:'Item 1 total', exact:true });
+  await amount.fill('5.35');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:8,fields:{currencyChange:'GBP',money:{
+    currency:'GBP',items:[{id:'flow-coffee',amount:535}],
+  }}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/0\.73|1479|flow-photo/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await expect(currency).toHaveValue('EUR');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(currency).toHaveValue('GBP');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await page.locator('.item-edit > summary').first().click();
+  await expect(amount).toHaveValue('5.35');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('reviewed receipt retains manually added and removed lines across reload without approving the changed total', async ({ page }) => {
+  await fixtures(page);
+  let posts=0;
+  page.on('request',request=>{ if(request.method()==='POST' && new URL(request.url()).pathname==='/api/ledger') posts++; });
+  await openDraft(page);
+  await page.locator('.item-edit > summary').first().click();
+  await page.getByRole('button',{name:'Remove item 1',exact:true}).click();
+  await page.getByRole('button',{name:'Add item',exact:true}).click();
+  const name=page.getByRole('textbox',{name:'Item 2 name',exact:true});
+  const amount=page.getByRole('textbox',{name:'Item 2 total',exact:true});
+  await name.fill('Manual missing item');
+  await amount.fill('6.24');
+  await expect.poll(()=>readReceiptSlot(page)).toMatchObject({version:9,fields:{
+    lineChange:{removed:['flow-coffee'],added:[expect.any(String)]},
+    text:{names:[{id:expect.any(String),name:'Manual missing item'}]},
+    money:{items:[{id:expect.any(String),amount:624}]},
+  }});
+  const checkpoint=await readReceiptSlot(page);
+  expect(JSON.stringify(checkpoint)).not.toMatch(/Melange|Sachertorte|flow-photo|"amount":1310/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(page.locator('.item-edit')).toHaveCount(2);
+  await expect(page.locator('.item-edit').first()).toContainText('Sachertorte');
+  await expect(page.locator('.item-edit').nth(1)).toContainText('Manual missing item');
+  await expect(page.locator('.item-edit').first()).not.toContainText('Melange');
+  if (!await name.isVisible()) await page.locator('.item-edit > summary').nth(1).click();
+  await expect(name).toHaveValue('Manual missing item');
+  await expect(amount).toHaveValue('6.24');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('printed receipt correction survives reload as evidence, with the independent itemised total unchanged', async ({ page }) => {
+  await fixtures(page);
+  let posts=0;
+  page.on('request',request=>{if(request.method()==='POST' && new URL(request.url()).pathname==='/api/ledger') posts++;});
+  await openDraft(page);
+  const evidence=page.locator('.receipt-printed-evidence').first();
+  await evidence.locator('summary').click();
+  const printed=page.getByRole('textbox',{name:'Printed grand total',exact:true});
+  await expect(printed).toHaveValue('13.10');
+  await printed.fill('13.15');
+  await expect.poll(()=>readReceiptSlot(page)).toMatchObject({version:10,fields:{printed:{printedTotal:1315}}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/flow-photo|Melange|Sachertorte|acknowledgement|"printedTotal":1310/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.15');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});

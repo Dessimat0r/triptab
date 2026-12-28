@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations, receiptEdits, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
 import { editReadingName, setPairedTranslation } from '../lib/receipt-languages';
@@ -168,4 +168,230 @@ test('translation recovery rejects forged, duplicate, unbound and overlong field
     [{...edit, text:'x'.repeat(201)}], [{...edit,source:'edited'}],
     [{...edit, sourceText:'forged'}], [ {...edit, provenance:'ai'} ],
   ]) assert.equal(applyAllocations(receipt,{...base,translated},trip),null);
+});
+
+test('explicit foreign receipt bank charge survives recovery, including raw over-limit input', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedTotal: 1250, printedCurrency: 'EUR', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'b'.repeat(64), reason: 'Old consent' } } };
+  const changed = { ...start, bankAmount: 1479 };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', amount: 1479 };
+  const raw = { bank: '1000001.25' };
+  const data = receiptEdits(changed, start, raw, intent);
+  assert.deepEqual(data.money, { currency: 'EUR', items: undefined,
+    bank: { settlementCurrency: 'GBP', amount: 1479 }, unfinished: raw });
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old consent|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.equal(restored.bankAmount, 1479);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(restored.receiptScan?.printedTotal, 1250);
+  assert.equal(receiptEdits(changed, start, raw).money, undefined);
+  assert.equal(receiptEdits(changed, start, raw, { ...intent, amount: 1400 }).money, undefined);
+  assert.equal(receiptEdits(changed, start, raw, { ...intent, receiptCurrency: 'USD' }).money, undefined);
+  assert.equal(applyAllocations(start, data, { ...trip, currency: 'USD' }), null);
+  assert.equal(applyAllocations({ ...start, currency: 'GBP' }, { ...data, money: { ...data.money, currency: 'GBP' } }, trip), null);
+});
+
+test('explicit bank charge removal and empty charge recover without copying an unedited charge', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', bankAmount: 1400 };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', amount: null };
+  const changed = { ...start, bankAmount: undefined };
+  const data = receiptEdits(changed, start, {}, intent);
+  assert.deepEqual(data.money?.bank, { settlementCurrency: 'GBP', amount: null });
+  assert.equal(applyAllocations(start, data, trip)?.bankAmount, undefined);
+  assert.equal(applyAllocations(start, { ...data, money: { ...data.money, unfinished: { bank: '1000001' } } }, trip), null);
+  assert.equal(receiptEdits(start, start).money, undefined);
+  const empty = receiptEdits({ ...changed, bankAmount: 0 }, changed, { bank: '.' }, { ...intent, amount: 0 });
+  assert.equal(applyAllocations(changed, empty, trip)?.bankAmount, 0);
+  assert.deepEqual(empty.money?.unfinished, { bank: '.' });
+  for (const bank of [{ settlementCurrency: 'GBP', amount: -1 }, { settlementCurrency: 'GBP', amount: 1.5 },
+    { settlementCurrency: 'EUR', amount: 1400 }, { settlementCurrency: 'GBP', amount: 1400, confirmed: true }]) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, bank } }, trip), null);
+  }
+});
+
+test('manual FX recovery binds explicit intent to the precise purchase and both currencies', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedTotal: 1250, printedCurrency: 'EUR', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'c'.repeat(64), reason: 'Old consent' } } };
+  const date = '2026-12-21', time = '10:21', timezone = 'Europe/Paris';
+  const changed: ReceiptEditor = { ...start, date, time, timezone, fx: { rate: 0.75234567, source: 'manual', asOf: date },
+    fieldSources: { date: 'user', time: 'user', timezone: 'user' } };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', date, time, timezone, rate: 0.75234567 };
+  const data = receiptEdits(changed, start, {}, undefined, intent);
+  assert.deepEqual(data.money?.fx, { date, time, timezone, settlementCurrency: 'GBP', rate: 0.75234567 });
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old consent|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.deepEqual(restored.fx, changed.fx);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(receiptEdits(changed, start).money?.fx, undefined);
+  for (const wrong of [{ ...intent, time: '10:22' }, { ...intent, date: start.date },
+    { ...intent, timezone: 'Europe/London' }, { ...intent, receiptCurrency: 'USD' as const }, { ...intent, rate: 0.75 }]) {
+    assert.equal(receiptEdits(changed, start, {}, undefined, wrong).money?.fx, undefined);
+  }
+  assert.equal(applyAllocations(start, data, { ...trip, currency: 'USD' }), null);
+  for (const wrong of [{ ...data.money?.fx, rate: -1 }, { ...data.money?.fx, rate: Infinity },
+    { ...data.money?.fx, asOf: date }, { ...data.money?.fx, date: start.date },
+    { ...data.money?.fx, settlementCurrency: 'EUR' }]) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, fx: wrong } }, trip), null);
+  }
+});
+
+test('explicit reference reset restores no rate, while automated reference results are never copied', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', fx: { source: 'manual', rate: 0.75, asOf: receipt.date } };
+  const reference = { ...start, fx: { source: 'reference' as const, rate: 0.864321, asOf: receipt.date } };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', date: start.date,
+    time: start.time, timezone: start.timezone, rate: null };
+  const data = receiptEdits(reference, start, {}, undefined, intent);
+  assert.equal(data.money?.fx?.rate, null);
+  assert.doesNotMatch(JSON.stringify(data), /0\.864321|reference/);
+  assert.equal(applyAllocations(start, data, trip)?.fx, undefined);
+  assert.equal(receiptEdits(reference, start).money, undefined);
+  assert.equal(receiptEdits({ ...start, fx: undefined }, start, {}, undefined, intent).money?.fx?.rate, null);
+  assert.equal(receiptEdits(start, start, {}, undefined, intent).money, undefined);
+});
+
+test('explicit receipt currency correction recovers the selected code and amounts, never the old conversion', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', bankAmount: 1479, fx: { source:'manual', rate:0.73, asOf:receipt.date },
+    receiptScan: { version:1, status:'matched', printedTotal:1250, printedCurrency:'EUR', warnings:[],
+      acknowledgement:{fingerprint:'scan-v1:'+'d'.repeat(64),reason:'Old review'} } };
+  const changed: ReceiptEditor = { ...start, currency:'USD', fx:undefined, bankAmount:undefined,
+    fieldSources:{currency:'user'},
+    items:[{...start.items[0],amount:1300,fieldSources:{amount:'user'}}] };
+  const raw = {'item:line':'1000001.25'};
+  const data = receiptEdits(changed,start,raw,undefined,undefined,'USD');
+  assert.equal(data.currencyChange,'USD');
+  assert.deepEqual(data.money,{currency:'USD',items:[{id:'line',amount:1300}],unfinished:raw});
+  assert.doesNotMatch(JSON.stringify(data), /1250|1479|0\.73|Old review|private-image/);
+  const restored = applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'USD');
+  assert.equal(restored.fieldSources?.currency,'user');
+  assert.equal(restored.items[0].amount,1300);
+  assert.equal(restored.fx,undefined);
+  assert.equal(restored.bankAmount,undefined);
+  assert.equal(restored.receiptScan?.printedCurrency,'EUR');
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  assert.equal(receiptEdits(changed,start,raw).currencyChange,undefined);
+  assert.equal(receiptEdits(changed,start,raw,undefined,undefined,'GBP').money,undefined);
+  assert.equal(receiptEdits({...changed,fieldSources:{currency:'ai'}},start,raw,undefined,undefined,'USD').currencyChange,undefined);
+  for (const value of ['XYZ','EUR',null]) assert.equal(applyAllocations(start,{...data,currencyChange:value},trip),null);
+});
+
+test('new currency conversion edits are bound to the selected currency, including switching back to the original', () => {
+  const start: ReceiptEditor = {...receipt,currency:'EUR',bankAmount:740,fx:{source:'manual',rate:0.73,asOf:receipt.date}};
+  const changed: ReceiptEditor = {...start,currency:'USD',bankAmount:829,fx:{source:'manual',rate:0.8,asOf:receipt.date},fieldSources:{currency:'user'}};
+  const bank={receiptCurrency:'USD' as const,settlementCurrency:'GBP',amount:829};
+  const fx={receiptCurrency:'USD' as const,settlementCurrency:'GBP',date:receipt.date,time:receipt.time,timezone:receipt.timezone,rate:0.8};
+  const data=receiptEdits(changed,start,{},bank,fx,'USD');
+  assert.deepEqual(data.money?.bank,{settlementCurrency:'GBP',amount:829});
+  assert.equal(data.money?.fx?.rate,0.8);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'USD');
+  assert.equal(restored.bankAmount,829);
+  assert.deepEqual(restored.fx,changed.fx);
+  assert.equal(receiptEdits(changed,start,{}, {...bank,receiptCurrency:'EUR'}, {...fx,receiptCurrency:'EUR'},'USD').money,undefined);
+  const back={...start,bankAmount:undefined,fx:undefined,fieldSources:{currency:'user' as const}};
+  const reverted=receiptEdits(back,start,{},undefined,undefined,'EUR');
+  assert.equal(reverted.currencyChange,'EUR');
+  assert.equal(applyAllocations(start,reverted,trip)?.bankAmount,undefined);
+  assert.equal(applyAllocations(start,reverted,trip)?.fx,undefined);
+});
+
+test('explicit manual line addition and removal recover only chosen IDs, typed values and allocations', () => {
+  const start: ReceiptEditor = {...receipt, items:[receipt.items[0],{id:'remove',name:'Scanned private line',amount:600,members:['a']}],
+    receiptScan:{version:1,status:'matched',printedTotal:1850,printedCurrency:'GBP',warnings:[],
+      acknowledgement:{fingerprint:'scan-v1:'+'e'.repeat(64),reason:'Earlier approval'}}};
+  const added = {id:'manual',name:'  Missing line  ',amount:250,members:['b'],splitMode:'custom' as const,
+    fieldSources:{name:'user' as const,amount:'user' as const}};
+  const edit: ReceiptEditor = {...start,items:[start.items[0],added]};
+  const lineChange={added:['manual'],removed:['remove']};
+  const raw={'item:manual':'1000001.25'};
+  const data=receiptEdits(edit,start,raw,undefined,undefined,undefined,lineChange);
+  assert.deepEqual(data.lineChange,lineChange);
+  assert.deepEqual(data.text?.names,[{id:'manual',name:added.name}]);
+  assert.deepEqual(data.money?.items,[{id:'manual',amount:250}]);
+  assert.deepEqual(data.money?.unfinished,raw);
+  assert.equal(receiptTextRecoveryComplete(edit,start,data),true);
+  assert.doesNotMatch(JSON.stringify(data),/Scanned private line|Personal item|private-image|Earlier approval|1850|1250/);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.deepEqual(restored.items.map(item=>[item.id,item.name,item.amount,item.members]),edit.items.map(item=>[item.id,item.name,item.amount,item.members]));
+  assert.equal(restored.receiptScan?.printedTotal,1850);
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  const unapproved=receiptEdits(edit,start,raw);
+  assert.equal(unapproved.lineChange,undefined);
+  assert.equal(receiptTextRecoveryComplete(edit,start,unapproved),false);
+  assert.equal(applyAllocations(start,unapproved,trip),null);
+});
+
+test('line recovery refuses wrong scope, forged evidence and non-manual new values', () => {
+  const start: ReceiptEditor={...receipt,items:[receipt.items[0],{id:'remove',name:'Scanned',amount:600,members:['a']}]};
+  const added={id:'manual',name:'',amount:0,members:['a'],splitMode:'default' as const};
+  const edit: ReceiptEditor={...start,items:[start.items[0],added]};
+  const change={added:['manual'],removed:['remove']};
+  const data=receiptEdits(edit,start,{},undefined,undefined,undefined,change);
+  assert.equal(receiptTextRecoveryComplete(edit,start,data),true);
+  for(const lineChange of [
+    {added:['manual','manual'],removed:['remove']}, {added:['line'],removed:['remove']},
+    {added:['manual'],removed:['unknown']}, {added:['manual'],removed:['remove','remove']},
+    {added:[],removed:['remove','line']}, {added:['manual'],removed:['remove'],receiptId:'forged'},
+    {added:Array(201).fill('manual'),removed:['remove']},
+  ]) assert.equal(applyAllocations(start,{...data,lineChange},trip),null);
+  assert.equal(applyAllocations(start,{...data,items:[data.items[1],data.items[0]]},trip),null);
+  for(const item of [
+    {...added,name:'OCR copied name',fieldSources:{name:'receipt' as const}},
+    {...added,amount:250,fieldSources:{amount:'ai' as const}},
+    {...added,nameLanguage:'de' as const},
+  ]) {
+    const candidate={...edit,items:[edit.items[0],item]};
+    const projection=receiptEdits(candidate,start,{},undefined,undefined,undefined,change);
+    assert.equal(receiptTextRecoveryComplete(candidate,start,projection),false);
+  }
+  const removedOnly={...start,items:[start.items[0]]};
+  const removed=receiptEdits(removedOnly,start,{},undefined,undefined,undefined,{added:[],removed:['remove']});
+  assert.deepEqual(applyAllocations(start,removed,trip)?.items.map(item=>item.id),['line']);
+  assert.equal(removed.money,undefined);
+});
+
+test('explicit printed evidence corrections recover separately from item values and never restore prior approval', () => {
+  const scan: NonNullable<ReceiptEditor['receiptScan']> = { version:1,status:'matched',printedTotal:1250,printedSubtotal:1250,
+    printedCurrency:'GBP',warnings:[],acknowledgement:{fingerprint:'scan-v1:'+'f'.repeat(64),reason:'Earlier review'} };
+  const start={...receipt,receiptScan:scan};
+  const edit: ReceiptEditor={...start,receiptScan:{...scan,printedTotal:1301,printedSubtotal:null,printedCurrency:'EUR',
+    fieldSources:{printedTotal:'user',printedSubtotal:'user',printedCurrency:'user'}}};
+  const data=receiptEdits(edit,start);
+  assert.deepEqual(data.printed,{printedTotal:1301,printedSubtotal:null,printedCurrency:'EUR'});
+  assert.equal(receiptEvidenceRecoveryComplete(edit,start,data),true);
+  assert.doesNotMatch(JSON.stringify(data),/1250|Earlier review|private-image/);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'GBP');
+  assert.equal(restored.items[0].amount,1250);
+  assert.equal(restored.receiptScan?.printedTotal,1301);
+  assert.equal(restored.receiptScan?.printedSubtotal,null);
+  assert.equal(restored.receiptScan?.printedCurrency,'EUR');
+  assert.deepEqual(restored.receiptScan?.fieldSources,edit.receiptScan?.fieldSources);
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  assert.equal(receiptEdits(start,start).printed,undefined);
+  assert.equal(applyAllocations(receipt,data,trip),null);
+  for(const printed of [{printedCurrency:'XYZ'},{printedTotal:-1},{printedTotal:1.5},{printedTotal:100000001},
+    {printedTotal:1300,acknowledgement:true},{}]) assert.equal(applyAllocations(start,{...data,printed},trip),null);
+});
+
+test('unsupported adjustment, location and provider evidence edits cannot replace a durable projection', () => {
+  const start: ReceiptEditor={...receipt,receiptScan:{version:1,status:'matched',printedTotal:1250,printedCurrency:'GBP',warnings:[]}};
+  const newerName: ReceiptEditor={...start,title:'Changed title',fieldSources:{title:'user'}};
+  assert.equal(receiptEvidenceRecoveryComplete(newerName,start,receiptEdits(newerName,start)),true);
+  const changed: ReceiptEditor[]=[
+    {...newerName,adjustments:[{id:'tip',kind:'charge',amount:100,scope:{type:'receipt'},source:'user'}]},
+    {...newerName,locationHint:{latitude:53.4,longitude:-3.05,accuracy:25,capturedAt:'2026-12-18T12:00:00.000Z'}},
+    {...newerName,receiptScan:{...start.receiptScan!,printedTotal:1330,fieldSources:{printedTotal:'receipt'}}},
+    {...newerName,receiptScan:undefined},
+  ];
+  for(const entry of changed) {
+    const data=receiptEdits(entry,start);
+    assert.equal(data.text?.title,'Changed title');
+    assert.equal(receiptEvidenceRecoveryComplete(entry,start,data),false);
+  }
+  // Derived status/acknowledgement does not masquerade as another typed edit.
+  const reviewed={...newerName,receiptScan:{...start.receiptScan!,status:'needs-review' as const}};
+  assert.equal(receiptEvidenceRecoveryComplete(reviewed,start,receiptEdits(reviewed,start)),true);
 });
