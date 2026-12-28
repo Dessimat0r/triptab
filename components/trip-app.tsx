@@ -534,7 +534,8 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
   const adjustmentCheckpoint = currentAdjustmentStatus ? currentAdjustmentStatus.checkpoint : adjustmentDraft?.recovery;
   const activeAdjustmentDraft = useRef<AdjustmentDraft | null>(null);
-  useLayoutEffect(() => { activeAdjustmentDraft.current = adjustmentDraft; }, [adjustmentDraft]);
+  const activePendingAdjustment = useRef(pendingAdjustment);
+  useLayoutEffect(() => { activeAdjustmentDraft.current = adjustmentDraft; activePendingAdjustment.current = pendingAdjustment; }, [adjustmentDraft, pendingAdjustment]);
   function openAdjustment(draft: AdjustmentDraft | null, focus = "input[type=radio]:checked") {
     // All launchers, including the receipt discrepancy shortcuts, use the
     // same gate. Refocus an unfinished offer rather than overwriting it.
@@ -1944,7 +1945,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const basis=onlineReceiptBasisValue(entry);
     const same=()=>current() && !!activeReceiptEditor.current
       && onlineReceiptBasisValue(activeReceiptEditor.current)===basis
-      && !Object.keys(activeReceiptAmounts.current).length && !activeAdjustmentDraft.current;
+      && !Object.keys(activeReceiptAmounts.current).length && !activePendingAdjustment.current;
     if(!same())return false;
     if(entry.draftId) {
       const draft=currentTrip.drafts.find(value=>value.id===entry.draftId && value.expenseId===entry.expenseId && value.receiptId===entry.receiptId);
@@ -2027,7 +2028,7 @@ export default function Home({ children }: { children: ReactNode }) {
     let proposed:Draft|null=null,source:ReceiptEditor|null=null;
     const basis=onlineReceiptBasisValue(entry);
     const stillBasis=()=>current()&&!!activeReceiptEditor.current&&onlineReceiptBasisValue(activeReceiptEditor.current)===basis
-      && !Object.keys(activeReceiptAmounts.current).length && !activeAdjustmentDraft.current;
+      && !Object.keys(activeReceiptAmounts.current).length && !activePendingAdjustment.current;
     if(!linkedBefore){
       if(!await ensureEditorPhotoBasis(entry,ledger,accountId,current)||!stillBasis())throw Error("This device could not safely keep the current receipt form. Finish or recover your edits before attaching the photo.");
       const uploaded=await uploadPreparedOnlineReceipt(owned,stillBasis,fetch);
@@ -2111,7 +2112,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const current=()=>inboxScope(tripId,accountId)&&isReceiptSessionCurrent(session,tripId,accountId)&&activeReceiptEditor.current?.id===entry.id;
     const initialBasis=onlineReceiptBasisValue(entry);
     const exact=()=>current()&&!!activeReceiptEditor.current&&onlineReceiptBasisValue(activeReceiptEditor.current)===initialBasis
-      && !Object.keys(activeReceiptAmounts.current).length&&!activeAdjustmentDraft.current;
+      && !Object.keys(activeReceiptAmounts.current).length&&!activePendingAdjustment.current;
     if(!current())return;
     if(hasAmountDrafts||pendingAdjustment){setError("Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.");return;}
     const blank=blankReceiptEditor.current?.editorId===entry.id&&blankReceiptEditor.current.tripId===tripId
@@ -2719,7 +2720,7 @@ export default function Home({ children }: { children: ReactNode }) {
         const submittedBasis=onlineReceiptBasisValue(editing);
         const queued=await readOnlineReceipt(identity,current);
         if(!current()||!activeReceiptEditor.current||onlineReceiptBasisValue(activeReceiptEditor.current)!==submittedBasis
-          ||Object.keys(activeReceiptAmounts.current).length||activeAdjustmentDraft.current)return false;
+          ||Object.keys(activeReceiptAmounts.current).length||activePendingAdjustment.current)return false;
         if(queued.status==="available"){
           setEditorPhotoPending({...identity,revision:queued.value.revision,attempt:queued.value.entry.attempt});
           setError("Resume or discard the pending receipt photo before saving the expense.");return false;
@@ -4168,7 +4169,6 @@ export default function Home({ children }: { children: ReactNode }) {
       part={part}
       focusCamera={part === "compact" && scanFirst && !entry.receiptId}
       contextFields={part === "status" ? undefined : <div className="receipt-capture-context">
-        {(hasAmountDrafts || pendingAdjustment) && <p role="status">{uiText("Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.")}</p>}
         {!entry.receiptId && <><label htmlFor="receipt-upload-notes">{uiText("Who bought what? ")}<small>{uiText("optional")}</small></label><textarea id="receipt-upload-notes" autoComplete="off" rows={3} maxLength={4000} value={captureNotes} disabled={uploading || saving || receiptProcessing || !!scopedEditorPhoto} placeholder={uiText("Gary had a decaf, I had a cappuccino. We each had 2 croissants.")} onChange={event => setCaptureNotes(event.target.value)} /></>}
         <ReceiptLocationFields key={`${profile?.id}:${current.id}:${entry.id}:${receiptSession.current}`} value={{ location: entry.location, locationHint: entry.locationHint }} onChange={setEditorPlace} disabled={uploading || saving || receiptProcessing} />
       </div>}
