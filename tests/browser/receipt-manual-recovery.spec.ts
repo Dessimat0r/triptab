@@ -75,7 +75,7 @@ for(const recognised of [false,true])test(`purchase details typed while waiting 
   expect(posts).toBe(0);
 });
 
-for(const recognised of [false,true])test(`manual receipt lines and unfinished amounts are recoverable ${recognised?'after a changed proposal is offered for comparison':'while the receipt remains unread'}`,async({page})=>{
+for(const withAdjustment of [false,true])for(const recognised of [false,true])test(`manual receipt lines and unfinished amounts ${withAdjustment?'with applied and unfinished adjustments ':''}are recoverable ${recognised?'after a changed proposal is offered for comparison':'while the receipt remains unread'}`,async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const original={id:'waiting-manual',receiptId:'photo',title:'Unread receipt',date:'2026-10-08',time:'12:00',timezone:'Europe/London',
     currency:'GBP',payer:'alice',source:'ai',status:'waiting',tax:0,tip:0,discount:0,items:[] as {id:string;name:string;amount:number;members:string[]}[]};
@@ -101,6 +101,18 @@ for(const recognised of [false,true])test(`manual receipt lines and unfinished a
   const amount=page.getByRole('textbox',{name:'Item 1 total',exact:true}).or(page.getByRole('textbox',{name:'Amount',exact:true}));
   await name.fill('Earlier bread');
   await amount.fill('12.50');
+  if(withAdjustment){
+    await page.getByRole('button',{name:'Add discount',exact:true}).click();
+    const form=page.locator('.adjustment-form');
+    await form.getByRole('textbox',{name:'Label (optional)'}).fill('Earlier voucher');
+    await form.getByRole('textbox',{name:'Discount amount',exact:true}).fill('2.25');
+    await form.getByRole('radio',{name:'Whole receipt',exact:true}).check();
+    await form.getByRole('button',{name:'Add',exact:true}).click();
+    await expect(page.locator('.adjustment-list')).toContainText('Earlier voucher');
+    await page.getByRole('button',{name:'Add charge',exact:true}).click();
+    await form.getByRole('textbox',{name:'Label (optional)'}).fill('Unfinished service');
+    await form.getByRole('textbox',{name:'Charge amount',exact:true}).fill('1.');
+  }
   await amount.fill('1000001');
   const saved=()=>page.evaluate(async()=>{
     const db=await new Promise<IDBDatabase>((resolve,reject)=>{const op=indexedDB.open('triptab-manual-recovery',1);op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
@@ -112,7 +124,7 @@ for(const recognised of [false,true])test(`manual receipt lines and unfinished a
   await expect.poll(async()=>{
     const row=await saved() as {version?:number;manual?:{fields:{money?:{unfinished?:Record<string,string>};text?:{names?:{name:string}[]}}}}|undefined;
     return {version:row?.version,name:row?.manual?.fields.text?.names?.[0]?.name,raw:Object.values(row?.manual?.fields.money?.unfinished??{})};
-  }).toEqual({version:18,name:'Earlier bread',raw:['1000001']});
+  }).toEqual({version:withAdjustment?19:18,name:'Earlier bread',raw:['1000001']});
   const old=await saved();
   if(recognised){
     draft={...original,status:'review',title:'Recognised shop',items:[{id:'scan-line',name:'Coffee',amount:765,members:['alice','bob']}]} as typeof draft;
@@ -125,6 +137,11 @@ for(const recognised of [false,true])test(`manual receipt lines and unfinished a
     await recovery.getByRole('button',{name:'Resume',exact:true}).click();
     await expect(name).toHaveValue('Earlier bread');await expect(amount).toHaveValue('1000001');
     await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('My manual receipt');
+    if(withAdjustment){
+      await expect(page.locator('.adjustment-list')).toContainText('Earlier voucher');
+      await expect(page.locator('.adjustment-form').getByRole('textbox',{name:'Charge amount',exact:true})).toHaveValue('1.');
+      await expect(page.locator('.adjustment-form').getByRole('textbox',{name:'Label (optional)'})).toHaveValue('Unfinished service');
+    }
     await expect(page.getByRole('button',{name:'Save expense',exact:true})).toBeDisabled();
   }else{
     await expect(name).toHaveValue('Coffee');await expect(amount).toHaveValue('7.65');
@@ -135,6 +152,11 @@ for(const recognised of [false,true])test(`manual receipt lines and unfinished a
     const prior=page.getByRole('region',{name:'Earlier manual receipt values'});
     await expect(prior).toContainText('Earlier bread');await expect(prior).toContainText('1000001');await expect(prior).toContainText('£12.50');
     await expect(prior).toContainText('My manual receipt');await expect(name).toHaveValue('Coffee');await expect(amount).toHaveValue('7.65');
+    if(withAdjustment){
+      await expect(prior).toContainText('Earlier voucher');await expect(prior).toContainText('£2.25');
+      await expect(prior).toContainText('Unfinished service');await expect(prior).toContainText('1.');
+      await expect(page.locator('.adjustment-list')).not.toContainText('Earlier voucher');
+    }
     expect(await saved()).toEqual(old);
     await page.getByRole('button',{name:'Discard earlier edits',exact:true}).click();
     const confirmation=page.getByRole('dialog',{name:'Discard saved draft?'});

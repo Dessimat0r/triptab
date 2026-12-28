@@ -89,7 +89,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, r
               disabled={draft?.editing === adjustment.id} onClick={() => remove(adjustment.id)}><Minus size={16} aria-hidden="true" /></button>
           </div>
           {applied?.expected !== undefined && applied.expected !== applied.amount && <small className="adjustment-lines">{uiText("Receipt {actual} · Rule calculates {expected}", { actual: money(applied.amount, entry.currency), expected: money(applied.expected, entry.currency) })}</small>}
-          {applied?.members && entry.percentages && <small>{uiText("Applied to the people below before the remaining bill is split by percentage.")}</small>}
+          {applied?.members && entry.percentages && <small>{uiText("Applied only to the people below, after calculating their whole-bill percentage shares.")}</small>}
           {applied?.members && <small className="adjustment-lines">{Object.entries(applied.members).map(([id, amount]) => `${members.find(member => member.id === id)?.name ?? id} ${sign}${money(amount, entry.currency)}`).join(" · ")}</small>}
           {applied?.allocation && <small className="adjustment-lines">{Object.entries(applied.allocation).filter(([, amount]) => !adjustment.rule?.pairing || amount > 0).map(([itemId]) => {
             const item = entry.items.find(value => value.id === itemId);
