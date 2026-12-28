@@ -1,0 +1,156 @@
+{
+  "activeReturnedAdvisoryCount": 0,
+  "advisories": [],
+  "batches": [
+    {
+      "advisories": [],
+      "entries": 29,
+      "pages": 1
+    }
+  ],
+  "candidateLockfileSha256": "e7009927bfc9bdb956cdb51f03a3b14dc809520c590b310e1e41fefd218780e4",
+  "lockfileSha256": "d1da56aa934ec447a6f3c225e1511741c1527fc8bcd6dc60a9ed94c6568ab31b",
+  "previousOriginalNonWithdrawnMatches": 58,
+  "queriedPackageVersions": 29,
+  "queriedPairs": [
+    [
+      "@babel/code-frame",
+      "7.29.20"
+    ],
+    [
+      "@babel/compat-data",
+      "7.29.17"
+    ],
+    [
+      "@babel/core",
+      "7.29.21"
+    ],
+    [
+      "@babel/generator",
+      "7.29.21"
+    ],
+    [
+      "@babel/helper-compilation-targets",
+      "7.29.17"
+    ],
+    [
+      "@babel/helper-globals",
+      "7.29.17"
+    ],
+    [
+      "@babel/helper-module-imports",
+      "7.29.17"
+    ],
+    [
+      "@babel/helper-module-transforms",
+      "7.29.20"
+    ],
+    [
+      "@babel/helper-string-parser",
+      "7.29.20"
+    ],
+    [
+      "@babel/helper-validator-identifier",
+      "7.29.20"
+    ],
+    [
+      "@babel/helper-validator-option",
+      "7.29.17"
+    ],
+    [
+      "@babel/helpers",
+      "7.29.20"
+    ],
+    [
+      "@babel/parser",
+      "7.29.21"
+    ],
+    [
+      "@babel/template",
+      "7.29.17"
+    ],
+    [
+      "@babel/traverse",
+      "7.29.20"
+    ],
+    [
+      "@babel/types",
+      "7.29.20"
+    ],
+    [
+      "baseline-browser-mapping",
+      "2.11.46"
+    ],
+    [
+      "brace-expansion",
+      "1.1.22"
+    ],
+    [
+      "brace-expansion",
+      "5.1.6"
+    ],
+    [
+      "browserslist",
+      "4.30.0"
+    ],
+    [
+      "caniuse-lite",
+      "1.0.30001835"
+    ],
+    [
+      "electron-to-chromium",
+      "1.5.515"
+    ],
+    [
+      "es-toolkit",
+      "1.54.0"
+    ],
+    [
+      "fflate",
+      "0.7.5"
+    ],
+    [
+      "js-yaml",
+      "4.3.3"
+    ],
+    [
+      "node-releases",
+      "2.0.71"
+    ],
+    [
+      "semver",
+      "6.3.2"
+    ],
+    [
+      "terser",
+      "5.51.4"
+    ],
+    [
+      "update-browserslist-db",
+      "1.4.1"
+    ]
+  ],
+  "remainingOriginalNonWithdrawnMatches": 40,
+  "retiredOriginalNonWithdrawnAdvisories": [
+    "GHSA-2883-xcg3-v3hh",
+    "GHSA-3jxr-9vmj-r5cp",
+    "GHSA-4x5r-pxfx-6jf8",
+    "GHSA-52cp-r559-cp3m",
+    "GHSA-5p4m-2wfm-xmqj",
+    "GHSA-6j4f-fj2g-mc7p",
+    "GHSA-6jpm-p5cq-9q44",
+    "GHSA-73wf-gq98-2v4g",
+    "GHSA-c83g-rgw3-j3cx",
+    "GHSA-h67p-54hq-rp68",
+    "GHSA-mc5p-3gj7-h877",
+    "GHSA-mh99-v99m-4gvg",
+    "GHSA-px8p-9vwx-vf98",
+    "GHSA-q2hr-2g5m-vwhr",
+    "GHSA-qhr7-859c-m2p7",
+    "GHSA-rfgr-cjwv-66j6",
+    "GHSA-rgw5-rvv9-x895",
+    "GHSA-w5vr-8v7q-w6rv"
+  ],
+  "source": "https://api.github.com/advisories",
+  "withdrawnReturnedAdvisoryCount": 0
+}

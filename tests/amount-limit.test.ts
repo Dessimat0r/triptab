@@ -17,13 +17,14 @@ test('the amount limit is one number: every writer and the offline page carry th
     ['lib/offer-rules.ts', /const money = z\.number\(\)\.int\(\)\.min\(0\)\.max\((\d+)\)/, 1],
     ['public/offline-capture.js', /const MAX_AMOUNT = (\d+);/, 1],
     ['components/trip-details.tsx', /hundredths <= (\d+)/, 1],
-    ['components/receipt-scan-review.tsx', /amount > (\d+)/, 1],
   ];
   for (const [file, pattern, count] of copies) {
     const found = [...(await read(file)).matchAll(new RegExp(pattern, 'g'))].map(match => Number(match[1]));
     assert(found.length >= count, file);
     assert(found.every(value => value === MAX_AMOUNT_HUNDREDTHS), `${file} drifted from the shared limit`);
   }
+  // The printed-evidence editor now uses the shared parser directly. Its
+  // exact limit and raw-input behavior are exercised in receipt-scan-ui.test.ts.
   const route = await read('app/mcp/route.ts');
   for (const match of route.matchAll(/(?:maximum: |max\()(-?\d{9})\b/g)) assert.equal(Math.abs(Number(match[1])), MAX_AMOUNT_HUNDREDTHS, 'MCP route');
   assert(!/amount > 100000000|n <= 100000000/.test(await read('components/trip-app.tsx')));

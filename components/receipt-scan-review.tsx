@@ -9,11 +9,11 @@ import type { ReceiptEditor } from "@/lib/receipt-processing";
 import { receiptEditorTotal } from "@/lib/receipt-processing";
 import { acknowledgeReceiptDifference, canConfirmReceiptWarning, excludeReceiptAdjustment, linkedPrintedAdjustments, requiresPrintedAdjustmentLink, receiptOfferReviewScopes, receiptReviewPoints, receiptAmountBreakdown, reconcileReceiptScan, receiptScanFingerprint, receiptWarningLabel, RESOLVABLE_SCAN_WARNINGS as resolvable } from "@/lib/receipt-scan";
 import { formatMoney, formatMoneyInput } from "@/lib/money-format";
-import { amountTextProblem } from "@/lib/amount-text";
-import { amountLimitMessage } from "@/lib/amount-limit";
+import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
+import { amountLimitMessage, amountUnfinishedMessage } from "@/lib/amount-limit";
 
 export function receiptMoney(amount: number, currency: string | null | undefined) {
-  return currency ? formatMoney(amount, currency) : `${(amount / 100).toFixed(2)} · currency needed`;
+  return currency ? formatMoney(amount, currency) : uiText("{value0} · currency needed", { value0: (amount / 100).toFixed(2) });
 }
 const warningNames: Record<string, string> = {
   "unreadable-amount": "Item price is unreadable. Enter the full line price after checking the image.",
@@ -31,24 +31,39 @@ const warningNames: Record<string, string> = {
   "unassigned-item": "Choose who owes this item's cost.",
 };
 
-function PrintedAmount({ label, value, currency, onChange }: { label: string; value?: number | null; currency?: string | null; onChange: (value: number | null) => void }) {
+function PrintedAmount({ field, label, value, currency, held, onDraft, onChange }: {
+  field: "printedSubtotal" | "printedTotal"; label: string; value?: number | null; currency?: string | null;
+  held?: string; onDraft: (field: string, text: string | null) => void; onChange: (value: number | null) => void;
+}) {
   const [text, setText] = useState(value === null || value === undefined ? "" : formatMoneyInput(value, currency));
   useEffect(() => {
+    if (held !== undefined) return;
     let active = true;
     Promise.resolve().then(() => {
-      if (active) setText(previous => (!previous && (value === null || value === undefined)) || (previous && Math.round(Number(previous.replace(",", ".")) * 100) === value) ? previous : value === null || value === undefined ? "" : formatMoneyInput(value, currency));
+      if (active) setText(previous => (!previous && (value === null || value === undefined)) || parseAmountText(previous)?.hundredths === value ? previous : value === null || value === undefined ? "" : formatMoneyInput(value, currency));
     });
     return () => { active = false; };
-  }, [value, currency]);
-  const overLimit = amountTextProblem(text) === "limit";
-  return <label>{label}<input aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={text} aria-invalid={overLimit || undefined} className={overLimit ? "amount-invalid" : undefined} onChange={event => {
-    const next = event.target.value.replace(",", ".");
-    if (!/^\d*(?:\.\d{0,2})?$/.test(next)) return;
-    setText(next);
-    const amount = Math.round(Number(next) * 100);
-    const parsed = !next || next === "." || !Number.isSafeInteger(amount) || amount > 100000000 ? null : amount;
-    if (parsed !== (value ?? null)) onChange(parsed);
-  }} />{overLimit && <span className="amount-limit-error" role="alert">{amountLimitMessage(currency ?? "")} {uiText("It is not used as the printed total.")}</span>}</label>;
+  }, [value, currency, held]);
+  // The earlier numeric evidence remains intact until a complete correction.
+  // Raw unfinished text belongs to the editor and its recovery checkpoint.
+  const shown = held ?? text;
+  const overLimit = amountTextProblem(shown) === "limit";
+  const unresolved = held !== undefined;
+  const id = `expense-${field}-amount`;
+  return <label>{label}<input id={id} aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={shown}
+    aria-invalid={unresolved || undefined} aria-describedby={unresolved ? id + "-error" : undefined} className={unresolved ? "amount-invalid" : undefined} onChange={event => {
+      const next = event.target.value;
+      const parsed = parseAmountText(next);
+      if (!parsed && amountTextProblem(next) !== "limit") return;
+      setText(next);
+      if (!parsed || (parsed.hundredths === undefined && parsed.text)) {
+        onDraft(field, next);
+        return;
+      }
+      onDraft(field, null);
+      const amount = parsed.hundredths ?? null;
+      if (amount !== (value ?? null)) onChange(amount);
+    }} />{unresolved && <span id={id + "-error"} className="amount-limit-error" role="alert">{overLimit ? amountLimitMessage(currency ?? "") : amountUnfinishedMessage()}</span>}</label>;
 }
 
 /**
@@ -57,7 +72,7 @@ function PrintedAmount({ label, value, currency, onChange }: { label: string; va
  * Save confirms are listed once, under Check & save; who shares each line is
  * shown by the lines themselves.
  */
-export default function ReceiptScanReview({ entry, onChange, photo, children, compact = false }: { entry: ReceiptEditor; onChange: (entry: ReceiptEditor) => void; photo?: ReactNode; children?: ReactNode; compact?: boolean }) {
+export default function ReceiptScanReview({ entry, onChange, photo, children, compact = false, amountDrafts, onAmountDraft }: { entry: ReceiptEditor; onChange: (entry: ReceiptEditor) => void; photo?: ReactNode; children?: ReactNode; compact?: boolean; amountDrafts: Record<string, string>; onAmountDraft: (field: string, text: string | null) => void }) {
   const titleId = useId();
   const scan = useMemo(() => entry.receiptScan && reconcileReceiptScan(entry), [entry]);
   if (!entry.receiptId && !entry.receiptScan) return null;
@@ -67,7 +82,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
   const unknown = entry.items.filter(item => item.amount === null).length;
   // A printed-total difference is explained and resolved once, under Check & save.
   const warnings = scan?.warnings.filter(warning => !warning.resolved && warning.code !== "unassigned-item" && !isDifference(warning.code) && !canConfirmReceiptWarning(entry, warning)) || [];
-  const name = (itemId?: string) => entry.items.find(item => item.id === itemId)?.name || "Item needing review";
+  const name = (itemId?: string) => entry.items.find(item => item.id === itemId)?.name || uiText("Item needing review");
   const body = <div className="receipt-scan-review-body">
       <h4 id={titleId}>{!scan ? uiText("Receipt not processed yet") : scan.status === "matched" ? uiText("Receipt totals match exactly") : uiText("Receipt needs review")}</h4>
       {!scan && <p>{uiText("Your photo is stored. Uploading a photo or copying a prompt does not mean its items have been read.")}</p>}
@@ -80,9 +95,9 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
         </>}
         {scan?.printedSubtotal !== undefined && scan.printedSubtotal !== null && <div><dt>{uiText("Printed subtotal")}</dt><dd>{receiptMoney(scan.printedSubtotal, scan.printedCurrency || entry.currency)}</dd></div>}
       </dl>
-      {(!entry.items.length || unknown > 0 || !entry.currency) && <p className="receipt-review-counts">{entry.items.length} {entry.items.length === 1 ? uiText("line") : uiText("lines")}{unknown ? uiText(" · {value0} missing {value1}", { value0: unknown, value1: unknown === 1 ? "price" : "prices" }) : ""}{!entry.currency ? uiText(" · currency needs review") : ""}</p>}
+      {(!entry.items.length || unknown > 0 || !entry.currency) && <p className="receipt-review-counts">{entry.items.length} {entry.items.length === 1 ? uiText("line") : uiText("lines")}{unknown ? uiText(unknown === 1 ? " · {value0} missing price" : " · {value0} missing prices", { value0: unknown }) : ""}{!entry.currency ? uiText(" · currency needs review") : ""}</p>}
       {!!warnings.length && <ul className="receipt-scan-warnings">{warnings.map((warning, index) => <li key={`${warning.code}:${warning.itemId || index}`}>
-        <strong>{warning.itemId ? `${name(warning.itemId)}: ` : ""}{warningNames[warning.code] || uiText("Check this receipt detail.")}</strong>
+        <strong>{warning.itemId ? `${name(warning.itemId)}: ` : ""}{uiText(warningNames[warning.code] || "Check this receipt detail.")}</strong>
         {"difference" in warning && typeof warning.difference === "number" && <span>{uiText("Difference: ")}{receiptMoney(warning.difference, entry.currency)}</span>}
         {warning.observedText && <span>{uiText("Printed: ")}{warning.observedText}</span>}
       </li>)}</ul>}
@@ -93,7 +108,7 @@ export default function ReceiptScanReview({ entry, onChange, photo, children, co
           <li key={adjustment.id}>{line.observedText || uiText("Receipt line {value0}", { value0: (line.lineIndex ?? 0) + 1 })}
             {" · "}{uiText("Linked to adjustment")}{adjustment.label && `: ${adjustment.label}`}</li>)}</ul>}
         <label>{uiText("Printed currency")}<select aria-label={uiText("Printed currency")} value={scan.printedCurrency || ""} onChange={event => onChange({ ...entry, receiptScan: { ...scan, printedCurrency: event.target.value || null, fieldSources: { ...scan.fieldSources, printedCurrency: "user" }, acknowledgement: undefined } })}><option value="">{uiText("Not readable")}</option>{CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}</select></label>
-        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} currency={scan.printedCurrency || entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
+        <div className="fieldpair">{(["printedSubtotal", "printedTotal"] as const).map(field => <PrintedAmount key={field} field={field} held={amountDrafts[field]} onDraft={onAmountDraft} currency={scan.printedCurrency || entry.currency} label={field === "printedTotal" ? uiText("Printed grand total") : uiText("Printed subtotal (optional)")} value={scan[field]} onChange={value => {
           onChange({ ...entry, receiptScan: { ...scan, [field]: value, fieldSources: { ...scan.fieldSources, [field]: "user" }, acknowledgement: undefined } });
         }} />)}</div>
       </details>}
@@ -131,9 +146,9 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
     // Missing financial values and empty names require correction, never acceptance.
     if (warning.code === 'uncertain-description' && ids.some(id => !entry.items.find(item => item.id === id)?.name.trim())) return [];
     let message: string;
-    if (warning.code === 'ambiguous-currency' && entry.currency) message = `Currency read as ${entry.currency}`;
-    else if (warning.code === 'missing-printed-total') message = `Printed total not readable — saving the itemised ${amount === null ? 'amount once prices are complete' : receiptMoney(amount, entry.currency)}`;
-    else if (resolvable.has(warning.code)) message = warning.code === "unmapped-adjustment" ? warningNames[warning.code] : receiptWarningLabel(warning.code);
+    if (warning.code === 'ambiguous-currency' && entry.currency) message = uiText("Currency read as {value0}", { value0: entry.currency });
+    else if (warning.code === 'missing-printed-total') message = amount === null ? uiText('Printed total not readable — saving the itemised amount once prices are complete') : uiText('Printed total not readable — saving the itemised {value0}', { value0: receiptMoney(amount, entry.currency) });
+    else if (resolvable.has(warning.code)) message = uiText(warning.code === "unmapped-adjustment" ? warningNames[warning.code] : receiptWarningLabel(warning.code));
     else return [];
     const names = ids.map(id => entry.items.find(item => item.id === id)?.name).filter(Boolean).join(', ');
     const printedLine = scan?.sourceLines?.find(line => line.lineIndex === warning.lineIndex
@@ -173,6 +188,6 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
       <span>{uiText("Check this suggested discount against the receipt:")} {adjustment.label || uiText("Discount")}</span>
       <small>{items.map(item => item.name).join(", ")}</small>
       <button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-discounts")}>{uiText("Check discount items")}</button>
-    </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "input[type=number]")}>{uiText("Check rate")}</button></li>}</ul>
+    </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "#expense-fx-rate")}>{uiText("Check rate")}</button></li>}</ul>
   </section>}</>;
 }

@@ -46,7 +46,7 @@ test('the offer selector starts neutral, lists presets first, and a pooled custo
   await expect(select).toHaveValue('');
   await expect(select.locator('option').first()).toHaveText('Choose an offer…');
   await expect(select.locator('option').last()).toHaveText('Custom rule…');
-  await expect(form.getByRole('spinbutton', { name: 'Portions per offer' })).toHaveCount(0);
+  await expect(form.getByRole('textbox', { name: 'Portions per offer' })).toHaveCount(0);
   await expect(form.getByText('Choose an offer to continue')).toBeVisible();
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('offer-select-neutral.png') });

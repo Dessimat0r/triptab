@@ -8,6 +8,7 @@ import type { LedgerFreshness } from './ledger-freshness';
 import { activityNotification, notifyMembers } from './notifications';
 import { AuthError, resolveIdentity, readAuthContext, identityWriteAuthorization, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
 import { ReceiptLifecycleError } from './receipt-lifecycle';
+import { sharedSnapshot } from './history-privacy';
 import { activityStatements, type ActivityEntity, type ActivitySource, type ActivityChange, type ActivityEvent } from './audit';
 import { assertReceiptActivityVersion, receiptActivityScope, resolveReceiptActivityFamily, validateReceiptActivityScope, ReceiptScopeChangedError, ReceiptScopeSizeError, type ReceiptActivityScope } from './activity-scope';
 export { activityStatements, type ActivityEntity, type ActivitySource, type ActivityChange, type ActivityEvent } from './audit';
@@ -219,7 +220,10 @@ async function readActivityPage(user: string, tripId: string, options: { before?
   const completeIds = selected.filter(event => !event.omit).map(event => event.id);
   const omittedIds = selected.filter(event => event.omit).map(event => event.id);
   const rows = completeIds.length ? await db().prepare(`
-    SELECT e.* FROM activity_events e JOIN trips t ON t.id = e.trip_id
+    SELECT e.sequence, e.id, e.trip_id, e.actor_id, e.actor_name, e.created_at,
+      e.entity_type, e.entity_id, e.action, e.revision, e.source,
+      ${sharedSnapshot('before_data')} AS before_data, ${sharedSnapshot('after_data')} AS after_data
+    FROM activity_events e JOIN trips t ON t.id = e.trip_id
     WHERE e.trip_id = ? AND e.id IN (SELECT value FROM json_each(?))
       ${family ? 'AND t.receipt_link_version = ?' : ''}
       AND (t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))
