@@ -217,13 +217,13 @@ test('receipt activity route is authenticated, trip-authorized, private and reje
 test('scoped history rechecks membership during immutable snapshot fetch and cannot widen after concurrent changes', async () => {
   let database = await storage();
   database.beforeRead = sql => {
-    if (sql.includes('SELECT e.*')) { database.beforeRead = undefined; database.sqlite.prepare('DELETE FROM memberships WHERE trip_id=? AND user_id=?').run('trip', 'joined'); }
+    if (sql.includes('SELECT e.sequence, e.id, e.trip_id')) { database.beforeRead = undefined; database.sqlite.prepare('DELETE FROM memberships WHERE trip_id=? AND user_id=?').run('trip', 'joined'); }
   };
   await assert.rejects(store.readActivity('joined', 'trip', { expenseId: 'dinner', limit: 50 }), error => error instanceof store.RequestError && error.status === 403);
   assert.equal((await route.GET(request('tripId=trip&expenseId=dinner'))).status, 403);
   database = await storage();
   database.beforeRead = sql => {
-    if (sql.includes('SELECT e.*')) {
+    if (sql.includes('SELECT e.sequence, e.id, e.trip_id')) {
       database.beforeRead = undefined;
       event(database, 'concurrent-unrelated', 'expense', 'breakfast', null, { title: 'NEVER_WIDEN_THIS_PAGE' });
       const changed = trip(); changed.drafts[0].expenseId = 'breakfast';
@@ -254,7 +254,7 @@ test('receipt byte budgets exclude unrelated large snapshots and retain complete
   assert.equal(oversized.events[0].id, 'related-oversized');
   assert.equal(oversized.events[0].snapshotOmitted, true);
   assert.ok(oversized.nextCursor);
-  assert.ok(database.queries.every(sql => !sql.includes('SELECT e.*')), 'an oversized scoped entry returns metadata without materializing its snapshot');
+  assert.ok(database.queries.every(sql => !sql.includes('SELECT e.sequence, e.id, e.trip_id')), 'an oversized scoped entry returns metadata without materializing its snapshot');
 });
 
 test('distinct source draft provenance retains every prelink event and old photo through posting and deletion', async () => {
@@ -490,7 +490,7 @@ test('staged receipt reads restart after link, image or candidate changes withou
     database.beforeRead = sql => {
       const target = stage === 'metadata-link' ? sql.includes("AND entity_type = 'draft' AND receipt_id IN")
         : stage === 'image-discovery' ? sql.includes('WITH context AS MATERIALIZED')
-        : stage === 'candidate' ? sql.includes('SELECT e.id, e.sequence') : sql.includes('SELECT e.*');
+        : stage === 'candidate' ? sql.includes('SELECT e.id, e.sequence') : sql.includes('SELECT e.sequence, e.id, e.trip_id');
       if (!target || changed) return;
       changed = true; database.beforeRead = undefined;
       if (stage === 'metadata-link') {
@@ -536,5 +536,5 @@ test('membership loss during indexed discovery returns forbidden instead of an e
     }
   };
   await assert.rejects(store.readActivity('joined', 'trip', { expenseId: 'dinner' }), error => error instanceof store.RequestError && error.status === 403);
-  assert.ok(database.queries.every(sql => !sql.includes('SELECT e.*')), 'no snapshots materialize after access is lost');
+  assert.ok(database.queries.every(sql => !sql.includes('SELECT e.sequence, e.id, e.trip_id')), 'no snapshots materialize after access is lost');
 });

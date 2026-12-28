@@ -376,6 +376,27 @@ async function twoRecoveryTabs(page: Page, posted?: ReturnType<typeof fixtures>)
   return other;
 }
 
+test('an exact legacy adoption keeps another tab’s Resume control and focus intact', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  const banner = other.locator('.unsaved-entry');
+  await expect(banner).toHaveAttribute('data-recovery-source', 'legacy');
+  const resume = resumeRecovery(other);
+  await resume.focus();
+  const original = await resume.elementHandle();
+  expect(original).not.toBeNull();
+  const before = await resume.boundingBox();
+  await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000');
+  await expect(banner).toHaveAttribute('data-recovery-source', 'shared');
+  expect(await original!.evaluate(element => element.isConnected && element === document.activeElement)).toBe(true);
+  await expect(resume).toBeFocused();
+  const after = await resume.boundingBox();
+  expect(after).toEqual(before);
+  await resume.press('Enter');
+  await expect(quickAmount(other)).toHaveValue('250000');
+  await expect(save(other)).toBeDisabled();
+});
+
 test('a stale resumed discard leaves the other tab’s newer recovery intact', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();

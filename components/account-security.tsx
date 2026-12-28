@@ -263,7 +263,7 @@ export default function AccountSecurity({
         <summary>{uiText('Delete your account')}</summary>
         <p className="footnote">
           {uiText(
-            'This removes your sign-in, private settings and account history. Shared expenses and their history, including authored names and notes, remain for other travellers. Transfer or delete holidays you own first.',
+            'This removes your sign-in, private settings and account history. Other travellers still see shared expenses, names and notes. Shared member history hides your email and payment details. Earlier downloads and backups may still contain them. Transfer or delete holidays you own first.',
           )}
         </p>
         <form
