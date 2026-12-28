@@ -1,4 +1,4 @@
-# Engineering assessment: 28 December 2026, U7/U10 acceptance candidate
+# Engineering assessment: 28 December 2026, discount UX acceptance candidate
 
 Provisional triage from the integrated tracker, CI and plan. V means complete with automated verification for that scope. I means implemented with outstanding acceptance checks. P means partial. N means unstarted. B means externally blocked. Each finding appears once, grouped by status until the next letter. Package status covers its own scope, including interim protections. Findings cover the full defect across packages. F-05 is a separate gate.
 
@@ -9,7 +9,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.3 | I | I F6 | Attendance-aware selection and dated lines |
 | 1.4 | I | I R01 | Confirmation evidence, pending consented receipts |
 | 1.5 | I | P OPUS-01, I F5 | Cap warnings and individually confirmed payments |
-| 1.6 | I | P D1, D2 | Offer containment only |
+| 1.6 | I | P D1, I D2 | Offer containment and consistent named-discount explanation; actual D1 activation remains gated |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
 | 1.9 | I | V OPUS-05, C04, I C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; additional collection bounds #194 merged; Zod 4.6.6 and complete current-lock runtime disposition merged in #224 (six checks 52315274953); dev-only pinned tooling and hosted acceptance separate |
@@ -18,7 +18,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
 | 2.4 | P | - | Isolated currency limits |
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
-| 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending; #186 merged; six exact checks 52249584070 and 600 independent comparisons for repeated-use groups/per-use caps (dormant) |
+| 3.2 | P | I D3, D4, D5 | Complex scopes and precedence pending; discount UX candidate validates edited-price failures and removes redundant blank control without changing stored calculations; #186 merged; six exact checks 52249584070 and 600 independent comparisons for repeated-use groups/per-use caps (dormant) |
 | 3.3 | P | - | FX consent and #204 isolated unanimous named correction rehearsal; no authorised history write |
 | 4.1 | P | I O5, R02, U10, P O6 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), typed translated-name recovery merged (#193); #196 and #197 merged explicit currency, FX, added/removed lines, printed raw text and applied adjustment recovery. #198/#199 merged (52233025387/52234570297); inbox photo recovery #200 and exact confirmed manual cleanup #205 merged; #206 all six exact checks 52253469605 verify same-account reauthentication and isolation from a different account, with physical/restart acceptance outstanding. #209 exact run 52268058656 merged online editor photo recovery; #210 exact run 52270598727 merged personal edits during recognition; #211 exact run 52272575739 merged explicit translation pair recovery. Waiting-form recovery #219/#221 and exact CI 52300350546/52309474914; saved scan recovery #222 remains outstanding; save-first stale-save conflict acceptance candidate; physical device and sign-out acceptance remains |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); inbox photo retry/acknowledgement #200 merged; wider local sign-out safeguards and physical-device checks pending |
@@ -33,4 +33,4 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 6.2 | P | V C02, C06 | README corrected; #190 merged readiness and 0022–0024 rollout runbook; hosted acceptance pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
-Of 59 findings, 14 are V, 34 I, 10 P and one B, conditional on the U7/U10 candidate passing exact-head CI and merging. This estimates 81% implemented (48/59) and 24% verified (14/59), with no credit for partial mitigations. Before this candidate merges, the confirmed main baseline is 46/59 (78%), 14 V, 32 I, 12 P, one B. Of 28 packages, three are V, thirteen I, ten P and two B on the candidate. Neither release gate has passed. The merged deletion event mitigation does not close C03.
+Of 59 findings, 14 are V, 37 I, seven P and one B, conditional on the U7/U10 and discount UX candidates passing exact-head CI and merging. This estimates 86% implemented (51/59) and 24% verified (14/59), with no credit for partial mitigations. Confirmed baseline after #224 was 46/59 (78%); after U7/U10 alone it is 48/59 (81%). Of 28 packages, three are V, thirteen I, ten P and two B on the candidate. Neither release gate has passed. The merged deletion event mitigation does not close C03.
