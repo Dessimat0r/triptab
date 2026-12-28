@@ -83,3 +83,33 @@ node scripts/verify-generated-assets.mjs dist
 ```
 
 Eight targeted tests passed, including exact allowlist, malicious lookalike import, missing, malformed and executable sidecar cases. This resolves the two previously unidentified *build* edges on that candidate, not all runtime reachability, pinned tooling advisories, Zod migration, or hosted deployment evidence. C05 remains partial. No change to published runtime behaviour or production data.
+
+## Zod fixed-major candidate (28 December)
+
+The exact [GitHub advisory](dependency-disposition-evidence/zod-v4/advisory.json) confirms GHSA-mrhx-c7xc-m3w5 (high, oversized constrained collections) affects Zod <4.6.6. Its fixed version is 4.6.6, and a same-day exact-version GitHub advisory query returned zero records. The registry-generated lock changes only the Zod dependency from 3.25.76 to 4.6.6. The new lock SHA-256 is `2e309ad3ce3b8fbb7cdfae322f7451c1249ad8ea60d46fdd3fd2203c364389a1`.
+
+A simple major-version bump would not preserve the existing request validation contract. The request-scoped adapter now caps each actual child issue array at the remaining five-issue budget, allowing speculative union alternatives to fail independently without spending their parent's confirmed issues. Pre-traversal array/record caps still stop child validation entirely. Ordinary parsing is unaffected; unsupported lazy/intersection graphs fail closed in this bounded synchronous adapter. The sparse receipt-language record retains its original optional keys rather than requiring every supported language. Zod 4 issue-code changes preserve redaction of invalid values, unknown keys and nested paths. The real MCP percentage-value parser receives zero visits on oversized metadata/item input, with a valid positive control on the same parser. No request or collection limit, monetary rule, account authority or eager error-budget test is relaxed.
+
+The [stored-corpus comparison](dependency-disposition-evidence/zod-v4/stored-corpus-comparison.json) directly executed `parseLedgerStructure` from isolated checkouts using the baseline 3.25.76 archive (integrity matched its original lock) and the candidate. All 13,350 committed synthetic fixtures had identical accepted outputs, including exact keys, defaults, arrays and values; both JSON-line digests were `c0c5f9502d01a11d43097e0945cfc797f7ce71baae715f6fd42b7c6eda10d533`. A new regression test freezes that independently obtained baseline digest. This is not a production read or restore.
+
+The inventory distinguishes Zod's v3 compatibility API from v4 and separately records external Zod subpath families. The current-build CI gate requires all five same-lock graphs, the expected browser/RSC/SSR environments, v4 only and zero unknown module/edge identifiers. It checks only the new build, not the intentionally pinned previous clients. The existing independent oracle and both browser suites remain required without any expected-vector refresh or relaxed coverage.
+
+A final isolated build passed the new gate: [five exact-lock reports and inert sidecar hashes](dependency-disposition-evidence/zod-v4) record v4 only, no Zod external edges, and zero unknown modules or external edges. The initial 340 focused checks passed; 146 focused request/MCP/stored-record checks, a six-case bounded parser regression, the positive real-parser control, ten inventory/gate tests and the frozen corpus digest also passed. Full local suites were started for additional evidence; full exact CI remains the merge gate. Full exact CI and remaining tooling advisories are independent requirements. The candidate does not activate a financial format, change stored records or deploy. C05 remains partial until remaining reachable/tooling dispositions are completed.
+
+### Complete current-lock advisory disposition
+
+On 28 December, the public GitHub scanner successfully queried all **856 distinct package/version pairs** in 22 batches, including all pages, against the candidate lock hash above. Exact npm semver-range matching of the returned advisories produced **39 active matched IDs and three withdrawn IDs**. The [current-lock disposition record](dependency-disposition-evidence/zod-v4/current-advisory-disposition.json) identifies every affected locked path and its dev/optional scope. All active matches are in dev-marked tooling paths; none of their package names appears in any of the five named rendered graphs or external edge sets, and all graphs have zero unknown module/edge identifiers. This is evidence about this candidate, not a claim that the tooling is safe or that the deployed app serves it.
+
+The five specific exclusions requested by C05 (Next, Sharp, source-map-js, baseline-browser-mapping and fast-uri) are absent from the rendered/external inventory and have no active matched advisory at their current locked versions. React, React DOM, React Server Components and Zod are rendered and have zero current matched advisories. The Zod API-family gate additionally excludes the packaged v3 compatibility API. The verified generated sidecars are inert data. This completes the requested candidate-side runtime disposition subject to exact integrated CI; hosted release verification remains separate.
+
+Remaining **development-tooling** advisory exposure merits its own backlog, rather than forcing incompatible overrides into the release:
+
+| Package | Current dev dependency path or pin | Next safe work |
+| --- | --- | --- |
+| undici, ws | Miniflare 4.20260515.0 pins undici 7.24.8 and ws 8.18.0; Cloudflare Vite plugin 1.37.1 also pins ws 8.18.0 | Evaluate coordinated Wrangler/Miniflare/plugin upgrade; current later releases move to substantially newer dependencies and majors. Do not force their exact pins. |
+| esbuild | Deprecated esbuild-kit core-utils 3.3.2 pins ~0.18.20; Wrangler pins 0.27.3; tsx admits ~0.28.0 | Review compatible patch updates and replacement of deprecated tooling; build and migration command compatibility required. |
+| image-size | Vinext 1.0.0-beta.5 pins 2.0.2 | Evaluate a compatible reviewed Vinext release with generated-asset and full browser tests. |
+| minimatch | TypeScript ESLint estree pins ^10.2.2 while affected-range fixes include 11.x | Review matched paths and compatible ESLint tooling update; no cross-major forced override. |
+| satori | @vercel/og 0.8.6 pins 0.16.0 | Review compatible parent update and image/build behaviour. |
+
+These tools still run on developer or CI computers; avoid exposing local development endpoints or processing untrusted inputs there. No production deployment, data read, backup or financial activation was performed.

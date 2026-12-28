@@ -16,10 +16,11 @@ const r1 = (): Draft => ({ id: 'r1-draft', receiptId: 'photo', title: 'Tesco', d
     sourceLines: [{ lineIndex: 3, observedText: 'BOGOF PRINGLES -3.00', amount: -300, kind: 'adjustment', mappedTo: 'unmapped' }] } });
 
 async function fixtures(page: Page, start: Trip = { ...structuredClone(base), drafts: [r1()] }, answer?: (trip: Trip, draft: Draft, questionId: string) => Draft) {
-  let current: Trip = start, revision = 1, posts = 0;
+  let current: Trip = start, revision = 1, posts = 0, attempts = 0;
   await page.route('**/api/**', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname;
     if (pathname === '/api/ledger' && request.method() === 'POST') {
+      attempts++;
       const body = request.postDataJSON();
       try { current = validateLedger(body.data, { source: 'web', previous: { trips: [current] } }).trips[0]; }
       catch (error) { return route.fulfill({ status: 400, json: { error: String(error) } }); }
@@ -44,7 +45,7 @@ async function fixtures(page: Page, start: Trip = { ...structuredClone(base), dr
       : { events: [], notifications: [], items: [] };
     return route.fulfill({ json, headers: pathname === '/api/ledger' ? { 'X-TripTab-Account': 'owner' } : {} });
   });
-  return { get trip() { return current; }, get posts() { return posts; } };
+  return { get trip() { return current; }, get posts() { return posts; }, get attempts() { return attempts; } };
 }
 const save = (page: Page) => page.locator('.editor-footer').getByRole('button', { name: /^(Confirm & save expense|Save expense)$/ });
 async function open(page: Page) {
@@ -518,4 +519,75 @@ test('unreadable item and member shares cannot be applied as zero even if the ot
   await expect(add).toBeEnabled();
   expect(state.posts).toBe(0);
   await expect(discounts(page).locator('[data-adjustment-id]')).toHaveCount(0);
+});
+
+test('D5: a new expense has one discount entry path while a named discount is retained', async ({ page }) => {
+  const state = await fixtures(page, structuredClone(base));
+  await page.goto('/expenses');
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Synthetic groceries');
+  await page.locator('#expense-quick-amount').fill('10.00');
+  await page.getByRole('button', { name: 'Tip, tax or discount', exact: true }).click();
+  await expect(page.locator('#expense-discount-amount')).toHaveCount(0);
+  await expect(page.locator('#expense-tip-amount')).toBeVisible();
+  const widths = await page.locator('#expense-adjustments').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' '));
+  expect(widths).toHaveLength(2);
+  await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Voucher');
+  await form.getByRole('textbox', { name: 'Discount amount' }).fill('2.00');
+  await form.getByRole('radio', { name: 'Whole receipt', exact: true }).check();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(discounts(page).locator('.adjustment-row')).toHaveCount(1);
+  await expect(discounts(page)).toContainText('Voucher');
+  await expect(discounts(page)).toContainText('−£2.00');
+  await expect(page.locator('#expense-discount-amount')).toHaveCount(0);
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses).toHaveLength(1);
+  const expense = state.trip.expenses[0];
+  expect(expense.discount).toBe(0);
+  expect(expense.adjustments).toMatchObject([{ label: 'Voucher', kind: 'discount', amount: 200 }]);
+  expect(expenseShares(expense, members, 'GBP').reduce((sum, amount) => sum + amount, 0)).toBe(800);
+});
+
+test('D3: changing a price to make an exact named coupon invalid blocks save with reachable correction', async ({ page }) => {
+  const draft = r1();
+  delete draft.receiptScan;
+  draft.items = [{ id: 'tea', name: 'Tea', amount: 300, members: ['alice'] }, { id: 'meal', name: 'Meal', amount: 500, members: ['bob'] }];
+  draft.adjustments = [{ id: 'exact-voucher', label: 'Alice voucher', kind: 'discount', amount: 200, scope: { type: 'receipt' }, memberSplit: { mode: 'exact', amounts: { alice: 200 } } }];
+  // This receipt was already processed and persisted before opening it.
+  // The actual server stamps its calculation rule; returning a raw fixture
+  // would make the unchanged corrected receipt invalid on the next write.
+  const seeded = validateLedger({ trips: [{ ...structuredClone(base), drafts: [draft] }] },
+    { source: 'web', previous: { trips: [structuredClone(base)] } }).trips[0];
+  expect(seeded.drafts[0].adjustmentAllocation).toBe('receipt-offers');
+  const state = await fixtures(page, seeded);
+  await open(page);
+  await expect(save(page)).toBeEnabled();
+  const tea = page.locator('#expense-item-tea');
+  await tea.locator('.item-edit > summary').click();
+  await expect(tea.getByRole('textbox', { name: 'Item 1 total', exact: true })).toBeVisible();
+  await tea.getByRole('textbox', { name: 'Item 1 total', exact: true }).fill('1.00');
+  const checklist = page.getByRole('group', { name: 'Before you can save' });
+  const problem = checklist.getByRole('button', { name: 'A discount exceeds someone’s share. Choose a different split.' });
+  await expect(problem).toBeVisible();
+  // The accessible Save control remains clickable to announce and focus
+  // blocking errors; the submission handler must refuse the actual write.
+  await save(page).click();
+  await expect(page.locator('.expense-save-announcement')).toContainText('A discount exceeds someone’s share');
+  await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
+  expect(state.attempts).toBe(0);
+  expect(state.posts).toBe(0);
+  await problem.click();
+  await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
+  await tea.getByRole('textbox', { name: 'Item 1 total', exact: true }).fill('3.00');
+  await expect(checklist).toHaveCount(0);
+  await expect(save(page)).toBeEnabled();
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.attempts).toBe(1);
+  expect(state.posts).toBe(1);
+  expect(state.trip.expenses).toHaveLength(1);
+  expect(expenseShares(state.trip.expenses[0], members, 'GBP')).toEqual([100, 500]);
 });

@@ -915,6 +915,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
 }
+.adjustments--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .adjustments > label {
   min-width: 0;
 }

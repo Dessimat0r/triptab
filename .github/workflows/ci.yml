@@ -152,7 +152,10 @@ jobs:
           npm run install:ci
           npm run build
       - name: Build
-        run: npm run build
+        run: |
+          inventory="$(mktemp -d)"
+          TRIPTAB_BUNDLE_INVENTORY_DIR="$inventory" npm run build
+          node scripts/verify-zod-api-families.mjs "$inventory"
       - name: Start the previous client locally
         working-directory: ${{ runner.temp }}/triptab-previous-client
         run: |

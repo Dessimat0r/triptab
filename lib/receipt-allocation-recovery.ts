@@ -10,7 +10,7 @@ import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt
 import { pairEditSchema, projectReceiptPair, restoreReceiptPair, type PairEdit } from './receipt-pair-recovery';
 import { cleanAmountDrafts } from './unsaved-entry';
 import { adjustmentIntents, adjustmentRecoverySchema, applyAdjustmentRecovery, projectAdjustmentRecovery, recordAdjustmentIntents, type AdjustmentIntents } from './receipt-adjustment-recovery';
-import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
+import { capturePaymentDraftEpoch, receiptSlot as draftSlot, savedReceiptSlot } from './payment-recovery-storage';
 import { adjustmentFormCheckpointSchema, restoreAdjustmentForm, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
 const id = z.string().min(1).max(100);
@@ -72,15 +72,21 @@ const pairFields = placeFields.extend({ pairs: boundedArray(pairEditSchema, 200)
 // A blank waiting draft has no provider lines to retain, and its manually
 // entered values must not be mapped onto new recognised line IDs. Keep a
 // bounded projection of ordinary line, allocation, purchase and money edits.
-// Applied/unfinished adjustment forms and language-pair changes are refused
-// in this waiting format until their explicit conflict review is available.
-const waitingManualFields = pairFields.omit({printed:true,adjustments:true,adjustmentForm:true,translated:true,pairs:true}).strict();
-const waitingManual = z.object({currency:currencyCode.nullable(),fields:waitingManualFields}).strict();
+// v18 remains readable. v19 adds explicit person-controlled adjustment and
+// name projections, but never printed evidence, automatic OCR or confirmation.
+const waitingManualV18 = z.object({currency:currencyCode.nullable(),fields:pairFields.omit({printed:true,adjustments:true,adjustmentForm:true,translated:true,pairs:true}).strict()}).strict();
+const waitingManual = z.object({currency:currencyCode.nullable(),fields:pairFields.omit({printed:true}).strict()}).strict();
 export type WaitingManualRecovery = z.infer<typeof waitingManual>;
+function waitingManualVersion(value:WaitingManualRecovery) {
+  return value.fields.adjustments||value.fields.adjustmentForm||value.fields.translated||value.fields.pairs?19:18;
+}
+function isManualCheckpoint(value:z.infer<typeof checkpoint>):value is Extract<z.infer<typeof checkpoint>,{version:18|19}> {
+  return value.version===18||value.version===19;
+}
 /** A stale waiting checkpoint is display-only, never a source of recognised
  * line IDs or a write. Validate its complete local projection before showing
  * it, and ensure every reference remains in the freshly authorised roster. */
-function validWaitingManual(value:WaitingManualRecovery,trip:Trip){
+function validWaitingManual(value:WaitingManualRecovery,trip:Trip,entry:ReceiptEditor){
   const {fields,currency}=value, ids=fields.items.map(item=>item.id), known=new Set(ids);
   if(known.size!==ids.length || canonicalJson(fields.lineChange?.added??[])!==canonicalJson(ids)
     || fields.lineChange?.removed.length || fields.currencyChange&&fields.currencyChange!==currency
@@ -95,9 +101,22 @@ function validWaitingManual(value:WaitingManualRecovery,trip:Trip){
     const refs=rows.map(row=>row.id);
     if(new Set(refs).size!==refs.length||refs.some(key=>!known.has(key)))return false;
   }
-  return Object.keys(fields.money?.unfinished??{}).every(key=>key.startsWith('item:')?known.has(key.slice(5)):
+  if(!Object.keys(fields.money?.unfinished??{}).every(key=>key.startsWith('item:')?known.has(key.slice(5)):
     key==='bank'?!!fields.money?.bank&&fields.money.bank.amount!==null:
-    key==='fx'?!!fields.money?.fx&&fields.money.fx.rate===null:moneyKeys.some(value=>value===key));
+    key==='fx'?!!fields.money?.fx&&fields.money.fx.rate===null:moneyKeys.some(value=>value===key)))return false;
+  if(waitingManualVersion(value)===19){
+    // A prior waiting editor had no recognised lines or applied adjustments.
+    // Rebuild only its local line IDs in a clean comparison basis; no provider
+    // evidence from the current receipt is available to this validation.
+    if(fields.adjustments?.added.some(row=>row.evidence)||fields.adjustments?.edited.length||fields.adjustments?.removed.length
+      ||fields.pairs?.some(pair=>pair.output.kind!=='new')||fields.adjustmentForm&&
+      (fields.adjustmentForm.origin.type==='linked'||fields.adjustmentForm.origin.type==='difference'))return false;
+    const blank:ReceiptEditor={id:entry.id,draftId:entry.draftId,title:'',date:entry.date,time:entry.time,timezone:entry.timezone,
+      currency,payer:fields.payer,items:[],tax:0,tip:0,discount:0};
+    const projection={...fields,money:undefined,currencyChange:undefined,place:undefined,purchase:undefined};
+    if(!applyAllocations(blank,projection,trip))return false;
+  }
+  return true;
 }
 
 // Before a receipt is read, only explicitly typed personal details may
@@ -147,7 +166,8 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(15), digest: z.string(), fields: placeFields }).strict(),
   z.object({ version: z.literal(16), digest: z.string(), fields: pairFields }).strict(),
   z.object({ version: z.literal(17), digest: z.string().regex(/^[a-f0-9]{64}$/), binding: z.string().regex(/^[a-f0-9]{64}$/), personal: waitingPersonal }).strict(),
-  z.object({ version: z.literal(18), digest: z.string().regex(/^[a-f0-9]{64}$/), binding: z.string().regex(/^[a-f0-9]{64}$/), manual: waitingManual }).strict(),
+  z.object({ version: z.literal(18), digest: z.string().regex(/^[a-f0-9]{64}$/), binding: z.string().regex(/^[a-f0-9]{64}$/), manual: waitingManualV18 }).strict(),
+  z.object({ version: z.literal(19), digest: z.string().regex(/^[a-f0-9]{64}$/), binding: z.string().regex(/^[a-f0-9]{64}$/), manual: waitingManual }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -457,11 +477,17 @@ export type ReceiptRecoveryStatus = 'available' | 'prior-personal' | 'waiting-ma
 export type WaitingRecoveryHandoff = { settled:Promise<string|null>; displayed:ReceiptEditor };
 export function receiptAllocationRecovery(accountId: string, trip: Trip, initial: ReceiptEditor,
   current: () => boolean, mounted: () => boolean, notify: (status: ReceiptRecoveryStatus) => void, handoff?:WaitingRecoveryHandoff) {
-  const entryId = initial.draftId!;
-  const source = (value: Trip) => canonicalJson([value.currency, value.members, value.drafts.find(d => d.id === entryId),
+  const saved = !initial.draftId && !!initial.expenseId && initial.expenseId === initial.id;
+  const entryId = saved ? initial.id : initial.draftId!;
+  const receiptSlot = saved ? savedReceiptSlot : draftSlot;
+  const matchesEditor = (entry: ReceiptEditor) => saved
+    ? !entry.draftId && entry.expenseId === entryId && entry.id === entryId && entry.receiptId === initial.receiptId
+    : entry.draftId === entryId;
+  const source = (value: Trip) => canonicalJson([value.currency, value.members,
+    saved ? value.drafts.find(d => d.expenseId === entryId) : value.drafts.find(d => d.id === entryId),
     value.expenses.find(e => e.id === initial.expenseId)]);
   const original = source(trip);
-  const draft=trip.drafts.find(value=>value.id===entryId);
+  const draft = saved ? undefined : trip.drafts.find(value => value.id === entryId);
   const waiting=isWaitingPersonalDraft(draft);
   const bindingSource=canonicalJson([trip.id,trip.currency,trip.members,entryId,initial.receiptId,initial.expenseId]);
   const baseline = waiting?canonicalJson({}):canonicalJson(receiptEdits(initial, initial));
@@ -512,7 +538,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         }
       }
       blocked = true;
-      if (parsed.success && parsed.data.version===18 && parsed.data.binding===binding && !initial.expenseId) {
+      if (parsed.success && isManualCheckpoint(parsed.data) && parsed.data.binding===binding && !initial.expenseId) {
         if (waiting && parsed.data.digest===digest) manualChoice='waiting-manual';
         else if (draft?.status==='review' || waiting) manualChoice='prior-manual';
       }
@@ -539,7 +565,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context=await ready;
       if(!context||blocked){if(personal||manual)fail();return;}
       if(!personal&&!manual&&!owned)return;
-      const entry=manual?checkpoint.parse({version:18,digest:context.digest,binding:context.binding,manual}):personal&&checkpoint.parse({version:17,digest:context.digest,binding:context.binding,personal});
+      const entry=manual?checkpoint.parse({version:waitingManualVersion(manual),digest:context.digest,binding:context.binding,manual}):personal&&checkpoint.parse({version:17,digest:context.digest,binding:context.binding,personal});
       const result=await receiptSlot(context.scope,current,{expected:revision,entry});
       if(result.status!=='current')return fail();
       revision=result.value.revision;owned=!!entry;
@@ -547,7 +573,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     }).catch(fail);
   }
   return {
-    entryId,waiting,
+    entryId, waiting, saved, matchesEditor,
     finishWaiting(displayed:ReceiptEditor):WaitingRecoveryHandoff|undefined {
       if(!waiting)return;
       closed=true;
@@ -560,45 +586,45 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
     },
     recordPlaceEdit(entry: ReceiptEditor, value: Pick<ReceiptEditor, 'location' | 'locationHint'>) {
-      if (!current() || entry.draftId !== entryId) return;
+      if (!current() || !matchesEditor(entry)) return;
       if (canonicalJson(entry.location) !== canonicalJson(value.location) && (!value.location || value.location.source === 'user')) {
         placeIntent = { ...placeIntent, label: value.location?.label ?? null };
       }
       if (entry.locationHint && !value.locationHint) placeIntent = { ...placeIntent, removeHint: true };
     },
     recordAdjustmentChange(before: ReceiptEditor, after: ReceiptEditor) {
-      if (!current() || before.draftId !== entryId || after.draftId !== entryId || before.id !== after.id) return;
+      if (!current() || !matchesEditor(before) || !matchesEditor(after) || before.id !== after.id) return;
       recordAdjustmentIntents(appliedAdjustmentIntents, before, after);
     },
     recordLineAdd(entry: ReceiptEditor, id: string) {
-      if (!current() || entry.draftId !== entryId || entry.items.some(item => item.id === id)
+      if (!current() || !matchesEditor(entry) || entry.items.some(item => item.id === id)
         || initial.items.some(item => item.id === id) || lineIntent.added.includes(id)) return;
       lineIntent = { ...lineIntent, added: [...lineIntent.added, id] };
     },
     recordLineRemove(entry: ReceiptEditor, id: string) {
-      if (!current() || entry.draftId !== entryId || !entry.items.some(item => item.id === id) || entry.items.length <= 1) return;
+      if (!current() || !matchesEditor(entry) || !entry.items.some(item => item.id === id) || entry.items.length <= 1) return;
       if (lineIntent.added.includes(id)) lineIntent = { ...lineIntent, added: lineIntent.added.filter(value => value !== id) };
       else if (initial.items.some(item => item.id === id) && !lineIntent.removed.includes(id)) {
         lineIntent = { ...lineIntent, removed: [...lineIntent.removed, id] };
       }
     },
     recordCurrencyEdit(entry: ReceiptEditor, currency: Currency) {
-      if (!current() || entry.draftId !== entryId || !currencyCode.safeParse(currency).success) return;
+      if (!current() || !matchesEditor(entry) || !currencyCode.safeParse(currency).success) return;
       currencyIntent = currency;
       bankIntent = undefined;
       fxIntent = undefined;
     },
     recordBankEdit(entry: ReceiptEditor, amount: number | undefined) {
-      if (!current() || entry.draftId !== entryId || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
+      if (!current() || !matchesEditor(entry) || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
       bankIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, amount: amount ?? null };
     },
     recordFxEdit(entry: ReceiptEditor, rate: number | undefined) {
-      if (!current() || entry.draftId !== entryId || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
+      if (!current() || !matchesEditor(entry) || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
       fxIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, rate: rate ?? null,
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null, requireExact = false) {
-      if(closed||manualChoice)return;
+      if(closed||manualChoice||!matchesEditor(entry))return;
       requested++;
       latestSupported = false;
       if(waiting){
@@ -639,7 +665,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       let manual:WaitingManualRecovery|undefined;
       if(waiting){
         const candidate=waitingManual.safeParse({currency:entry.currency,fields:data});
-        if(!candidate.success || canonicalJson(cleanAmountDrafts(raw))!==canonicalJson(data.money?.unfinished??{})){
+        if(!candidate.success || !validWaitingManual(candidate.data,trip,initial) || canonicalJson(cleanAmountDrafts(raw))!==canonicalJson(data.money?.unfinished??{})){
           alert('unavailable');return;
         }
         manual=candidate.data;
@@ -683,7 +709,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const read=await receiptSlot(context.scope,valid);
       if(read.status!=='current'||!valid()||read.value.revision!==revision)return;
       const parsed=checkpoint.safeParse(read.value.draft?.entry);
-      if(!parsed.success||parsed.data.version!==18||parsed.data.binding!==context.binding||!validWaitingManual(parsed.data.manual,fresh))return;
+      if(!parsed.success||!isManualCheckpoint(parsed.data)||parsed.data.binding!==context.binding||!validWaitingManual(parsed.data.manual,fresh,initial))return;
       return structuredClone(parsed.data.manual);
     },
     async choose(fresh: Trip, discard: boolean, stillCurrent: () => boolean) {
@@ -720,10 +746,10 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         blocked=false;alert('clear');return fields;
       }
       if (parsed.data.digest !== context.digest) return;
-      if(parsed.data.version===18&&(!waiting||parsed.data.binding!==context.binding||!validWaitingManual(parsed.data.manual,fresh)))return;
-      const projection=parsed.data.version===18?parsed.data.manual.fields:parsed.data.fields;
+      if(isManualCheckpoint(parsed.data)&&(!waiting||parsed.data.binding!==context.binding||!validWaitingManual(parsed.data.manual,fresh,initial)))return;
+      const projection=isManualCheckpoint(parsed.data)?parsed.data.manual.fields:parsed.data.fields;
       const restored = applyAllocations(initial, projection, fresh);
-      if (!restored || parsed.data.version===18&&restored.currency!==parsed.data.manual.currency) return;
+      if (!restored || isManualCheckpoint(parsed.data)&&restored.currency!==parsed.data.manual.currency) return;
       const recoveredFields = pairFields.parse(projection);
       lineIntent = recoveredFields.lineChange ?? { added: [], removed: [] };
       const recoveredMoney = recoveredFields.money;

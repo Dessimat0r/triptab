@@ -1,0 +1,16 @@
+{
+  "baselineCommit": "0e5f66423e25db1d06186edb239ed5fd3c8d7b06",
+  "priorVersion": "3.25.76",
+  "priorArchiveIntegrityMatchesLock": true,
+  "candidateVersion": "4.6.6",
+  "fixtureSource": "tests/fixtures/corpus/MANIFEST.json",
+  "method": "Actual parseLedgerStructure from each isolated checkout, same synthetic data; deep strict equality and SHA-256 over JSON lines of parsed result.",
+  "result": {
+    "total": 13350,
+    "accepted": 13350,
+    "rejected": 0,
+    "mismatched": 0,
+    "priorHash": "c0c5f9502d01a11d43097e0945cfc797f7ce71baae715f6fd42b7c6eda10d533",
+    "currentHash": "c0c5f9502d01a11d43097e0945cfc797f7ce71baae715f6fd42b7c6eda10d533"
+  }
+}

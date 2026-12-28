@@ -249,3 +249,28 @@ test.describe('offline capture', () => {
     expect(row).toBe(100000000);
   });
 });
+
+test('the last payment slot leaves the remaining VND debt visible without another payment action', async ({ page }) => {
+  const trip = { ...structuredClone(baseTrip), expenses: ['a', 'b', 'c'].map(id => expense(id, 80000000)),
+    payments: Array.from({ length: 999 }, (_, i) => ({
+      id: 'payment-' + i, from: i % 2 ? 'ana' : 'binh', to: i % 2 ? 'binh' : 'ana',
+      amount: 100, date: '2026-10-04',
+    })) };
+  const posted = await fixtures(page, trip);
+  await page.goto('/balances', { waitUntil: 'domcontentloaded' });
+  const row = page.locator('.settlement').first();
+  await expect(row).toContainText('₫1,200,001');
+  await expect(row).toContainText('Next payment: ₫1,000,000');
+  await expect(page.getByText(/Remaining payment slots: 1/)).toBeVisible();
+  await row.getByRole('button', { name: 'Record next payment' }).click();
+  const dialog = page.locator('.payment-editor');
+  await dialog.getByRole('button', { name: 'Review payment' }).click();
+  await dialog.getByRole('button', { name: 'Confirm payment' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText('₫200,001');
+  await expect(row.getByRole('button', { name: /Record paid/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeDisabled();
+  await expect(page.getByText(/reached the payment limit/)).toBeVisible();
+  expect(posted).toHaveLength(1);
+  expect(posted[0].data.trips[0].payments).toHaveLength(1000);
+});

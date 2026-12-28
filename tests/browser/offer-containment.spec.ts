@@ -74,14 +74,17 @@ test('the offer selector starts neutral, lists presets first, and a pooled custo
   await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
 });
 
-test('a named credit with a whole-bill split says the credit applies first and matches the shares', async ({ page }, testInfo) => {
+test('a named credit with a whole-bill split explains its precedence and matches the shares', async ({ page }, testInfo) => {
   const entry = draft({ items: [{ id: 'main', name: 'Meal', amount: 1500, members: [] }, { id: 'wine', name: 'Wine', amount: 500, members: [] }],
     percentages: { alice: 50, bob: 50 },
     adjustments: [{ id: 'coupon', kind: 'discount', label: 'Coupon', amount: 400, scope: { type: 'items', itemIds: ['main'] }, memberSplit: { mode: 'exact', amounts: { alice: 400 } } }] });
   await fixtures(page, { ...structuredClone(base), drafts: [entry] });
   await open(page);
   const note = page.locator('[data-named-credits]');
-  await expect(note).toContainText('Named credits apply first and affect only the people named: Coupon −£4.00 for Alice.');
+  await expect(note).toContainText('Named credits affect only the people named: Coupon −£4.00 for Alice.');
+  await expect(note).toContainText('Whole-bill percentages set the shares before these named adjustments are applied.');
+  await expect(discounts(page)).toContainText('Applied only to the people below, after calculating their whole-bill percentage shares.');
+  await expect(discounts(page)).not.toContainText('remaining bill is split');
   await expect(note).not.toContainText('These shares apply to the whole receipt');
   await note.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('whole-bill-named-credit.png') });
