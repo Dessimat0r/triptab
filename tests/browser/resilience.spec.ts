@@ -362,3 +362,40 @@ test('a photo for a changed expense stays isolated until explicit discard', asyn
   expect(state.posts).toBe(0);
   expect(sends).toBe(1);
 });
+
+test('an unavailable pending-photo list is not mistaken for an empty one and can be retried', async ({ page }) => {
+  const state = await fixtures(page);
+  let sends = 0;
+  await page.route('**/api/receipt?*', route => {
+    sends++;
+    return route.abort('failed');
+  });
+  await page.addInitScript(() => {
+    const open = IDBObjectStore.prototype.openCursor;
+    IDBObjectStore.prototype.openCursor = function (query, direction) {
+      if (query instanceof IDBKeyRange && String(query.lower).includes('"receipt-upload"')
+        && sessionStorage.getItem('synthetic-photo-list-failure') === '1') {
+        throw new DOMException('Synthetic pending photo listing failure', 'InvalidStateError');
+      }
+      return open.call(this, query, direction);
+    };
+  });
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.locator('.editor .receipt-capture-inputs input[type=file]').last().setInputFiles('tests/fixtures/receipts/v1/images/long-receipt.png');
+  await expect(page.getByRole('button', { name: 'Resume receipt upload', exact: true })).toBeEnabled();
+  expect(sends).toBe(1);
+  await page.evaluate(() => sessionStorage.setItem('synthetic-photo-list-failure', '1'));
+  await page.reload();
+  const pending = page.getByRole('region', { name: 'Pending editor receipt photos' });
+  await expect(pending).toContainText('Could not check for pending receipt photos on this device.');
+  await expect(pending.getByRole('button', { name: 'Open receipt form' })).toHaveCount(0);
+  await expect(pending.getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.removeItem('synthetic-photo-list-failure'));
+  await pending.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(pending).toContainText('A pending editor receipt photo is saved on this device.');
+  await pending.getByRole('button', { name: 'Open receipt form', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Resume receipt upload', exact: true })).toBeEnabled();
+  expect(state.posts).toBe(0);
+  expect(sends).toBe(1);
+});
