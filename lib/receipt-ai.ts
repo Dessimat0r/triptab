@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { sha256Hex } from './data-utils';
 import { languageSchema, RECEIPT_LANGUAGES, mergeScannedNames, receiptLanguageHint, type ReceiptLanguage } from './receipt-languages';
 import { DEFAULT_RECEIPT_MODEL } from './receipt-ai-config';
@@ -49,7 +50,7 @@ const transcriptionAdjustmentSchema = z.object({
   amount: z.number().int().positive().max(MAX_AMOUNT).nullable(),
   percent: z.number().positive().max(100).nullable(),
   scope: z.enum(['receipt', 'items']),
-  itemIndexes: z.array(z.number().int().min(0).max(199)).max(200),
+  itemIndexes: boundedArray(z.number().int().min(0).max(199), 200),
   sourceLineIndex: z.number().int().min(0).max(999).nullable(),
   confidence: z.enum(['high', 'medium', 'low']).nullable(),
 }).strict();
@@ -62,7 +63,7 @@ export const receiptTranscriptionSchema = z.object({
     z.string().trim().min(1).max(200).nullable()),
   currency: z.enum(currencies).nullable(),
   detectedLanguage: languageSchema.nullable().optional(),
-  items: z.array(z.object({
+  items: boundedArray(z.object({
     id: z.string().min(1).max(100).nullable(),
     name: z.string().trim().min(1).max(200).nullable(),
     nameLanguage: languageSchema.nullable().optional(),
@@ -70,14 +71,14 @@ export const receiptTranscriptionSchema = z.object({
     amount: amount.nullable(),
     quantity: transcriptionQuantitySchema.nullable().optional(),
     scanSource: transcriptionSourceSchema.optional(),
-  }).strict()).max(200),
+  }).strict(), 200),
   tax: amount.nullable(), tip: amount.nullable(), discount: amount.nullable(),
   printedSubtotal: amount.nullable().optional(),
   printedTotal: amount.nullable(),
-  warnings: z.array(transcriptionWarningSchema).max(200).optional(),
-  sourceLines: z.array(transcriptionSourceLineSchema).max(200).optional(),
+  warnings: boundedArray(transcriptionWarningSchema, 200).optional(),
+  sourceLines: boundedArray(transcriptionSourceLineSchema, 200).optional(),
   // Optional for responses from before promotion extraction existed.
-  adjustments: z.array(transcriptionAdjustmentSchema).max(20).optional(),
+  adjustments: boundedArray(transcriptionAdjustmentSchema, 20).optional(),
   date: draftSchema.shape.date.unwrap().nullable().catch(null),
   time: draftSchema.shape.time.unwrap().nullable().catch(null),
   summary: z.string().trim().min(1).max(3500),
@@ -241,8 +242,8 @@ export async function getChatGPTPlanModel(accessToken: string, preferred?: strin
   try { body = JSON.parse(await boundedText(response)); }
   catch (error) { if (!response.ok) throw providerError(response.status); throw error instanceof ReceiptAIError ? error : new ReceiptAIError('ChatGPT returned an invalid model list.'); }
   if (!response.ok) throw providerError(response.status, body);
-  const planCatalog = z.object({ models: z.array(z.object({ slug: z.string().min(1).max(200), visibility: z.string() })).max(500) }).safeParse(body);
-  const publicCatalog = z.object({ data: z.array(z.object({ id: z.string().min(1).max(200) })).max(500) }).safeParse(body);
+  const planCatalog = z.object({ models: boundedArray(z.object({ slug: z.string().min(1).max(200), visibility: z.string() }), 500) }).safeParse(body);
+  const publicCatalog = z.object({ data: boundedArray(z.object({ id: z.string().min(1).max(200) }), 500) }).safeParse(body);
   if (!planCatalog.success && !publicCatalog.success) throw new ReceiptAIError('ChatGPT returned an invalid model list.');
   // Both catalogs come from this plan's authorized token. This does not switch
   // credentials, provider or billing when a plan model is unavailable.

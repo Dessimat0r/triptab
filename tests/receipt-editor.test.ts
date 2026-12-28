@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import * as onlineReceipt from '../lib/online-receipt-upload';
+import { settleConfirmedManualRecovery } from '../lib/confirmed-manual-recovery';
 import { receiptAllocationRecovery } from '../lib/receipt-allocation-recovery';
 import { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate } from '../lib/default-split';
 import { firstBillExpense, isFirstBillReceipt } from '../lib/bills';
@@ -116,6 +117,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const manualRecoveries = null, resolveManualRecovery = async () => {}, expenseDate = value => value;
   const activeProfile = { get current() { return profile; } };
   const inboxScope=(tripId,accountId)=>trip.id===tripId&&profile.id===accountId&&receiptSessionScope.current.accountId===accountId;
+  const settleConfirmedManualRecovery = boundary.settleConfirmedManualRecovery;
   const { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, startInboxOnlineReceipt, uploadPreparedOnlineReceipt } = boundary.onlineReceipt;
   const withOnlineReceiptLock=(identity,current,work)=>boundary.onlineReceipt.withOnlineReceiptLock(identity,current,work,{request:async(name,options,callback)=>callback({name,mode:"exclusive"})});
   const refuseFinancialFormat=()=>{throw Error('Financial format refused')};
@@ -174,7 +176,7 @@ type Controller = {
   restoring(): void; restoration: unknown;
 };
 const createController = new Function(compiled)() as (initial: Trip, boundary: object) => Controller;
-const controller = (trip: Trip) => createController(trip, { onlineReceipt, receiptAllocationRecovery, defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
+const controller = (trip: Trip) => createController(trip, { onlineReceipt, settleConfirmedManualRecovery, receiptAllocationRecovery, defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
 const stamp = '2026-10-04T12:00:00Z';
 const question: ReceiptMessage = { id: 'question', role: 'user', text: 'Check the replacement image', createdAt: stamp };
 const reply: ReceiptMessage = { id: 'reply', role: 'assistant', replyTo: question.id, text: 'Reviewed replacement image', createdAt: stamp };
