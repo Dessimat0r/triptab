@@ -442,3 +442,7 @@ Use the receipt projection for photo-linked saved expenses excluded from manual 
 ### Payment capacity · packages 1.5 and 2.4 — integrated candidate
 
 Balances, bills and shared summaries account for the 1,000-payment limit across the trip. When remaining slots cannot cover all suggested transfers, the app warns before payment, continues to show the full debt and limits a plan that cannot fit to the next payment. At capacity existing payments remain editable and new settlement actions are unavailable. Recovery checkpoints remain subject to normal discard and confirmation. Currency limits and format 5 are unchanged. Original #223 exact CI 52311341727 passed on the older base; require current integrated Chromium/WebKit and full CI before merge. F5 already has implemented acceptance outstanding.
+
+### Saved expense attachment integration — acceptance follow-up
+
+The shared upload implementation from #209 supersedes the separate saved-expense prototype. #202 adds two browser cases exercising the original saved expense after response loss and reload, comparing the exact bytes and stable attempt ID, and refusing a changed target until explicit discard. Original exact CI 52310012719 passed on the older base; require fresh integrated Chromium/WebKit and full CI. No new financial behaviour or completion-count increase.
