@@ -1,0 +1,30 @@
+{
+  "environment": "rsc",
+  "lockfileSha256": "2e309ad3ce3b8fbb7cdfae322f7451c1249ad8ea60d46fdd3fd2203c364389a1",
+  "chunks": 87,
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "vinext",
+    "zod"
+  ],
+  "zeroLengthPackages": [],
+  "externalImports": [
+    "cloudflare:workers",
+    "node:async_hooks",
+    "node:fs",
+    "node:path"
+  ],
+  "generatedAssetImports": [
+    "./vinext-client-assets.js",
+    "virtual:vite-rsc/assets-manifest"
+  ],
+  "renderedZodFamilies": [
+    "v4"
+  ],
+  "externalZodFamilies": [],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 0
+}

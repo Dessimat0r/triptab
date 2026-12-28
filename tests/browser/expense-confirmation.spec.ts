@@ -295,7 +295,11 @@ test('cancelled and replaced uploads cannot open their old photos or start extra
   await input.setInputFiles(photo); await expect.poll(() => state.uploads).toBe(1);
   await dialog.getByRole('button', { name: 'Cancel upload', exact: true }).click();
   await expect(dialog.getByRole('textbox', { name: /Who bought what/ })).toHaveValue('Gary had the coffee');
+  // Cancellation retires the exact photo checkpoint asynchronously. A real
+  // picker cannot select while disabled; wait for its authorised next state.
+  await expect(input).toBeEnabled();
   await input.setInputFiles(photo); await expect.poll(() => state.uploads).toBe(2);
+  await expect(input).toBeEnabled();
   await input.setInputFiles(photo); await expect.poll(() => state.uploads).toBe(3);
   first.resolve(); second.resolve();
   await expect(dialog).toBeHidden(); await expect(page.getByRole('textbox', { name: 'Item 1 name', exact: true })).toHaveValue('Coffee');

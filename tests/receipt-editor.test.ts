@@ -112,6 +112,7 @@ const controllerSource = `return function createController(initial, boundary) {
   const confirm = async () => true;
   const load = async () => ({data:{trips:[trip]},revision:updates.length});
   const setPaymentEditor = () => {};
+  let legacyDiscountFor = ""; const setLegacyDiscountFor = next => {legacyDiscountFor=next};
   const setEditing = next => {editing = typeof next === 'function' ? next(editing) : next;reviewRequired=!!editing&&pendingReviewActions(editing)>0;if(commitLayout)activeReceiptEditor.current=editing};
   const setError = next => {error=next};
   const setProcessedReceipt = next => {processedReceipt=typeof next === 'function' ? next(processedReceipt) : next};
@@ -172,7 +173,7 @@ const controllerSource = `return function createController(initial, boundary) {
   }
   ${handlers.replaceAll('billEditorExpense || editing', 'billPreview().expense || editing').replaceAll('billEditorTrip || trip', 'billPreview().trip || trip')}
   return {${names.join(',')},get editing(){return editing},get trip(){return trip},get blockers(){return editing?expenseSaveBlockers(editing,trip):[]},get error(){return error},get conflictState(){return editorConflict},get mergeNotice(){return mergeNotice},get fxError(){return fxError},get fxLoading(){return fxLoading},get referenceRate(){return referenceRate},get updates(){return updates},get baseline(){return editorBaseline.current},get processed(){return processedReceipt},
-    completeReviewFrame, edit(next){setEditing({...editing,...next});activeReceiptEditor.current=editing},remote(next,revision=updates.length){trip=structuredClone(next);latestSnapshot.current={data:{trips:[trip]},revision}},
+    completeReviewFrame, setLegacyDiscountFor, get legacyDiscountFor(){return legacyDiscountFor}, edit(next){setEditing({...editing,...next});activeReceiptEditor.current=editing},remote(next,revision=updates.length){trip=structuredClone(next);latestSnapshot.current={data:{trips:[trip]},revision}},
     get prompt(){return receiptPrompt},get handoffError(){return receiptHandoffError},get clipboard(){return clipboard},get requests(){return requests},get processing(){return receiptProcessing},get itemized(){return receiptItemized},get pending(){return receiptPending},get uploading(){return uploading},get connecting(){return receiptAIConnecting},
     network(next){network=next},clipboardUnavailable(){clipboardFailure=true},persistenceFailure(){failSave=true},persistenceRecovered(){failSave=false},
     aiConnected(){receiptAI={accountId:profile.id,configured:true,connected:true,provider:'api',eligible:true,manageable:true,siwcAvailable:false}},
@@ -192,6 +193,7 @@ type Controller = {
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
   submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
   completeReviewFrame():void;
+  setLegacyDiscountFor(id:string):void; legacyDiscountFor:string;
   reviewProcessedReceipt():void;
   closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;photoPending:{accountId:string;tripId:string;entryId:string;revision:string;attempt:string}|null;chooseEditorPhoto(displayed:NonNullable<Controller["photoPending"]>,discard?:boolean):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
   upload(file:File,options?:{notes:string;location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}},signal?:AbortSignal,onSaving?:()=>boolean,retry?:boolean):Promise<boolean>;deferLayout():void;view:string;help:boolean;
@@ -631,7 +633,8 @@ test('a reading response from a previous account cannot apply its proposal', asy
 
 test('an automatic receipt snapshot after closing and reopening cannot replace the new editor or its review state', () => {
   const initial=fixture();const editor=controller(initial);editor.openExpense(initial.expenses[0]);
-  editor.closeReceiptEditor();editor.newExpense();const id=editor.editing!.id;
+  editor.setLegacyDiscountFor(editor.editing!.id);
+  editor.closeReceiptEditor();assert.equal(editor.legacyDiscountFor,"");editor.newExpense();const id=editor.editing!.id;
   editor.remote(itemizedTrip(initial),1);editor.reconcileEditorReceipt(editor.trip);
   assert.equal(editor.editing!.id,id);assert.equal(editor.editing!.items[0].amount,0);assert.equal(editor.processed,null);
   assert.equal(editor.trip.drafts[0].status,'review','accepted ledger changes are available outside the unrelated new editor');assert.equal(editor.prompt,'');

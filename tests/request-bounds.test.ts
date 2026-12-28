@@ -268,3 +268,72 @@ test('language maps apply the supported language set and saved preference limit'
   assert.equal(excessivePreferences.success, false);
   assert.deepEqual(excessivePreferences.error?.issues.map(issue => issue.path), [['itemVersions']]);
 });
+
+test('nested object and record parsing spends exactly five confirmed issues, preserving paths and ordinary parse behaviour', () => {
+  let visits = 0;
+  const bad = z.number().superRefine((_, ctx) => {
+    visits++;
+    ctx.addIssue({ code:'custom', message:'Check amount.' });
+  });
+  const schema = z.object({ first:boundedArray(bad,20), nested:z.object({ entries:z.record(z.string(),bad) }) });
+  const entries = Object.fromEntries(Array.from({length:20},(_,i)=>['member-'+i,i]));
+  const data = { first:[1,2], nested:{entries} };
+  assert.throws(()=>parseWithIssueLimit(schema,data),error=>{
+    assert.ok(error instanceof z.ZodError);
+    assert.deepEqual(error.issues.map(issue=>issue.path),[
+      ['first',0],['first',1],['nested','entries','member-0'],['nested','entries','member-1'],['nested','entries','member-2'],
+    ]);
+    return true;
+  });
+  assert.equal(visits,5);
+  visits=0;
+  const ordinary=schema.safeParse(data);
+  assert.equal(ordinary.success,false);
+  if(!ordinary.success)assert.equal(ordinary.error.issues.length,22);
+  assert.equal(visits,22);
+});
+
+test('a speculative union may exhaust its local remaining budget without preventing a valid alternative',()=>{
+  let speculative=0, subsequent=0;
+  const failing=z.string().superRefine((_,ctx)=>{speculative++;ctx.addIssue({code:'custom',message:'Speculative'});});
+  const good=z.string().superRefine(()=>{subsequent++;});
+  const choice=z.union([boundedArray(failing,20),boundedArray(good,20)]);
+  const input=Array(20).fill('valid');
+  assert.deepEqual(parseWithIssueLimit(choice,input),input);
+  assert.equal(speculative,5);
+  assert.equal(subsequent,20);
+});
+
+test('sparse receipt-language records preserve the exact existing keys and reject unsupported keys', () => {
+  const pair={text:'Bread',sourceText:'Pain',pairedText:'Bread',sourceLanguage:'fr',provenance:'user'};
+  const value={en:pair};
+  const result=parseWithIssueLimit(itemTranslationsSchema,value);
+  assert.deepEqual(result,value);
+  assert.deepEqual(Object.keys(result),['en']);
+  assert.deepEqual(parseWithIssueLimit(itemTranslationsSchema,{}),{});
+  assert.throws(()=>parseWithIssueLimit(itemTranslationsSchema,{notSupported:pair}),z.ZodError);
+});
+
+test('bounded parsing refuses unsupported speculative graph nodes on every attempt',()=>{
+  const lazy=z.object({value:z.lazy(()=>z.string())});
+  const intersection=z.intersection(z.object({left:z.string()}),z.object({right:z.string()}));
+  for(const schema of [lazy,intersection])for(let attempt=0;attempt<2;attempt++)
+    assert.throws(()=>parseWithIssueLimit(schema,{}),/Unsupported schema in bounded validation/);
+  assert.equal(lazy.safeParse({value:'valid'}).success,true);
+  assert.equal(intersection.safeParse({left:'a',right:'b'}).success,true);
+});
+
+test('a failed union branch cannot spend the four confirmed sibling issues or the final issue budget',()=>{
+  let failures=0, valid=0, final=0;
+  const bad=z.number().superRefine((_,ctx)=>ctx.addIssue({code:'custom',message:'Check amount.'}));
+  const first=z.string().superRefine((_,ctx)=>{failures++;ctx.addIssue({code:'custom',message:'Speculative'});});
+  const second=z.string().superRefine(()=>{valid++;});
+  const tail=z.string().superRefine((_,ctx)=>{final++;ctx.addIssue({code:'custom',message:'Final'});});
+  const schema=z.object({prior:boundedArray(bad,20),choice:z.union([boundedArray(first,20),boundedArray(second,20)]),tail:boundedArray(tail,20)});
+  assert.throws(()=>parseWithIssueLimit(schema,{prior:[1,2,3,4],choice:Array(20).fill('valid'),tail:Array(20).fill('bad')}),error=>{
+    assert.ok(error instanceof z.ZodError);
+    assert.deepEqual(error.issues.map(issue=>issue.path),[['prior',0],['prior',1],['prior',2],['prior',3],['tail',0]]);
+    return true;
+  });
+  assert.equal(failures,1);assert.equal(valid,20);assert.equal(final,1);
+});
