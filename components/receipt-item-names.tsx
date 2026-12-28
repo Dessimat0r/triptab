@@ -66,15 +66,15 @@ export default function ReceiptItemNames(props:Props){
     const badges = version === target || sameLanguage ? props.offerBadges : null;
     return <div key={target} className={`item-name-row ${version===target?'item-name-row--preferred':'item-name-row--alternate'}`}>
       <div className="item-name-field">
-        <label className="item-name-caption" htmlFor={fieldId}>{manual?uiText('Item name'):sameLanguage?displayLanguageName(language):translated?displayLanguageName(language):uiText("Receipt · {value0}", { value0: originalLanguage?displayLanguageName(originalLanguage):'original' })}{!sameLanguage&&stale&&<span className="translation-stale">{uiText(" · refresh suggested")}</span>}</label>
+        <label className="item-name-caption" htmlFor={fieldId}>{manual?uiText('Item name'):sameLanguage?displayLanguageName(language):translated?displayLanguageName(language):originalLanguage?uiText('Receipt · {value0}',{value0:displayLanguageName(originalLanguage)}):uiText('Receipt · original')}{!sameLanguage&&stale&&<span className="translation-stale">{uiText(" · refresh suggested")}</span>}</label>
         <div className={badges ? "item-name-with-offers" : undefined}>
-          <input id={fieldId} aria-label={uiText("Item {value0} {value1}", { value0: index+1, value1: translated?displayLanguageName(language)+' name':'name' })} lang={translated?language:originalLanguage} dir="auto"
+          <input id={fieldId} aria-label={translated?uiText('Item {index} {language} name',{index:index+1,language:displayLanguageName(language)}):uiText('Item {index} name',{index:index+1})} lang={translated?language:originalLanguage} dir="auto"
             placeholder={translated?uiText("{value0} item name", { value0: displayLanguageName(language) }):uiText('Item name')} value={value} required={!translated} maxLength={200}
             onChange={event=>{setError('');setUndo(null);const text=event.target.value;onUpdate(current=>translated?editReadingName(current,language,text):{...current,name:text,fieldSources:{...current.fieldSources,name:'user'}});}} />
           {badges}
         </div>
       </div>
-      {showTranslationAction&&<button type="button" className="iconbutton translation-refresh" aria-label={uiText("{value0} item {value1} {value2}", { value0: !value.trim()?'Translate':'Refresh', value1: index+1, value2: translated?displayLanguageName(language)+' name':'receipt name' })} title={translated?uiText("Translate receipt name into {value0}", { value0: displayLanguageName(language) }):originalLanguage?uiText("Translate {value0} name into {value1}", { value0: displayLanguageName(language), value1: displayLanguageName(originalLanguage) }):uiText('Choose a receipt language to translate back')}
+      {showTranslationAction&&<button type="button" className="iconbutton translation-refresh" aria-label={translated?uiText(!value.trim()?'Translate item {index} {language} name':'Refresh item {index} {language} name',{index:index+1,language:displayLanguageName(language)}):uiText(!value.trim()?'Translate item {index} receipt name':'Refresh item {index} receipt name',{index:index+1})} title={translated?uiText("Translate receipt name into {value0}", { value0: displayLanguageName(language) }):originalLanguage?uiText("Translate {value0} name into {value1}", { value0: displayLanguageName(language), value1: displayLanguageName(originalLanguage) }):uiText('Choose a receipt language to translate back')}
         disabled={!settings.ready||pending!==null||!(translated?item.name.trim():reading?.text.trim())||(!translated&&!originalLanguage)} onClick={()=>void refresh(target)}>
         <RefreshCw size={15} className={pending===target?'translation-spinner':undefined} aria-hidden="true" />
         {!value.trim()&&<span aria-hidden="true">{uiText("Translate")}</span>}
@@ -88,9 +88,9 @@ export default function ReceiptItemNames(props:Props){
   return <div className="item-bilingual-names">
     {row(version)}{row(version==='reading'?'receipt':'reading')}
     <div className="item-language-actions">
-      <label className="sr-only" htmlFor={`item-language-${displayKey}`}>{uiText("Show first for item ")}{index+1}</label>
+      <label className="sr-only" htmlFor={`item-language-${displayKey}`}>{uiText("Show first for item {value0}", { value0: index+1 })}</label>
       <select id={`item-language-${displayKey}`} aria-label={uiText("Show first for item {value0}", { value0: index+1 })} value={settings.preferences.itemVersions[displayKey]??'default'} disabled={!settings.ready||settings.busy} onChange={event=>void settings.save({itemKey:displayKey,itemVersion:event.target.value==='default'?null:event.target.value as DisplayVersion})}>
-        <option value="default">{uiText("Holiday display default")}</option><option value="reading">{displayLanguageName(language)}{uiText(" first")}</option><option value="receipt">{uiText("Receipt original first")}</option>
+        <option value="default">{uiText("Holiday display default")}</option><option value="reading">{uiText('{language} first',{language:displayLanguageName(language)})}</option><option value="receipt">{uiText("Receipt original first")}</option>
       </select>
       {undo&&<button type="button" className="quiet translation-undo" onClick={()=>{const saved=undo;onUpdate(current=>itemNameSnapshot(current,saved.language)===saved.after?restoredNames(current,saved.before,saved.language):current);setUndo(null);}}><Undo2 size={13} aria-hidden="true" />{uiText(" Undo")}</button>}
     </div>
@@ -121,5 +121,5 @@ export function TranslateMissingNames({accountId,trip,receipt,settings,onUpdate}
       if(skipped)setError('Some items changed while translating. Those edits were kept.');
     }catch(cause){if(token.current===request&&!abort.signal.aborted)setError(cause instanceof Error?cause.message:'Unable to translate these names.');}
     finally{if(token.current===request)setPending(false);}
-  }}>{pending?uiText('Translating…'):uiText("Translate {value0} to {value1}", { value0: missing.length===1?'missing name':`${missing.length} missing names`, value1: displayLanguageName(language) })}</button>{error&&<p className="error" role="alert">{uiText(error)}</p>}</div>;
+  }}>{pending?uiText('Translating…'):uiText(missing.length===1?'Translate missing name to {language}':'Translate {count} missing names to {language}',{count:missing.length,language:displayLanguageName(language)})}</button>{error&&<p className="error" role="alert">{uiText(error)}</p>}</div>;
 }

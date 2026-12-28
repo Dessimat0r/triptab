@@ -145,3 +145,18 @@ test('dynamic receipt states, location hints and image warnings have actual tran
     }
   }
 });
+
+test('receipt language tools localise complete messages, including singular and plural actions',()=>{
+  for(const [locale,language,one,many,name] of [
+    ['es','inglés','Traducir el nombre que falta al inglés','Traducir los 3 nombres que faltan al inglés','Nombre del artículo 2 en inglés'],
+    ['fr','anglais','Traduire le nom manquant en anglais','Traduire les 3 noms manquants en anglais','Nom de l’article 2 en anglais'],
+    ['de','Englisch','Fehlenden Namen ins Englisch übersetzen','3 fehlende Namen ins Englisch übersetzen','Name von Posten 2 (Englisch)'],
+  ] as const){
+    assert.equal(translateUi('Translate missing name to {language}',locale,{language}),one);
+    assert.equal(translateUi('Translate {count} missing names to {language}',locale,{count:3,language}),many);
+    assert.equal(translateUi('Item {index} {language} name',locale,{index:2,language}),name);
+    assert.notEqual(translateUi('Unable to translate this name.',locale),'Unable to translate this name.');
+  }
+  const name='English {index}';
+  assert.equal(translateUi('Item {index} {language} name','en',{index:2,language:name}),'Item 2 English {index} name');
+});
