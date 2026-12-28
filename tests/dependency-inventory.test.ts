@@ -26,7 +26,7 @@ test('inventory separates rendered, zero-length and external package edges witho
   });
   assert.deepEqual(report, {
     chunks: 2, renderedPackages: ['react', 'zod'], zeroLengthPackages: ['sharp'],
-    externalImports: ['@runtime/provider', 'next', 'node:crypto'], generatedAssetImports: [], unclassifiedDependencyModules: 1, unclassifiedExternalImports: 2,
+    externalImports: ['@runtime/provider', 'next', 'node:crypto'], generatedAssetImports: [], renderedZodFamilies:['root'], externalZodFamilies:[], unclassifiedDependencyModules: 1, unclassifiedExternalImports: 2,
   });
   assert.doesNotMatch(JSON.stringify(report), /private|checkout|\.js/);
 });
@@ -126,4 +126,45 @@ test('only explicitly reviewed generated manifest identifiers are separated from
   assert.equal(report.unclassifiedExternalImports, 5);
   assert.deepEqual(report.externalImports, []);
   assert.doesNotMatch(JSON.stringify(report), /private|external\.invalid|unrecognised|other\.js/);
+});
+
+test('Zod evidence distinguishes rendered compatibility APIs and external subpaths without recording paths',()=>{
+  const report=bundleDependencyInventory({'entry.js':{type:'chunk',modules:{
+    '/private/node_modules/zod/v3/types.js':{renderedLength:200},
+    '/private/node_modules/zod/v4/core/schemas.js':{renderedLength:150},
+    '/private/node_modules/zod/v4-mini/index.js':{renderedLength:0},
+    '/private/node_modules/zod/unknown.js':{renderedLength:1},
+  },imports:['zod/v3','zod/v4/core','zod']}});
+  assert.deepEqual(report.renderedZodFamilies,['other','v3','v4']);
+  assert.deepEqual(report.externalZodFamilies,['root','v3','v4']);
+  assert.doesNotMatch(JSON.stringify(report),/private|types\.js|unknown\.js/);
+});
+test('all locked Zod versions are the reviewed fixed v4 release',()=>{
+  const lock=JSON.parse(readFileSync(new URL('../package-lock.json',import.meta.url),'utf8')) as {packages:Record<string,{version?:string}>};
+  const entries=Object.entries(lock.packages).filter(([path])=>/(?:^|\/)node_modules\/zod$/.test(path));
+  assert.ok(entries.length);
+  for(const [path,entry] of entries)assert.equal(entry.version,'4.6.6',`Review advisory and parser-budget contract before changing ${path}`);
+});
+
+test('the current-build gate rejects v3, external Zod, missing graphs, unknown edges and stale lock evidence',async()=>{
+  const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {verifyZodFamilies}=await import('../scripts/verify-zod-api-families.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'zod-build-evidence-'));
+  const lock='a'.repeat(64);
+  const names=['client-1','rsc-1','rsc-2','ssr-1','ssr-2'];
+  const reports=names.map(name=>({environment:name.split('-')[0],lockfileSha256:lock,
+    renderedZodFamilies:name.endsWith('-1')?['v4']:[],externalZodFamilies:[],
+    unclassifiedDependencyModules:0,unclassifiedExternalImports:0}));
+  const write=(index:number,report:unknown)=>writeFileSync(join(dir,names[index]+'.json'),JSON.stringify(report));
+  try{
+    reports.forEach((report,index)=>write(index,report));
+    assert.deepEqual(verifyZodFamilies(dir,lock),{reports:5,renderedEnvironments:['client','rsc','ssr'],apiFamily:'v4'});
+    for(const patch of [
+      {renderedZodFamilies:['v3','v4']},{externalZodFamilies:['root']},{lockfileSha256:'b'.repeat(64)},
+      {unclassifiedExternalImports:1},{unclassifiedDependencyModules:1},{renderedZodFamilies:['other']},
+    ]){write(0,{...reports[0],...patch});assert.throws(()=>verifyZodFamilies(dir,lock));}
+    write(0,reports[0]);rmSync(join(dir,names[4]+'.json'));assert.throws(()=>verifyZodFamilies(dir,lock),/Missing required/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

@@ -74,7 +74,7 @@ export async function captureSignOutDrafts(accountId: string, isCurrent: () => b
             const key = JSON.parse(cursor.key.slice(slotNamespace.length));
             const slot: Slot<unknown> = cursor.value;
             if (!Array.isArray(key) || key.length !== 4 || key[0] !== accountId || typeof key[1] !== 'string'
-                || !['payment','receipt','receipt-upload'].includes(key[2]) || typeof key[3] !== 'string'
+                || !['payment','receipt','receipt-upload','saved-receipt'].includes(key[2]) || typeof key[3] !== 'string'
                 || slotKey({ accountId, tripId: key[1], entryId: key[3] }, key[2]) !== cursor.key
                 || typeof slot?.revision !== 'string' || !slot.revision
                 || (slot.draft && (slot.draft.ownership?.accountId !== accountId || slot.draft.ownership?.tripId !== key[1]
@@ -182,7 +182,7 @@ export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpo
 async function access<T, E = PaymentRecoveryDraft>(
   scope: Scope, isCurrent: () => boolean, write: boolean,
   action: (slot: Slot<E>, put: (slot: Slot<E>) => void, scope: Scope) => Result<T>,
-  kind: 'payment' | 'receipt' | 'receipt-upload' = 'payment',
+  kind: 'payment' | 'receipt' | 'receipt-upload' | 'saved-receipt' = 'payment',
 ): Promise<Result<T>> {
   const keyScope = { ...scope };
   if ([keyScope.accountId, keyScope.tripId, keyScope.entryId].some(id => !id)) return { status: 'stale' };
@@ -333,7 +333,7 @@ export function discardPaymentDraft(scope: Scope, expectedRevision: string, isCu
 
 // Receipt recovery uses the same logout epoch and account-range deletion.
 // A read is distinct from an explicit compare-and-swap to an empty slot.
-function scopedReceiptSlot(kind: 'receipt' | 'receipt-upload', scope: Scope, isCurrent: () => boolean,
+function scopedReceiptSlot(kind: 'receipt' | 'receipt-upload' | 'saved-receipt', scope: Scope, isCurrent: () => boolean,
   change?: { expected: string | null; entry: unknown | null }) {
   return access<Slot<unknown>, unknown>(scope, isCurrent, !!change, (slot, put, captured) => {
     const owner = slot.draft?.ownership;
@@ -355,4 +355,10 @@ export function receiptSlot(scope: Scope, isCurrent: () => boolean, change?: { e
 
 export function receiptUploadSlot(scope: Scope, isCurrent: () => boolean, change?: { expected: string | null; entry: unknown | null }) {
   return scopedReceiptSlot('receipt-upload', scope, isCurrent, change);
+}
+
+// A saved expense can have exactly the same ID as a draft whose scan it
+// consumed. Keep their generations independent within the account epoch.
+export function savedReceiptSlot(scope: Scope, isCurrent: () => boolean, change?: { expected: string | null; entry: unknown | null }) {
+  return scopedReceiptSlot('saved-receipt', scope, isCurrent, change);
 }

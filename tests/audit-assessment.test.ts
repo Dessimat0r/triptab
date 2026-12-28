@@ -34,7 +34,7 @@ test('audit progress counts each registered finding and planned package once and
   const percentage = (n: number) => Math.round(100 * n / findings.length);
   assert.ok(matrix.includes(percentage(implemented) + '% implemented (' + implemented + '/59)'));
   assert.ok(matrix.includes(percentage(verified) + '% verified (' + verified + '/59)'));
-  for (const list of [states, packageStates]) {
-    assert.ok(matrix.includes([count('V', list) + ' are V', count('I', list) + ' I', count('P', list) + ' P'].join(', ')));
+  for (const [name, list] of [['59 findings', states], ['28 packages', packageStates]] as const) {
+    assert.ok(matrix.includes('Of ' + name + ': ' + [...'VIPNB'].map(status => status + '=' + count(status, list)).join(', ')));
   }
 });

@@ -817,3 +817,68 @@ test('a stale manual comparison cannot show or discard a newer generation or ano
   assert.equal(await stale.unresolvedManual(),true);
   assert.deepEqual(await receiptSlot(scope,current),newer);
 });
+
+test('pre-recognition applied and unfinished adjustments and explicit names are recovered without touching provider evidence',async()=>{
+  const account='waiting-extra-edits',current=()=>true;
+  const {initial,waiting,reviewed,scanned}=waitingFixture('waiting-extra-edits-trip');
+  const {initialAdjustmentFormValues,projectAdjustmentForm,restoreAdjustmentForm}=await import('../lib/adjustment-form-recovery');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  first.recordLineAdd(initial,'manual');
+  const entry:ReceiptEditor={...initial,items:[{id:'manual',name:'Bread',amount:1250,members:['a','b'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  const labelled:ReceiptEditor={...entry,items:[setPairedTranslation(entry.items[0],'fr','Pain',undefined,'user')]};
+  const adjusted:ReceiptEditor={...labelled,adjustments:[{id:'offer',kind:'discount',amount:225,label:'Manual voucher',scope:{type:'items',itemIds:['manual']},source:'user'}]};
+  first.recordAdjustmentChange(labelled,adjusted);
+  const draft={id:'charge',kind:'charge' as const};
+  const form=projectAdjustmentForm(draft,{...initialAdjustmentFormValues(draft,adjusted.currency),label:'Unfinished charge',amountText:'1.',scopeType:'receipt'},adjusted,waiting.members,waiting.currency)!;
+  assert.ok(form);
+  assert.equal(await first.flush(adjusted,{},form),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const saved=await receiptSlot(scope,current);if(saved.status!=='current'||!saved.value.draft)throw Error('missing checkpoint');
+  assert.equal((saved.value.draft.entry as {version:number}).version,19);
+  assert.doesNotMatch(JSON.stringify(saved.value.draft.entry),/Recognised bread|scan-line|private-image|acknowledgement/);
+  const reopened=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,waiting,initial,current,current,notify),'waiting-manual');
+  const result=await reopened.choose(waiting,false,current);assert.ok(result);
+  const restored=applyAllocations(initial,result,waiting)!;
+  assert.deepEqual(restored.adjustments,adjusted.adjustments);
+  assert.deepEqual(restored.items[0].translations,adjusted.items[0].translations);
+  assert.equal(restoreAdjustmentForm(result.adjustmentForm,restored,waiting.members,waiting.currency)?.resume?.amountText,'1.');
+  assert.equal(await reopened.flush(restored,{},result.adjustmentForm),true);
+  const stale=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await stale.choose(reviewed,false,current),undefined);
+  const prior=await stale.inspectPriorManual(reviewed,current);assert.ok(prior);
+  assert.equal(prior.fields.adjustments?.added[0].set.label,'Manual voucher');
+  assert.equal(prior.fields.adjustmentForm?.changes.amountText,'1.');
+  assert.equal(prior.fields.pairs?.[0].output.kind,'new');
+  assert.equal(scanned.items[0].name,'Recognised bread');
+  assert.deepEqual(await receiptSlot(scope,current),saved);
+  // A forged stale reference to an OCR line cannot be displayed as a local value.
+  const bad=await receiptSlot(scope,current,{expected:saved.value.revision,entry:{...saved.value.draft.entry as object,
+    manual:{...prior,fields:{...prior.fields,adjustments:{...prior.fields.adjustments!,added:[{...prior.fields.adjustments!.added[0],
+      set:{...prior.fields.adjustments!.added[0].set,scope:{type:'items',itemIds:['scan-line']}}}]}}}}});
+  assert.equal(bad.status,'current');
+  const invalid=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await invalid.inspectPriorManual(reviewed,current),undefined);
+  assert.deepEqual(await receiptSlot(scope,current),bad);
+});
+
+test('an unfinished adjustment before recognition survives without inventing items or values',async()=>{
+  const account='waiting-charge-empty',current=()=>true;
+  const {initial,waiting,reviewed,scanned}=waitingFixture('waiting-charge-empty-trip');
+  const {initialAdjustmentFormValues,projectAdjustmentForm,restoreAdjustmentForm}=await import('../lib/adjustment-form-recovery');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  const draft={id:'pending',kind:'charge' as const};
+  const form=projectAdjustmentForm(draft,{...initialAdjustmentFormValues(draft,initial.currency),label:'Manual service',amountText:'1000001',scopeType:'receipt'},initial,waiting.members,waiting.currency)!;
+  assert.ok(form);assert.equal(await first.flush(initial,{},form),true);
+  const reopened=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,waiting,initial,current,current,notify),'waiting-manual');
+  const result=await reopened.choose(waiting,false,current);assert.ok(result);
+  const restored=applyAllocations(initial,result,waiting)!;
+  assert.equal(restored.items.length,0);
+  assert.equal(restored.adjustments,undefined);
+  assert.equal(restoreAdjustmentForm(result.adjustmentForm,restored,waiting.members,waiting.currency)?.resume?.amountText,'1000001');
+  const stale=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  const prior=await stale.inspectPriorManual(reviewed,current);assert.ok(prior);
+  assert.equal(prior.fields.adjustmentForm?.changes.amountText,'1000001');
+  assert.equal(prior.fields.items.length,0);
+  assert.equal(await stale.choose(reviewed,false,current),undefined);
+});

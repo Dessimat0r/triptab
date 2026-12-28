@@ -332,13 +332,16 @@ for (const mobile of [true, false]) test.describe(`cancel item splitting on ${mo
   };
 
   test('Use one amount returns to Amount and saves the same line', async ({ page }) => {
-    const posted = await fixtures(page);
+    // This is a legacy discount retention case. New blank discount fields
+    // now use the named adjustment path, covered by the D5 browser case.
+    const posted = await fixtures(page, { trip: { ...trip, expenses: trip.expenses.map(expense => ({ ...expense, discount: 25 })) } });
     await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
     await page.locator('.expense-open').first().click();
     await page.getByRole('combobox', { name: 'Paid by' }).selectOption('quick-sam');
     await activate(page.getByRole('button', { name: 'Sam', exact: true }));
     await expect(page.getByRole('button', { name: 'Sam', exact: true })).toHaveAttribute('aria-pressed', 'false');
-    await activate(page.getByRole('button', { name: 'Tip, tax or discount', exact: true }));
+    // A non-zero legacy adjustment opens these controls automatically.
+    await expect(page.getByRole('textbox', { name: 'discount', exact: true })).toHaveValue('0.25');
     await page.getByRole('textbox', { name: 'tip', exact: true }).fill('2');
     await page.getByRole('textbox', { name: 'tax', exact: true }).fill('1');
     await page.getByRole('textbox', { name: 'discount', exact: true }).fill('0.50');

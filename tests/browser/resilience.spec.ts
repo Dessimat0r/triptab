@@ -1,3 +1,4 @@
+import { observeReceiptBytes, receiptRequestBytes } from './receipt-request-body';
 import { expect, test, type Page } from '@playwright/test';
 import { sharedRecoveryRecord } from './manual-recovery-storage';
 import { validateLedger, type Expense, type Trip } from '../../lib/model';
@@ -289,4 +290,68 @@ test('a saved manual expense with a photo retains edits and the live attachment 
   await save.click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.trip.expenses).toMatchObject([{ id: pizza.id, receiptId: 'dinner-photo', title: 'Dinner with a receipt' }]);
+});
+
+test('a saved expense resumes the same photo after a lost upload response without a duplicate draft', async ({ page }) => {
+  const state = await fixtures(page);
+  await observeReceiptBytes(page);
+  const attempts: string[] = [];
+  const bytes: Buffer[] = [];
+  const receiptId = '10000000-0000-4000-8000-000000000008';
+  await page.route('**/api/receipt?*', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ path: 'tests/fixtures/receipts/v1/images/long-receipt.png' });
+    expect(request.method()).toBe('PUT');
+    expect(request.headers()['x-triptab-account']).toBe('owner');
+    attempts.push(request.headers()['x-triptab-receipt-attempt']);
+    bytes.push(await receiptRequestBytes(request));
+    if (attempts.length === 1) return route.abort('failed');
+    return route.fulfill({ json: { receiptId } });
+  });
+  await page.goto('/expenses');
+  const open = page.locator('.expense-open', { hasText: 'Pizza Express' });
+  await open.click();
+  await page.locator('.editor .receipt-capture-inputs input[type=file]').last().setInputFiles('tests/fixtures/receipts/v1/images/long-receipt.png');
+  const resume = page.getByRole('button', { name: 'Resume receipt upload', exact: true });
+  await expect(resume).toBeEnabled();
+  expect(attempts).toHaveLength(1);
+  await page.reload();
+  await open.click();
+  await expect(resume).toBeEnabled();
+  expect(attempts).toHaveLength(1);
+  expect(state.posts).toBe(0);
+  await resume.click();
+  await expect.poll(() => state.trip.drafts).toMatchObject([{ expenseId: 'pizza', receiptId }]);
+  await expect(resume).toHaveCount(0);
+  expect(attempts[0]).toBeTruthy();
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+  expect(bytes[0].length).toBeGreaterThan(0);
+  expect(bytes[1].equals(bytes[0])).toBe(true);
+  expect(state.posts).toBe(1);
+  expect(state.trip.expenses[0].receiptId).toBeUndefined();
+});
+
+test('a photo for a changed expense stays isolated until explicit discard', async ({ page }) => {
+  const state = await fixtures(page);
+  let sends = 0;
+  await page.route('**/api/receipt?*', route => {
+    sends++;
+    return route.abort('failed');
+  });
+  await page.goto('/expenses');
+  await page.locator('.expense-open', { hasText: 'Pizza Express' }).click();
+  await page.locator('.editor .receipt-capture-inputs input[type=file]').last().setInputFiles('tests/fixtures/receipts/v1/images/long-receipt.png');
+  const resume = page.getByRole('button', { name: 'Resume receipt upload', exact: true });
+  await expect(resume).toBeEnabled();
+  expect(sends).toBe(1);
+  state.replace({ ...state.trip, expenses: [{ ...state.trip.expenses[0], title: 'Someone else changed dinner' }] });
+  await page.reload();
+  await page.locator('.expense-open', { hasText: 'Someone else changed dinner' }).click();
+  await resume.click();
+  await expect(page.locator('.editor')).toContainText('Restore its saved edits before resuming the pending photo.');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Discard photo', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Discard saved draft?' }).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(resume).toHaveCount(0);
+  expect(state.posts).toBe(0);
+  expect(sends).toBe(1);
 });

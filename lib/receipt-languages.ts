@@ -20,7 +20,7 @@ export const translatedNameSchema = z.object({
   sourceLanguage:languageSchema.optional(), provenance:z.enum(['ai','user']),
 }).strict();
 export const itemTranslationsSchema = boundedRecord(
-  z.record(languageSchema, translatedNameSchema), RECEIPT_LANGUAGES.length, 'Use one translation per supported receipt language.',
+  z.partialRecord(languageSchema, translatedNameSchema), RECEIPT_LANGUAGES.length, 'Use one translation per supported receipt language.',
 );
 export type ItemTranslation = z.infer<typeof translatedNameSchema>;
 export type BilingualItem = {name:string; nameLanguage?:ReceiptLanguage; translations?:Partial<Record<ReceiptLanguage,ItemTranslation>>; fieldSources?:{name?:'receipt'|'user'|'default'|'ai'}};

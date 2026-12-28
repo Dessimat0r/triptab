@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from '../lib/amount-text';
-import { amountLimitMessage, maxAmountText, settlementPlan, settlementPlanText } from '../lib/amount-limit';
+import { paymentCapacityNotice, amountLimitMessage, maxAmountText, settlementPlan, settlementPlanText } from '../lib/amount-limit';
 import { expenseSaveBlockers } from '../lib/expense-readiness';
 import { MAX_AMOUNT, paymentSchema, settlements, type Trip } from '../lib/model';
 
@@ -146,4 +146,31 @@ test('a failed amount transaction leaves both the prior shared generation and it
   assert.equal(owner.revision, expected);
   assert.equal(surviving.ownership.revision, expected);
   assert.deepEqual(surviving.amountDrafts, {});
+});
+
+test('payment capacity is shared across transfers and never hides the outstanding balance', () => {
+  const transfers = [{ amount: 120000000 }, { amount: 100 }];
+  assert.equal(paymentCapacityNotice(997, transfers), '');
+  assert.match(paymentCapacityNotice(998, transfers), /Remaining payment slots: 2/);
+  assert.match(settlementPlanText(120000000, 'VND', 999), /Next payment: ₫1,000,000/);
+  assert.doesNotMatch(settlementPlanText(120000000, 'VND', 999), /200,000/);
+  assert.equal(settlementPlanText(120000000, 'VND', 1000), '');
+  assert.match(paymentCapacityNotice(1000, []), /payment limit/);
+  assert.equal(transfers[0].amount, 120000000);
+});
+
+test('capacity warnings agree with counting individual payments at exact limits and remainders', () => {
+  // Independent simulation with the format 5 limits, including different payees.
+  for (const first of [1, 99999999, 100000000, 100000001, 200000000, 300000001]) {
+    for (const second of [100, 100000000, 200000100]) {
+      let needed = 0;
+      for (const amount of [first, second]) {
+        for (let left = amount; left > 0; left -= 100000000) needed++;
+      }
+      for (let recorded = 990; recorded <= 1000; recorded++) {
+        const warning = paymentCapacityNotice(recorded, [{ amount: first }, { amount: second }]);
+        assert.equal(Boolean(warning), recorded + needed > 1000);
+      }
+    }
+  }
 });

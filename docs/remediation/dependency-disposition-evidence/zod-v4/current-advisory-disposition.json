@@ -1,0 +1,1153 @@
+{
+  "date": "2026-12-28",
+  "source": "https://api.github.com/advisories",
+  "lockfileSha256": "2e309ad3ce3b8fbb7cdfae322f7451c1249ad8ea60d46fdd3fd2203c364389a1",
+  "queriedPackageVersions": 856,
+  "batches": [
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-vfj7-8cjw-p6xm"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-67mh-4wv8-2f99",
+        "GHSA-g7r4-m6w7-qqqr",
+        "GHSA-gv7w-rqvm-qjhr"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-5p2g-fcmc-qvqq",
+        "GHSA-w3rx-r6r6-pgpr"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-c859-jr93-m5j4",
+        "GHSA-g3hv-75wg-m249"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-fc5q-39xc-vjpf"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-wx4j-mvgx-mqwp"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-2gqq-gqf2-x968",
+        "GHSA-2jfj-6hjv-fm6j",
+        "GHSA-2m5v-pch6-74hx",
+        "GHSA-35p6-xmwp-9g52",
+        "GHSA-3xpg-4rpp-hhhm",
+        "GHSA-4cwx-7wf7-3272",
+        "GHSA-4qv8-2p9j-2685",
+        "GHSA-4w7w-5xrc-9h26",
+        "GHSA-55wc-3pg8-jfw6",
+        "GHSA-8436-99hf-9mmv",
+        "GHSA-8xcm-r25x-g524",
+        "GHSA-9fm3-97px-rjf6",
+        "GHSA-f72v-6w45-q472",
+        "GHSA-g8m3-5g58-fq7m",
+        "GHSA-hm92-r4w5-c3mj",
+        "GHSA-jr45-8vmc-qm54",
+        "GHSA-m8rv-5g2x-5cg5",
+        "GHSA-p88m-4jfj-68fv",
+        "GHSA-pmjh-fq2x-6v4x",
+        "GHSA-pr7r-676h-xcf6",
+        "GHSA-qrxm-fqhp-jwvm",
+        "GHSA-r53p-7pc4-xj5r",
+        "GHSA-rfgv-xxqx-mfg5",
+        "GHSA-rx4f-c7p8-82vq",
+        "GHSA-v3r7-h72x-cjcm",
+        "GHSA-vmh5-mc38-953g",
+        "GHSA-vxpw-j846-p89q",
+        "GHSA-w293-vg96-wgc3",
+        "GHSA-xjj6-f33q-929c"
+      ],
+      "entries": 40,
+      "pages": 1
+    },
+    {
+      "advisories": [
+        "GHSA-37g9-w4hg-h9qr",
+        "GHSA-58qx-3vcg-4xpx",
+        "GHSA-96hv-2xvq-fx4p"
+      ],
+      "entries": 16,
+      "pages": 1
+    }
+  ],
+  "returnedAdvisories": 42,
+  "matchedActiveIds": [
+    "GHSA-2gqq-gqf2-x968",
+    "GHSA-2jfj-6hjv-fm6j",
+    "GHSA-2m5v-pch6-74hx",
+    "GHSA-35p6-xmwp-9g52",
+    "GHSA-37g9-w4hg-h9qr",
+    "GHSA-3xpg-4rpp-hhhm",
+    "GHSA-4cwx-7wf7-3272",
+    "GHSA-4qv8-2p9j-2685",
+    "GHSA-4w7w-5xrc-9h26",
+    "GHSA-55wc-3pg8-jfw6",
+    "GHSA-58qx-3vcg-4xpx",
+    "GHSA-5p2g-fcmc-qvqq",
+    "GHSA-67mh-4wv8-2f99",
+    "GHSA-8436-99hf-9mmv",
+    "GHSA-8xcm-r25x-g524",
+    "GHSA-96hv-2xvq-fx4p",
+    "GHSA-9fm3-97px-rjf6",
+    "GHSA-c859-jr93-m5j4",
+    "GHSA-f72v-6w45-q472",
+    "GHSA-g3hv-75wg-m249",
+    "GHSA-g7r4-m6w7-qqqr",
+    "GHSA-g8m3-5g58-fq7m",
+    "GHSA-hm92-r4w5-c3mj",
+    "GHSA-jr45-8vmc-qm54",
+    "GHSA-m8rv-5g2x-5cg5",
+    "GHSA-p88m-4jfj-68fv",
+    "GHSA-pmjh-fq2x-6v4x",
+    "GHSA-pr7r-676h-xcf6",
+    "GHSA-qrxm-fqhp-jwvm",
+    "GHSA-r53p-7pc4-xj5r",
+    "GHSA-rfgv-xxqx-mfg5",
+    "GHSA-rx4f-c7p8-82vq",
+    "GHSA-v3r7-h72x-cjcm",
+    "GHSA-vmh5-mc38-953g",
+    "GHSA-vxpw-j846-p89q",
+    "GHSA-w293-vg96-wgc3",
+    "GHSA-w3rx-r6r6-pgpr",
+    "GHSA-wx4j-mvgx-mqwp",
+    "GHSA-xjj6-f33q-929c"
+  ],
+  "matchedWithdrawnIds": [
+    "GHSA-fc5q-39xc-vjpf",
+    "GHSA-gv7w-rqvm-qjhr",
+    "GHSA-vfj7-8cjw-p6xm"
+  ],
+  "allActiveMatchesAreDevOnly": true,
+  "runtimeMatches": [],
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "lucide-react",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "scheduler",
+    "vinext",
+    "zod"
+  ],
+  "externalImports": [
+    "cloudflare:workers",
+    "node:async_hooks",
+    "node:fs",
+    "node:module",
+    "node:path"
+  ],
+  "dispositions": [
+    {
+      "package": "next",
+      "versions": [
+        "16.4.5"
+      ],
+      "rendered": false,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "sharp",
+      "versions": [
+        "0.35.5"
+      ],
+      "rendered": false,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "source-map-js",
+      "versions": [
+        "1.2.2"
+      ],
+      "rendered": false,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "baseline-browser-mapping",
+      "versions": [
+        "2.11.46"
+      ],
+      "rendered": false,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "fast-uri",
+      "versions": [
+        "3.1.9"
+      ],
+      "rendered": false,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "react",
+      "versions": [
+        "19.2.9"
+      ],
+      "rendered": true,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "react-dom",
+      "versions": [
+        "19.2.9"
+      ],
+      "rendered": true,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "react-server-dom-webpack",
+      "versions": [
+        "19.2.9"
+      ],
+      "rendered": true,
+      "external": false,
+      "activeAdvisoryIds": []
+    },
+    {
+      "package": "zod",
+      "versions": [
+        "4.6.6"
+      ],
+      "rendered": true,
+      "external": false,
+      "activeAdvisoryIds": []
+    }
+  ],
+  "matchedPackageAdvisories": [
+    {
+      "id": "GHSA-vfj7-8cjw-p6xm",
+      "package": "braces",
+      "severity": "high",
+      "summary": "Withdrawn Advisory: braces vulnerable to stack-exhaustion denial of service through deeply nested patterns",
+      "withdrawnAt": "2026-10-23T12:53:02Z",
+      "range": "<= 3.0.3",
+      "firstPatchedVersion": null,
+      "affected": [
+        {
+          "path": "node_modules/braces",
+          "version": "3.0.3",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-67mh-4wv8-2f99",
+      "package": "esbuild",
+      "severity": "medium",
+      "summary": "esbuild enables any website to send any requests to the development server and read the response",
+      "withdrawnAt": null,
+      "range": "<= 0.24.2",
+      "firstPatchedVersion": "0.25.0",
+      "affected": [
+        {
+          "path": "node_modules/@esbuild-kit/core-utils/node_modules/esbuild",
+          "version": "0.18.20",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-g7r4-m6w7-qqqr",
+      "package": "esbuild",
+      "severity": "low",
+      "summary": "esbuild allows arbitrary file read when running the development server on Windows",
+      "withdrawnAt": null,
+      "range": ">= 0.27.3, < 0.28.1",
+      "firstPatchedVersion": "0.28.1",
+      "affected": [
+        {
+          "path": "node_modules/esbuild",
+          "version": "0.28.0",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/wrangler/node_modules/esbuild",
+          "version": "0.27.3",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-gv7w-rqvm-qjhr",
+      "package": "esbuild",
+      "severity": "high",
+      "summary": "Withdrawn Advisory: esbuild: Missing binary integrity verification in Deno module enables remote code execution via NPM_CONFIG_REGISTRY",
+      "withdrawnAt": "2026-06-17T13:42:24Z",
+      "range": ">= 0.17.0, < 0.28.1",
+      "firstPatchedVersion": "0.28.1",
+      "affected": [
+        {
+          "path": "node_modules/@esbuild-kit/core-utils/node_modules/esbuild",
+          "version": "0.18.20",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/drizzle-kit/node_modules/esbuild",
+          "version": "0.25.12",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/esbuild",
+          "version": "0.28.0",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/wrangler/node_modules/esbuild",
+          "version": "0.27.3",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-5p2g-fcmc-qvqq",
+      "package": "image-size",
+      "severity": "high",
+      "summary": "image-size: JXL and HEIF parsers allow denial of service through infinite loops",
+      "withdrawnAt": null,
+      "range": ">= 1.2.0, <= 2.0.2",
+      "firstPatchedVersion": "2.0.3",
+      "affected": [
+        {
+          "path": "node_modules/image-size",
+          "version": "2.0.2",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-w3rx-r6r6-pgpr",
+      "package": "image-size",
+      "severity": "high",
+      "summary": "image-size: ICNS parser allows denial of service through an infinite loop",
+      "withdrawnAt": null,
+      "range": ">= 0.6.3, <= 2.0.2",
+      "firstPatchedVersion": "2.0.3",
+      "affected": [
+        {
+          "path": "node_modules/image-size",
+          "version": "2.0.2",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-c859-jr93-m5j4",
+      "package": "minimatch",
+      "severity": "medium",
+      "summary": "minimatch: minimatch.escape() output matches more or less than the literal input",
+      "withdrawnAt": null,
+      "range": ">= 7.4.0, <= 11.0.7",
+      "firstPatchedVersion": "11.0.8",
+      "affected": [
+        {
+          "path": "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch",
+          "version": "10.2.5",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-g3hv-75wg-m249",
+      "package": "minimatch",
+      "severity": "medium",
+      "summary": "minimatch has potential denial of service via globparts amplification",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 11.0.1",
+      "firstPatchedVersion": "11.0.1",
+      "affected": [
+        {
+          "path": "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch",
+          "version": "10.2.5",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-fc5q-39xc-vjpf",
+      "package": "picomatch",
+      "severity": "high",
+      "summary": "Withdrawn Advisory: picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+      "withdrawnAt": "2026-11-18T15:38:56Z",
+      "range": "<= 4.0.7",
+      "firstPatchedVersion": null,
+      "affected": [
+        {
+          "path": "node_modules/picomatch",
+          "version": "2.3.2",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/tinyglobby/node_modules/picomatch",
+          "version": "4.0.4",
+          "devOnly": true,
+          "optional": false
+        },
+        {
+          "path": "node_modules/vite/node_modules/picomatch",
+          "version": "4.0.7",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-wx4j-mvgx-mqwp",
+      "package": "satori",
+      "severity": "medium",
+      "summary": "Satori-generated SVG has improper escaping",
+      "withdrawnAt": null,
+      "range": ">= 0.0.27, < 0.33.5",
+      "firstPatchedVersion": "0.33.5",
+      "affected": [
+        {
+          "path": "node_modules/satori",
+          "version": "0.16.0",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-2gqq-gqf2-x968",
+      "package": "undici",
+      "severity": "low",
+      "summary": "undici vulnerable to response truncation via oversized chunked responses in the dump interceptor",
+      "withdrawnAt": null,
+      "range": ">= 7.1.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-2jfj-6hjv-fm6j",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user cookie disclosure via Set-Cookie caching in shared caches",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-2m5v-pch6-74hx",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-35p6-xmwp-9g52",
+      "package": "undici",
+      "severity": "low",
+      "summary": "undici vulnerable to HTTP response queue poisoning via keep-alive socket reuse",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-3xpg-4rpp-hhhm",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unbounded decompression of compressed responses",
+      "withdrawnAt": null,
+      "range": ">= 7.15.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-4cwx-7wf7-3272",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to cross-user information disclosure and parse-time crash via degenerate private cache directives",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.0",
+      "firstPatchedVersion": "7.29.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-4qv8-2p9j-2685",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unbounded memory in the EventSource parser",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-4w7w-5xrc-9h26",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to cache poisoning and cross-user disclosure via cross-origin redirects",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-55wc-3pg8-jfw6",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via unhandled exception in the decompress interceptor",
+      "withdrawnAt": null,
+      "range": ">= 7.15.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-8436-99hf-9mmv",
+      "package": "undici",
+      "severity": "low",
+      "summary": "undici vulnerable to caching and replay of unsafe HTTP method responses",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-8xcm-r25x-g524",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to downstream response desynchronization via retry interceptor",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.0",
+      "firstPatchedVersion": "7.29.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-9fm3-97px-rjf6",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici WebSocket client vulnerable to Denial of Service via unbounded automatic PONG buffering",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-f72v-6w45-q472",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Subresource Integrity bypass via non-lowercase algorithm tokens",
+      "withdrawnAt": null,
+      "range": ">= 7.15.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-g8m3-5g58-fq7m",
+      "package": "undici",
+      "severity": "low",
+      "summary": "undici vulnerable to Set-Cookie SameSite attribute downgrade via permissive substring matching",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-hm92-r4w5-c3mj",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to cross-origin request routing via SOCKS5 proxy pool reuse",
+      "withdrawnAt": null,
+      "range": ">= 7.23.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-jr45-8vmc-qm54",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user information disclosure via whitespace around equals in Cache-Control directives",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.0",
+      "firstPatchedVersion": "7.29.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-m8rv-5g2x-5cg5",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to CRLF Injection via blob-like body 'type' property",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.0",
+      "firstPatchedVersion": "7.29.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-p88m-4jfj-68fv",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to HTTP header injection via Set-Cookie percent-decoding",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-pmjh-fq2x-6v4x",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via orphaned RetryHandler response body",
+      "withdrawnAt": null,
+      "range": ">= 7.11.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-pr7r-676h-xcf6",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to cross-user information disclosure via shared cache whitespace bypass",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-qrxm-fqhp-jwvm",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via TLS 1.2 certificate-changing renegotiation",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-r53p-7pc4-xj5r",
+      "package": "undici",
+      "severity": "low",
+      "summary": "undici vulnerable to downstream response splitting via retry interceptor",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-rfgv-xxqx-mfg5",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via unrequested WebSocket subprotocol",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-rx4f-c7p8-82vq",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to Denial of Service via WebSocketStream unclean close",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-v3r7-h72x-cjcm",
+      "package": "undici",
+      "severity": "medium",
+      "summary": "undici vulnerable to cookie attribute injection via unsanitized domain and unparsed setCookie fields",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.29.0",
+      "firstPatchedVersion": "7.29.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-vmh5-mc38-953g",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped requestTls in SOCKS5 ProxyAgent",
+      "withdrawnAt": null,
+      "range": ">= 7.23.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-vxpw-j846-p89q",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici WebSocket client vulnerable to denial of service via fragment count bypass",
+      "withdrawnAt": null,
+      "range": ">= 7.0.0, < 7.28.0",
+      "firstPatchedVersion": "7.28.0",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-w293-vg96-wgc3",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to TLS certificate validation bypass via dropped connect options in BalancedPool",
+      "withdrawnAt": null,
+      "range": ">= 7.24.1, < 7.29.1",
+      "firstPatchedVersion": "7.29.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-xjj6-f33q-929c",
+      "package": "undici",
+      "severity": "high",
+      "summary": "undici vulnerable to Denial of Service via unhandled error on excessive content-encodings",
+      "withdrawnAt": null,
+      "range": ">= 7.18.0, < 7.30.1",
+      "firstPatchedVersion": "7.30.1",
+      "affected": [
+        {
+          "path": "node_modules/undici",
+          "version": "7.24.8",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-37g9-w4hg-h9qr",
+      "package": "ws",
+      "severity": "high",
+      "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+      "withdrawnAt": null,
+      "range": ">= 8.0.0, < 8.23.0",
+      "firstPatchedVersion": "8.23.0",
+      "affected": [
+        {
+          "path": "node_modules/ws",
+          "version": "8.18.0",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-58qx-3vcg-4xpx",
+      "package": "ws",
+      "severity": "medium",
+      "summary": "ws: Uninitialized memory disclosure",
+      "withdrawnAt": null,
+      "range": ">= 8.0.0, < 8.20.1",
+      "firstPatchedVersion": "8.20.1",
+      "affected": [
+        {
+          "path": "node_modules/ws",
+          "version": "8.18.0",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    },
+    {
+      "id": "GHSA-96hv-2xvq-fx4p",
+      "package": "ws",
+      "severity": "high",
+      "summary": "ws: Memory exhaustion DoS from tiny fragments and data chunks",
+      "withdrawnAt": null,
+      "range": ">= 8.0.0, < 8.21.0",
+      "firstPatchedVersion": "8.21.0",
+      "affected": [
+        {
+          "path": "node_modules/ws",
+          "version": "8.18.0",
+          "devOnly": true,
+          "optional": false
+        }
+      ],
+      "rendered": false,
+      "external": false
+    }
+  ]
+}

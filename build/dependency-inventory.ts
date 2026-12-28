@@ -20,9 +20,20 @@ export function modulePackage(id: string): string | undefined {
   return matches.map(match => match[1]).filter(name => packageName.test(name)).at(-1);
 }
 
+// Zod 4 still ships a v3 compatibility API in the package. Report only
+// known subpath families, never raw module paths; a package-name-only
+// inventory cannot establish which API family is actually emitted.
+function zodFamily(subpath: string): string {
+  if (!subpath || /^index\.[cm]?js$/.test(subpath)) return 'root';
+  if (/^v3(?:\/|$)/.test(subpath)) return 'v3';
+  if (/^v4(?:\/|$)/.test(subpath)) return 'v4';
+  if (/^(?:v4-mini|mini)(?:\/|$)/.test(subpath)) return 'v4-mini';
+  return 'other';
+}
+
 export function bundleDependencyInventory(bundle: Readonly<Record<string, BundleEntry>>) {
   const rendered = new Set<string>(), zeroLength = new Set<string>(), external = new Set<string>();
-  const generated = new Set<string>();
+  const generated = new Set<string>(), renderedZodFamilies = new Set<string>(), externalZodFamilies = new Set<string>();
   let chunks = 0, unclassifiedDependencyModules = 0, unclassifiedExternalImports = 0;
   for (const entry of Object.values(bundle)) {
     if (entry.type !== 'chunk') continue;
@@ -34,6 +45,12 @@ export function bundleDependencyInventory(bundle: Readonly<Record<string, Bundle
         continue;
       }
       (module.renderedLength === 0 ? zeroLength : rendered).add(name);
+      if (name === 'zod' && module.renderedLength !== 0) {
+        const path = id.replaceAll('\\', '/').split('?')[0];
+        const marker = 'node_modules/zod/';
+        const index = path.lastIndexOf(marker);
+        renderedZodFamilies.add(index < 0 ? 'other' : zodFamily(path.slice(index + marker.length)));
+      }
     }
     for (const specifier of [...entry.imports ?? [], ...entry.dynamicImports ?? []]) {
       // Chunk names and file URLs are output-internal; bare package names and
@@ -47,7 +64,10 @@ export function bundleDependencyInventory(bundle: Readonly<Record<string, Bundle
         continue;
       }
       const name = specifier.match(/^(?:(?:node|cloudflare):[a-zA-Z0-9_-]+|(?:@[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*)(?=\/|$)/)?.[0];
-      if (name) external.add(name);
+      if (name) {
+        external.add(name);
+        if (name === 'zod') externalZodFamilies.add(zodFamily(specifier.slice(3).replace(/^\//,'')));
+      }
       else unclassifiedExternalImports++;
     }
   }
@@ -57,6 +77,8 @@ export function bundleDependencyInventory(bundle: Readonly<Record<string, Bundle
     zeroLengthPackages: [...zeroLength].filter(name => !rendered.has(name)).sort(),
     externalImports: [...external].sort(),
     generatedAssetImports: [...generated].sort(),
+    renderedZodFamilies: [...renderedZodFamilies].sort(),
+    externalZodFamilies: [...externalZodFamilies].sort(),
     unclassifiedDependencyModules,
     unclassifiedExternalImports,
   };

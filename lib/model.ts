@@ -359,6 +359,7 @@ const memberSchema = z.object({ id, name: z.string().trim().min(1).max(50), user
   // Days this traveller was on the holiday. They only guide new-expense defaults; existing splits are unchanged.
   joinedOn: dateSchema.optional(), leftOn: dateSchema.optional(),
 });
+export const MAX_TRIP_PAYMENTS = 1000;
 export const tripSchema = z.object({
   kind: z.enum(['holiday', 'bill']).optional(),
   id, ownerId: accountId.optional(), name: z.string().min(1).max(100), currency: currencySchema,
@@ -370,7 +371,7 @@ export const tripSchema = z.object({
   budget: cents.positive().optional(),
   members: boundedArray(memberSchema, 50, 1),
   expenses: boundedArray(expenseSchema, 1000), drafts: boundedArray(draftSchema, 100),
-  payments: boundedArray(paymentSchema, 1000),
+  payments: boundedArray(paymentSchema, MAX_TRIP_PAYMENTS),
 });
 /** Separate open-list limits (F-17, D07). Nothing is archived automatically. */
 export const MAX_OPEN_HOLIDAYS = 50;
