@@ -69,3 +69,22 @@ test('Next and Sharp lock entries are outside the reviewed affected versions', (
     if (path.endsWith('/node_modules/sharp') || path === 'node_modules/sharp') assert.equal(entry.version, sharp);
   }
 });
+
+test('the reviewed build tooling advisories cannot recur through nested locked versions', () => {
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+    packages: Record<string, { version?: string }>;
+  };
+  const minimum = { vite: [8, 1, 7], 'cross-spawn': [7, 1, 1], 'source-map-js': [1, 2, 2], 'fast-uri': [3, 1, 9] };
+  for (const [name, [major, minor, patch]] of Object.entries(minimum)) {
+    const entries = Object.entries(lock.packages).filter(([path]) =>
+      path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`));
+    assert(entries.length, `Expected reviewed dependency ${name}`);
+    for (const [path, entry] of entries) {
+      const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(entry.version ?? '');
+      assert(version, `Review non-release dependency version: ${path}`);
+      const [, installedMajor, installedMinor, installedPatch] = version.map(Number);
+      assert(installedMajor === major && (installedMinor > minor || installedMinor === minor && installedPatch >= patch),
+        `Review advisory applicability before installing ${path}@${entry.version}`);
+    }
+  }
+});
