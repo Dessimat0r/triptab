@@ -1703,6 +1703,23 @@ export default function Home({ children }: { children: ReactNode }) {
     setManualRecoveryNotice(message ? { accountId: owner.accountId, tripId: owner.tripId, message } : null);
     setManualRecoveryVersion(value => value + 1);
   }
+  // A confirmed save must settle its exact local recovery publication
+  // before the editor disappears. Otherwise a reload immediately after
+  // closing can strand the successfully saved copy in the shared slot.
+  async function settleConfirmedManualRecovery(recovery: ManualEditorRecovery, submittedValue: string | undefined) {
+    if (recovery.latestValue !== submittedValue) return;
+    const owner = { ...recovery.owner }, token = recovery.checkpoint;
+    const publication = { editor: recovery.writer, version: recovery.version };
+    clearTimeout(recovery.timer);
+    // Stop earlier queued writes. An edit entered while we await cleanup
+    // gets a distinct higher publication and is preserved by the save path.
+    recovery.version++;
+    const current = () => activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
+    const cleanup = resolveManualRecovery(owner, current, token, publication);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { await Promise.race([cleanup, new Promise<void>(resolve => { timer = setTimeout(resolve, 750); })]); }
+    finally { clearTimeout(timer); }
+  }
   function closeReceiptEditor(disposition: 'preserve' | 'discard' = 'preserve', ownership = savedExpenseWrite.current) {
     setCaptureNotes("");
     const baseline = editorBaseline.current;
@@ -2720,6 +2737,8 @@ export default function Home({ children }: { children: ReactNode }) {
         })
       ) {
         if (billDefaults.current?.tripId === trip.id) billDefaults.current = null;
+        if (session === receiptSession.current && manualRecovery && manualRecovery.latestValue === submittedValue)
+          await settleConfirmedManualRecovery(manualRecovery, submittedValue);
         if (session === receiptSession.current) {
           const newer = manualRecovery && manualRecovery.latestValue !== submittedValue && activeReceiptEditor.current;
           if (newer) {

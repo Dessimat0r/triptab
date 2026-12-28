@@ -715,6 +715,8 @@ test('a write finishing during a delayed save does not obstruct the next draft a
     await expect.poll(() => recoveryRecord(page)).toContain('Booked during pending recovery');
   } finally { respond(); }
   await expect(name(page)).toHaveCount(0);
+  // Once the confirmed editor closes, its exact prior copy should be gone.
+  expect(await recoveryRecord(page)).toBeNull();
   await page.reload();
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await name(page).fill('Next expense after reload');

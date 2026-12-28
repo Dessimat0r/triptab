@@ -44,7 +44,7 @@ const pageSource = await readFile(new URL('../components/trip-app.tsx', import.m
 const syntax = createSourceFile('page.tsx', pageSource, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
 assert(home && isFunctionDeclaration(home) && home.body);
-const names = ['openExpense', 'receiptDraftEditor', 'openDraft', 'beginReceiptAllocationRecovery', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
+const names = ['openExpense', 'receiptDraftEditor', 'openDraft', 'beginReceiptAllocationRecovery', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'settleConfirmedManualRecovery', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
 const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
@@ -185,6 +185,7 @@ type Controller = {
   buildEditorReceiptDraft(entry:ReceiptEditor,current:Trip,receiptId?:string,keepProposal?:boolean,stableDraftId?:string):Draft|null;
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
   submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
+  settleConfirmedManualRecovery(recovery:{owner:manualRecoveryModule.UnsavedEntryOwnership;writer:string;version:number;latestValue:string;editorId:string},submittedValue:string):Promise<void>;
   completeReviewFrame():void;
   reviewProcessedReceipt():void;
   closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;photoPending:{accountId:string;tripId:string;entryId:string;revision:string;attempt:string}|null;chooseEditorPhoto(displayed:NonNullable<Controller["photoPending"]>,discard?:boolean):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
@@ -1182,4 +1183,36 @@ test('an existing saved manual expense attachment keeps its edited amount in a d
   assert.equal(editor.trip.drafts[0].expenseId,posted.id);
   assert.equal(editor.trip.drafts[0].items[0].amount,1400);
   assert.equal(editor.editing?.receiptId,'99999999-9999-4999-8999-999999999999');
+});
+
+
+test('confirmed manual recovery cleanup waits for the real storage boundary and does not clear a newer publication',async()=>{
+  for(const newer of [false,true]){
+    const editor=controller({...blankTrip(),id:'confirmed-cleanup-'+newer});editor.newExpense();
+    const entry={...editor.editing!,title:'Confirmed expense'};
+    const owner:manualRecoveryModule.UnsavedEntryOwnership={accountId:'owner',tripId:editor.trip.id,entryId:entry.id,revision:null,unclaimed:true};
+    const writer=randomUUID();
+    assert.equal(await manualRecoveryModule.writeUnsavedEntry(undefined,owner,entry,{publication:{editor:writer,version:1}}),'committed');
+    const recovery={owner,writer,version:1,latestValue:'submitted',editorId:entry.id};
+    let release!:()=>void,entered!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve}),started=new Promise<void>(resolve=>{entered=resolve});
+    let first=true;
+    Object.defineProperty(globalThis.navigator,'locks',{configurable:true,value:{request:async(name:string,options:unknown,callback?:((lock:unknown)=>unknown))=>{
+      if(first){first=false;entered();await gate;}
+      const handler=typeof options==='function'?options:callback;return handler?.({name,mode:'exclusive'});
+    }}});
+    let finished=false;
+    const cleanup=editor.settleConfirmedManualRecovery(recovery,'submitted').then(()=>{finished=true;});
+    await started;assert.equal(finished,false);assert.equal(recovery.version,2);
+    if(newer){
+      // An already in-flight publication can advance the mutable owner
+      // before the queued cleanup acquires the lock.
+      assert.equal(await manualRecoveryModule.writeUnsavedEntry(undefined,owner,{...entry,title:'Newer entry'}, {publication:{editor:writer,version:3}}),'committed');
+      recovery.version=3;recovery.latestValue='newer';
+    }
+    release();await cleanup;
+    const stored=(await manualRecoveryModule.readUnsavedEntries<ReceiptEditor>(undefined,'owner',editor.trip.id)).drafts;
+    if(newer)assert.equal(stored[0].entry.title,'Newer entry');
+    else assert.equal(stored.length,0);
+  }
 });
