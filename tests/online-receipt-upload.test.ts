@@ -135,3 +135,60 @@ test('first selection refuses a missing saved draft or occupied new target',asyn
   assert.equal((await startOnlineReceipt(identity,editor,{...trip,drafts:[draft]},draft.id,prepared,current)).status,'stale');
   assert.equal((await readOnlineReceipt(identity,current)).status,'empty');
 });
+
+test('inbox retains one new prepared capture, stable draft and explicit metadata through response loss',async()=>{
+  const {startInboxOnlineReceipt,reviewInboxReceiptTarget,inboxReceiptDraft,INBOX_UPLOAD_ENTRY}=await import('../lib/online-receipt-upload');
+  const identity={accountId:'inbox-photo',tripId};
+  const details={title:'Typed café',typed:true,payer:'a',currency:'GBP' as const,
+    location:{label:'Synthetic city',source:'user' as const},
+    note:{id:'note',text:'Shared coffee',createdAt:'2026-12-28T00:00:00.000Z'}};
+  const started=await startInboxOnlineReceipt(identity,trip,prepared,details,current);
+  assert.equal(started.status,'ready');if(started.status!=='ready')return;
+  const saved=started.value;
+  assert.equal(saved.scope.entryId,INBOX_UPLOAD_ENTRY);
+  const other=await startInboxOnlineReceipt(identity,trip,new Blob(['other'],{type:'image/png'}),{...details,title:'Another'},current);
+  assert.equal(other.status,'available');if(other.status!=='available')return;
+  assert.equal(other.value.entry.attempt,saved.entry.attempt);
+  assert.equal(await reviewInboxReceiptTarget(saved,{...trip,members:[{id:'b',name:'B'}]},current),'conflict');
+  let calls=0;
+  const transport=(async(_url:string,init:RequestInit)=>{
+    calls++;assert.equal(new Headers(init.headers).get('X-TripTab-Receipt-Attempt'),saved.entry.attempt);
+    assert.deepEqual([...new Uint8Array(await (init.body as Blob).arrayBuffer())],[1,2,3,4]);
+    if(calls===1)throw Error('response lost');
+    return new Response(JSON.stringify({receiptId:imageId}));
+  }) as typeof fetch;
+  await assert.rejects(()=>uploadPreparedOnlineReceipt(saved,current,transport),/response lost/);
+  const resumed=await readOnlineReceipt({...identity,entryId:INBOX_UPLOAD_ENTRY},current);
+  assert.equal(resumed.status,'available');if(resumed.status!=='available')return;
+  assert.equal(await reviewInboxReceiptTarget(resumed.value,trip,current),'ready');
+  const uploaded=await uploadPreparedOnlineReceipt(resumed.value,current,transport);
+  assert.equal(uploaded.status,'ready');if(uploaded.status!=='ready')return;
+  const draft=inboxReceiptDraft(uploaded.value.entry)!;
+  assert.equal(draft.id,saved.entry.draftId);assert.equal(draft.title,details.title);
+  assert.equal(draft.fieldSources?.title,'user');assert.equal(draft.location?.label,details.location.label);
+  assert.equal(draft.conversation?.[0].text,details.note.text);
+  assert.deepEqual(draft.items,[]);
+  const linked={...trip,drafts:[draft]};
+  assert.equal(await reviewInboxReceiptTarget(uploaded.value,linked,current),'linked');
+  assert.equal((await clearOnlineReceipt(uploaded.value,current,{ledger:linked})).status,'current');
+  assert.equal((await readOnlineReceipt({...identity,entryId:INBOX_UPLOAD_ENTRY},current)).status,'empty');
+});
+
+test('an exclusive per-editor network lock refuses conflicting cross-tab dispatch or discard',async()=>{
+  const {withOnlineReceiptLock}=await import('../lib/online-receipt-upload');
+  const held=new Set<string>();
+  const locks={request:async<T>(name:string,_options:LockOptions,callback:(lock:Lock|null)=>Promise<T>)=>{
+    if(held.has(name))return callback(null);
+    held.add(name);try{return await callback({name,mode:'exclusive'});}finally{held.delete(name);}
+  }} as LockManager;
+  let release!:()=>void,started!:()=>void;
+  const blocker=new Promise<void>(resolve=>{release=resolve;});
+  const entered=new Promise<void>(resolve=>{started=resolve;});
+  const first=withOnlineReceiptLock(scope,current,async()=>{started();await blocker;return 'first';},locks);
+  await entered;
+  await assert.rejects(()=>withOnlineReceiptLock(scope,current,async()=>assert.fail('competing request'),locks),/Another tab/);
+  assert.equal(await withOnlineReceiptLock({...scope,accountId:'different'},current,async()=>42,locks),42);
+  release();assert.equal(await first,'first');
+  assert.equal(await withOnlineReceiptLock(scope,current,async()=>42,locks),42);
+  await assert.rejects(()=>withOnlineReceiptLock(scope,()=>false,async()=>assert.fail('stale scope'),locks),/Another tab/);
+});

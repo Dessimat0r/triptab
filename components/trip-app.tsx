@@ -21,6 +21,7 @@ import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
 import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
+import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, startInboxOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
 import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
 import AccountPanel, { profileFromAuth, type Profile, type AuthResponse } from "@/components/account-panel";
 import TripControls, { ArchivedHolidays, runTripAction, type TripAction } from "@/components/trip-controls";
@@ -476,6 +477,8 @@ export default function Home({ children }: { children: ReactNode }) {
     // F-07: Scan receipt opens the editor at its camera button with an optional name, not the camera at once.
     [scanFirst, setScanFirst] = useState(false),
     [uploadOpen, setUploadOpen] = useState(false),
+    [inboxRecoveryVersion, setInboxRecoveryVersion] = useState(0),
+    [inboxRecovery, setInboxRecovery] = useState<{accountId:string;tripId:string;revision:string;attempt:string}|null>(null),
     [captureNotes, setCaptureNotes] = useState(""),
     [receiptPending, setReceiptPending] = useState(false),
     [receiptCopied, setReceiptCopied] = useState(false),
@@ -557,6 +560,8 @@ export default function Home({ children }: { children: ReactNode }) {
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
+  const inboxRun = useRef<{ signal?: AbortSignal; settled: Promise<void> } | null>(null);
+  const inboxLastAttempt = useRef<{ accountId:string;tripId:string;attempt:string } | null>(null);
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
   const activeReceiptAmounts = useRef<Record<string, string>>({});
   const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
@@ -1047,7 +1052,7 @@ export default function Home({ children }: { children: ReactNode }) {
     return false;
   }
 
-  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number; correction?: string }, paymentWrite?: {
+  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number; correction?: string; purpose?: "receipt" }, paymentWrite?: {
     accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
   }, onUnconfirmed?: () => void) {
     const accountId = activeProfile.current?.id;
@@ -1120,7 +1125,9 @@ export default function Home({ children }: { children: ReactNode }) {
           if (verifyProof(freshResponse, fresh)) return true;
         }
         applySnapshot(fresh, freshResponse.headers.get("etag") || "", true);
-        if (reviewed) throw Error("The bill changed. Review FX rounding again before applying it.");
+        if (reviewed) throw Error(reviewed.purpose === "receipt"
+          ? "The holiday changed. Your receipt upload is still on this device. Review it again before continuing."
+          : "The bill changed. Review FX rounding again before applying it.");
         const currentSnapshot = latestSnapshot.current;
         if (hasNewMatchingPayment(ledger, data, currentSnapshot.data)) throw Error("Another traveller just recorded a matching payment. Your details are still here; review the duplicate warning and confirm again only if a separate transfer occurred.");
         const rebased = rebaseLedger(ledger, data, currentSnapshot.data);
@@ -2087,43 +2094,176 @@ export default function Home({ children }: { children: ReactNode }) {
     openDraft({ ...latest, ...Object.fromEntries(typed.map(field => [field, merged[field]])), fieldSources: merged.fieldSources,
       icon: editing.icon, languageViewId: editing.languageViewId || editing.expenseId || editing.id, conversation: mergeReceiptConversation(latest.conversation, editing.conversation) });
   }
-  async function upload(file: File, context: ReceiptUploadContext = {}, signal?: AbortSignal, onSaving?: () => boolean): Promise<boolean> {
-    if (!trip || signal?.aborted) return false;
-    resetReceiptReview();
-    const session = receiptSession.current, tripId = trip.id, accountId = profile?.id || "";
-    setUploading(true); setError("");
-    try {
-      file = await prepareReceiptImage(file);
-      if (signal?.aborted || !isReceiptSessionCurrent(session, tripId, accountId, false)) return false;
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) throw Error("Choose a JPEG, PNG or WebP image under 5 MB.");
-      const response = await fetch("/api/receipt?tripId=" + encodeURIComponent(tripId), {
-        method: "POST", headers: { "Content-Type": file.type }, body: file, signal,
-      });
-      const body = await response.json() as { error?: string; receiptId: string };
-      if (signal?.aborted || !isReceiptSessionCurrent(session, tripId, accountId, false)) return false;
-      if (!response.ok) throw Error(body.error || "Unable to upload this receipt.");
-      const typedName = context.name?.trim().slice(0, 200);
-      const draft: Draft = { id: uid(), currency: trip.currency, title: typedName || file.name, source: "manual", receiptId: body.receiptId,
-        items: [], tax: 0, tip: 0, discount: 0,
-        location: context.location, locationHint: context.locationHint,
-        ...(context.notes?.trim() ? { conversation: [{ id: uid(), role: "user" as const, text: context.notes.trim(), createdAt: new Date().toISOString() }] } : {}),
-        fieldSources: { title: typedName ? "user" : "default", currency: "default", date: "default", time: "default", timezone: "default", payer: "default", tax: "default", tip: "default", discount: "default", ...(context.location ? { location: "user" as const } : {}) },
-        payer: trip.members.find(member => member.userId === accountId)?.id || trip.members[0].id, status: "waiting" };
-      if (signal?.aborted || (onSaving && !onSaving())) return false;
-      if (!await updateTrip({ ...trip, drafts: [...trip.drafts, draft] })) return false;
-      if (signal?.aborted || !isReceiptSessionCurrent(session, tripId, accountId, false)) return false;
-      const canonical = latestSnapshot.current.data.trips.find(value => value.id === tripId)?.drafts.find(value => value.id === draft.id);
-      if (!canonical) throw Error("The photo uploaded, but its receipt draft is unavailable. Refresh and try again.");
-      setUploadOpen(false); setView("receipts"); setHelp(false); openDraft(canonical); setUploading(false);
+  // Always obtain an account-attributed, uncached ledger before resuming or
+  // acknowledging an interrupted photo. A successful HTTP status or a prior
+  // client snapshot is not proof of an exact linked draft.
+  async function receiptUploadLedger(accountId: string, current: () => boolean, signal?: AbortSignal) {
+    if (!current()) return null;
+    const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(), signal: signal ?? AbortSignal.timeout(8000) });
+    if (!current()) return null;
+    if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return null; }
+    if (!response.ok || response.headers.get("X-TripTab-Account") !== accountId) return null;
+    const value = await response.json() as LedgerSaveResponse;
+    if (!current() || !Number.isSafeInteger(value.revision) || value.revision < 0 || !Array.isArray(value.data?.trips)
+      || !applySnapshot(value, response.headers.get("etag") || "", true)) return null;
+    return value;
+  }
+  const inboxScope = (tripId: string, accountId: string) => activeProfile.current?.id === accountId
+    && displayedTripId.current === tripId && draftLedgerAccount.current === accountId;
+  async function finishInboxUpload(initial: OwnedOnlineReceipt, current: () => boolean, onOwned: (value: OwnedOnlineReceipt) => void,
+    signal?: AbortSignal, onSaving?: () => boolean) {
+    const { tripId, accountId } = initial.scope;
+    let owned = initial;
+    const refresh = async () => {
+      const snapshot = await receiptUploadLedger(accountId, current, signal);
+      const ledger = snapshot?.data.trips.find(value => value.id === tripId);
+      if (!snapshot || !ledger || !current() || snapshot.revision !== latestSnapshot.current.revision) throw Error("Refresh your holiday before resuming this receipt upload.");
+      return { snapshot, ledger };
+    };
+    let { snapshot, ledger } = await refresh();
+    let disposition = await reviewInboxReceiptTarget(owned, ledger, current);
+    if (disposition !== "ready" && disposition !== "linked") throw Error("This holiday or receipt changed. Your pending photo is still on this device.");
+    let linkedBefore = disposition === "linked";
+    if (!linkedBefore) {
+      const result = await uploadPreparedOnlineReceipt(owned, current, fetch, signal);
+      if (result.status !== "ready") throw Error("The receipt upload changed. Review the pending photo before continuing.");
+      owned = result.value; onOwned(owned);
+      ({ snapshot, ledger } = await refresh());
+      disposition = await reviewInboxReceiptTarget(owned, ledger, current);
+      if (disposition !== "ready" && disposition !== "linked") throw Error("This holiday or receipt changed. Your pending photo is still on this device.");
+      linkedBefore = disposition === "linked";
+      if (!linkedBefore) {
+        const draft = inboxReceiptDraft(owned.entry);
+        if (!draft) throw Error("The receipt upload is not ready to save.");
+        // Recheck the local scope and current ledger after asynchronous
+        // digest checks. The draft save uses this exact base, never a stale
+        // closure or an automatically rebased competing write.
+        if (!current() || snapshot.revision !== latestSnapshot.current.revision || (onSaving && !onSaving())) return false;
+        await save({ trips: snapshot.data.trips.map(value => value.id === tripId
+          ? { ...ledger, drafts: [...ledger.drafts, draft] } : value) }, { data: snapshot.data, revision: snapshot.revision, purpose: "receipt" });
+        ({ ledger } = await refresh());
+      }
+    }
+    if (!current() || !onlineReceiptLinked(owned.entry, ledger)) throw Error("The photo is saved on this device. TripTab could not confirm the receipt draft yet; review it before retrying.");
+    const canonical = ledger.drafts.find(value => value.id === owned.entry.draftId && value.receiptId === owned.entry.uploadedReceiptId);
+    const cleared = await clearOnlineReceipt(owned, current, { ledger });
+    if (!current()) return false;
+    if (cleared.status !== "current") {
+      setError("The receipt is saved, but this device could not remove its recovery copy. Review it before trying another upload.");
+      return false;
+    }
+    inboxLastAttempt.current = null;
+    setUploadOpen(false); setView("receipts"); setHelp(false); setUploading(false);
+    if (!canonical) return true; // the exact draft has already become an expense
+    openDraft(canonical);
+    if (!linkedBefore) {
       const openedSession = receiptSession.current;
       const service = await refreshReceiptAIStatus(accountId);
-      if (!isReceiptSessionCurrent(openedSession, tripId, accountId)) return true;
-      if (service?.connected && service.eligible) await processEditorReceipt(canonical, service);
-      return true;
+      if (isReceiptSessionCurrent(openedSession, tripId, accountId) && service?.connected && service.eligible) await processEditorReceipt(canonical, service);
+    }
+    return true;
+  }
+  async function upload(file: File, context: ReceiptUploadContext = {}, signal?: AbortSignal, onSaving?: () => boolean, retry = false): Promise<boolean> {
+    if (!trip || !profile?.id || signal?.aborted || activeReceiptEditor.current) return false;
+    const tripId = trip.id, accountId = profile.id;
+    // Replacement/cancellation is explicit in the dialog. Wait for the
+    // previous aborted request to finish its exact local cleanup, never
+    // steal a pending photo from a different tab.
+    if (inboxRun.current) {
+      if (!inboxRun.current.signal?.aborted) return false;
+      await inboxRun.current.settled;
+    }
+    if (signal?.aborted || !inboxScope(tripId, accountId) || activeReceiptEditor.current || inboxRun.current) return false;
+    resetReceiptReview();
+    const session = receiptSession.current;
+    const current = () => !signal?.aborted && inboxScope(tripId, accountId)
+      && isReceiptSessionCurrent(session, tripId, accountId, false) && !activeReceiptEditor.current;
+    let resolveRun!: () => void, owned: OwnedOnlineReceipt | undefined;
+    const run = { signal, settled: new Promise<void>(resolve => { resolveRun = resolve; }) };
+    inboxRun.current = run;
+    const track = (value: OwnedOnlineReceipt) => {
+      owned = value;
+      inboxLastAttempt.current = { accountId, tripId, attempt: value.entry.attempt };
+      setInboxRecoveryVersion(value=>value+1);
+    };
+    setUploading(true); setError("");
+    try {
+      const scope = { accountId, tripId, entryId: INBOX_UPLOAD_ENTRY };
+      const pending = await readOnlineReceipt(scope, current);
+      if (pending.status === "available") {
+        const last = inboxLastAttempt.current;
+        if (!retry || last?.accountId !== accountId || last.tripId !== tripId || last.attempt !== pending.value.entry.attempt)
+          throw Error("A pending receipt upload already exists. Close this form and resume or discard it first.");
+        track(pending.value);
+      } else if (pending.status === "empty") {
+        const prepared = await prepareReceiptImage(file);
+        if (!current()) return false;
+        const fresh = await receiptUploadLedger(accountId, current, signal);
+        const ledger = fresh?.data.trips.find(value => value.id === tripId);
+        if (!ledger || !current() || fresh?.revision !== latestSnapshot.current.revision) throw Error("Refresh your holiday before uploading this receipt.");
+        const typedName = context.name?.trim().slice(0, 200);
+        const result = await startInboxOnlineReceipt({ accountId, tripId }, ledger, prepared, {
+          title: typedName || file.name.slice(0,200) || "Receipt", typed: !!typedName, currency: ledger.currency,
+          payer: ledger.members.find(member => member.userId === accountId)?.id || ledger.members[0]?.id || "",
+          location: context.location, locationHint: context.locationHint,
+          ...(context.notes?.trim() ? { note: { id: uid(), text: context.notes.trim(), createdAt: new Date().toISOString() } } : {}),
+        }, current);
+        if (result.status !== "ready") throw Error("This device could not safely store the pending photo. Keep the form open and try again.");
+        track(result.value);
+      } else throw Error("This device could not read receipt upload recovery. Keep the form open and try again.");
+      if (!owned || !current()) return false;
+      return await withOnlineReceiptLock(owned.scope,current,()=>finishInboxUpload(owned!,current,track,signal,onSaving));
     } catch (cause) {
-      if (!signal?.aborted && isReceiptSessionCurrent(session, tripId, accountId, false)) setError(cause instanceof Error ? cause.message : "Upload failed");
+      if (current()) setError(cause instanceof Error ? cause.message : "Upload failed");
       return false;
-    } finally { if (session === receiptSession.current) setUploading(false); }
+    } finally {
+      // The dialog explicitly aborts on Cancel or selecting a replacement,
+      // before its draft-save lock. A reload/network failure does not abort
+      // this signal and cannot clear a pending operation. No server delete.
+      if (owned && signal?.aborted) {
+        const cancellationScope=()=>inboxScope(tripId,accountId);
+        const cancelled = await withOnlineReceiptLock(owned.scope,cancellationScope,()=>clearOnlineReceipt(owned!,cancellationScope,{discard:true})).catch(()=>null);
+        if (cancelled?.status === "current") inboxLastAttempt.current = null;
+      }
+      if (inboxRun.current === run) inboxRun.current = null;
+      resolveRun(); setInboxRecoveryVersion(value=>value+1);
+      if (session === receiptSession.current || signal?.aborted) setUploading(false);
+    }
+  }
+  useEffect(() => {
+    const accountId = profile?.id, tripId = trip?.id;
+    if (!accountId || !tripId || auth || editing) { setInboxRecovery(null); return; }
+    let live = true;
+    const read = () => void readOnlineReceipt({ accountId, tripId, entryId: INBOX_UPLOAD_ENTRY }, () => live && activeProfile.current?.id === accountId && displayedTripId.current === tripId).then(result => {
+      if (!live) return;
+      setInboxRecovery(result.status === "available" ? { accountId, tripId, revision:result.value.revision, attempt:result.value.entry.attempt } : null);
+    });
+    read(); window.addEventListener("focus", read);
+    return () => { live = false; window.removeEventListener("focus", read); };
+  }, [auth, editing, profile?.id, trip?.id, inboxRecoveryVersion]);
+  async function chooseInboxRecovery(displayed: NonNullable<typeof inboxRecovery>, discard = false) {
+    const { accountId, tripId } = displayed;
+    if (inboxRun.current || activeReceiptEditor.current || !inboxScope(tripId, accountId)) return;
+    if (discard && !await confirm({ title:"Discard saved draft?", message:"This draft will be removed from this device.", confirmLabel:"Discard draft", destructive:true })) return;
+    if (inboxRun.current || activeReceiptEditor.current || !inboxScope(tripId, accountId)) return;
+    resetReceiptReview();
+    const session = receiptSession.current;
+    const current = () => inboxScope(tripId, accountId) && !activeReceiptEditor.current && isReceiptSessionCurrent(session, tripId, accountId, false);
+    let resolveRun!: () => void;
+    const run = { settled:new Promise<void>(resolve=>{resolveRun=resolve;}) };
+    inboxRun.current = run; setUploading(true); setError("");
+    try {
+      const identity={accountId,tripId,entryId:INBOX_UPLOAD_ENTRY};
+      await withOnlineReceiptLock(identity,current,async()=>{
+        const pending = await readOnlineReceipt(identity,current);
+        if (pending.status !== "available" || pending.value.revision !== displayed.revision || pending.value.entry.attempt !== displayed.attempt) return;
+        if (discard) {
+          const result = await clearOnlineReceipt(pending.value,current,{discard:true});
+          if (result.status !== "current") throw Error("The pending photo changed. Review the latest saved version.");
+        } else await finishInboxUpload(pending.value,current,()=>{});
+      });
+    } catch(cause) { if (current()) setError(cause instanceof Error ? cause.message : "Upload failed"); }
+    finally { if (inboxRun.current===run) inboxRun.current=null; resolveRun(); setInboxRecoveryVersion(value=>value+1); if (session===receiptSession.current) setUploading(false); }
   }
   async function copyPrompt() {
     const pending = trip?.drafts
@@ -3940,6 +4080,11 @@ export default function Home({ children }: { children: ReactNode }) {
           </p>}
           {profile && <OfflineCapture key={profile.id} accountId={profile.id} name={profile.displayName} ledger={ledger} showControls={view === "settings"} onReview={id => { setSelected(id); setView("expenses"); }} onSynced={async () => { await load({fresh:true}); }} />}
           <SharedPhoto trips={ledger.trips} selected={trip?.id} accountId={profile?.id} busy={loading || saving || uploading} onSelect={setSelected} onReceive={file => upload(file)} />
+          {!uploadOpen && !editing && inboxRecovery?.accountId === profile?.id && inboxRecovery?.tripId === trip?.id && <p className="saved-banner unsaved-entry" role="status">
+            <span>{uiText("A pending receipt upload is saved on this device.")}</span>
+            <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
+            <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
+          </p>}
           {manualBanners.map(draft => {
             const source = manualRecoverySource(draft);
             const posted = trip?.expenses.some(expense => expense.id === draft.entry.id);
@@ -4368,7 +4513,7 @@ export default function Home({ children }: { children: ReactNode }) {
       {archivesOpen && profile && <ArchivedHolidays accountId={profile.id} onClose={() => setArchivesOpen(false)} onChanged={async () => { await load({ fresh: true }); }} />}
       {uploadOpen && trip && <ReceiptUploadDialog key={`${profile?.id}:${trip.id}`} busy={uploading || saving}
         nativeAvailable={!!receiptAI && receiptAI.accountId === profile?.id && receiptAI.connected && receiptAI.eligible}
-        error={error} onClose={() => setUploadOpen(false)} onCancel={() => { resetReceiptReview(); setError(""); }} onUpload={upload} />}
+        error={error} recoveryPending={!uploading && (inboxRecovery?.accountId === profile?.id && inboxRecovery?.tripId === trip.id || inboxLastAttempt.current?.accountId === profile?.id && inboxLastAttempt.current?.tripId === trip.id)} onClose={() => setUploadOpen(false)} onCancel={() => { resetReceiptReview(); setError(""); }} onUpload={upload} />}
       {editing && trip && editorBaseline.current?.tripId === trip.id && (
         <ModalA11y
           className="overlay editor-overlay"
