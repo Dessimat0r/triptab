@@ -467,3 +467,97 @@ test('browser Back uses the payment dirty guard without leaving Balances or subm
   await expect(page).toHaveURL(/\/expenses$/);
   expect(posts).toHaveLength(0);
 });
+
+test('session expiry and same existing ChatGPT account reauthentication keep raw payment recovery without posting', async ({ page }) => {
+  const posts = await setup(page);
+  await openExisting(page);
+  await amount(page).fill('03,75');
+  await note(page).fill('Synthetic reauthentication draft');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: {
+    fields: { amountText: '03,75', note: 'Synthetic reauthentication draft' },
+  } } });
+  const checkpoint = await localPaymentSlot(page);
+  let expired = true, signIns = 0;
+  const profile = { id: ownerId, displayName: 'Alex', email: 'alex@example.invalid', authMethod: 'chatgpt' };
+  await page.route('**/api/ledger', async route => {
+    if (expired && route.request().method() === 'GET') return route.fulfill({ status: 401, json: { error: 'Synthetic expired session' } });
+    return route.fallback();
+  });
+  await page.route('**/api/profile', async route => {
+    return expired ? route.fulfill({ status: 401, json: { error: 'Synthetic expired session' } }) : route.fulfill({ json: profile });
+  });
+  await page.route('**/api/auth', async route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ action: 'chatgpt_login' });
+    signIns++;
+    expired = false;
+    // Synthetic gateway response: continuity of the existing profile, not
+    // an actual hosted ChatGPT authentication or a new account.
+    return route.fulfill({ json: { authenticated: true, profile, chatgptLinked: true, chatgptAvailable: true } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const signIn = page.getByRole('button', { name: 'Sign in with ChatGPT', exact: true });
+  await expect(signIn).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await localPaymentSlot(page)).toEqual(checkpoint);
+  expect(posts).toHaveLength(0);
+  await signIn.click();
+  const launcher = page.getByRole('button', { name: 'Recover a payment draft', exact: true });
+  await expect(launcher).toBeVisible();
+  expect(signIns).toBe(1);
+  await expect(editor(page)).toHaveCount(0);
+  await launcher.click();
+  const picker = page.getByRole('dialog', { name: 'Payment drafts on this device' });
+  await expect(picker).not.toContainText('Synthetic reauthentication draft');
+  await picker.getByRole('button', { name: /^Reopen draft/ }).click();
+  await expect(amount(page)).toHaveValue('03,75');
+  await expect(note(page)).toHaveValue('Synthetic reauthentication draft');
+  await expect(editor(page).getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+  await expect(editor(page)).toContainText('£3.75');
+  expect(posts).toHaveLength(0);
+  await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+  expect(posts[0].trips[0].payments).toEqual([expect.objectContaining({ id: 'existing', amount: 375, note: 'Synthetic reauthentication draft' })]);
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ revision: expect.stringMatching(/^vacant:/), draft: null });
+});
+
+test('reauthentication as a different permitted account does not expose the first payment draft', async ({ page }) => {
+  const posts = await setup(page);
+  await openExisting(page);
+  await note(page).fill('Synthetic private payment text');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { note: 'Synthetic private payment text' } } } });
+  const checkpoint = await localPaymentSlot(page);
+  let expired = true;
+  const otherId = 'synthetic-other-permitted-profile';
+  const profile = { id: otherId, displayName: 'Sam', email: 'sam@example.invalid', authMethod: 'chatgpt' };
+  const otherTrip = { ...trip, ownerId: otherId,
+    members: [{ id: 'alex', name: 'Alex' }, { id: 'sam', name: 'Sam', userId: otherId }] };
+  await page.route('**/api/ledger', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return expired
+      ? route.fulfill({ status: 401, json: { error: 'Synthetic expired session' } })
+      : route.fulfill({ json: { data: { trips: [otherTrip] }, revision: 2 }, headers: { 'X-TripTab-Account': otherId } });
+  });
+  await page.route('**/api/profile', route => expired
+    ? route.fulfill({ status: 401, json: { error: 'Synthetic expired session' } })
+    : route.fulfill({ json: profile }));
+  await page.route('**/api/auth', route => {
+    expect(route.request().postDataJSON()).toEqual({ action: 'chatgpt_login' });
+    expired = false;
+    return route.fulfill({ json: { authenticated: true, profile, chatgptLinked: true, chatgptAvailable: true } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const signIn = page.getByRole('button', { name: 'Sign in with ChatGPT', exact: true });
+  await expect(signIn).toBeVisible();
+  await signIn.click();
+  await expect(recordPayment(page)).toBeEnabled();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Recover a payment draft', exact: true })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Synthetic private payment text');
+  // The synthetic original account's checkpoint was neither shown nor purged.
+  expect(await localPaymentSlot(page)).toEqual(checkpoint);
+  expect(posts).toHaveLength(0);
+});
