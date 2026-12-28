@@ -1763,16 +1763,17 @@ export default function Home({ children }: { children: ReactNode }) {
       && previous.receiptId === editing.receiptId && equalSavedValue(receiptEditableValue(previous), receiptEditableValue(editing))
       ? { ...next, icon: previous.icon, conversation: mergeReceiptConversation(next.conversation, previous.conversation) } : previous);
   }
-  async function storeEditorReceipt(entry: ReceiptEditor, receiptId?: string, keepProposal = false) {
-    if (!trip) return null;
-    if (!editorIsCurrent()) return null;
-    const session = receiptSession.current, tripId = trip.id, accountId = profile?.id || "";
-    const target = trip.expenses.find(expense => expense.id === entry.id);
+  function buildEditorReceiptDraft(entry: ReceiptEditor, current: Trip, receiptId?: string, keepProposal = false, stableDraftId?: string): Draft | null {
+    const target = current.expenses.find(expense => expense.id === entry.id);
     if (entry.expenseId && !target) {
       setError("This expense was removed. Your current receipt edits are still here.");
       return null;
     }
-    const previous = trip.drafts.find(draft => draft.id === entry.draftId || (target && draft.expenseId === target.id));
+    const previous = current.drafts.find(draft => draft.id === entry.draftId || (target && draft.expenseId === target.id));
+    if (stableDraftId && (previous?.id ?? entry.draftId) && (previous?.id ?? entry.draftId) !== stableDraftId) {
+      setError("This receipt draft changed or is no longer available. Your edits are still here; check its current image and review target before saving.");
+      return null;
+    }
     const source = keepProposal && previous?.status === "review" && processedReceipt?.id === previous.id
       && previous.receiptId === receiptId && processedReceipt.receiptId === receiptId ? previous : entry;
     const messages = mergeReceiptConversation(mergeReceiptConversation(target?.conversation, previous?.conversation), entry.conversation);
@@ -1787,7 +1788,7 @@ export default function Home({ children }: { children: ReactNode }) {
       items.push(fallback.data);
     }
     const draft: Draft = {
-      id: previous?.id || entry.draftId || uid(),
+      id: previous?.id || entry.draftId || stableDraftId || uid(),
       expenseId: target?.id,
       title: source.title.trim() || "Receipt",
       icon: entry.icon,
@@ -1820,6 +1821,14 @@ export default function Home({ children }: { children: ReactNode }) {
       adjustmentAllocation: source.adjustmentAllocation || CURRENT_CALCULATION_RULE,
       status: keepProposal && previous ? previous.status : "waiting",
     };
+    return draft;
+  }
+  async function storeEditorReceipt(entry: ReceiptEditor, receiptId?: string, keepProposal = false) {
+    if (!trip || !editorIsCurrent()) return null;
+    const session = receiptSession.current, tripId = trip.id, accountId = profile?.id || "";
+    const draft = buildEditorReceiptDraft(entry, trip, receiptId, keepProposal);
+    if (!draft) return null;
+    const previous = trip.drafts.find(value => value.id === draft.id);
     const saved = await updateTrip({
       ...trip,
       drafts: previous ? trip.drafts.map(value => value.id === previous.id ? draft : value) : [...trip.drafts, draft],

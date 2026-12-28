@@ -3,7 +3,7 @@ import test from 'node:test';
 import 'fake-indexeddb/auto';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { calculationHealth } from '../lib/calculation-health';
-import { adoptLegacyUnsavedEntry, checkpointRelation, clearUnsavedEntry, readUnsavedEntries, writeUnsavedEntry } from '../lib/unsaved-entry';
+import { adoptLegacyUnsavedEntry, checkpointRelation, clearUnsavedEntry, readUnsavedEntries, writeUnsavedEntry, persistManualPhotoBasis } from '../lib/unsaved-entry';
 import { validateLedger, type Expense, type Trip } from '../lib/model';
 
 const members = [{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }];
@@ -181,4 +181,20 @@ test('new expense adjustment form is part of the same owned transactional checkp
   assert.equal(await writeUnsavedEntry(undefined,owner,original),'committed');
   assert.equal((await read()).adjustmentForm,undefined);
   assert.equal(await clearUnsavedEntry(undefined,owner),'committed');
+});
+
+test('photo basis forces a blank manual editor into the existing shared recovery slot before any dispatch',async()=>{
+  const values=new Map<string,string>();
+  const storage={length:0,key:()=>null,getItem:key=>values.get(key)??null,setItem:(key,value)=>{values.set(key,value)},removeItem:key=>{values.delete(key)},clear:()=>values.clear()} satisfies Storage;
+  const blank=entry('blank-photo','',0);
+  const owner={accountId:'photo-owner',tripId:'photo-trip',entryId:blank.id,revision:null,unclaimed:true};
+  const checkpoints:(string|undefined)[]=[];
+  const current=()=>true;
+  assert.equal(await persistManualPhotoBasis(storage,owner,blank,{editor:'a',version:1},undefined,current,token=>checkpoints.push(token)),true);
+  assert.equal((await drafts<Expense>(storage,owner.accountId,owner.tripId))[0].entry.id,blank.id);
+  const competing={...owner,entryId:'different',revision:null,unclaimed:true};
+  assert.equal(await persistManualPhotoBasis(storage,competing,entry('different','Other',500),{editor:'b',version:1},undefined,current,()=>{}),false);
+  assert.equal((await drafts<Expense>(storage,owner.accountId,owner.tripId))[0].entry.id,blank.id);
+  assert.equal(await persistManualPhotoBasis(storage,owner,{...blank,receiptId:'existing-photo'},{editor:'a',version:2},undefined,current,()=>{}),false);
+  assert.equal(await persistManualPhotoBasis(storage,owner,blank,{editor:'a',version:2},undefined,()=>false,()=>{}),false);
 });

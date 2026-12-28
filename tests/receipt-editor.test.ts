@@ -28,7 +28,7 @@ const pageSource = await readFile(new URL('../components/trip-app.tsx', import.m
 const syntax = createSourceFile('page.tsx', pageSource, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
 assert(home && isFunctionDeclaration(home) && home.body);
-const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'captureEditorReceipt', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
+const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'captureEditorReceipt', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
 const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
@@ -156,6 +156,7 @@ type Editing = ReceiptEditor;
 type Controller = {
   openExpense(expense: Expense, resumeDraft?: boolean): void; openDraft(draft: Draft): void; newExpense(): void; keepExpenseEdits(choices?: Record<string, 'mine' | 'theirs'>): boolean; editorIsCurrent(): boolean; conflictState: { latest: Expense | null } | null; mergeNotice: string[] | null;
   editorIsCurrent(): boolean; resetReceiptReview(): void;
+  buildEditorReceiptDraft(entry:ReceiptEditor,current:Trip,receiptId?:string,keepProposal?:boolean,stableDraftId?:string):Draft|null;
   storeEditorReceipt(entry: Editing, receiptId?: string, keepProposal?: boolean): Promise<Draft | null>;
   submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
   completeReviewFrame():void;
@@ -1031,4 +1032,20 @@ test('a failed inbox draft save retains the acknowledged image and exact metadat
   assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1,'known uploaded ID must not send the photo again');
   assert.equal(editor.trip.drafts.length,1);
   assert.equal(editor.trip.drafts[0].conversation?.[0].text,'Exact original note');
+});
+
+test('draft construction for a recovered upload binds a stable target and performs no write',()=>{
+  const editor=controller(blankTrip());
+  editor.newExpense();
+  const entry=editor.editing!;
+  const proposed=editor.buildEditorReceiptDraft(entry,editor.trip,'stable-photo',false,'stable-draft');
+  assert.equal(proposed?.id,'stable-draft');
+  assert.equal(proposed?.receiptId,'stable-photo');
+  assert.equal(editor.trip.drafts.length,0);assert.equal(editor.updates.length,0);
+  const previous={...proposed!,id:'existing-draft'};
+  const existingTrip={...editor.trip,drafts:[previous]};
+  assert.equal(editor.buildEditorReceiptDraft({...entry,draftId:previous.id},existingTrip,'replacement',false,'different-draft'),null);
+  const replacement=editor.buildEditorReceiptDraft({...entry,draftId:previous.id},existingTrip,'replacement',false,previous.id);
+  assert.equal(replacement?.id,previous.id);assert.equal(replacement?.receiptId,'replacement');
+  assert.equal(editor.updates.length,0);
 });

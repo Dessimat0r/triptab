@@ -355,6 +355,28 @@ export function clearPendingUnsavedEntry(owner: UnsavedEntryOwnership, token: st
   } catch { return false; }
 }
 
+/** A photo upload must not outlive the only copy of a new manual form.
+ * Force the existing recovery mechanism to publish even a blank editor,
+ * verify the exact shared generation, and never overwrite a competing draft.
+ * The synchronous checkpoint remains useful if publishing is interrupted,
+ * but it alone is not proof that a photo can safely be dispatched. */
+export async function persistManualPhotoBasis(storage: Storage|undefined, owner: UnsavedEntryOwnership,
+  entry: ReceiptEditor, publication: Publication, previousToken: string|undefined,
+  current:()=>boolean, onCheckpoint:(token:string|undefined)=>void) {
+  if (!current() || entry.receiptId || entry.receiptScan || entry.draftId || entry.expenseId || entry.sourceDraftId)
+    return false;
+  const pending=writePendingUnsavedEntry(owner,entry,{},publication,previousToken);
+  onCheckpoint(pending.token);
+  const result=await writeUnsavedEntry(storage,owner,entry,{isCurrent:current,rekey:owner.entryId!==entry.id,publication,checkpointToken:pending.token});
+  if(result!=='committed') return false;
+  if(pending.token && clearPendingUnsavedEntry(owner,pending.token) && current()) onCheckpoint(undefined);
+  if(!current())return false;
+  const shared=await readUnsavedEntries<ReceiptEditor>(storage,owner.accountId,owner.tripId);
+  return current() && shared.available && shared.drafts.some(value=>value.ownership.revision===owner.revision
+    && value.entry.id===entry.id && canonicalJson(value.entry)===canonicalJson(entry)
+    && !Object.keys(value.amountDrafts??{}).length && value.adjustmentForm===undefined);
+}
+
 // TT-07 (manual saved expense slice). Keep only the explicit editable values
 // and a projected baseline, never account data, scans, attachments or raw
 // receipt payloads. This is local recovery, not a second financial ledger.
