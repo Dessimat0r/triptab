@@ -25,8 +25,8 @@ for (const width of [320, 390, 1440]) {
           }
           return route.fulfill({ json: { data: { trips: [current] }, revision: ++revision } });
         }
-        if (pathname === '/api/receipt' && request.method() === 'POST') {
-          uploads++; return route.fulfill({ json: { receiptId: 'photo' } });
+        if (pathname === '/api/receipt' && request.method() === 'PUT') {
+          uploads++; return route.fulfill({ json: { receiptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } });
         }
         if (pathname === '/api/receipt/process') {
           reads++;
