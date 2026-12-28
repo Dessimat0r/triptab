@@ -1418,6 +1418,9 @@ export default function Home({ children }: { children: ReactNode }) {
     editorBaseline.current = { tripId: draft.tripId, expense: base as Expense };
     setEditing(activeReceiptEditor.current);
     setAmountDraftState({ id: latest.id, fields: cleanAmountDrafts(stored.amountDrafts) });
+    // A prior local write may have failed after this earlier checkpoint.
+    // Never let its earlier financial values become immediately saveable.
+    setAmountReview(emptyReview());
     savedExpenseWrite.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId, generation: stored.generation };
     resumedExpense.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId };
     reportEditorConflict(latest);

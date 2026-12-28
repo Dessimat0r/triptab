@@ -247,13 +247,13 @@ test('suspicious manual FX appears before Save and confirmation needs no modal',
   await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Taxi'); await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('10');
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('GBP');
   await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
-  await page.locator('.manual-rate summary').click(); await page.getByRole('spinbutton', { name: /1 GBP in EUR/ }).fill('0.98');
+  await page.locator('.manual-rate summary').click(); await page.getByRole('textbox', { name: /1 GBP in EUR/ }).fill('0.98');
   await expect(page.locator('.fx-panel')).toContainText('Manual rate differs from reference by 14%');
   await expect(page.getByRole('region', { name: 'Confirm when saving' })).toContainText('Manual rate differs from reference by 14%');
   await page.locator('.manual-rate summary').click();
   const fxUrl=page.url(), fxHistory=await page.evaluate(()=>history.length);
   await page.getByRole('region',{name:'Confirm when saving'}).getByRole('button',{name:'Check rate',exact:true}).click();
-  await expect(page.getByRole('spinbutton',{name:/1 GBP in EUR/})).toBeFocused();
+  await expect(page.getByRole('textbox',{name:/1 GBP in EUR/})).toBeFocused();
   expect(page.url()).toBe(fxUrl); expect(await page.evaluate(()=>history.length)).toBe(fxHistory);
   await expect(save(page)).toHaveText('Confirm & save expense'); await save(page).click();
   await expect(page.getByRole('region', { name: 'Confirm when saving' }).getByRole('heading')).toBeFocused();
