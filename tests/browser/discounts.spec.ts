@@ -157,9 +157,9 @@ test('a BOGOF offer adds badges only to the selected portions and previews an in
   await expect(offerRule).toHaveCSS('appearance', 'none');
   await expect(offerRule).toHaveCSS('padding-top', '0px');
   const limit = form.getByText('Offer limit · all complete groups', { exact: true });
-  await expect(form.getByRole('spinbutton', { name: 'Maximum uses (optional)' })).not.toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'Maximum uses (optional)' })).not.toBeVisible();
   await limit.click();
-  await expect(form.getByRole('spinbutton', { name: 'Maximum uses (optional)' })).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'Maximum uses (optional)' })).toBeVisible();
   await auditScreenshot(page, 'mobile-offer-limit', name => testInfo.outputPath(name));
   await limit.click();
   await form.getByRole('checkbox', { name: /First main/ }).check();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { explicitAdjustmentAmounts } from '../lib/adjustment-form-input';
+import { explicitAdjustmentAmounts, parseOfferPortionCount } from '../lib/adjustment-form-input';
 import { adjustmentSchema } from '../lib/adjustments';
 import { previewAdjustment } from '../lib/adjustment-preview';
 import type { ReceiptEditor } from '../lib/receipt-processing';
@@ -25,4 +25,10 @@ test('unfinished or excessive manual shares are not silently converted to an exp
   assert.equal(explicitAdjustmentAmounts(ids, { a: '3.00' }).problem, 'unfinished');
   assert.equal(explicitAdjustmentAmounts(ids, { a: '.', b: '1000001' }).problem, 'limit');
   assert.deepEqual(explicitAdjustmentAmounts(['a'], { a: '3.00', b: '1000001' }), { amounts: { a: 300 }, problem: null });
+});
+
+test('offer count inputs preserve raw invalid values without substituting a quantity', () => {
+  for (const text of ['', '.', '2e-', '-1', '0', '0x10', '2.5', '201', '1e999']) assert.equal(parseOfferPortionCount(text),undefined);
+  for (const [text,count] of [['2',2],['02',2],['2.0',2],['2e0',2],['200',200]] as const) assert.equal(parseOfferPortionCount(text),count);
+  assert.equal(parseOfferPortionCount('3',2),undefined);
 });

@@ -9,6 +9,7 @@ import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt
 import { cleanAmountDrafts } from './unsaved-entry';
 import { adjustmentIntents, adjustmentRecoverySchema, applyAdjustmentRecovery, projectAdjustmentRecovery, recordAdjustmentIntents, type AdjustmentIntents } from './receipt-adjustment-recovery';
 import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
+import { adjustmentFormCheckpointSchema, restoreAdjustmentForm, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
 const id = z.string().min(1).max(100);
 const percentages = z.record(id, z.number().finite().min(0).max(100)).optional();
@@ -61,6 +62,7 @@ const printedFields = z.object({
 }).strict();
 const evidenceFields = lineFields.extend({ printed: printedFields.optional() }).strict();
 const adjustmentFields = evidenceFields.extend({ adjustments: adjustmentRecoverySchema.optional() }).strict();
+const formFields = adjustmentFields.extend({ adjustmentForm: adjustmentFormCheckpointSchema.optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
@@ -75,6 +77,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(11), digest: z.string(), fields: evidenceFields }).strict(),
   z.object({ version: z.literal(12), digest: z.string(), fields: adjustmentFields }).strict(),
   z.object({ version: z.literal(13), digest: z.string(), fields: adjustmentFields }).strict(),
+  z.object({ version: z.literal(14), digest: z.string(), fields: formFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -239,7 +242,7 @@ export function receiptEvidenceRecoveryComplete(entry: ReceiptEditor, initial: R
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = adjustmentFields.safeParse(input);
+  const parsed = formFields.safeParse(input);
   if (!parsed.success) return null;
   const { items, payer, splitMembers, percentages, text, money, translated, currencyChange, lineChange, printed, adjustments } = parsed.data;
   const originalItemIds = entry.items.map(item => item.id);
@@ -301,7 +304,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     updated = { ...updated, receiptScan: scan };
   }
   // An earlier confirmation must never authorise recovered financial edits.
-  if ((money || currencyChange || lineChange || printed || adjustments) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
+  if ((money || currencyChange || lineChange || printed || adjustments || parsed.data.adjustmentForm) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
     acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
   const restoredEntry = { ...updated, payer, splitMembers, percentages,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
@@ -320,7 +323,9 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
       }
       return restored;
     }) };
-  return adjustments ? applyAdjustmentRecovery(restoredEntry, adjustments, known, new Set([...originalItemIds, ...restoredEntry.items.map(item => item.id)])) : restoredEntry;
+  const restored = adjustments ? applyAdjustmentRecovery(restoredEntry, adjustments, known, new Set([...originalItemIds, ...restoredEntry.items.map(item => item.id)])) : restoredEntry;
+  if (!restored || parsed.data.adjustmentForm && !restoreAdjustmentForm(parsed.data.adjustmentForm, restored, trip.members, trip.currency)) return null;
+  return restored;
 }
 
 /** A daily rate can arrive while the editor opens; other local edits must
@@ -367,12 +372,12 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     return { scope, digest };
   })().catch(() => undefined);
   let queue = Promise.resolve();
-  function write(data: ReturnType<typeof receiptEdits> | null) {
+  function write(data: (ReturnType<typeof receiptEdits> & { adjustmentForm?: AdjustmentFormCheckpoint }) | null) {
     queue = queue.then(async () => {
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.adjustmentForm ? 14 : data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -415,11 +420,12 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       fxIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, rate: rate ?? null,
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
-    update(entry: ReceiptEditor, raw: Record<string, string> = {}) {
+    update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null) {
+      if (adjustmentForm === null || adjustmentForm && !restoreAdjustmentForm(adjustmentForm, entry, trip.members, trip.currency)) { alert('unavailable'); return; }
       const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
       const basis = receiptLineBasis(initial, changes);
       if (!basis || !matchingLineIds(entry, basis) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
-      const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents);
+      const data = { ...receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents), ...(adjustmentForm ? { adjustmentForm } : {}) };
       if (Object.hasOwn(raw, 'fx') && !Object.hasOwn(data.money?.unfinished ?? {}, 'fx')) { alert('unavailable'); return; }
       if (changes && !data.lineChange) { alert('unavailable'); return; }
       if (currencyIntent && !data.currencyChange) { alert('unavailable'); return; }
@@ -454,7 +460,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const recoveredFields = adjustmentFields.parse(parsed.data.fields);
+      const recoveredFields = formFields.parse(parsed.data.fields);
       lineIntent = recoveredFields.lineChange ?? { added: [], removed: [] };
       const recoveredMoney = recoveredFields.money;
       currencyIntent = recoveredFields.currencyChange;
@@ -462,7 +468,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       bankIntent = recoveredMoney?.bank ? { ...recoveredMoney.bank, receiptCurrency: restored.currency } : undefined;
       fxIntent = recoveredMoney?.fx ? { ...recoveredMoney.fx, receiptCurrency: restored.currency } : undefined;
       if (recoveredFields.adjustments) recordAdjustmentIntents(appliedAdjustmentIntents, receiptLineBasis(initial, recoveredFields.lineChange)!, restored);
-      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange, appliedAdjustmentIntents));
+      previous = canonicalJson({ ...receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange, appliedAdjustmentIntents), ...(recoveredFields.adjustmentForm ? { adjustmentForm: recoveredFields.adjustmentForm } : {}) });
       owned = true;
       blocked = false;
       alert('clear');

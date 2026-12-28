@@ -128,3 +128,43 @@ test('saved edit storage refusal leaves its exact prior generation and does not 
   assert.equal(clearRevertedSavedExpenseEdit(storage, 'owner', 'trip', base, base, owned.generation), false);
   assert.equal([...entries.values()][0], before);
 });
+
+test('an otherwise unchanged saved expense retains a pending adjustment form without applying it', async () => {
+  const { initialAdjustmentFormValues, projectAdjustmentForm, restoreAdjustmentForm } = await import('../lib/adjustment-form-recovery');
+  const { savedExpenseStillNeedsRecovery } = await import('../lib/unsaved-entry');
+  const {storage} = store();
+  const members = [{id:'a'},{id:'b'}];
+  const draft = {id:'pending-adjustment',kind:'charge' as const};
+  const values = {...initialAdjustmentFormValues(draft,base.currency),label:'My service',amountText:'.'};
+  const checkpoint = projectAdjustmentForm(draft,values,base,members,'GBP')!;
+  const owned = writeSavedExpenseEdit(storage,'owner','trip',base,base,1,new Date(),undefined,{},checkpoint)!;
+  const stored = readSavedExpenseEdit(storage,'owner','trip',base.id)!;
+  assert.deepEqual(stored.adjustmentForm,checkpoint);
+  assert.equal(savedExpenseStillNeedsRecovery(stored,base),true);
+  assert.equal(stored.changes.adjustments,undefined);
+  assert.deepEqual(restoreAdjustmentForm(stored.adjustmentForm,applySavedExpenseEdit(base,stored.changes),members,'GBP')?.resume,values);
+  assert.equal(writeSavedExpenseEdit(storage,'owner','trip',base,base,2,new Date(),owned.generation,{},null),null);
+  assert.deepEqual(readSavedExpenseEdit(storage,'owner','trip',base.id)?.adjustmentForm,checkpoint);
+  assert.equal(clearRevertedSavedExpenseEdit(storage,'owner','trip',base,base,owned.generation,{},checkpoint),false);
+  assert.equal(clearRevertedSavedExpenseEdit(storage,'owner','trip',base,base,owned.generation),true);
+  assert.equal(readSavedExpenseEdit(storage,'owner','trip',base.id),null);
+});
+
+test('an unreadable stored adjustment form blocks recovery rather than dropping the earlier expense edit', async () => {
+  const { initialAdjustmentFormValues, projectAdjustmentForm } = await import('../lib/adjustment-form-recovery');
+  const { savedExpenseStillNeedsRecovery } = await import('../lib/unsaved-entry');
+  const {storage, entries} = store();
+  const draft = {id:'pending',kind:'charge' as const};
+  const checkpoint = projectAdjustmentForm(draft,{...initialAdjustmentFormValues(draft,base.currency),amountText:'.'},base,[{id:'a'},{id:'b'}],'GBP')!;
+  const owned = writeSavedExpenseEdit(storage,'owner','trip',base,base,1,new Date(),undefined,{},checkpoint)!;
+  const [key, raw] = [...entries.entries()][0];
+  const malformed = JSON.stringify({...JSON.parse(raw),adjustmentForm:{version:999}});
+  storage.setItem(key, malformed);
+  const stored = readSavedExpenseEdit(storage,'owner','trip',base.id)!;
+  assert.equal(stored.adjustmentForm,null);
+  assert.equal(savedExpenseStillNeedsRecovery(stored,base),true);
+  assert.equal(storage.getItem(key),malformed);
+  assert.equal(writeSavedExpenseEdit(storage,'owner','trip',base,base,2,new Date(),owned.generation,{},null),null);
+  assert.equal(storage.getItem(key),malformed);
+  assert.equal(clearSavedExpenseEditIfCurrent(storage,owned),true);
+});

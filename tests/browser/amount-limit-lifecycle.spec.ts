@@ -1166,3 +1166,45 @@ for (const origin of ['new', 'existing'] as const) {
     expect([...posted]).toEqual([]);
   });
 }
+
+for (const origin of ['new', 'existing'] as const) {
+  test(`unsubmitted adjustment form survives interruption in a ${origin} manual expense`, async ({ page }) => {
+    const posted = await fixtures(page);
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    if (origin === 'new') {
+      await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+      await name(page).fill('Manual lunch');
+      await quickAmount(page).fill('250000');
+    } else await page.locator('.expense-open').first().click();
+    const section = page.locator('.adjustment-list');
+    if (!await section.isVisible()) await page.getByRole('button', { name: 'Tip, tax or discount' }).click();
+    await section.getByRole('button', { name: 'Add charge', exact: true }).click();
+    const form = section.locator('.adjustment-form');
+    const label = form.getByRole('textbox', { name: 'Label (optional)' });
+    const amount = form.getByRole('textbox', { name: 'Charge amount' });
+    await label.fill('Unfinished service charge');
+    await form.getByRole('radio', { name: 'Whole receipt' }).check();
+    await amount.fill('1000001');
+    await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    const read = origin === 'new' ? () => recoveryRecord(page) : () => page.evaluate(() => localStorage.getItem('triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved'));
+    await expect.poll(read).toContain('"adjustmentForm"');
+    await expect.poll(read).toContain('"amountText":"1000001"');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.reload();
+    await (origin === 'new' ? resumeRecovery(page) : page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' })).click();
+    await expect(label).toHaveValue('Unfinished service charge');
+    await expect(amount).toHaveValue('1000001');
+    await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await expect(section.locator('[data-adjustment-id]')).toHaveCount(0);
+    await expect(save(page)).toBeDisabled();
+    await expect(page.locator('.recovery-review')).toBeVisible();
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    if (origin === 'new') {
+      await expect.poll(async () => (await read()) ?? '').not.toContain('"adjustmentForm"');
+      await expect(name(page)).toHaveValue('Manual lunch');
+      await expect(quickAmount(page)).toHaveValue('250000');
+    } else await expect.poll(read).toBeNull();
+    expect([...posted]).toEqual([]);
+  });
+}

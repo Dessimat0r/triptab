@@ -15,3 +15,12 @@ export function explicitAdjustmentAmounts(ids: readonly string[], fields: Readon
   }
   return { amounts: problem ? undefined : amounts, problem };
 }
+
+/** Preserve the editor's raw count separately. Invalid nonempty text must
+ * never silently fall back to one purchased/qualifying portion. */
+export function parseOfferPortionCount(raw: string, maximum = 200): number | undefined {
+  const text = raw.trim();
+  if (!/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) && value >= 1 && value <= maximum ? value : undefined;
+}
