@@ -175,6 +175,7 @@ export default function ReceiptCapture({
   const cameraId = useId();
   const imageId = useId();
   const errorId = useId();
+  const blockedId = useId();
   const promptId = useId();
   const [preparing, setPreparing] = useState(false);
   const [captureError, setCaptureError] = useState("");
@@ -255,7 +256,7 @@ export default function ReceiptCapture({
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
         capture="environment"
-        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}`}
+        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}${attachmentBlocked ? " " + blockedId : ""}`}
         disabled={locked || pendingPhoto || attachmentBlocked}
         data-autofocus={focusCamera ? true : undefined}
         onChange={capture}
@@ -269,13 +270,14 @@ export default function ReceiptCapture({
         id={imageId}
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}`}
+        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}${attachmentBlocked ? " " + blockedId : ""}`}
         disabled={locked || pendingPhoto || attachmentBlocked}
         onChange={capture}
       />
     </label>
   </div>;
   const captureProblems = <>
+    {attachmentBlocked && <p id={blockedId} role="status">{uiText("Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.")}</p>}
     {captureError && <p id={errorId} className="receipt-chat-error" role="alert">{uiText(captureError)}</p>}
     {captureWarnings.length > 0 && <div className="receipt-capture-hint" role="status" aria-live="polite">
       {captureWarnings.map(warning => <p key={warning.code}>{uiText(warning.message)}</p>)}

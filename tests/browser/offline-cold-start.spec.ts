@@ -270,6 +270,9 @@ const photoBytes = readFileSync(photoPath).toString('base64');
 async function openOfflineForm(page: Page, preview: Awaited<ReturnType<typeof disconnectablePreview>>) {
   await page.goto(preview.url('/travellers'));
   await page.getByRole('button', { name: 'Enable on this device' }).click();
+  // A controller can exist before opt-in has finished writing its context.
+  // The capture link appears only after the authorised local context is saved.
+  await expect(page.getByRole('link', { name: 'Open capture form' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await preview.setReachable(false);
   await page.goto(preview.url('/expenses'));
