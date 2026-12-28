@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations, receiptEdits, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
 import { editReadingName, setPairedTranslation } from '../lib/receipt-languages';
@@ -350,4 +350,48 @@ test('line recovery refuses wrong scope, forged evidence and non-manual new valu
   const removed=receiptEdits(removedOnly,start,{},undefined,undefined,undefined,{added:[],removed:['remove']});
   assert.deepEqual(applyAllocations(start,removed,trip)?.items.map(item=>item.id),['line']);
   assert.equal(removed.money,undefined);
+});
+
+test('explicit printed evidence corrections recover separately from item values and never restore prior approval', () => {
+  const scan: NonNullable<ReceiptEditor['receiptScan']> = { version:1,status:'matched',printedTotal:1250,printedSubtotal:1250,
+    printedCurrency:'GBP',warnings:[],acknowledgement:{fingerprint:'scan-v1:'+'f'.repeat(64),reason:'Earlier review'} };
+  const start={...receipt,receiptScan:scan};
+  const edit: ReceiptEditor={...start,receiptScan:{...scan,printedTotal:1301,printedSubtotal:null,printedCurrency:'EUR',
+    fieldSources:{printedTotal:'user',printedSubtotal:'user',printedCurrency:'user'}}};
+  const data=receiptEdits(edit,start);
+  assert.deepEqual(data.printed,{printedTotal:1301,printedSubtotal:null,printedCurrency:'EUR'});
+  assert.equal(receiptEvidenceRecoveryComplete(edit,start,data),true);
+  assert.doesNotMatch(JSON.stringify(data),/1250|Earlier review|private-image/);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'GBP');
+  assert.equal(restored.items[0].amount,1250);
+  assert.equal(restored.receiptScan?.printedTotal,1301);
+  assert.equal(restored.receiptScan?.printedSubtotal,null);
+  assert.equal(restored.receiptScan?.printedCurrency,'EUR');
+  assert.deepEqual(restored.receiptScan?.fieldSources,edit.receiptScan?.fieldSources);
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  assert.equal(receiptEdits(start,start).printed,undefined);
+  assert.equal(applyAllocations(receipt,data,trip),null);
+  for(const printed of [{printedCurrency:'XYZ'},{printedTotal:-1},{printedTotal:1.5},{printedTotal:100000001},
+    {printedTotal:1300,acknowledgement:true},{}]) assert.equal(applyAllocations(start,{...data,printed},trip),null);
+});
+
+test('unsupported adjustment, location and provider evidence edits cannot replace a durable projection', () => {
+  const start: ReceiptEditor={...receipt,receiptScan:{version:1,status:'matched',printedTotal:1250,printedCurrency:'GBP',warnings:[]}};
+  const newerName: ReceiptEditor={...start,title:'Changed title',fieldSources:{title:'user'}};
+  assert.equal(receiptEvidenceRecoveryComplete(newerName,start,receiptEdits(newerName,start)),true);
+  const changed: ReceiptEditor[]=[
+    {...newerName,adjustments:[{id:'tip',kind:'charge',amount:100,scope:{type:'receipt'},source:'user'}]},
+    {...newerName,locationHint:{latitude:53.4,longitude:-3.05,accuracy:25,capturedAt:'2026-12-18T12:00:00.000Z'}},
+    {...newerName,receiptScan:{...start.receiptScan!,printedTotal:1330,fieldSources:{printedTotal:'receipt'}}},
+    {...newerName,receiptScan:undefined},
+  ];
+  for(const entry of changed) {
+    const data=receiptEdits(entry,start);
+    assert.equal(data.text?.title,'Changed title');
+    assert.equal(receiptEvidenceRecoveryComplete(entry,start,data),false);
+  }
+  // Derived status/acknowledgement does not masquerade as another typed edit.
+  const reviewed={...newerName,receiptScan:{...start.receiptScan!,status:'needs-review' as const}};
+  assert.equal(receiptEvidenceRecoveryComplete(reviewed,start,receiptEdits(reviewed,start)),true);
 });

@@ -468,3 +468,25 @@ test('reviewed receipt retains manually added and removed lines across reload wi
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('printed receipt correction survives reload as evidence, with the independent itemised total unchanged', async ({ page }) => {
+  await fixtures(page);
+  let posts=0;
+  page.on('request',request=>{if(request.method()==='POST' && new URL(request.url()).pathname==='/api/ledger') posts++;});
+  await openDraft(page);
+  const evidence=page.locator('.receipt-printed-evidence').first();
+  await evidence.locator('summary').click();
+  const printed=page.getByRole('textbox',{name:'Printed grand total',exact:true});
+  await expect(printed).toHaveValue('13.10');
+  await printed.fill('13.15');
+  await expect.poll(()=>readReceiptSlot(page)).toMatchObject({version:10,fields:{printed:{printedTotal:1315}}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/flow-photo|Melange|Sachertorte|acknowledgement|"printedTotal":1310/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.15');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
