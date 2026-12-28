@@ -27,6 +27,22 @@
     photo
       ? { bytes: await photo.arrayBuffer(), type: photo.type, size: photo.size }
       : undefined;
+  // Broadcast invalidation only, never account IDs, expense data or photos.
+  // Pages without BroadcastChannel still recheck IndexedDB when restored.
+  let channel;
+  function sessionChanges(listener) {
+    try {
+      channel ??= new BroadcastChannel('triptab-offline-session');
+      channel.addEventListener('message', listener);
+    } catch { /* unavailable on this device */ }
+  }
+  function notifySessionChange() {
+    try {
+      const sender = channel || new BroadcastChannel('triptab-offline-session');
+      sender.postMessage('check');
+      if (!channel) sender.close();
+    } catch { /* best effort after commit */ }
+  }
   async function operation(store, method, value) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -41,6 +57,8 @@
       };
       tx.oncomplete = () => {
         db.close();
+        if (store === 'settings' && ((method === 'put' && value.key === 'active') ||
+            (method === 'delete' && value === 'active') || method === 'clear')) notifySessionChange();
         resolve(hydrate(result));
       };
       tx.onabort = tx.onerror = () => {
@@ -233,9 +251,9 @@
           else for (const id of approved.photos) shared.delete(id);
         }
       };
-      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.oncomplete = () => { db.close(); notifySessionChange(); resolve(); };
       tx.onabort = () => { db.close(); reject(Error('Unable to save on this device. Check its available storage.')); };
     });
   }
-  globalThis.TripTabOffline = { clearCapture, operation, capture, submitCapture: (scope, entry, sharedId) => change(null, entry, sharedId, scope), enqueue, replace, remove, isCurrent, receivePhoto, receiptReplay: true };
+  globalThis.TripTabOffline = { sessionChanges, clearCapture, operation, capture, submitCapture: (scope, entry, sharedId) => change(null, entry, sharedId, scope), enqueue, replace, remove, isCurrent, receivePhoto, receiptReplay: true };
 })();

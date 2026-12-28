@@ -284,3 +284,33 @@ test('explicit sign-out captures unambiguous legacy drafts for known holidays on
     if(existing)Object.defineProperty(globalThis,'window',existing);else delete (globalThis as {window?:Window}).window;
   }
 });
+
+test('storage refusal cannot delete a saved edit or authorise a replacement', () => {
+  const { storage, entries } = store();
+  const owned = writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1)!;
+  const before = [...entries];
+  const get = storage.getItem;
+  storage.getItem = () => { throw Error('Read refused'); };
+  assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id), null);
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, { ...mine, title: 'Other tab' }, 2), null);
+  assert.deepEqual([...entries], before);
+  storage.getItem = get;
+  assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id)?.generation, owned.generation);
+});
+
+test('over-limit expense edits cannot replace a good checkpoint or erase an unreadable generation', () => {
+  const { storage, entries } = store();
+  const owned = writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 1)!;
+  const [[key, raw]] = entries;
+  const percentages = Object.fromEntries(Array.from({ length: 51 }, (_, i) => ['member-' + i, 1]));
+  for (const edit of [{ ...mine, percentages }, { ...mine, items: [{ ...mine.items[0], percentages }] }]) {
+    assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, edit, 2, new Date(), owned.generation), null);
+    assert.equal(storage.getItem(key), raw);
+  }
+  const amountDrafts = Object.fromEntries(Array.from({ length: 211 }, (_, i) => ['line-' + i, '.']));
+  const newer = JSON.stringify({ ...JSON.parse(raw), amountDrafts });
+  storage.setItem(key, newer);
+  assert.equal(readSavedExpenseEdit(storage, 'owner', 'trip', base.id), null);
+  assert.equal(writeSavedExpenseEdit(storage, 'owner', 'trip', base, mine, 3), null);
+  assert.equal(storage.getItem(key), newer);
+});
