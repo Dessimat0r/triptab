@@ -84,3 +84,40 @@ test('purchase fields recover only explicit changes and invalidate stale FX with
     assert.equal(applyAllocations(start, { ...data, purchase }, trip), null);
   }
 });
+
+test('recover explicit same-currency amount corrections and unresolved raw amounts, not OCR amounts or consent', () => {
+  const before: ReceiptEditor = { ...receipt,
+    receiptScan: { version: 1, status: 'matched', printedTotal: 1250, warnings: [],
+      acknowledgement: { fingerprint: 'scan-v1:' + 'a'.repeat(64), reason: 'Earlier review' } },
+  };
+  const changed: ReceiptEditor = { ...before, tip: 100, fieldSources: { tip: 'user' },
+    items: [{ ...before.items[0], amount: 1200, fieldSources: { amount: 'user' } }] };
+  const data = receiptEdits(changed, before, { 'item:line': '1000001.25', discount: '.', forged: '1000002', tax: '12.00' });
+  assert.deepEqual(data.money, { currency: 'GBP', items: [{ id: 'line', amount: 1200 }], tip: 100,
+    unfinished: { 'item:line': '1000001.25', discount: '.' } });
+  assert.doesNotMatch(JSON.stringify(data), /Personal|private-image|1250|Earlier review/);
+  const resumed = applyAllocations(before, data, trip)!;
+  assert.equal(resumed.items[0].amount, 1200);
+  assert.equal(resumed.items[0].fieldSources?.amount, 'user');
+  assert.equal(resumed.tip, 100);
+  assert.equal(resumed.fieldSources?.tip, 'user');
+  assert.equal(resumed.receiptScan?.printedTotal, 1250);
+  assert.equal(resumed.receiptScan?.acknowledgement, undefined);
+  assert.equal(receiptEdits({ ...changed, currency: 'EUR' }, before).money, undefined);
+  assert.equal(receiptEdits({ ...changed, tip: 0, fieldSources: {},
+    items: [{ ...changed.items[0], fieldSources: { amount: 'ai' } }] }, before).money, undefined);
+});
+
+test('money recovery refuses mismatched currencies, forged fields, duplicate lines and invalid raw text', () => {
+  const base = allocations(receipt);
+  for (const money of [
+    { currency: 'EUR', tip: 100 },
+    { currency: 'GBP', items: [{ id: 'line', amount: 100000001 }] },
+    { currency: 'GBP', items: [{ id: 'line', amount: 100 }, { id: 'line', amount: 200 }] },
+    { currency: 'GBP', items: [{ id: 'other', amount: 100 }] },
+    { currency: 'GBP', unfinished: { 'item:other': '1000001' } },
+    { currency: 'GBP', unfinished: { 'item:line': '12.00' } },
+    { currency: 'GBP', unfinished: { bank: '1000001' } },
+    { currency: 'GBP', confirmation: true },
+  ]) assert.equal(applyAllocations(receipt, { ...base, money }, trip), null);
+});

@@ -1,4 +1,4 @@
-import { displayDecimals } from './currency-policy';
+import { currencyQuantum, displayDecimals } from './currency-policy';
 import { getUiLocale } from './ui-language';
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
@@ -16,4 +16,16 @@ export function formatMoney(amount: number, currency: string): string {
     currencyFormatters.set(key, formatter);
   }
   return formatter.format(amount / 100);
+}
+
+/** Editable text uses the stored amount without hiding any legacy fraction. */
+export function formatMoneyInput(amount: number, currency?: string | null): string {
+  return (amount / 100).toFixed(displayDecimals(currency ?? '', amount));
+}
+
+/** Derived averages are estimates; display at the currency quantum, not fractional yen.
+ * Never use this to display a posted balance, receipt amount or share. */
+export function formatMoneyAverage(total: number, count: number, currency: string): string {
+  const quantum = currencyQuantum(currency);
+  return formatMoney(count > 0 ? Math.round(total / count / quantum) * quantum : 0, currency);
 }

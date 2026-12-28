@@ -143,8 +143,8 @@
     "Connexion avec ChatGPT",
     "Anmeldung mit ChatGPT"
   ],
-  ["Unsaved receipt names, purchase details and shares on this device","Nombres, datos de compra y repartos del recibo sin guardar en este dispositivo","Noms, détails de l’achat et répartition du reçu non enregistrés sur cet appareil","Ungespeicherte Belegnamen, Kaufdaten und Aufteilung auf diesem Gerät"],
-  ["Receipt names, purchase details and shares could not be backed up. Keep this form open.","No se pudieron guardar los nombres, los datos de compra ni el reparto del recibo. Mantén abierto este formulario.","Impossible de sauvegarder les noms, les détails de l’achat et la répartition du reçu. Gardez ce formulaire ouvert.","Belegnamen, Kaufdaten und Aufteilung konnten nicht gesichert werden. Lass dieses Formular geöffnet."],
+  ["Unsaved receipt names, purchase details, amounts and shares on this device","Nombres, datos de compra, importes y repartos del recibo sin guardar en este dispositivo","Noms, détails de l’achat, montants et répartition du reçu non enregistrés sur cet appareil","Ungespeicherte Belegnamen, Kaufdaten, Beträge und Aufteilung auf diesem Gerät"],
+  ["Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.","No se pudieron guardar los nombres, los datos de compra, los importes ni el reparto del recibo. Mantén abierto este formulario.","Impossible de sauvegarder les noms, les détails de l’achat, les montants et la répartition du reçu. Gardez ce formulaire ouvert.","Belegnamen, Kaufdaten, Beträge und Aufteilung konnten nicht gesichert werden. Lass dieses Formular geöffnet."],
   [
     "Sign in with ChatGPT",
     "Iniciar sesión con ChatGPT",
@@ -204,6 +204,12 @@
     "Solo tú puedes ver este historial de la cuenta. Registra cambios de perfil, inicio de sesión, confirmación de correo, conexiones, notificaciones, archivos de viajes e idioma personal, sin contraseñas ni credenciales.",
     "Vous seul pouvez voir cet historique. Il consigne les changements de profil, connexion, confirmation d’e-mail, notifications, archivage des voyages et langue personnelle, sans mots de passe ni identifiants de connexion.",
     "Nur du kannst diesen Kontoverlauf sehen. Er erfasst Änderungen an Profil, Anmeldung, E-Mail-Bestätigung, Verknüpfungen, Benachrichtigungen, Reisearchiv und persönlicher Sprache, ohne Passwörter oder Anmeldedaten."
+  ],
+  [
+    "Refresh account activity",
+    "Actualizar actividad de la cuenta",
+    "Actualiser l’activité du compte",
+    "Kontoaktivität aktualisieren"
   ],
   [
     "Retry account activity",
@@ -2096,10 +2102,22 @@
     "Wird automatisch aktualisiert"
   ],
   [
+    "Refresh receipt history",
+    "Actualizar historial del recibo",
+    "Actualiser l’historique du reçu",
+    "Belegverlauf aktualisieren"
+  ],
+  [
     "Retry receipt history",
     "Reintentar historial del recibo",
     "Réessayer l’historique du reçu",
     "Belegverlauf erneut laden"
+  ],
+  [
+    "Refresh activity",
+    "Actualizar actividad",
+    "Actualiser l’activité",
+    "Aktivität aktualisieren"
   ],
   [
     "Retry activity",

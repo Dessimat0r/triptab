@@ -89,7 +89,12 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       # Chromium needs more shared memory than Docker's 64 MB default.
       options: --ipc=host
-    timeout-minutes: 15
+    # The browser matrix now runs about 500 cases per engine, including
+    # current and pinned previous builds. On 27 December WebKit reached
+    # 424/500 cases before the 15-minute job deadline cancelled the run.
+    # Allow the complete suite to finish; per-test limits, required counts
+    # and the final verify gate are unchanged.
+    timeout-minutes: 25
     strategy:
       # A failing engine must not cancel the other engine's coverage.
       fail-fast: false
