@@ -646,3 +646,44 @@ test('sign-out warns about a payment checkpoint even when the offline capture qu
   expect(otherExists).toBe(true);
   expect(posts).toHaveLength(0);
 });
+
+for (const stage of ['write', 'confirmation read'] as const) {
+  test('a format refusal during payment ' + stage + ' keeps raw input and requires fresh Review after reload', async ({ page }) => {
+    const posts = await setup(page);
+    await openExisting(page);
+    await amount(page).fill('03,75');
+    await note(page).fill('Before the format change');
+    await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { amountText: '03,75' } } } });
+    await editor(page).getByRole('button', { name: 'Review payment', exact: true }).click();
+    const prior = await localPaymentSlot(page);
+    let writes = 0, refusals = 0;
+    await page.route('**/api/ledger', async route => {
+      if (route.request().method() === 'POST') {
+        writes++;
+        if (stage === 'confirmation read') return route.abort('failed');
+      } else if (!writes || refusals) return route.fallback();
+      refusals++;
+      return route.fulfill({ status: 426, headers: { 'X-TripTab-Financial-Format-Required': '6' }, body: '' });
+    });
+    await editor(page).getByRole('button', { name: 'Confirm payment', exact: true }).click();
+    const reload = page.getByRole('button', { name: 'Reload TripTab' });
+    await expect(reload).toBeVisible();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(page.locator('.payment[data-entry-id="existing"]')).toHaveCount(0);
+    if (stage === 'confirmation read') {
+      await expect(page.getByRole('alert').filter({ has: reload })).toContainText('could not confirm');
+      await expect(page.locator('body')).not.toContainText('Nothing was saved');
+    }
+    expect(await localPaymentSlot(page)).toEqual(prior);
+    page.once('dialog', dialog => void dialog.accept());
+    await reload.click();
+    await page.getByRole('button', { name: 'Recover a payment draft' }).click();
+    await page.getByRole('button', { name: /^Reopen draft/ }).click();
+    await expect(amount(page)).toHaveValue('03,75');
+    await expect(note(page)).toHaveValue('Before the format change');
+    await expect(editor(page).getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
+    expect(writes).toBe(1);
+    expect(refusals).toBe(1);
+    expect(posts).toHaveLength(0);
+  });
+}

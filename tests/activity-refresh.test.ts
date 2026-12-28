@@ -39,7 +39,7 @@ const controllerSource = `return function controller(fetch, draftHelpers) {
   const savedExpenseOpened = {current:null}, resumedExpense = {current:null}, activeReceiptEditor = {current:null};
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
-  const hasLedgerSnapshot = {current:false};
+  const hasLedgerSnapshot = {current:false}, formatBlocked = {current:false};
   let initialLoadFailed = false;
   const setInitialLoadFailed = next => {initialLoadFailed=next};
   // These extracted handlers run without a browser; exercise the real helpers' unavailable-storage contract.
@@ -406,4 +406,19 @@ test('initial failure is separate from a stale refresh and clears on retry', asy
   await subject.load();
   assert.equal(subject.initialLoadFailed, false);
   assert.equal(calls, 2);
+});
+
+test('a financial format refusal fences delayed snapshots and subsequent refreshes until reload', async () => {
+  let reads = 0;
+  const editor = controller(async () => {
+    reads++;
+    return new Response(null, { status: FINANCIAL_FORMAT_STATUS });
+  });
+  await editor.load();
+  assert.equal(editor.error, FINANCIAL_FORMAT_REFUSAL);
+  assert.equal(editor.applySnapshot({ data: { trips: [] }, revision: 42 }, 'old', true), false);
+  await editor.load({ background: true, fresh: true });
+  assert.equal(reads, 1);
+  assert.equal(editor.revision, 0);
+  assert.equal(editor.error, FINANCIAL_FORMAT_REFUSAL);
 });
