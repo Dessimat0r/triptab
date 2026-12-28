@@ -74,12 +74,31 @@ function valid(value:unknown,entryId:string) {
   return result.success && result.data.entryId===entryId ? result.data : null;
 }
 
+// WebKit private contexts can reject File/Blob values in IndexedDB.
+// Match offline capture: materialise bytes before entering the transaction,
+// then let the existing epoch and revision checks guard the actual write.
+async function persistPhoto(scope: UploadScope, current: () => boolean, expected: string | null, entry: PendingOnlineReceipt) {
+  const bytes = await entry.photo.arrayBuffer();
+  if (!current() || bytes.byteLength !== entry.photo.size) return { status: 'stale' as const };
+  return receiptUploadSlot(scope, current, { expected, entry: { ...entry, photo: { type: entry.photo.type, bytes } } });
+}
+
+function restorePhoto(value: unknown) {
+  if (!value || typeof value !== 'object' || !('photo' in value)) return value;
+  const stored = value.photo;
+  if (stored instanceof Blob) return value;
+  if (!stored || typeof stored !== 'object' || !('type' in stored) || typeof stored.type !== 'string'
+      || !['image/png','image/jpeg','image/webp'].includes(stored.type) || !('bytes' in stored)
+      || !(stored.bytes instanceof ArrayBuffer) || stored.bytes.byteLength > 5 * 1024 * 1024) return null;
+  return { ...value, photo: new Blob([stored.bytes], { type: stored.type }) };
+}
+
 async function read(scope:UploadScope,current:()=>boolean):Promise<Result> {
   const slot=await receiptUploadSlot(scope,current);
   if(slot.status!=='current')return slot;
   if(!slot.value.draft)return {status:'empty'};
   if(!slot.value.revision)return {status:'unavailable'};
-  const entry=valid(slot.value.draft.entry,scope.entryId);
+  const entry=valid(restorePhoto(slot.value.draft.entry),scope.entryId);
   return entry?{status:'available',value:{scope,revision:slot.value.revision,entry}}:{status:'unavailable'};
 }
 export async function readOnlineReceipt(identity:UploadIdentity,current:()=>boolean):Promise<Result>{
@@ -107,7 +126,7 @@ export async function startOnlineReceipt(identity:UploadIdentity,editor:ReceiptE
   const entry=valid({version:1,...target,targetDigest,
     basisDigest:await onlineReceiptBasis(editor),attempt:`${Date.now()}.${crypto.randomUUID()}`,photo:prepared,capture},editor.id);
   if(!entry||!current())return {status:'unavailable'};
-  const stored=await receiptUploadSlot(scope,current,{expected:slot.value.revision,entry});
+  const stored=await persistPhoto(scope,current,slot.value.revision,entry);
   if(stored.status!=='current')return stored;
   return {status:'ready',value:{scope,revision:stored.value.revision!,entry}};
 }
@@ -128,7 +147,7 @@ export async function startInboxOnlineReceipt(identity:Omit<UploadIdentity,'entr
   const entry=targetDigest&&valid({version:1,...target,targetDigest,basisDigest:await sha256Hex(canonicalJson(details)),
     attempt:`${Date.now()}.${crypto.randomUUID()}`,photo:prepared,inbox:details},scope.entryId);
   if(!entry||!current())return {status:'unavailable'};
-  const stored=await receiptUploadSlot(scope,current,{expected:slot.value.revision,entry});
+  const stored=await persistPhoto(scope,current,slot.value.revision,entry);
   if(stored.status!=='current')return stored;
   return {status:'ready',value:{scope,revision:stored.value.revision!,entry}};
 }
@@ -160,7 +179,7 @@ export function inboxReceiptDraft(entry:PendingOnlineReceipt):Draft|null{
 export async function listOnlineReceiptUploads(identity:Omit<UploadIdentity,'entryId'>,afterEntryId:string|null,current:()=>boolean){
   const epoch=await capturePaymentDraftEpoch(identity.accountId,current);
   if(epoch.status!=='current')return epoch;
-  return listReceiptUploadDrafts({...identity,accountEpoch:epoch.value},afterEntryId,current,(value,id)=>!!valid(value,id));
+  return listReceiptUploadDrafts({...identity,accountEpoch:epoch.value},afterEntryId,current,(value,id)=>!!valid(restorePhoto(value),id));
 }
 
 /** Coordinate the network phase across actual tabs. IndexedDB CAS still
@@ -195,7 +214,7 @@ export async function uploadPreparedOnlineReceipt(owned:OwnedOnlineReceipt,curre
   if(!response.ok||!id.success)throw Error(result.error||'Unable to store the receipt image.');
   if(!current()||signal?.aborted)return {status:'stale'};
   const next={...prepared,uploadedReceiptId:id.data};
-  const written=await receiptUploadSlot(scope,current,{expected:revision,entry:next});
+  const written=await persistPhoto(scope,current,revision,next);
   if(written.status!=='current')return written;
   return {status:'ready',value:{scope,revision:written.value.revision!,entry:next}};
 }

@@ -1,3 +1,4 @@
+import { observeReceiptBytes, receiptRequestBytes } from './receipt-request-body';
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
@@ -18,6 +19,7 @@ function deferred() { let resolve!: () => void; const promise = new Promise<void
 async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?: Partial<Draft>; holdScan?: Promise<void>; holdUpload?: (index: number) => Promise<void>; holdSave?: Promise<void>; rejectSave?: boolean; holdDraftSave?: Promise<void>; rejectDraftSave?: boolean; loseUploadResponse?: boolean; loseDraftResponse?: boolean; language?: 'es' | 'fr' | 'de' } = {}) {
   let current = structuredClone(options.trip ?? base), revision = 1, uploads = 0, scans = 0, posts = 0, draftPosts = 0;
   let rejectDraftSave = !!options.rejectDraftSave, loseUploadResponse=!!options.loseUploadResponse, loseDraftResponse=!!options.loseDraftResponse, hideLedgerAfterDraft=false;
+  await observeReceiptBytes(page);
   const attempts = new Map<string,{id:string;bytes:Buffer}>();
   const uploadKeys:string[]=[];
   if (options.draft) current.drafts.push(options.draft);
@@ -54,7 +56,8 @@ async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?
       const key=request.headers()['x-triptab-receipt-attempt'];
       expect(key).toMatch(/^\d{13}\.[0-9a-f-]{36}$/);
       uploadKeys.push(key);
-      const bytes=request.postDataBuffer()!;
+      const bytes=await receiptRequestBytes(request);
+      expect(bytes.length).toBeGreaterThan(0);
       const previous=attempts.get(key);
       if(previous) expect(bytes.equals(previous.bytes)).toBe(true);
       const stored=previous??{id:photoId(index),bytes};
@@ -632,4 +635,23 @@ for(const language of ['es','fr','de'] as const) test(`receipt capture and async
   holdScan.resolve();
   await expect(page.locator('.editor')).toBeVisible();
   await expect.poll(()=>state.trip.drafts[0]?.status).toBe('review');
+});
+
+test('explicit pending photo discard unlocks a new capture without reusing the discarded attempt',async({page})=>{
+ const state=await fixtures(page,{loseUploadResponse:true});
+ await page.goto('/receipts');await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Add a receipt'});
+ await dialog.locator('input[type=file]').last().setInputFiles(photo);
+ await expect(dialog.getByRole('button',{name:'Retry upload',exact:true})).toBeEnabled();
+ await dialog.getByRole('button',{name:'Close receipt upload',exact:true}).click();
+ const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+ await expect(resume).toBeVisible();
+ await resume.locator('..').getByRole('button',{name:'Discard',exact:true}).click();
+ await page.getByRole('dialog',{name:'Discard saved draft?'}).getByRole('button',{name:'Discard draft',exact:true}).click();
+ await expect(resume).toHaveCount(0);
+ await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const next=page.getByRole('dialog',{name:'Add a receipt'}).locator('input[type=file]').last();
+ await expect(next).toBeEnabled();await next.setInputFiles(photo);
+ await expect(page.locator('.editor')).toBeVisible();
+ expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(2);expect(state.draftPosts).toBe(1);
 });
