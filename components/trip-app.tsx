@@ -2153,6 +2153,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return false;
     }
     inboxLastAttempt.current = null;
+    setInboxRecovery(null);
     setUploadOpen(false); setView("receipts"); setHelp(false); setUploading(false);
     if (!canonical) return true; // the exact draft has already become an expense
     openDraft(canonical);
@@ -2184,6 +2185,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const track = (value: OwnedOnlineReceipt) => {
       owned = value;
       inboxLastAttempt.current = { accountId, tripId, attempt: value.entry.attempt };
+      setInboxRecovery({accountId,tripId,revision:value.revision,attempt:value.entry.attempt});
       setInboxRecoveryVersion(value=>value+1);
     };
     setUploading(true); setError("");
@@ -2196,6 +2198,9 @@ export default function Home({ children }: { children: ReactNode }) {
           throw Error("A pending receipt upload already exists. Close this form and resume or discard it first.");
         track(pending.value);
       } else if (pending.status === "empty") {
+        const last = inboxLastAttempt.current;
+        if (retry && last?.accountId === accountId && last.tripId === tripId)
+          throw Error("The pending photo is no longer on this device. Check Receipts before uploading again.");
         const prepared = await prepareReceiptImage(file);
         if (!current()) return false;
         const fresh = await receiptUploadLedger(accountId, current, signal);
@@ -2223,7 +2228,10 @@ export default function Home({ children }: { children: ReactNode }) {
       if (owned && signal?.aborted) {
         const cancellationScope=()=>inboxScope(tripId,accountId);
         const cancelled = await withOnlineReceiptLock(owned.scope,cancellationScope,()=>clearOnlineReceipt(owned!,cancellationScope,{discard:true})).catch(()=>null);
-        if (cancelled?.status === "current") inboxLastAttempt.current = null;
+        if (cancelled?.status === "current") {
+          inboxLastAttempt.current = null;
+          if (cancellationScope()) setInboxRecovery(null);
+        }
       }
       if (inboxRun.current === run) inboxRun.current = null;
       resolveRun(); setInboxRecoveryVersion(value=>value+1);
@@ -2260,6 +2268,9 @@ export default function Home({ children }: { children: ReactNode }) {
         if (discard) {
           const result = await clearOnlineReceipt(pending.value,current,{discard:true});
           if (result.status !== "current") throw Error("The pending photo changed. Review the latest saved version.");
+          if (inboxLastAttempt.current?.accountId === accountId && inboxLastAttempt.current.tripId === tripId
+            && inboxLastAttempt.current.attempt === pending.value.entry.attempt) inboxLastAttempt.current = null;
+          setInboxRecovery(null);
         } else await finishInboxUpload(pending.value,current,()=>{});
       });
     } catch(cause) { if (current()) setError(cause instanceof Error ? cause.message : "Upload failed"); }
@@ -4513,7 +4524,7 @@ export default function Home({ children }: { children: ReactNode }) {
       {archivesOpen && profile && <ArchivedHolidays accountId={profile.id} onClose={() => setArchivesOpen(false)} onChanged={async () => { await load({ fresh: true }); }} />}
       {uploadOpen && trip && <ReceiptUploadDialog key={`${profile?.id}:${trip.id}`} busy={uploading || saving}
         nativeAvailable={!!receiptAI && receiptAI.accountId === profile?.id && receiptAI.connected && receiptAI.eligible}
-        error={error} recoveryPending={!uploading && (inboxRecovery?.accountId === profile?.id && inboxRecovery?.tripId === trip.id || inboxLastAttempt.current?.accountId === profile?.id && inboxLastAttempt.current?.tripId === trip.id)} onClose={() => setUploadOpen(false)} onCancel={() => { resetReceiptReview(); setError(""); }} onUpload={upload} />}
+        error={error} recoveryPending={!uploading && inboxRecovery?.accountId === profile?.id && inboxRecovery?.tripId === trip.id} onClose={() => setUploadOpen(false)} onCancel={() => { resetReceiptReview(); setError(""); }} onUpload={upload} />}
       {editing && trip && editorBaseline.current?.tripId === trip.id && (
         <ModalA11y
           className="overlay editor-overlay"
