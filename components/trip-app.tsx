@@ -3722,7 +3722,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 <strong>{estimate ? `≈ ${estimate}` : `≈ ${current.currency}`}</strong>{" "}
                 <small>1 {entry.currency} = {rateText(entry.fx.rate)} {current.currency} · {entry.fx.source === "reference" ? uiText("Daily reference rate") : uiText("Manual rate")} · {entry.fx.asOf}</small>
               </>
-              : fxLoading ? <small>{uiText("Finding the ")}{entry.currency}{uiText(" to ")}{current.currency}{uiText(" rate…")}</small>
+              : fxLoading ? <small>{uiText("Finding the {from} to {to} rate…", { from: entry.currency, to: current.currency })}</small>
               : <small>{uiText("Add an exchange rate or the amount your bank charged.")}</small>}
           </span>
           <span className="disclosure-change">{uiText("Change")}</span>
@@ -3980,7 +3980,7 @@ export default function Home({ children }: { children: ReactNode }) {
           </p>}
           {savedNotice && !editing && <p className="saved-banner" role="status">
             <CheckCircle2 size={18} aria-hidden="true" />
-            <span>{uiText("Saved “")}{savedNotice.title}”.</span>
+            <span>{uiText("Saved “{title}”.", { title: savedNotice.title })}</span>
             <button type="button" className="quiet" disabled={!trip} onClick={() => { setSavedNotice(null); newExpense(); }}><Plus size={16} aria-hidden="true" />{uiText(" Add another")}</button>
           </p>}
           {offline && (

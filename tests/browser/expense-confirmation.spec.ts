@@ -13,7 +13,7 @@ const proposal = (overrides: Partial<Draft> = {}): Draft => ({ id: 'confirm-draf
   receiptScan: { version: 1, printedCurrency: 'EUR', printedTotal: 4210, status: 'matched', warnings: [] }, ...overrides });
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
-async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?: Partial<Draft>; holdScan?: Promise<void>; holdUpload?: (index: number) => Promise<void>; holdSave?: Promise<void>; rejectSave?: boolean; holdDraftSave?: Promise<void>; rejectDraftSave?: boolean } = {}) {
+async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?: Partial<Draft>; holdScan?: Promise<void>; holdUpload?: (index: number) => Promise<void>; holdSave?: Promise<void>; rejectSave?: boolean; holdDraftSave?: Promise<void>; rejectDraftSave?: boolean; language?: 'es' | 'fr' | 'de' } = {}) {
   let current = structuredClone(options.trip ?? base), revision = 1, uploads = 0, scans = 0, posts = 0, draftPosts = 0;
   let rejectDraftSave = !!options.rejectDraftSave;
   if (options.draft) current.drafts.push(options.draft);
@@ -56,7 +56,7 @@ async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?
     }
     if (pathname === '/api/fx') return route.fulfill({ json: { rate: 0.86, asOf: '2026-10-08' } });
     const json = pathname === '/api/ledger' ? { data: { trips: [current] }, revision }
-      : pathname === '/api/profile' ? { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password' }
+      : pathname === '/api/profile' ? { id: 'owner', displayName: 'Gary', email: 'gary@example.invalid', authMethod: 'password', uiLanguage: options.language }
       : pathname === '/api/receipt/ai-status' ? { configured: true, connected: true, provider: 'api', eligible: true, manageable: false, siwcAvailable: false }
       : pathname === '/api/trip-language' ? { accountId: 'owner', tripId: base.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
       : { events: [], notifications: [], items: [] };
@@ -185,6 +185,43 @@ test('F-01 a 750 versus 450 receipt blocks ordinary Save and requires a written,
   expect(state.trip.expenses[0].receiptScan?.calculatedTotal).toBe(750);
   expect(state.trip.expenses[0].receiptScan?.status).toBe('needs-review');
   expect(state.trip.expenses[0].receiptScan?.acknowledgement?.reason).toBe('Qualifying promotion is being disputed with the shop.');
+});
+
+for (const labels of [
+  { language: 'es', printed: 'Total impreso del recibo', total: 'Total desglosado', blocked: 'No podrás guardar hasta cuadrar la diferencia o registrar una excepción.', disclosure: 'Guardar de todos modos con un motivo escrito', reason: 'Motivo de la diferencia del recibo', accept: 'Aceptar esta diferencia con mi motivo', remains: 'Este recibo sigue sin cuadrar.', save: 'Guardar gasto' },
+  { language: 'fr', printed: 'Total imprimé du reçu', total: 'Total détaillé', blocked: 'L’enregistrement est bloqué tant que vous n’avez pas rapproché l’écart ou enregistré une exception.', disclosure: 'Enregistrer quand même avec un motif écrit', reason: 'Motif de l’écart du reçu', accept: 'Accepter cet écart avec mon motif', remains: 'Ce reçu reste non rapproché.', save: 'Enregistrer la dépense' },
+  { language: 'de', printed: 'Gedruckte Belegsumme', total: 'Summe der Einzelposten', blocked: 'Das Speichern ist gesperrt, bis du die Differenz abgeglichen oder eine Ausnahme erfasst hast.', disclosure: 'Trotzdem mit schriftlicher Begründung speichern', reason: 'Grund für die Belegdifferenz', accept: 'Diese Differenz mit meiner Begründung akzeptieren', remains: 'Dieser Beleg ist weiterhin nicht abgeglichen.', save: 'Ausgabe speichern' },
+] as const) test(`receipt discrepancy and exception stay understandable and enforced in ${labels.language}`, async ({ page }) => {
+  const draft = proposal({ items: [{ id: 'coffee', name: 'Café', amount: 750, members: ['gary'] }],
+    receiptScan: { version: 1, printedCurrency: 'EUR', printedTotal: 450, status: 'matched', warnings: [] } });
+  const state = await fixtures(page, { draft, language: labels.language });
+  await openDraft(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', labels.language);
+  const totals = page.locator('.receipt-scan-totals'), banner = page.locator('.receipt-difference');
+  const money = (amount: number) => new Intl.NumberFormat(labels.language, {style:'currency', currency:'EUR'}).format(amount);
+  await expect(totals.getByText(labels.printed, { exact: true })).toBeVisible();
+  await expect(totals.getByText(labels.total, { exact: true })).toBeVisible();
+  await expect(totals).toContainText(money(4.5));
+  await expect(totals).toContainText(money(7.5));
+  await expect(banner).toContainText(labels.blocked);
+  await expect(banner).toContainText(money(3));
+  const action = page.locator('.editor-footer').getByRole('button', { name: labels.save, exact: true });
+  await action.click();
+  expect(state.posts).toBe(0);
+  await banner.getByText(labels.disclosure, { exact: true }).click();
+  const accept = banner.getByRole('button', { name: labels.accept, exact: true });
+  await expect(accept).toBeDisabled();
+  const reason = 'Synthetic receipt exception';
+  await banner.getByRole('textbox', { name: labels.reason, exact: true }).fill(reason);
+  await accept.click();
+  await expect(banner).toContainText(labels.remains);
+  await expect(banner).toContainText(reason);
+  await action.click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.posts).toBe(1);
+  expect(state.trip.expenses[0].receiptScan?.calculatedTotal).toBe(750);
+  expect(state.trip.expenses[0].receiptScan?.status).toBe('needs-review');
+  expect(state.trip.expenses[0].receiptScan?.acknowledgement?.reason).toBe(reason);
 });
 
 test('processing names only the ongoing read and cannot post incomplete incoming values', async ({ page }) => {
