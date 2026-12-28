@@ -1,3 +1,4 @@
+import { onlineReceiptBasisValue } from './online-receipt-upload';
 import { z } from 'zod';
 import { canonicalJson, sha256Hex } from './data-utils';
 import { draftSchema, draftUnitsSchema, MAX_AMOUNT, CURRENCIES, type Currency, type Trip } from './model';
@@ -409,6 +410,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
   }
   return {
     entryId,
+    matchesFresh(fresh:Trip) { return fresh.id===trip.id && source(fresh)===original; },
     canResume(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
     },
@@ -474,7 +476,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         // Ordinary receipt recovery intentionally excludes unsupported
         // provider text and previous consent. A photo upload depends on a
         // reconstructible original, so refuse before overwriting that record.
-        if (!reconstructed || !sameReceiptRecoveryBasis(entry, reconstructed)) { alert('unavailable'); return; }
+        if (!reconstructed || onlineReceiptBasisValue(entry)!==onlineReceiptBasisValue(reconstructed)) { alert('unavailable'); return; }
       }
       latestSupported = true;
       const value = canonicalJson(data);
@@ -498,6 +500,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         && !!persisted.value.draft === owned;
     },
     clear() { write(null); },
+    async clearConfirmed() { write(null); await queue; },
     async choose(fresh: Trip, discard: boolean, stillCurrent: () => boolean) {
       const context = await ready;
       if (!context || !mounted() || !blocked || !revision || previous !== baseline || fresh.id !== trip.id) return;

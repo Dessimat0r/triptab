@@ -16,6 +16,7 @@ for (const width of [320, 390, 1440]) test(`checkout without merchant/date: ten 
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === '/api/receipt' && req.method() === 'GET') return route.fulfill({ path: image, contentType: 'image/png' });
     if (url.pathname === '/api/receipt' && req.method() === 'POST') return route.fulfill({ json: { receiptId: 'ux-checkout-image' } });
+    if (url.pathname === '/api/receipt' && req.method() === 'PUT') return route.fulfill({json:{receiptId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}});
     if (url.pathname === '/api/ledger' && req.method() === 'POST') {
       const next = req.postDataJSON().data as Ledger;
       for (const value of next.trips) { value.ownerId = 'ux-owner'; value.members[0].userId = 'ux-owner'; }

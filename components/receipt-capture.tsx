@@ -97,6 +97,8 @@ export type ReceiptCaptureProps = {
   part?: "compact" | "status" | "tools";
   contextFields?: ReactNode;
   busy: boolean;
+  pendingPhoto?: boolean;
+  attachmentBlocked?: boolean;
   stored: boolean;
   copied: boolean;
   ready?: boolean;
@@ -135,6 +137,8 @@ export default function ReceiptCapture({
   part = "tools",
   contextFields,
   busy,
+  pendingPhoto = false,
+  attachmentBlocked = false,
   stored,
   copied,
   ready = false,
@@ -171,6 +175,7 @@ export default function ReceiptCapture({
   const cameraId = useId();
   const imageId = useId();
   const errorId = useId();
+  const blockedId = useId();
   const promptId = useId();
   const [preparing, setPreparing] = useState(false);
   const [captureError, setCaptureError] = useState("");
@@ -228,7 +233,7 @@ export default function ReceiptCapture({
   async function capture(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file || locked) return;
+    if (!file || locked || pendingPhoto || attachmentBlocked) return;
     setCaptureError("");
     setCaptureWarnings([]);
     setPreparing(true);
@@ -244,34 +249,35 @@ export default function ReceiptCapture({
   const inputs = <div className="receipt-capture-inputs">
     <label
       htmlFor={cameraId}
-      className={`receipt-capture-action${locked ? " disabled" : ""}`}
+      className={`receipt-capture-action${locked || pendingPhoto || attachmentBlocked ? " disabled" : ""}`}
     >
       <Camera size={17} aria-hidden="true" />{uiText("Scan receipt")}<input
         id={cameraId}
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
         capture="environment"
-        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}`}
-        disabled={locked}
+        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}${attachmentBlocked ? " " + blockedId : ""}`}
+        disabled={locked || pendingPhoto || attachmentBlocked}
         data-autofocus={focusCamera ? true : undefined}
         onChange={capture}
       />
     </label>
     <label
       htmlFor={imageId}
-      className={`receipt-capture-action${locked ? " disabled" : ""}`}
+      className={`receipt-capture-action${locked || pendingPhoto || attachmentBlocked ? " disabled" : ""}`}
     >
       <ImagePlus size={17} aria-hidden="true" />{uiText("Choose image")}<input
         id={imageId}
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}`}
-        disabled={locked}
+        aria-describedby={`${hintId}${captureError ? " " + errorId : ""}${attachmentBlocked ? " " + blockedId : ""}`}
+        disabled={locked || pendingPhoto || attachmentBlocked}
         onChange={capture}
       />
     </label>
   </div>;
   const captureProblems = <>
+    {attachmentBlocked && <p id={blockedId} role="status">{uiText("Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.")}</p>}
     {captureError && <p id={errorId} className="receipt-chat-error" role="alert">{uiText(captureError)}</p>}
     {captureWarnings.length > 0 && <div className="receipt-capture-hint" role="status" aria-live="polite">
       {captureWarnings.map(warning => <p key={warning.code}>{uiText(warning.message)}</p>)}
@@ -325,7 +331,7 @@ export default function ReceiptCapture({
         <h4 id={titleId}>{uiText("Receipt photo")}</h4>
         <p className="receipt-capture-label">{uiText("Replace the photo")}</p>
         {inputs}
-        {onRemove && <button type="button" className="quiet danger" disabled={locked} onClick={onRemove}>
+        {onRemove && <button type="button" className="quiet danger" disabled={locked || pendingPhoto} onClick={onRemove}>
           <Trash2 size={17} aria-hidden="true" />{uiText(" Remove receipt image")}</button>}
         {privacy}
         {captureProblems}

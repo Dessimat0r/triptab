@@ -38,6 +38,7 @@ async function fixtures(page: Page) {
     }
     if (path === '/api/trip-language') json = { accountId: 'bill-owner', tripId: url.searchParams.get('tripId'), revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } };
     if (path === '/api/receipt' && request.method() === 'POST') json = { receiptId: `bill-photo-${++photoUploads}` };
+    if (path === '/api/receipt' && request.method() === 'PUT') json = { receiptId: `00000000-0000-4000-8000-${String(++photoUploads).padStart(12,'0')}` };
     if (path === '/api/receipt' && request.method() === 'GET') return route.fulfill({ contentType: 'image/png', path: pathPhoto });
     if (path === '/api/receipt/process') {
       scans++;
