@@ -315,3 +315,37 @@ test('typed translated receipt names survive reload and explicit resume without 
   await expect(page.locator('.item-edit').first().locator('.translation-stale').filter({hasText:'refresh suggested'})).toBeVisible();
   expect(posts).toBe(0);
 });
+
+test('explicit bank debit and unfinished bank amount survive reload and need fresh review', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  const panel = page.locator('.manual-rate');
+  const useBank = page.getByRole('checkbox', { name: 'Use the actual bank charge' });
+  const bank = page.getByRole('textbox', { name: 'Actual bank charge' });
+  if (!await useBank.isVisible()) await panel.locator('summary').click();
+  await useBank.check();
+  await bank.fill('14.79');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 6, fields: {
+    money: { currency: 'EUR', bank: { settlementCurrency: 'GBP', amount: 1479 } },
+  } });
+  await bank.fill('1000001.25');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 6, fields: {
+    money: { bank: { settlementCurrency: 'GBP', amount: 1479 }, unfinished: { bank: '1000001.25' } },
+  } });
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(useBank).toBeChecked();
+  if (!await bank.isVisible()) await panel.locator('summary').click();
+  await expect(bank).toHaveValue('1000001.25');
+  await expect(bank).toHaveAttribute('aria-invalid', 'true');
+  await bank.fill('14.79');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.recovery-review')).toContainText('Bank charge');
+  await expect(page.locator('.recovery-review')).toContainText('£14.79');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});

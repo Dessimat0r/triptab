@@ -169,3 +169,43 @@ test('translation recovery rejects forged, duplicate, unbound and overlong field
     [{...edit, sourceText:'forged'}], [ {...edit, provenance:'ai'} ],
   ]) assert.equal(applyAllocations(receipt,{...base,translated},trip),null);
 });
+
+test('explicit foreign receipt bank charge survives recovery, including raw over-limit input', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedTotal: 1250, printedCurrency: 'EUR', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'b'.repeat(64), reason: 'Old consent' } } };
+  const changed = { ...start, bankAmount: 1479 };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', amount: 1479 };
+  const raw = { bank: '1000001.25' };
+  const data = receiptEdits(changed, start, raw, intent);
+  assert.deepEqual(data.money, { currency: 'EUR', items: undefined,
+    bank: { settlementCurrency: 'GBP', amount: 1479 }, unfinished: raw });
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old consent|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.equal(restored.bankAmount, 1479);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(restored.receiptScan?.printedTotal, 1250);
+  assert.equal(receiptEdits(changed, start, raw).money, undefined);
+  assert.equal(receiptEdits(changed, start, raw, { ...intent, amount: 1400 }).money, undefined);
+  assert.equal(receiptEdits(changed, start, raw, { ...intent, receiptCurrency: 'USD' }).money, undefined);
+  assert.equal(applyAllocations(start, data, { ...trip, currency: 'USD' }), null);
+  assert.equal(applyAllocations({ ...start, currency: 'GBP' }, { ...data, money: { ...data.money, currency: 'GBP' } }, trip), null);
+});
+
+test('explicit bank charge removal and empty charge recover without copying an unedited charge', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', bankAmount: 1400 };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', amount: null };
+  const changed = { ...start, bankAmount: undefined };
+  const data = receiptEdits(changed, start, {}, intent);
+  assert.deepEqual(data.money?.bank, { settlementCurrency: 'GBP', amount: null });
+  assert.equal(applyAllocations(start, data, trip)?.bankAmount, undefined);
+  assert.equal(applyAllocations(start, { ...data, money: { ...data.money, unfinished: { bank: '1000001' } } }, trip), null);
+  assert.equal(receiptEdits(start, start).money, undefined);
+  const empty = receiptEdits({ ...changed, bankAmount: 0 }, changed, { bank: '.' }, { ...intent, amount: 0 });
+  assert.equal(applyAllocations(changed, empty, trip)?.bankAmount, 0);
+  assert.deepEqual(empty.money?.unfinished, { bank: '.' });
+  for (const bank of [{ settlementCurrency: 'GBP', amount: -1 }, { settlementCurrency: 'GBP', amount: 1.5 },
+    { settlementCurrency: 'EUR', amount: 1400 }, { settlementCurrency: 'GBP', amount: 1400, confirmed: true }]) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, bank } }, trip), null);
+  }
+});

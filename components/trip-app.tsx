@@ -3692,12 +3692,11 @@ export default function Home({ children }: { children: ReactNode }) {
           <input
             type="checkbox"
             checked={entry.bankAmount !== undefined}
-            onChange={(e) =>
-              setEditing({
-                ...entry,
-                bankAmount: e.target.checked ? 0 : undefined,
-              })
-            }
+            onChange={(e) => {
+              const bankAmount = e.target.checked ? 0 : undefined;
+              allocationRecovery.current?.recordBankEdit(entry, bankAmount);
+              setEditing({ ...entry, bankAmount });
+            }}
           />{uiText("Use the actual bank charge")}</label>
         {entry.bankAmount !== undefined && (
           <label>{uiText("Amount charged in ")}{current.currency}
@@ -3707,11 +3706,10 @@ export default function Home({ children }: { children: ReactNode }) {
               currency={current.currency}
               draftKey="bank"
               value={entry.bankAmount}
-              onChange={(bankAmount) =>
-                setEditing(
-                  (prev) => prev && { ...prev, bankAmount: bankAmount ?? 0 },
-                )
-              }
+              onChange={(bankAmount) => {
+                allocationRecovery.current?.recordBankEdit(entry, bankAmount ?? 0);
+                setEditing(prev => prev && { ...prev, bankAmount: bankAmount ?? 0 });
+              }}
             />
           </label>
         )}

@@ -36,13 +36,17 @@ const moneyFields = z.object({
 }).strict();
 const recoveredFields = purchaseFields.extend({ money: moneyFields.optional() }).strict();
 const translatedName = z.object({ id, language: languageSchema, text: z.string().max(200), source: z.enum(['original', 'edited']) }).strict();
-const currentFields = recoveredFields.extend({ translated: boundedArray(translatedName, 200).optional() }).strict();
+const translatedFields = recoveredFields.extend({ translated: boundedArray(translatedName, 200).optional() }).strict();
+const bankEdit = z.object({ settlementCurrency: z.string().regex(/^[A-Z]{3}$/), amount: moneyValue.nullable() }).strict();
+const currentFields = translatedFields.extend({ money: moneyFields.extend({ bank: bankEdit.optional() }).strict().optional() }).strict();
+type BankIntent = z.infer<typeof bankEdit> & { receiptCurrency: ReceiptEditor['currency'] };
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
   z.object({ version: z.literal(3), digest: z.string(), fields: purchaseFields }).strict(),
   z.object({ version: z.literal(4), digest: z.string(), fields: recoveredFields }).strict(),
-  z.object({ version: z.literal(5), digest: z.string(), fields: currentFields }).strict(),
+  z.object({ version: z.literal(5), digest: z.string(), fields: translatedFields }).strict(),
+  z.object({ version: z.literal(6), digest: z.string(), fields: currentFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -67,7 +71,7 @@ function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>)
   }));
 }
 
-export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}) {
+export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent) {
   const title = entry.fieldSources?.title === 'user' && entry.title !== initial.title ? entry.title : undefined;
   const names: { id: string; name: string }[] = [];
   const translated: z.infer<typeof translatedName>[] = [];
@@ -110,10 +114,16 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   });
   const charges = Object.fromEntries(moneyKeys.flatMap(key =>
     entry.fieldSources?.[key] === 'user' && entry[key] !== initial[key] ? [[key, entry[key]]] : []));
+  const bankChanged = entry.bankAmount !== initial.bankAmount;
+  const bank = bankChanged && bankIntent && entry.currency === bankIntent.receiptCurrency
+    && !!entry.currency && entry.currency !== bankIntent.settlementCurrency
+    && (entry.bankAmount ?? null) === bankIntent.amount
+    ? { settlementCurrency: bankIntent.settlementCurrency, amount: bankIntent.amount } : undefined;
   const unfinished = unfinishedAmounts(entry, raw);
-  const money = entry.currency === initial.currency && (items.length || Object.keys(charges).length || Object.keys(unfinished).length)
+  if (bankChanged && !bank) delete unfinished.bank;
+  const money = entry.currency === initial.currency && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
-        unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
+        ...(bank ? { bank } : {}), unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
   return { ...allocations(entry), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
 }
 
@@ -151,12 +161,15 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     translationKeys.add(key);
   }
   const amounts = new Map((money?.items ?? []).map(item => [item.id, item.amount]));
+  const bank = money?.bank;
+  if (bank && (!entry.currency || entry.currency === trip.currency || bank.settlementCurrency !== trip.currency)) return null;
+  const withBank = bank ? { ...entry, bankAmount: bank.amount ?? undefined } : entry;
   if (money && (money.currency !== entry.currency || amounts.size !== (money.items?.length ?? 0) ||
       [...amounts.keys()].some(key => !entry.items.some(item => item.id === key)) ||
-      canonicalJson(unfinishedAmounts(entry, money.unfinished ?? {})) !== canonicalJson(money.unfinished ?? {}))) return null;
+      canonicalJson(unfinishedAmounts(withBank, money.unfinished ?? {})) !== canonicalJson(money.unfinished ?? {}))) return null;
   // Match the live controls. A rate for the old purchase instant cannot
   // authorise the new one. Restore the checkpoint's dated allocations too.
-  let updated = entry;
+  let updated = withBank;
   for (const key of purchaseKeys) {
     const value = parsed.data.purchase?.[key];
     if (value !== undefined) updated = { ...userReceiptField(updated, key, value), fx: undefined };
@@ -210,6 +223,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     entry.items.every((item, index) => item.id === initial.items[index].id);
   const baseline = canonicalJson(receiptEdits(initial, initial));
   let previous = baseline;
+  let bankIntent: BankIntent | undefined;
   let revision: string | null = null;
   let owned = false, blocked = false;
   const alert = (status: ReceiptRecoveryStatus) => { if (mounted()) notify(status); };
@@ -234,7 +248,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -246,9 +260,14 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     canResume(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
     },
+    recordBankEdit(entry: ReceiptEditor, amount: number | undefined) {
+      if (!current() || entry.draftId !== entryId || entry.currency !== initial.currency || !entry.currency || entry.currency === trip.currency) return;
+      bankIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, amount: amount ?? null };
+    },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       if (!matchesLines(entry) || entry.currency !== initial.currency) { alert('unavailable'); return; }
-      const data = receiptEdits(entry, initial, raw);
+      const data = receiptEdits(entry, initial, raw, bankIntent);
+      if (entry.bankAmount !== initial.bankAmount && !data.money?.bank) { alert('unavailable'); return; }
       if (!receiptTextRecoveryComplete(entry, initial, data)) { alert('unavailable'); return; }
       const value = canonicalJson(data);
       if (previous === value) return;
@@ -273,8 +292,10 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const raw = parsed.data.version === 4 || parsed.data.version === 5 ? parsed.data.fields.money?.unfinished ?? {} : {};
-      previous = canonicalJson(receiptEdits(restored, initial, raw));
+      const recoveredMoney = currentFields.parse(parsed.data.fields).money;
+      const raw = recoveredMoney?.unfinished ?? {};
+      bankIntent = recoveredMoney?.bank ? { ...recoveredMoney.bank, receiptCurrency: initial.currency } : undefined;
+      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent));
       owned = true;
       blocked = false;
       alert('clear');
