@@ -519,3 +519,57 @@ test('unreadable item and member shares cannot be applied as zero even if the ot
   expect(state.posts).toBe(0);
   await expect(discounts(page).locator('[data-adjustment-id]')).toHaveCount(0);
 });
+
+test('D5: a new expense has one discount entry path while a named discount is retained', async ({ page }) => {
+  const state = await fixtures(page, structuredClone(base));
+  await page.goto('/expenses');
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Expense name', exact: true }).fill('Synthetic groceries');
+  await page.locator('#expense-quick-amount').fill('10.00');
+  await page.getByRole('button', { name: 'Tip, tax or discount', exact: true }).click();
+  await expect(page.locator('#expense-discount-amount')).toHaveCount(0);
+  await expect(page.locator('#expense-tip-amount')).toBeVisible();
+  await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Voucher');
+  await form.getByRole('textbox', { name: 'Discount amount' }).fill('2.00');
+  await form.getByRole('radio', { name: 'Whole receipt', exact: true }).check();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(discounts(page).locator('.adjustment-row')).toHaveCount(1);
+  await expect(discounts(page)).toContainText('Voucher');
+  await expect(discounts(page)).toContainText('−£2.00');
+  await expect(page.locator('#expense-discount-amount')).toHaveCount(0);
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses).toHaveLength(1);
+  const expense = state.trip.expenses[0];
+  expect(expense.discount).toBe(0);
+  expect(expense.adjustments).toMatchObject([{ label: 'Voucher', kind: 'discount', amount: 200 }]);
+  expect(expenseShares(expense, members, 'GBP').reduce((sum, amount) => sum + amount, 0)).toBe(800);
+});
+
+test('D3: changing a price to make an exact named coupon invalid blocks save with reachable correction', async ({ page }) => {
+  const draft = r1();
+  delete draft.receiptScan;
+  draft.items = [{ id: 'tea', name: 'Tea', amount: 300, members: ['alice'] }, { id: 'meal', name: 'Meal', amount: 500, members: ['bob'] }];
+  draft.adjustments = [{ id: 'exact-voucher', label: 'Alice voucher', kind: 'discount', amount: 200, scope: { type: 'receipt' }, memberSplit: { mode: 'exact', amounts: { alice: 200 } } }];
+  const state = await fixtures(page, { ...structuredClone(base), drafts: [draft] });
+  await open(page);
+  await expect(save(page)).toBeEnabled();
+  const tea = page.locator('#expense-item-tea');
+  await tea.getByRole('textbox', { name: 'Amount', exact: true }).fill('1.00');
+  const checklist = page.getByRole('group', { name: 'Before you can save' });
+  const problem = checklist.getByRole('button', { name: 'A discount exceeds someone’s share. Choose a different split.' });
+  await expect(problem).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  await problem.click();
+  await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
+  expect(state.posts).toBe(0);
+  await tea.getByRole('textbox', { name: 'Amount', exact: true }).fill('3.00');
+  await expect(checklist).toHaveCount(0);
+  await expect(save(page)).toBeEnabled();
+  await save(page).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.trip.expenses).toHaveLength(1);
+  expect(expenseShares(state.trip.expenses[0], members, 'GBP')).toEqual([100, 500]);
+});

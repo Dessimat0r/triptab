@@ -1746,6 +1746,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   function closeReceiptEditor(disposition: 'preserve' | 'discard' = 'preserve', ownership = savedExpenseWrite.current) {
     setCaptureNotes("");
+    setLegacyDiscountFor("");
     const baseline = editorBaseline.current;
     if (disposition === 'discard') allocationRecovery.current?.clear();
     // Invalidate any queued writes from the closing form before the lock can
@@ -3512,6 +3513,7 @@ export default function Home({ children }: { children: ReactNode }) {
   // several lines) lists the lines instead, and stays that way for this entry.
   const [editorMode, setEditorMode] = useState<{ id: string; itemised: boolean } | null>(null);
   const [adjustmentsFor, setAdjustmentsFor] = useState("");
+  const [legacyDiscountFor, setLegacyDiscountFor] = useState("");
   const [highlightedOffer, setHighlightedOffer] = useState<{ entry: string; letter: string } | null>(null);
   function itemOfferBadges(entry: ReceiptEditor, itemId: string) {
     const letters = [...new Set((entry.adjustments ?? []).flatMap(adjustment => adjustment.group && adjustment.scope.type === "items" && adjustment.scope.itemIds.includes(itemId) ? [adjustment.group] : []))].sort();
@@ -3557,8 +3559,15 @@ export default function Home({ children }: { children: ReactNode }) {
   // Once shown (asked for, or holding a value), adjustments stay open for this
   // entry, so clearing a tip to retype it never hides the field being edited.
   if (editing && adjustmentsFor !== editing.id && (!!editing.tax || !!editing.tip || !!editing.discount)) setAdjustmentsFor(editing.id);
-  const adjustmentsShown = !!editing && (adjustmentsFor === editing.id || !!editing.tax || !!editing.tip || !!editing.discount
-    || ["tax", "tip", "discount"].some(key => key in amountDrafts));
+  // D5: new discounts use the adjustments list. Keep the simple legacy
+  // field available for an existing or recovered value, even while clearing
+  // it to zero, without converting or duplicating its financial effect.
+  const hasLegacyDiscount = !!editing && (!!editing.discount || "discount" in amountDrafts
+    || !!editorBaseline.current?.expense?.discount);
+  if (editing && hasLegacyDiscount && legacyDiscountFor !== editing.id) setLegacyDiscountFor(editing.id);
+  const legacyDiscountShown = !!editing && (hasLegacyDiscount || legacyDiscountFor === editing.id);
+  const adjustmentsShown = !!editing && (adjustmentsFor === editing.id || !!editing.tax || !!editing.tip || legacyDiscountShown
+    || ["tax", "tip"].some(key => key in amountDrafts));
   function itemiseEditor() {
     if (!editing) return;
     const itemId = editing.items[0]?.id;
@@ -5200,7 +5209,7 @@ export default function Home({ children }: { children: ReactNode }) {
                           const sign = (kind: "discount" | "charge") => kind === "discount" ? "−" : "+";
                           const list = named.map(value => `${value.label} ${sign(value.kind)}${money(value.amount, editing.currency ?? trip.currency)} ${uiText("for")} ${value.people.length === 1 ? value.people[0].name
                             : value.people.map(person => `${person.name} ${sign(value.kind)}${money(person.amount, editing.currency ?? trip.currency)}`).join(", ")}`).join("; ");
-                          return <p className="footnote" data-named-credits>{uiText("{value0} apply first and affect only the people named: {value1}. The whole-bill percentages are worked out before them, on the receipt including tax, tip, other discounts and any bank charge, so a person’s share can differ from their percentage.", { value0: uiText(namedAdjustmentHeading(named)), value1: list })}</p>;
+                          return <p className="footnote" data-named-credits>{uiText("{value0} affect only the people named: {value1}. Whole-bill percentages set the shares before these named adjustments are applied. The final shares can therefore differ from the percentages.", { value0: uiText(namedAdjustmentHeading(named)), value1: list })}</p>;
                         })()}
                         {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
                         <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
@@ -5339,7 +5348,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
                     <div className="adjustments" id="expense-adjustments">
-                      {(["tax", "tip", "discount"] as const).map((k) => (
+                      {(["tax", "tip", "discount"] as const).filter(k => k !== "discount" || legacyDiscountShown).map((k) => (
                         <label key={k}>
                           {k === "tax"
                             ? uiText("Added tax")

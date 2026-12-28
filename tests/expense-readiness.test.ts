@@ -196,6 +196,22 @@ test('a named discount that would make a share negative blocks Save at the adjus
   assert.deepEqual(expenseSaveBlockers(entry, context), []);
 });
 
+test('editing an exact named discount’s recipient below its amount exposes the actual server validation before posting', () => {
+  const entry = receipt({ receiptScan: undefined, currency: 'GBP', items: [
+    { id: 'tea', name: 'Tea', amount: 300, members: ['alice'] },
+    { id: 'meal', name: 'Meal', amount: 500, members: ['bob'] },
+  ], adjustments: [{ id: 'voucher', kind: 'discount', scope: { type: 'receipt' }, amount: 200,
+    memberSplit: { mode: 'exact', amounts: { alice: 200 } } }] });
+  const context = { currency: 'GBP' as const, members: [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }] };
+  assert.deepEqual(expenseSaveBlockers(entry, context), []);
+  const edited = { ...entry, items: entry.items.map(item => item.id === 'tea' ? { ...item, amount: 100 } : item) };
+  assert.deepEqual(expenseSaveBlockers(edited, context), [{
+    key: 'adjustment-shares', target: EXPENSE_TARGETS.discounts, focus: '.adjustment-row button',
+    message: 'A discount exceeds someone’s share. Choose a different split.',
+  }]);
+  assert.deepEqual(expenseSaveBlockers(entry, context), []);
+});
+
 test('the bank charge replaces FX and must use the settlement currency’s native unit', () => {
   const entry = receipt({ items: [{ id: 'a', name: 'Dinner', amount: 1000, members: ['alice'] }],
     receiptScan: undefined, bankAmount: 150001 });
