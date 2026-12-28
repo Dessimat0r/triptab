@@ -69,6 +69,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(8), digest: z.string(), fields: currencyFields }).strict(),
   z.object({ version: z.literal(9), digest: z.string(), fields: lineFields }).strict(),
   z.object({ version: z.literal(10), digest: z.string(), fields: evidenceFields }).strict(),
+  z.object({ version: z.literal(11), digest: z.string(), fields: evidenceFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -87,7 +88,8 @@ export function allocations(entry: ReceiptEditor) {
 function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>) {
   return Object.fromEntries(Object.entries(cleanAmountDrafts(values)).filter(([key, text]) => {
     const known = key.startsWith('item:') ? entry.items.some(item => key === 'item:' + item.id)
-      : key === 'bank' ? entry.bankAmount !== undefined : moneyKeys.some(value => key === value);
+      : key === 'bank' ? entry.bankAmount !== undefined
+      : key === 'printedSubtotal' || key === 'printedTotal' ? !!entry.receiptScan : moneyKeys.some(value => key === value);
     const parsed = parseAmountText(text);
     return known && (amountTextProblem(text) === 'limit' || !!parsed?.text && parsed.hundredths === undefined);
   }));
@@ -352,7 +354,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;

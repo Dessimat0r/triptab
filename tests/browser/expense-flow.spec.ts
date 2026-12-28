@@ -492,3 +492,41 @@ test('printed receipt correction survives reload as evidence, with the independe
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('unfinished printed evidence stays visible and blocks saving through reload and explicit resume', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const evidence = page.locator('.receipt-printed-evidence').first();
+  const printed = page.getByRole('textbox', { name: 'Printed grand total', exact: true });
+  await evidence.locator('summary').click();
+  await expect(printed).toHaveValue('13.10');
+  await printed.fill('1000001,25');
+  await expect(printed).toHaveValue('1000001,25');
+  await expect(printed).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 11, fields: { money: { unfinished: { printedTotal: '1000001,25' } } } });
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/flow-photo|Melange|Sachertorte|acknowledgement|"printedTotal":1310/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  // The checklist must reopen the collapsed independent evidence field and focus it.
+  await page.getByRole('group', { name: 'Before you can save' }).getByRole('button', { name: /Too large to record/ }).click();
+  await expect(printed).toBeFocused();
+  await expect(printed).toHaveValue('1000001,25');
+  await expect(printed).toHaveAttribute('aria-invalid', 'true');
+  await printed.fill('.');
+  await expect(printed).toHaveValue('.');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 11, fields: { money: { unfinished: { printedTotal: '.' } } } });
+  await printed.fill('13.15');
+  await expect(printed).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.15');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});

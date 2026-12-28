@@ -200,7 +200,7 @@ const AmountDrafts = createContext<{ drafts: Record<string, string>; set: (key: 
 function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>) {
   if (!entry) return {};
   return Object.fromEntries(Object.entries(fields).filter(([key]) => key.startsWith("item:") ? entry.items.some(item => `item:${item.id}` === key)
-    : key === "bank" ? entry.bankAmount !== undefined : ["tax", "tip", "discount"].includes(key)));
+    : key === "bank" ? entry.bankAmount !== undefined : key === "printedSubtotal" || key === "printedTotal" ? !!entry.receiptScan : ["tax", "tip", "discount"].includes(key)));
 }
 type AmountReview = { signature: string; checked: Set<number>; total: string };
 function emptyReview(signature = ""): AmountReview {
@@ -2970,9 +2970,10 @@ export default function Home({ children }: { children: ReactNode }) {
   const amountLimitProblems = useMemo(() => Object.entries(amountDrafts).map(([key, text]) => {
     const itemId = key.startsWith("item:") ? key.slice(5) : "";
     const first = !!editing && editing.items[0]?.id === itemId;
-    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
-      target: itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
-      focus: itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
+    const printed = key === "printedSubtotal" || key === "printedTotal";
+    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : printed ? editing?.receiptScan?.printedCurrency || editing?.currency || "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
+      target: printed ? EXPENSE_TARGETS.review : itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
+      focus: printed ? `#expense-${key}-amount` : itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
   }), [amountDrafts, editing, trip?.currency, quickMode]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
     uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment, previous: previousTripEntry(billEditorTrip ?? trip, editing.id), amountLimits: amountLimitProblems,
@@ -4392,7 +4393,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>
                     {!editing.receiptId && renderReceiptCapture(editing, trip, "compact")}
                     <div id={EXPENSE_TARGETS.review} className="expense-target">
-                      <ReceiptScanReview entry={editing} onChange={setEditing} compact={isBill(trip)}
+                      <ReceiptScanReview entry={editing} onChange={setEditing} compact={isBill(trip)} amountDrafts={amountDrafts} onAmountDraft={setAmountDraft}
                         photo={editing.receiptId ? <ReceiptPhotoViewer receiptId={editing.receiptId} variant="thumbnail" /> : undefined}>
                         {editing.receiptId && renderReceiptCapture(editing, trip, "status")}
                       </ReceiptScanReview>

@@ -395,3 +395,24 @@ test('unsupported adjustment, location and provider evidence edits cannot replac
   const reviewed={...newerName,receiptScan:{...start.receiptScan!,status:'needs-review' as const}};
   assert.equal(receiptEvidenceRecoveryComplete(reviewed,start,receiptEdits(reviewed,start)),true);
 });
+
+test('unfinished printed evidence stays separate from line money and the last independently valid evidence', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedSubtotal: 1250, printedTotal: 1250, printedCurrency: 'GBP', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'f'.repeat(64), reason: 'Old review' } } };
+  const raw = { printedSubtotal: '.', printedTotal: '1000001,25' };
+  const data = receiptEdits(start, start, raw);
+  assert.deepEqual(data.money?.unfinished, raw);
+  assert.equal(data.printed, undefined);
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old review|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.equal(restored.receiptScan?.printedTotal, 1250);
+  assert.equal(restored.receiptScan?.printedCurrency, 'GBP');
+  assert.equal(restored.items[0].amount, 1250);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(receiptEdits(receipt, receipt, raw).money, undefined);
+  assert.equal(applyAllocations(receipt, { ...allocations(receipt), money: { currency: 'GBP', unfinished: raw } }, trip), null);
+  for (const value of ['', '12.30', 'not money']) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, unfinished: { printedTotal: value } } }, trip), null);
+  }
+});
