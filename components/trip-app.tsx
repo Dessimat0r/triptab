@@ -2489,7 +2489,6 @@ export default function Home({ children }: { children: ReactNode }) {
     read();window.addEventListener("focus",read);
     return()=>{live=false;window.removeEventListener("focus",read);};
     // The scope is read from live refs across the asynchronous storage call.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[auth,profile?.id,trip?.id,editing?.id,editorPhotoVersion]);
   async function chooseEditorPhoto(displayed:NonNullable<typeof editorPhotoPending>,discard=false) {
     const {accountId,tripId,entryId}=displayed,session=receiptSession.current;
@@ -2523,7 +2522,6 @@ export default function Home({ children }: { children: ReactNode }) {
     });
     read();window.addEventListener("focus",read);
     return()=>{live=false;window.removeEventListener("focus",read);};
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[auth,profile?.id,trip?.id,editing,editorPhotoVersion]);
   async function nextEditorPhotoPage(){
     const list=editorPhotoList;
