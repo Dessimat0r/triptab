@@ -481,3 +481,41 @@ test('a repeated legacy discount is visible, editable and requires no automatic 
   await expect(discounts(page)).toContainText('−£1.00');
   expect(state.posts).toBe(0);
 });
+
+test('unreadable item and member shares cannot be applied as zero even if the other share balances', async ({ page }) => {
+  const state = await fixtures(page);
+  await open(page);
+  await page.getByRole('button', { name: 'Apply as discount', exact: true }).click();
+  const form = discounts(page).locator('.adjustment-form');
+  for (const box of await form.locator('.adjustment-items').getByRole('checkbox').all()) {
+    if ((await box.locator('xpath=..').textContent())?.includes('Pringles')) await box.check();
+  }
+  await form.getByRole('checkbox', { name: 'Split between items manually' }).check();
+  const parts = form.locator('.adjustment-split input[inputmode=decimal]');
+  const add = form.getByRole('button', { name: 'Add', exact: true });
+  await parts.nth(0).fill('3.00');
+  await parts.nth(1).fill('.');
+  await expect(parts.nth(1)).toHaveValue('.');
+  await expect(add).toBeDisabled();
+  await expect(form).toContainText('This amount is not finished');
+  await parts.nth(1).fill('0.00');
+  await expect(add).toBeEnabled();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await discounts(page).getByRole('button', { name: 'Add charge', exact: true }).click();
+  await form.getByRole('radio', { name: 'Whole receipt' }).check();
+  await form.getByRole('textbox', { name: 'Charge amount' }).fill('3.00');
+  await form.getByText('Change who pays the charge', { exact: true }).click();
+  await form.getByRole('combobox', { name: 'Split method' }).selectOption('exact');
+  const alice = form.getByRole('textbox', { name: 'Amount for Alice', exact: true });
+  const bob = form.getByRole('textbox', { name: 'Amount for Bob', exact: true });
+  await alice.fill('3.00');
+  await bob.fill('1000001');
+  await expect(bob).toHaveValue('1000001');
+  await expect(bob).toHaveAttribute('aria-invalid', 'true');
+  await expect(add).toBeDisabled();
+  await expect(form).toContainText('Too large to record');
+  await bob.fill('0.00');
+  await expect(add).toBeEnabled();
+  expect(state.posts).toBe(0);
+  await expect(discounts(page).locator('[data-adjustment-id]')).toHaveCount(0);
+});

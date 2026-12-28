@@ -163,7 +163,7 @@ test('a pending rate lookup never blocks a manual rate or the next expense', asy
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
   await rateRequested;
   await page.locator('.manual-rate summary').click();
-  await page.getByRole('spinbutton', { name: /1 EUR in GBP/ }).fill('0.85');
+  await page.getByRole('textbox', { name: /1 EUR in GBP/ }).fill('0.85');
   await expect(page.getByRole('button', { name: 'Save expense', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Close editor', exact: true }).click();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
@@ -624,7 +624,7 @@ test('the bank debit replaces a manual estimate and never labels it as the daily
   await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('20');
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
   await page.locator('.manual-rate summary').click();
-  const rate = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  const rate = page.getByRole('textbox', { name: /1 EUR in GBP/ });
   await rate.fill('0.85');
   await page.getByLabel('Use the actual bank charge').check();
   await expect(rate).toHaveCount(0);

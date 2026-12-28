@@ -467,8 +467,18 @@ export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, acco
   if (original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
   const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
   if (!base.success || !changes.success || !equalSavedValue(base.data, changes.data)) return false;
-  clearSavedExpenseEditIfCurrent(storage, { accountId, tripId, expenseId: original.id, generation });
-  return true;
+  // A reverted form with no owned copy is already clean, including a
+  // stale editor whose newer competing generation is left alone.
+  if (readSavedExpenseEdit(storage, accountId, tripId, original.id)?.generation !== generation) return true;
+  return clearSavedExpenseEditIfCurrent(storage, { accountId, tripId, expenseId: original.id, generation });
+}
+
+/** Whether a supported existing-expense edit has checkpointable changes.
+ * A failed storage write must not be confused with a clean form. */
+export function savedExpenseEditDiffers(original: Expense, edited: ReceiptEditor) {
+  if (original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
+  const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
+  return !base.success || !changes.success || !equalSavedValue(base.data, changes.data);
 }
 
 export function savedExpenseStillNeedsRecovery(draft: SavedExpenseEdit, latest: Expense) {

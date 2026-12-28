@@ -188,6 +188,6 @@ export function ReceiptReviewSummary({ entry, fxWarning, onChange, onAdjustment,
       <span>{uiText("Check this suggested discount against the receipt:")} {adjustment.label || uiText("Discount")}</span>
       <small>{items.map(item => item.name).join(", ")}</small>
       <button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-discounts")}>{uiText("Check discount items")}</button>
-    </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "input[type=number]")}>{uiText("Check rate")}</button></li>}</ul>
+    </li>)}{fxWarning && <li><span>{fxWarning}</span><button type="button" className="quiet" onClick={() => focusExpenseTarget("expense-fx-panel", "#expense-fx-rate")}>{uiText("Check rate")}</button></li>}</ul>
   </section>}</>;
 }

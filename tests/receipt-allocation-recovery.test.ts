@@ -511,3 +511,28 @@ test('confirmed common offer-scope edits preserve the exact reviewed ordered lis
   assert.equal(receiptEvidenceRecoveryComplete(changed, start, data), true);
   assert.equal(receiptEvidenceRecoveryComplete({ ...changed, adjustments: [...changed.adjustments!].reverse() }, start, receiptEdits({ ...changed, adjustments: [...changed.adjustments!].reverse() }, start, {}, undefined, undefined, undefined, undefined, intent)), false);
 });
+
+test('unfinished explicit exchange rate text is scoped and never substitutes a fetched rate', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', fx: { source: 'reference', rate: 0.86, asOf: receipt.date },
+    receiptScan: { version: 1, status: 'matched', printedTotal: 1250, warnings: [],
+      acknowledgement: { fingerprint: 'scan-v1:' + 'b'.repeat(64), reason: 'Old consent' } } };
+  const changed = { ...start, fx: undefined };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP',
+    date: start.date, time: start.time, timezone: start.timezone, rate: null };
+  for (const text of ['', '.', '0,', '1e-', '100000001', '-2', '1,2.3']) {
+    const raw = { fx: text };
+    const data = receiptEdits(changed, start, raw, undefined, intent);
+    assert.deepEqual(data.money?.unfinished, raw);
+    assert.equal(data.money?.fx?.rate, null);
+    assert.doesNotMatch(JSON.stringify(data), /0\.86|Old consent/);
+    const restored = applyAllocations(start, data, trip)!;
+    assert.equal(restored.fx, undefined);
+    assert.equal(restored.receiptScan?.acknowledgement, undefined);
+    assert.equal(applyAllocations(start, data, { ...trip, currency: 'USD' }), null);
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, fx: undefined } }, trip), null);
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, fx: { ...data.money!.fx!, rate: 0.75 } } }, trip), null);
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, unfinished: { fx: '0.75' } } }, trip), null);
+    assert.equal(receiptEdits(changed, start, raw).money, undefined);
+    assert.equal(receiptEdits(changed, start, raw, undefined, { ...intent, date: '2026-12-19' }).money, undefined);
+  }
+});

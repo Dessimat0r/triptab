@@ -86,7 +86,7 @@ test('a rate typed while the automatic lookup is pending is kept', async ({ page
   await rateRequested;
   await expect(page.locator('.rate-result')).toContainText('Finding the EUR to GBP rate');
   await page.locator('.manual-rate summary').click();
-  const manual = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  const manual = page.getByRole('textbox', { name: /1 EUR in GBP/ });
   await manual.fill('0.75');
   await expect(page.locator('.rate-result')).toContainText('Manual rate');
   // With a manual rate, the reference lookup is offered beside it and still pending.
@@ -359,7 +359,7 @@ test('a manually entered receipt rate survives reload and explicit resume withou
   await openDraft(page);
   await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
   const panel = page.locator('.manual-rate');
-  const manual = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  const manual = page.getByRole('textbox', { name: /1 EUR in GBP/ });
   if (!await manual.isVisible()) await panel.locator('summary').click();
   await manual.fill('0.75234567');
   await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 7, fields: { money: {
@@ -604,6 +604,43 @@ test('a linked offer and explicitly entered purchased portions survive receipt r
   if (!(await line.evaluate(el => el.hasAttribute('open')))) await line.locator('summary').first().click();
   await expect(line.locator('.receipt-item-quantity')).toContainText('2 units');
   await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('unfinished manual rate survives receipt interruption and is not replaced by background FX', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+  const panel = page.locator('.manual-rate');
+  const manual = page.getByRole('textbox', { name: /1 EUR in GBP/ });
+  if (!await manual.isVisible()) await panel.locator('summary').click();
+  await manual.fill('0,');
+  await expect(manual).toHaveValue('0,');
+  await expect(manual).toHaveAttribute('aria-invalid', 'true');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 13, fields: { money: {
+    currency: 'EUR', fx: { rate: null, settlementCurrency: 'GBP', date: '2026-10-05' }, unfinished: { fx: '0,' },
+  } } });
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toContain('"rate":0.86');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(manual).toHaveValue('0,');
+  await expect(manual).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  await page.getByRole('group', { name: 'Before you can save' }).getByRole('button', { name: /Add an exchange rate or the amount your bank charged/ }).first().click();
+  await expect(manual).toBeFocused();
+  await manual.fill('0,10');
+  await expect(manual).toHaveValue('0,10');
+  await manual.press('End');
+  await manual.press('5');
+  await expect(manual).toHaveValue('0,105');
+  await manual.fill('0.75234567');
+  await expect(manual).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('.rate-result')).toContainText('Manual rate');
+  await expect(page.locator('.recovery-review')).toContainText('Exchange rate');
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
