@@ -5,7 +5,8 @@ import { Minus, Pencil, Plus } from "lucide-react";
 import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type Adjustment } from "@/lib/adjustments";
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
 import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
-import { amountLimitMessage } from "@/lib/amount-limit";
+import { amountLimitMessage, amountUnfinishedMessage } from "@/lib/amount-limit";
+import { explicitAdjustmentAmounts } from "@/lib/adjustment-form-input";
 import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { reviewOfferGroups } from "@/lib/offer-review";
 import { previewAdjustment } from "@/lib/adjustment-preview";
@@ -160,8 +161,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const amount = parseAmountText(amountText)?.hundredths;
   const percent = /^\d{1,3}([.,]\d{1,2})?$/.test(percentText.trim()) ? Number(percentText.trim().replace(",", ".")) : undefined;
   const chosen = entry.items.filter(item => itemIds.includes(item.id)).map(item => item.id);
-  const allocation = manual && mode === "amount" && scopeType === "items"
-    ? Object.fromEntries(chosen.map(itemId => [itemId, parseAmountText(parts[itemId] ?? "")?.hundredths ?? 0])) : undefined;
+  const itemSplit = manual && mode === "amount" && scopeType === "items" && chosen.length > 1
+    ? explicitAdjustmentAmounts(chosen, parts) : undefined;
+  const allocation = itemSplit?.amounts;
   const selectRule = (offer: SavedOffer, preset: typeof ruleMode) => {
     const { rule, name } = offer;
     setRuleMode(preset); setLabel(name); setBenefit(rule.benefit);
@@ -194,8 +196,11 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const chosenPortions = Object.fromEntries(chosen.flatMap(id => portions[id] === undefined ? [] : [[id, portions[id]]]));
   const participantIds = [...new Set(entry.items.filter(item => scopeType === "receipt" || chosen.includes(item.id)).flatMap(item => item.members))];
   const selectedPeople = people ?? participantIds;
+  const exactSplit = sharing === "exact" ? explicitAdjustmentAmounts(selectedPeople, memberAmounts) : undefined;
   const memberSplit = sharing === "equal" ? { mode: "equal", memberIds: selectedPeople }
-    : sharing === "exact" ? { mode: "exact", amounts: Object.fromEntries(selectedPeople.map(id => [id, parseAmountText(memberAmounts[id] ?? "")?.hundredths ?? 0])) } : undefined;
+    : sharing === "exact" ? { mode: "exact", amounts: exactSplit?.amounts } : undefined;
+  const splitTextProblem = itemSplit?.problem === "limit" || exactSplit?.problem === "limit" ? "limit"
+    : itemSplit?.problem || exactSplit?.problem;
   const labelValue = label.trim().slice(0, 80);
   const parsed = adjustmentSchema.safeParse({
     id: draft.editing ?? draft.id ?? newId(), kind, ...(labelValue ? { label: labelValue } : {}),
@@ -206,7 +211,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     ...(allocation && !rule ? { allocation } : {}),
     sourceLineIndex: draft.sourceLineIndex, source: "user",
   });
-  const candidate = parsed.success && !invalidPrinted ? parsed.data : null;
+  const candidate = parsed.success && !invalidPrinted && !splitTextProblem ? parsed.data : null;
   // D01: an uncustomised pair preset may share its saving across all the promotion's items. Say so where it is chosen.
   const sharesPromotion = !!rule && promotionSharing({ rule, rewardOnly: undefined, allocation: undefined });
   const existingGroups = [...new Map((entry.adjustments ?? []).flatMap(value => value.group && value.scope.type === "items" ? [[value.group, value.scope] as const] : [])).entries()].sort();
@@ -228,7 +233,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   // preview, its validation and Save. Shares use the rule Save stamps.
   const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
-  const overLimit = mode === "amount" && (amountTextProblem(amountText) === "limit" || (manual && chosen.some(itemId => amountTextProblem(parts[itemId] ?? "") === "limit")));
+  const overLimit = mode === "amount" && amountTextProblem(amountText) === "limit";
   const ruleUnchosen = mode === "rule" && kind === "discount" && !ruleMode;
   // D1 containment (package 1.6): the same policy the server and the other writers enforce.
   const containment = candidate && list ? offerContainmentError({ items, adjustments: list, currency: entry.currency }, previous) : undefined;
@@ -247,7 +252,8 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     setMode("amount");
     requestAnimationFrame(() => document.getElementById(formId + "-amount")?.focus());
   }
-  const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
+  const problem = overLimit || splitTextProblem === "limit" ? amountLimitMessage(entry.currency ?? "")
+    : splitTextProblem ? amountUnfinishedMessage()
     : ruleUnchosen ? uiText("Choose an offer to continue")
     : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
     : candidate && !list && draft.editing && entry.adjustments?.some(value => value.id === draft.editing)
@@ -360,7 +366,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       {sharesPromotion && sharing === "items" && <p className="footnote offer-sharing-hint">{uiText("The saving from every pair is shared across all the offer’s items in proportion to price, so the full-price items share it too.")}</p>}
       {(sharing === "equal" || sharing === "exact") && members.map(member => <div className="offer-person" key={member.id}>
         <label><input type="checkbox" checked={selectedPeople.includes(member.id)} onChange={event => setPeople(event.target.checked ? [...selectedPeople, member.id] : selectedPeople.filter(id => id !== member.id))} />{member.name}</label>
-        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={uiText("Amount for {value0}", { value0: member.name })} inputMode="decimal" value={memberAmounts[member.id] ?? ""} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
+        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={uiText("Amount for {value0}", { value0: member.name })} inputMode="decimal" value={memberAmounts[member.id] ?? ""} maxLength={400} aria-invalid={parseAmountText(memberAmounts[member.id] ?? "")?.hundredths === undefined} aria-describedby={parseAmountText(memberAmounts[member.id] ?? "")?.hundredths === undefined ? `${formId}-error` : undefined} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
       </div>)}
     </details>
     {scopeType === "items" && mode === "amount" && chosen.length > 1 && <div className="adjustment-split">
@@ -370,7 +376,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       }} />{uiText("Split between items manually")}</label>
       {manual ? chosen.map(itemId => <label key={itemId}>{entry.items.find(item => item.id === itemId)?.name || uiText("Item")}
         <input inputMode="decimal" autoComplete="off" aria-label={uiText("Part for {value0}", { value0: entry.items.find(item => item.id === itemId)?.name || uiText("item") })}
-          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
+          value={parts[itemId] ?? ""} maxLength={400} aria-invalid={parseAmountText(parts[itemId] ?? "")?.hundredths === undefined} aria-describedby={parseAmountText(parts[itemId] ?? "")?.hundredths === undefined ? `${formId}-error` : undefined} onChange={event => setParts(previous => ({ ...previous, [itemId]: event.target.value }))} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
     {problem ? <p id={`${formId}-error`} className="footnote" role="status">{uiText(problem)}</p> : preview && <p className="adjustment-preview" role="status">
