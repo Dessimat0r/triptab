@@ -313,3 +313,31 @@ for (const labels of [
     expect(actions.filter(action => action.path === '/api/ledger')).toHaveLength(0);
   });
 }
+
+for (const labels of [
+  { code: 'en', option: 'English', close: 'Close', record: 'Record paid', review: 'Review payment', confirm: 'Confirm payment' },
+  { code: 'es', option: 'Español (beta)', close: 'Cerrar', record: 'Registrar pago', review: 'Revisar pago', confirm: 'Confirmar pago' },
+  { code: 'fr', option: 'Français (bêta)', close: 'Fermer', record: 'Enregistrer le paiement', review: 'Vérifier le paiement', confirm: 'Confirmer le paiement' },
+  { code: 'de', option: 'Deutsch (Beta)', close: 'Schließen', record: 'Als bezahlt erfassen', review: 'Zahlung prüfen', confirm: 'Zahlung bestätigen' },
+]) {
+  test(`U7: settlement list and payment review agree exactly in ${labels.code}`, async ({ page }) => {
+    const actions = await fixtures(page);
+    await page.goto('/expenses');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: 'More holiday options' }).click();
+    const picker = page.getByLabel('Interface language');
+    await expect(picker.locator(`option[value="${labels.code}"]`)).toHaveText(labels.option);
+    if (labels.code !== 'en') await picker.selectOption(labels.code);
+    await page.getByRole('button', { name: labels.close, exact: true }).click();
+    await page.goto('/balances');
+    const settlement = page.locator('.settlement[data-entry-id="b:a"]');
+    const expected = new Intl.NumberFormat(labels.code === 'en' ? 'en-GB' : labels.code, { style: 'currency', currency: 'GBP' }).format(15);
+    await expect(settlement.locator('b')).toHaveText(expected);
+    await settlement.getByRole('button', { name: labels.record, exact: true }).click();
+    const editor = page.locator('.payment-editor');
+    await editor.getByRole('button', { name: labels.review, exact: true }).click();
+    await expect(editor.locator('.payment-review h3')).toHaveText(expected);
+    await expect(editor.getByRole('button', { name: labels.confirm, exact: true })).toBeVisible();
+    expect(actions.filter(action => action.path === '/api/ledger')).toHaveLength(0);
+  });
+}
