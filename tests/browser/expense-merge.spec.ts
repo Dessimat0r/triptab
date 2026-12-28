@@ -88,3 +88,23 @@ test('when both change the amount, a keyboard user must choose before merging', 
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.posts[0].trips[0].expenses[0].items[0].amount).toBe(2500);
 });
+
+test('U10: a save-first conflict resolved by keeping the saved version requires no second discard', async ({ page }) => {
+  const state = await fixtures(page);
+  await openDinner(page);
+  await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('25');
+  await save(page).click();
+  const review = page.locator('.conflict-review');
+  await expect(review).toBeVisible();
+  await expect(review.getByRole('radiogroup', { name: 'Price and sharing of Dinner' })).toContainText('£30.00');
+  await review.getByRole('button', { name: 'Keep their version', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('30.00');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toHaveCount(0);
+  expect(state.posts).toHaveLength(0);
+  expect(state.current.expenses[0].items[0].amount).toBe(3000);
+  await page.reload();
+  await expect(page.locator('.saved-expense-recovery')).toHaveCount(0);
+});
