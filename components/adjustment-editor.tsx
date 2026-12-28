@@ -1,11 +1,14 @@
 "use client";
 import { t as uiText } from "@/lib/ui-language";
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
 import { Minus, Pencil, Plus } from "lucide-react";
 import { adjustmentSchema, applyAdjustments, nextOfferLetter, offerLetters, type Adjustment } from "@/lib/adjustments";
 import { builtInOffers, offerRuleSchema, type OfferRule, type SavedOffer } from "@/lib/offer-rules";
 import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
-import { amountLimitMessage } from "@/lib/amount-limit";
+import { amountLimitMessage, amountUnfinishedMessage } from "@/lib/amount-limit";
+import { explicitAdjustmentAmounts, parseOfferPortionCount } from "@/lib/adjustment-form-input";
+import { adjustmentOpeningMatches, initialAdjustmentFormValues, projectAdjustmentForm, type AdjustmentDraft, type AdjustmentFormCheckpoint } from "@/lib/adjustment-form-recovery";
+import { canonicalJson } from "@/lib/data-utils";
 import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { reviewOfferGroups } from "@/lib/offer-review";
 import { previewAdjustment } from "@/lib/adjustment-preview";
@@ -15,8 +18,8 @@ import type { ReceiptEditor } from "@/lib/receipt-processing";
 import type { Currency, Draft, Expense } from "@/lib/model";
 
 /** Values for opening the form, e.g. from an unmapped receipt line or a reconciliation difference. */
-export type AdjustmentDraft = Partial<Omit<Adjustment, "scope">> & { scope?: Adjustment["scope"]; editing?: string };
-export type AdjustmentDraftStatus = { draft: AdjustmentDraft; changed: boolean; kind: Adjustment["kind"]; previewTotal: number | null };
+export type { AdjustmentDraft } from "@/lib/adjustment-form-recovery";
+export type AdjustmentDraftStatus = { draft: AdjustmentDraft; changed: boolean; kind: Adjustment["kind"]; previewTotal: number | null; checkpoint?: AdjustmentFormCheckpoint | null };
 
 const money = (amount: number, currency: string | null | undefined) => currency ? formatMoney(amount, currency) : formatMoneyInput(amount, currency);
 const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `adjustment-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -42,9 +45,10 @@ function describeScope(adjustment: Adjustment, entry: ReceiptEditor) {
  */
 type Member = { id: string; name: string; weight?: number };
 
-export default function AdjustmentEditor({ entry, members, settlementCurrency, previous, onChange, draft, onDraft, onDraftStatus, highlightedGroup }: {
+export default function AdjustmentEditor({ entry, members, settlementCurrency, recoverySettlementCurrency = settlementCurrency, previous, onChange, draft, onDraft, onDraftStatus, highlightedGroup }: {
   entry: ReceiptEditor;
   settlementCurrency: Currency;
+  recoverySettlementCurrency?: Currency;
   previous?: Expense | Draft;
   members: Member[];
   onChange: (entry: ReceiptEditor) => void;
@@ -96,7 +100,7 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
       })}
     </ul>}
     {!!result.errors.length && <p className="error" role="alert">{uiText(result.errors[0])}</p>}
-    {draft ? <AdjustmentForm key={draft.editing || draft.id || "new"} entry={entry} members={members} settlementCurrency={settlementCurrency} previous={previous} draft={draft}
+    {draft ? <AdjustmentForm key={draft.editing || draft.id || "new"} entry={entry} members={members} settlementCurrency={settlementCurrency} recoverySettlementCurrency={recoverySettlementCurrency} previous={previous} draft={draft}
       onDraftStatus={onDraftStatus} onCancel={() => onDraft(null)}
       onSave={(next, items) => { onChange({ ...entry, adjustments: next, items }); onDraft(null); }} />
       : <div className="action-row">
@@ -106,40 +110,43 @@ export default function AdjustmentEditor({ entry, members, settlementCurrency, p
   </section>;
 }
 
-function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, onDraftStatus, onSave, onCancel }: {
-  entry: ReceiptEditor; members: Member[]; settlementCurrency: Currency; previous?: Expense | Draft; draft: AdjustmentDraft;
+function AdjustmentForm({ entry, members, settlementCurrency, recoverySettlementCurrency, previous, draft, onDraftStatus, onSave, onCancel }: {
+  entry: ReceiptEditor; members: Member[]; settlementCurrency: Currency; recoverySettlementCurrency: Currency; previous?: Expense | Draft; draft: AdjustmentDraft;
   onDraftStatus: (status: AdjustmentDraftStatus) => void;
   /** Receives the complete ordered list that was previewed (R03). */
   onSave: (adjustments: Adjustment[], items: ReceiptEditor['items']) => void; onCancel: () => void;
 }) {
   const formId = useId();
-  const [changed, setChanged] = useState(false);
-  const [kind, setKind] = useState<Adjustment["kind"]>(draft.kind ?? "discount");
-  const [label, setLabel] = useState(draft.label ?? "");
-  const [mode, setMode] = useState<"amount" | "percent" | "rule">(draft.rule ? "rule" : draft.percent !== undefined ? "percent" : "amount");
+  const opened = draft.resume ?? initialAdjustmentFormValues(draft, entry.currency);
+  const [openingBasis] = useState(() => canonicalJson([entry.id, entry.currency, recoverySettlementCurrency, settlementCurrency]));
+  const openingCurrent = useMemo(() => adjustmentOpeningMatches(draft, entry), [draft, entry]);
+  const basisChanged = openingBasis !== canonicalJson([entry.id, entry.currency, recoverySettlementCurrency, settlementCurrency]) || !openingCurrent;
+  const [changed, setChanged] = useState(!!draft.recovery);
+  const [kind, setKind] = useState(opened.kind);
+  const [label, setLabel] = useState(opened.label);
+  const [mode, setMode] = useState(opened.mode);
   // Never default to a rule: the person chooses one. An existing custom rule being edited opens as custom.
-  const [ruleMode, setRuleMode] = useState<keyof typeof builtInOffers | "custom" | "">(draft.rule ? "custom" : "");
-  const [benefit, setBenefit] = useState<OfferRule["benefit"]>(draft.rule?.benefit ?? "percent");
-  const [ruleValue, setRuleValue] = useState(draft.rule ? String(draft.rule.benefit === "percent" ? draft.rule.value : draft.rule.value / 100) : "");
-  const [buy, setBuy] = useState(draft.rule?.buy?.toString() ?? "");
-  const [cheapest, setCheapest] = useState(draft.rule?.cheapest?.toString() ?? "");
-  const [cap, setCap] = useState(draft.rule?.cap === undefined ? "" : String(draft.rule.cap / 100));
-  const [limit, setLimit] = useState(draft.rule?.limit?.toString() ?? "");
-  const [pairing, setPairing] = useState(draft.rule?.pairing);
-  const [ruleCurrency, setRuleCurrency] = useState(draft.rule?.currency);
+  const [ruleMode, setRuleMode] = useState(opened.ruleMode);
+  const [benefit, setBenefit] = useState(opened.benefit);
+  const [ruleValue, setRuleValue] = useState(opened.ruleValue);
+  const [buy, setBuy] = useState(opened.buy);
+  const [cheapest, setCheapest] = useState(opened.cheapest);
+  const [cap, setCap] = useState(opened.cap);
+  const [limit, setLimit] = useState(opened.limit);
+  const [pairing, setPairing] = useState<OfferRule["pairing"]>(opened.pairing ?? undefined);
+  const [ruleCurrency, setRuleCurrency] = useState<string | undefined>(opened.ruleCurrency ?? undefined);
   const [savedOffers, setSavedOffers] = useState<SavedOffer[]>([]);
-  const [savedName, setSavedName] = useState("");
+  const [savedName, setSavedName] = useState(opened.savedName);
   const [saveMessage, setSaveMessage] = useState("");
   const [savingRule, setSavingRule] = useState(false);
-  const [printedText, setPrintedText] = useState(draft.printedAmount === undefined ? "" : formatMoneyInput(draft.printedAmount, entry.currency));
-  const [stacking, setStacking] = useState(draft.stacking ?? false);
-  const [group, setGroup] = useState(draft.group ?? "");
-  const [portions, setPortions] = useState(draft.scope?.type === "items" ? draft.scope.portions ?? {} : {});
-  const [purchased, setPurchased] = useState<Record<string, string>>({});
-  const [sharing, setSharing] = useState<"items" | "cheapest" | "equal" | "exact">(draft.memberSplit?.mode ?? (draft.rewardOnly ? "cheapest" : "items"));
-  const [people, setPeople] = useState<string[] | null>(draft.memberSplit?.mode === "equal" ? draft.memberSplit.memberIds : draft.memberSplit?.mode === "exact" ? Object.keys(draft.memberSplit.amounts) : null);
-  const [memberAmounts, setMemberAmounts] = useState<Record<string, string>>(draft.memberSplit?.mode === "exact"
-    ? Object.fromEntries(Object.entries(draft.memberSplit.amounts).map(([id, amount]) => [id, formatMoneyInput(amount, entry.currency)])) : {});
+  const [printedText, setPrintedText] = useState(opened.printedText);
+  const [stacking, setStacking] = useState(opened.stacking);
+  const [group, setGroup] = useState(opened.group);
+  const [portions, setPortions] = useState(opened.portions);
+  const [purchased, setPurchased] = useState(opened.purchased);
+  const [sharing, setSharing] = useState(opened.sharing);
+  const [people, setPeople] = useState(opened.people);
+  const [memberAmounts, setMemberAmounts] = useState(opened.memberAmounts);
   useEffect(() => {
     if (mode !== "rule") return;
     const controller = new AbortController();
@@ -150,18 +157,27 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     }).catch(() => {});
     return () => controller.abort();
   }, [mode]);
-  const [amountText, setAmountText] = useState(draft.amount ? formatMoneyInput(draft.amount, entry.currency) : "");
-  const [percentText, setPercentText] = useState(draft.percent !== undefined ? String(draft.percent) : "");
-  const [scopeType, setScopeType] = useState<"receipt" | "items">(draft.scope?.type ?? "items");
-  const [itemIds, setItemIds] = useState<string[]>(draft.scope?.type === "items" ? draft.scope.itemIds : []);
-  const [manual, setManual] = useState(!!draft.allocation);
-  const [parts, setParts] = useState<Record<string, string>>(Object.fromEntries(Object.entries(draft.allocation ?? {}).map(([itemId, part]) => [itemId, formatMoneyInput(part, entry.currency)])));
+  const [amountText, setAmountText] = useState(opened.amountText);
+  const [percentText, setPercentText] = useState(opened.percentText);
+  const [scopeType, setScopeType] = useState(opened.scopeType);
+  const [itemIds, setItemIds] = useState(opened.itemIds);
+  const [manual, setManual] = useState(opened.manual);
+  const [parts, setParts] = useState(opened.parts);
+
+  const prefilled = !draft.editing && (draft.amount !== undefined || draft.percent !== undefined || !!draft.rule
+    || draft.sourceLineIndex !== undefined || !!draft.label);
+  const checkpoint = changed || prefilled ? basisChanged ? null : projectAdjustmentForm(draft, {
+    kind, label, mode, ruleMode, benefit, ruleValue, buy, cheapest, cap, limit,
+    pairing: pairing ?? null, ruleCurrency: ruleCurrency ?? null, savedName, printedText, stacking, group, portions,
+    purchased, sharing, people, memberAmounts, amountText, percentText, scopeType, itemIds, manual, parts,
+  }, entry, members, recoverySettlementCurrency) : undefined;
 
   const amount = parseAmountText(amountText)?.hundredths;
   const percent = /^\d{1,3}([.,]\d{1,2})?$/.test(percentText.trim()) ? Number(percentText.trim().replace(",", ".")) : undefined;
   const chosen = entry.items.filter(item => itemIds.includes(item.id)).map(item => item.id);
-  const allocation = manual && mode === "amount" && scopeType === "items"
-    ? Object.fromEntries(chosen.map(itemId => [itemId, parseAmountText(parts[itemId] ?? "")?.hundredths ?? 0])) : undefined;
+  const itemSplit = manual && mode === "amount" && scopeType === "items" && chosen.length > 1
+    ? explicitAdjustmentAmounts(chosen, parts) : undefined;
+  const allocation = itemSplit?.amounts;
   const selectRule = (offer: SavedOffer, preset: typeof ruleMode) => {
     const { rule, name } = offer;
     setRuleMode(preset); setLabel(name); setBenefit(rule.benefit);
@@ -174,11 +190,12 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     setRuleCurrency(rule.currency);
     if (rule.buy) setScopeType("items");
   };
+  const optionalCount = (text: string) => text.trim() ? parseOfferPortionCount(text) ?? NaN : undefined;
   const ruleResult = offerRuleSchema.safeParse({
     version: 1, benefit, value: benefit === "percent" ? (ruleValue.trim() ? Number(ruleValue.replace(",", ".")) : NaN) : parseAmountText(ruleValue)?.hundredths,
-    buy: buy ? Number(buy) : undefined, cheapest: cheapest ? Number(cheapest) : undefined,
-    cap: cap ? parseAmountText(cap)?.hundredths ?? NaN : undefined, limit: limit ? Number(limit) : undefined, currency: ruleCurrency,
-    pairing: Number(buy) === 2 && Number(cheapest) === 1 ? pairing : undefined,
+    buy: optionalCount(buy), cheapest: optionalCount(cheapest),
+    cap: cap ? parseAmountText(cap)?.hundredths ?? NaN : undefined, limit: optionalCount(limit), currency: ruleCurrency,
+    pairing: optionalCount(buy) === 2 && optionalCount(cheapest) === 1 ? pairing : undefined,
   });
   const printed = parseAmountText(printedText)?.hundredths;
   const invalidPrinted = mode === "rule" && printedText.trim() !== "" && !printed;
@@ -186,16 +203,27 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const printedAmount = invalidPrinted ? undefined : printed ?? (fromEvidence && fromEvidence < 0 ? -fromEvidence : undefined);
   const rule = kind === "discount" && mode === "rule" && ruleResult.success ? ruleResult.data : undefined;
   const items = entry.items.map(item => {
-    const total = Number(purchased[item.id]);
-    return rule?.buy && chosen.includes(item.id) && !item.quantity && Number.isSafeInteger(total) && total > 1 && total <= 200
+    const total = parseOfferPortionCount(purchased[item.id] ?? "");
+    return rule?.buy && chosen.includes(item.id) && !item.quantity && total !== undefined && total > 1
       ? { ...item, quantity: { total }, fieldSources: { ...item.fieldSources, quantity: "user" as const } } : item;
   });
-  const qualifyingCount = items.filter(item => chosen.includes(item.id)).reduce((sum, item) => sum + (portions[item.id] ?? item.quantity?.total ?? 1), 0);
-  const chosenPortions = Object.fromEntries(chosen.flatMap(id => portions[id] === undefined ? [] : [[id, portions[id]]]));
+  const portionProblem = scopeType === "items" && chosen.some(id => {
+    const item = items.find(value => value.id === id)!;
+    return (rule?.buy && !entry.items.find(value=>value.id===id)?.quantity && !!purchased[id]?.trim() && parseOfferPortionCount(purchased[id]) === undefined)
+      || (portions[id] !== undefined && parseOfferPortionCount(portions[id], Math.min(item.quantity?.total ?? 1, 200)) === undefined);
+  });
+  const qualifyingCount = items.filter(item => chosen.includes(item.id)).reduce((sum, item) => sum + (parseOfferPortionCount(portions[item.id] ?? "") ?? item.quantity?.total ?? 1), 0);
+  const chosenPortions = Object.fromEntries(chosen.flatMap(id => {
+    const value = parseOfferPortionCount(portions[id] ?? "");
+    return value === undefined ? [] : [[id,value]];
+  }));
   const participantIds = [...new Set(entry.items.filter(item => scopeType === "receipt" || chosen.includes(item.id)).flatMap(item => item.members))];
   const selectedPeople = people ?? participantIds;
+  const exactSplit = sharing === "exact" ? explicitAdjustmentAmounts(selectedPeople, memberAmounts) : undefined;
   const memberSplit = sharing === "equal" ? { mode: "equal", memberIds: selectedPeople }
-    : sharing === "exact" ? { mode: "exact", amounts: Object.fromEntries(selectedPeople.map(id => [id, parseAmountText(memberAmounts[id] ?? "")?.hundredths ?? 0])) } : undefined;
+    : sharing === "exact" ? { mode: "exact", amounts: exactSplit?.amounts } : undefined;
+  const splitTextProblem = itemSplit?.problem === "limit" || exactSplit?.problem === "limit" ? "limit"
+    : itemSplit?.problem || exactSplit?.problem;
   const labelValue = label.trim().slice(0, 80);
   const parsed = adjustmentSchema.safeParse({
     id: draft.editing ?? draft.id ?? newId(), kind, ...(labelValue ? { label: labelValue } : {}),
@@ -206,7 +234,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     ...(allocation && !rule ? { allocation } : {}),
     sourceLineIndex: draft.sourceLineIndex, source: "user",
   });
-  const candidate = parsed.success && !invalidPrinted ? parsed.data : null;
+  const candidate = parsed.success && !invalidPrinted && !splitTextProblem && !basisChanged && !portionProblem && checkpoint !== null ? parsed.data : null;
   // D01: an uncustomised pair preset may share its saving across all the promotion's items. Say so where it is chosen.
   const sharesPromotion = !!rule && promotionSharing({ rule, rewardOnly: undefined, allocation: undefined });
   const existingGroups = [...new Map((entry.adjustments ?? []).flatMap(value => value.group && value.scope.type === "items" ? [[value.group, value.scope] as const] : [])).entries()].sort();
@@ -228,7 +256,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   // preview, its validation and Save. Shares use the rule Save stamps.
   const { list, before, after: applied, outcome } = previewAdjustment({ ...entry, items }, members, candidate, draft.editing, settlementCurrency, previous);
   const after = candidate ? applied : null;
-  const overLimit = mode === "amount" && (amountTextProblem(amountText) === "limit" || (manual && chosen.some(itemId => amountTextProblem(parts[itemId] ?? "") === "limit")));
+  const overLimit = mode === "amount" && amountTextProblem(amountText) === "limit";
   const ruleUnchosen = mode === "rule" && kind === "discount" && !ruleMode;
   // D1 containment (package 1.6): the same policy the server and the other writers enforce.
   const containment = candidate && list ? offerContainmentError({ items, adjustments: list, currency: entry.currency }, previous) : undefined;
@@ -247,7 +275,10 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
     setMode("amount");
     requestAnimationFrame(() => document.getElementById(formId + "-amount")?.focus());
   }
-  const problem = overLimit ? amountLimitMessage(entry.currency ?? "")
+  const problem = basisChanged || checkpoint === null ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
+    : overLimit || splitTextProblem === "limit" ? amountLimitMessage(entry.currency ?? "")
+    : splitTextProblem ? amountUnfinishedMessage()
+    : portionProblem ? uiText("Choose a valid number of qualifying portions")
     : ruleUnchosen ? uiText("Choose an offer to continue")
     : invalidPrinted ? uiText("Enter a positive printed saving with up to two decimal places, or clear it.")
     : candidate && !list && draft.editing && entry.adjustments?.some(value => value.id === draft.editing)
@@ -262,11 +293,13 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
   const pairCount = previewedAdjustment?.pairCount;
 
   const previewTotal = preview?.total ?? null;
-  // Register the draft independently of whether its present inputs can be applied.
-  // Publish before paint so footer Save and keyboard submit use the same gate.
+  // Stable per-value signature avoids a parent render for each preview render.
+  // A null checkpoint means a pending form cannot be represented safely.
+  const checkpointSignature = checkpoint === undefined ? "" : canonicalJson(checkpoint);
   useLayoutEffect(() => {
-    onDraftStatus({ draft, changed, kind, previewTotal });
-  }, [draft, changed, kind, previewTotal, onDraftStatus]);
+    onDraftStatus({ draft, changed, kind, previewTotal,
+      checkpoint: checkpointSignature ? JSON.parse(checkpointSignature) as AdjustmentFormCheckpoint | null : undefined });
+  }, [draft, changed, kind, previewTotal, onDraftStatus, checkpointSignature]);
 
   return <fieldset id={EXPENSE_TARGETS.adjustment} className="adjustment-form" aria-labelledby={`${formId}-legend`} onChangeCapture={() => setChanged(true)}>
     <legend id={`${formId}-legend`}>{draft.editing ? uiText("Edit discount or charge") : kind === "discount" ? uiText("Add discount") : uiText("Add charge")}</legend>
@@ -279,9 +312,9 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       <label><input type="radio" name={`${formId}-mode`} checked={mode === "percent"} onChange={() => { setMode("percent"); setManual(false); }} />{uiText("Percent")}</label>
       {kind === "discount" && <label><input type="radio" name={`${formId}-mode`} checked={mode === "rule"} onChange={() => { setMode("rule"); setManual(false); }} />{uiText("Offer rule")}</label>}
     </div>
-    {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" autoComplete="off" placeholder={formatMoneyInput(0, entry.currency)} value={amountText}
-      onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setAmountText(event.target.value); }} /></label>
-      : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" autoComplete="off" placeholder="10" value={percentText}
+    {mode === "amount" ? <label>{uiText("Amount")}<input id={formId + "-amount"} aria-label={kind === "charge" ? uiText("Charge amount") : uiText("Discount amount")} inputMode="decimal" maxLength={400} autoComplete="off" placeholder={formatMoneyInput(0, entry.currency)} value={amountText}
+      onChange={event => setAmountText(event.target.value)} /></label>
+      : mode === "percent" ? <label>{uiText("Percent")}<input aria-label={kind === "charge" ? uiText("Charge percent") : uiText("Discount percent")} inputMode="decimal" maxLength={400} autoComplete="off" placeholder="10" value={percentText}
         onChange={event => setPercentText(event.target.value)} /></label> : <div className="offer-rule-fields">
         <label>{uiText("Offer rule")}<select value={ruleMode} onChange={event => {
           const key = event.target.value;
@@ -298,20 +331,20 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
         </select></label>
         {ruleMode === "" && <p className="footnote offer-rule-hint">{uiText("Start with a preset such as Buy one, get one free. Choose Custom rule for your own terms.")}</p>}
         {ruleMode === "custom" && <div className="offer-fields-row">
-          <label>{uiText("Portions per offer")}<input type="number" min={1} max={200} placeholder={uiText("All selected")} value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
-          <label>{uiText("Cheapest portions discounted")}<input type="number" min={1} max={200} placeholder={uiText("All qualifying")} value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
+          <label>{uiText("Portions per offer")}<input type="text" inputMode="numeric" maxLength={400} placeholder={uiText("All selected")} aria-invalid={!!buy.trim() && parseOfferPortionCount(buy) === undefined} value={buy} onChange={event => { setBuy(event.target.value); if (event.target.value) setScopeType("items"); }} /></label>
+          <label>{uiText("Cheapest portions discounted")}<input type="text" inputMode="numeric" maxLength={400} placeholder={uiText("All qualifying")} aria-invalid={!!cheapest.trim() && parseOfferPortionCount(cheapest) === undefined} value={cheapest} onChange={event => setCheapest(event.target.value)} /></label>
           <label>{uiText("Saving type")}<select aria-label={uiText("Saving type")} value={benefit} onChange={event => setBenefit(event.target.value as OfferRule["benefit"])}><option value="percent">{uiText("Percentage off")}</option><option value="amount">{uiText("Amount off")}</option><option value="price">{uiText("Set price")}</option></select></label>
         </div>}
-        {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? uiText("Percentage off") : benefit === "amount" ? uiText("Amount off") : uiText("Offer price")}<input inputMode="decimal" value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
+        {ruleMode !== "bogof" && ruleMode !== "" && <label>{benefit === "percent" ? uiText("Percentage off") : benefit === "amount" ? uiText("Amount off") : uiText("Offer price")}<input inputMode="decimal" maxLength={400} value={ruleValue} onChange={event => setRuleValue(event.target.value)} /></label>}
         {ruleMode === "custom" && <div className="offer-fields-row">
-          <label>{uiText("Maximum saving (optional)")}<input inputMode="decimal" value={cap} onChange={event => setCap(event.target.value)} /></label>
+          <label>{uiText("Maximum saving (optional)")}<input inputMode="decimal" maxLength={400} value={cap} onChange={event => setCap(event.target.value)} /></label>
         </div>}
         {ruleMode === "custom" && !containment && <p className="footnote offer-rule-hint">{uiText("A custom rule used more than once must keep each use’s saving with that use’s own items. TripTab checks this before you add it.")}</p>}
         {buy && <details>
           <summary>{limit ? uiText("Offer limit · up to {value0}", { value0: limit }) : uiText("Offer limit · all complete groups")}</summary>
-          <label>{uiText("Maximum uses (optional)")}<input type="number" min={1} max={200} value={limit} onChange={event => setLimit(event.target.value)} /></label>
+          <label>{uiText("Maximum uses (optional)")}<input type="text" inputMode="numeric" maxLength={400} aria-invalid={!!limit.trim() && parseOfferPortionCount(limit) === undefined} value={limit} onChange={event => setLimit(event.target.value)} /></label>
         </details>}
-        {ruleMode !== "" && <label>{uiText("Printed saving (optional)")}<input inputMode="decimal" aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : formatMoneyInput(printedAmount, entry.currency)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
+        {ruleMode !== "" && <label>{uiText("Printed saving (optional)")}<input inputMode="decimal" maxLength={400} aria-invalid={invalidPrinted} aria-describedby={invalidPrinted ? `${formId}-error` : undefined} placeholder={printedAmount === undefined ? "" : formatMoneyInput(printedAmount, entry.currency)} value={printedText} onChange={event => setPrintedText(event.target.value)} /></label>}
         {rule && <details><summary>{uiText("Save this rule for future receipts")}</summary>
           <label>{uiText("Rule name")}<input value={savedName} maxLength={80} onChange={event => { setSavedName(event.target.value); setSaveMessage(""); }} /></label>
           <button type="button" className="quiet" disabled={savingRule || !savedName.trim()} onClick={() => void saveRule(false)}>{uiText("Save rule")}</button>
@@ -332,19 +365,19 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
         const existing = existingGroups.find(([key]) => key === letter)?.[1];
         setGroup(letter);
         setItemIds(existing?.itemIds ?? []);
-        setPortions(existing?.portions ?? {});
+        setPortions(Object.fromEntries(Object.entries(existing?.portions ?? {}).map(([key,value])=>[key,String(value)])));
       }}><option value="">{uiText("New group")}</option>{existingGroups.map(([letter]) => <option value={letter} key={letter}>{uiText("Group {value0}", { value0: letter })}</option>)}</select></label>}
       {items.map((item, index) => <div key={item.id}>
         <label><input type="checkbox" checked={itemIds.includes(item.id)} onChange={event => setItemIds(previous => event.target.checked ? [...previous, item.id] : previous.filter(value => value !== item.id))} />
           <span>{item.name || uiText("Item {value0}", { value0: index + 1 })}</span>
           <small>{item.amount === null ? uiText("Unreadable") : money(item.amount, entry.currency)}</small></label>
         {itemIds.includes(item.id) && rule?.buy && !entry.items[index].quantity && (qualifyingCount < rule.buy || purchased[item.id]) && <label className="offer-portions">
-          <span>{uiText("Purchased portions")}</span><input aria-label={uiText("Purchased portions for {value0}", { value0: item.name || index + 1 })} type="number" min={1} max={200} placeholder="1" value={purchased[item.id] ?? ""} onChange={event => setPurchased(previous => ({ ...previous, [item.id]: event.target.value }))} />
+          <span>{uiText("Purchased portions")}</span><input aria-label={uiText("Purchased portions for {value0}", { value0: item.name || index + 1 })} type="text" inputMode="numeric" maxLength={400} placeholder="1" aria-invalid={!!purchased[item.id]?.trim() && parseOfferPortionCount(purchased[item.id]) === undefined} value={purchased[item.id] ?? ""} onChange={event => setPurchased(previous => ({ ...previous, [item.id]: event.target.value }))} />
         </label>}
         {itemIds.includes(item.id) && Number.isSafeInteger(item.quantity?.total) && item.quantity!.total > 1 && <label className="offer-portions">
-          <span>{uiText("Qualifying portions")}</span><input aria-label={uiText("Qualifying portions for {value0}", { value0: item.name || index + 1 })} type="number" min={1} max={Math.min(item.quantity!.total, 200)} value={portions[item.id] ?? item.quantity!.total} onChange={event => {
-            const value = Number(event.target.value);
-            setPortions(previous => { const next = { ...previous }; if (value === item.quantity!.total) delete next[item.id]; else next[item.id] = value; return next; });
+          <span>{uiText("Qualifying portions")}</span><input aria-label={uiText("Qualifying portions for {value0}", { value0: item.name || index + 1 })} type="text" inputMode="numeric" maxLength={400} aria-invalid={portions[item.id] !== undefined && parseOfferPortionCount(portions[item.id], Math.min(item.quantity!.total, 200)) === undefined} value={portions[item.id] ?? String(item.quantity!.total)} onChange={event => {
+            const value = event.target.value;
+            setPortions(previous => { const next = { ...previous }; if (value === String(item.quantity!.total)) delete next[item.id]; else next[item.id] = value; return next; });
           }} />
         </label>}
       </div>)}
@@ -360,7 +393,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       {sharesPromotion && sharing === "items" && <p className="footnote offer-sharing-hint">{uiText("The saving from every pair is shared across all the offer’s items in proportion to price, so the full-price items share it too.")}</p>}
       {(sharing === "equal" || sharing === "exact") && members.map(member => <div className="offer-person" key={member.id}>
         <label><input type="checkbox" checked={selectedPeople.includes(member.id)} onChange={event => setPeople(event.target.checked ? [...selectedPeople, member.id] : selectedPeople.filter(id => id !== member.id))} />{member.name}</label>
-        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={uiText("Amount for {value0}", { value0: member.name })} inputMode="decimal" value={memberAmounts[member.id] ?? ""} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
+        {sharing === "exact" && selectedPeople.includes(member.id) && <input aria-label={uiText("Amount for {value0}", { value0: member.name })} inputMode="decimal" value={memberAmounts[member.id] ?? ""} maxLength={400} aria-invalid={parseAmountText(memberAmounts[member.id] ?? "")?.hundredths === undefined} aria-describedby={parseAmountText(memberAmounts[member.id] ?? "")?.hundredths === undefined ? `${formId}-error` : undefined} onChange={event => setMemberAmounts(previous => ({ ...previous, [member.id]: event.target.value }))} />}
       </div>)}
     </details>
     {scopeType === "items" && mode === "amount" && chosen.length > 1 && <div className="adjustment-split">
@@ -370,7 +403,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, previous, draft, o
       }} />{uiText("Split between items manually")}</label>
       {manual ? chosen.map(itemId => <label key={itemId}>{entry.items.find(item => item.id === itemId)?.name || uiText("Item")}
         <input inputMode="decimal" autoComplete="off" aria-label={uiText("Part for {value0}", { value0: entry.items.find(item => item.id === itemId)?.name || uiText("item") })}
-          value={parts[itemId] ?? ""} onChange={event => { if (parseAmountText(event.target.value) || amountTextProblem(event.target.value) === "limit") setParts(previous => ({ ...previous, [itemId]: event.target.value })); }} />
+          value={parts[itemId] ?? ""} maxLength={400} aria-invalid={parseAmountText(parts[itemId] ?? "")?.hundredths === undefined} aria-describedby={parseAmountText(parts[itemId] ?? "")?.hundredths === undefined ? `${formId}-error` : undefined} onChange={event => setParts(previous => ({ ...previous, [itemId]: event.target.value }))} />
       </label>) : defaultParts && <small>{uiText("Shared in proportion to the printed prices: ")}{Object.entries(defaultParts).map(([itemId, part]) => `${entry.items.find(item => item.id === itemId)?.name || uiText("item")} ${money(part, entry.currency)}`).join(", ")}</small>}
     </div>}
     {problem ? <p id={`${formId}-error`} className="footnote" role="status">{uiText(problem)}</p> : preview && <p className="adjustment-preview" role="status">

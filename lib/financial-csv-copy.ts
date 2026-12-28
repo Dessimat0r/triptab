@@ -1,11 +1,12 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 
 export const FINANCIAL_COPY_COLUMN = 'triptab_copy_v2_json';
 
 const id = z.string().min(1).max(100);
 const name = z.string().min(1).max(50).refine(value => value === value.trim());
-const roster = z.array(z.object({ id, name }).strict()).min(1).max(50);
-const shares = z.array(z.number().int().safe().nonnegative()).min(1).max(50);
+const roster = boundedArray(z.object({ id, name }).strict(), 50, 1);
+const shares = boundedArray(z.number().int().safe().nonnegative(), 50, 1);
 const common = { members: roster.optional() };
 const metadata = z.discriminatedUnion('type', [
   z.object({ ...common, type: z.literal('expense'), payer: id, shares }).strict(),
