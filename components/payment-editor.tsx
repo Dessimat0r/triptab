@@ -158,7 +158,7 @@ export default function PaymentEditor({ trip, initial, busy, checkingSave, error
   }
 
   return (<>
-    <ModalA11y className="overlay" onClose={() => void requestClose()}
+    <ModalA11y className="overlay" editorHistory onClose={() => void requestClose()}
       restoreFocus={() => {
         const opener = restoreOpener?.();
         return opener?.isConnected && !opener.matches(":disabled") &&

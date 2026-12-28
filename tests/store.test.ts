@@ -706,7 +706,7 @@ test('history selects bounded metadata before snapshots and pages all large Unic
   const originalPrepare = database.prepare.bind(database);
   database.prepare = sql => {
     const statement = originalPrepare(sql);
-    if (/SELECT e\.\*/.test(sql)) {
+    if (/SELECT e\.\*|END AS before_data|END AS after_data/i.test(sql)) {
       assert.match(sql, /e\.id IN \(SELECT value FROM json_each\(\?\)\)/, 'snapshot reads must be restricted to the budgeted immutable IDs');
       const originalAll = statement.all.bind(statement);
       statement.all = async <T>() => { const rows = await originalAll<T>(); materializedCounts.push(rows.results.length); return rows; };
@@ -736,7 +736,7 @@ test('an oversized history entry becomes explicit metadata and never blocks pagi
   const originalPrepare = database.prepare.bind(database);
   let summariesOnly = true;
   database.prepare = sql => {
-    if (summariesOnly) assert.doesNotMatch(sql, /SELECT e\.\*/, 'the oversized event must not materialize its snapshot');
+    if (summariesOnly) assert.doesNotMatch(sql, /SELECT e\.\*|END AS before_data|END AS after_data/i, 'the oversized event must not materialize its snapshot');
     return originalPrepare(sql);
   };
   const first = await store.readActivity(actor, 'trip-1', { limit: 1 });
