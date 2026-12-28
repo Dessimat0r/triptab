@@ -143,6 +143,8 @@
     "Connexion avec ChatGPT",
     "Anmeldung mit ChatGPT"
   ],
+  ["Unsaved receipt names, purchase details, amounts and shares on this device","Nombres, datos de compra, importes y repartos del recibo sin guardar en este dispositivo","Noms, détails de l’achat, montants et répartition du reçu non enregistrés sur cet appareil","Ungespeicherte Belegnamen, Kaufdaten, Beträge und Aufteilung auf diesem Gerät"],
+  ["Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.","No se pudieron guardar los nombres, los datos de compra, los importes ni el reparto del recibo. Mantén abierto este formulario.","Impossible de sauvegarder les noms, les détails de l’achat, les montants et la répartition du reçu. Gardez ce formulaire ouvert.","Belegnamen, Kaufdaten, Beträge und Aufteilung konnten nicht gesichert werden. Lass dieses Formular geöffnet."],
   [
     "Sign in with ChatGPT",
     "Iniciar sesión con ChatGPT",

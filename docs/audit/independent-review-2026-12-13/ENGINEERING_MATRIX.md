@@ -12,7 +12,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.6 | I | P D1, D2 | Offer containment only |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
-| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri candidate, remaining Zod/tooling/reachability pending |
+| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; remaining Zod/pinned tooling/reachability pending |
 | 2.1 | V | - | Independent oracle and archived vectors |
 | 2.2 | P | P F4, V F3 | Recording off, legacy tie order preserved |
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
@@ -20,7 +20,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
 | 3.3 | P | - | FX consent only |
-| 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; arbitrary receipt text, changed line sets and pending photos remain |
+| 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery candidate (#187 includes #183); translated names, changed lines and pending photos remain |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); physical-device checks pending |
 | 4.3 | I | I R04, R05, U2, OPUS-10, V OPUS-11 | Receipt review and offer attribution; cross-buyer scope shown once (14 receipt UI model checks passed on d6534fd); consented receipts remain |
 | 4.4 | B | B C03 | New deletion snapshots minimised in #176; retention decision required before historical removal |

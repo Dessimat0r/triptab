@@ -290,6 +290,13 @@ function Amount({
   // Held text means an earlier entry here was above the limit and is still unresolved, whatever the field shows now.
   const unresolved = held !== undefined;
   const [v, set] = useState(held !== undefined ? held : shown(value));
+  // Explicit resume may restore unfinished text after this input mounted.
+  // Never reformat it from the earlier valid numeric value.
+  const [seenHeld, setSeenHeld] = useState(held);
+  if (seenHeld !== held) {
+    setSeenHeld(held);
+    if (held !== undefined) set(held);
+  }
   const generated = useId();
   const fieldId = id ?? `amount-${generated}`;
   // Over the limit: the text stays exactly as typed and the field says why.
@@ -545,6 +552,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
+  const activeReceiptAmounts = useRef<Record<string, string>>({});
   const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
   const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
@@ -1567,10 +1575,6 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     stageEditorReceiptPrompt(draft);
   }
-  useLayoutEffect(() => {
-    const recovery = allocationRecovery.current;
-    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing);
-  }, [editing]);
 
   async function chooseAllocations(discard: boolean) {
     const recovery = allocationRecovery.current;
@@ -1581,8 +1585,8 @@ export default function Home({ children }: { children: ReactNode }) {
     if (allocationRecovery.current !== recovery) return;
     if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
     const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
-      && activeReceiptEditor.current?.items.length === editing.items.length
-      && activeReceiptEditor.current.items.every((item, index) => item.id === editing.items[index].id));
+      && !!activeReceiptEditor.current
+      && (discard || recovery.canResume(activeReceiptEditor.current, activeReceiptAmounts.current)));
     if (allocationRecovery.current !== recovery || discard) return;
     const live = activeReceiptEditor.current;
     const next = live && result && applyAllocations(live, result, current);
@@ -1591,6 +1595,10 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
+    if (result?.money) {
+      setAmountDraftState({ id: next.id, fields: result.money.unfinished ?? {} });
+      setAmountReview(emptyReview());
+    }
     setEditing(next);
     setError("");
   }
@@ -2585,6 +2593,11 @@ export default function Home({ children }: { children: ReactNode }) {
   }), [editingAmountId]);
   const amountDraftContext = useMemo(() => ({ drafts: amountDrafts, set: setAmountDraft }), [amountDrafts, setAmountDraft]);
   const hasAmountDrafts = Object.keys(amountDrafts).length > 0;
+  useLayoutEffect(() => {
+    activeReceiptAmounts.current = amountDrafts;
+    const recovery = allocationRecovery.current;
+    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing, amountDrafts);
+  }, [editing, amountDrafts]);
   // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
   useEffect(() => {
     if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
@@ -4355,11 +4368,11 @@ export default function Home({ children }: { children: ReactNode }) {
                 </aside>}
                 <div className="edit-fields">
                   {allocationStatus === "available" && <section className="saved-expense-recovery">
-                    <p>{uiText("Unsaved receipt shares on this device")}</p>
+                    <p>{uiText("Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>

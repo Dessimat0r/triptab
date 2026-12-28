@@ -145,3 +145,138 @@ test('receipt shares survive interruption and resume only on a fresh matching re
   expect(reads).toBeGreaterThan(before);
   expect(posts).toBe(0);
 });
+
+test('only edited receipt names are backed up and restored with fresh ledger evidence, without submitting', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0, reads = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/ledger') {
+      if (request.method() === 'POST') posts++;
+      else reads++;
+    }
+  });
+  await openDraft(page);
+  const title = page.getByRole('textbox', { name: 'Expense name', exact: true });
+  const item = page.getByRole('textbox', { name: 'Item 1 name', exact: true });
+  const openLine = async (index: number) => {
+    const details = page.locator('.item-edit').nth(index);
+    if (!(await details.evaluate(el => el.hasAttribute('open')))) await details.locator('summary').first().click();
+    await expect(details).toHaveAttribute('open', '');
+  };
+  await openLine(0);
+  await title.fill('  Personal café correction  ');
+  await item.fill('  Coffee edit  ');
+  const readSlot = () => readReceiptSlot(page);
+  await expect.poll(readSlot).toMatchObject({ version: 2, fields: { text: {
+    title: '  Personal café correction  ', names: [{ id: 'flow-coffee', name: '  Coffee edit  ' }],
+  } } });
+  const stored = JSON.stringify(await readSlot());
+  expect(stored).not.toContain('Café Central');
+  expect(stored).not.toContain('Sachertorte');
+  expect(stored).not.toContain('flow-photo');
+  expect(stored).not.toContain('Read 2 items.');
+  expect(stored).not.toContain('printedTotal');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expect(title).toHaveValue('Café Central');
+  await openLine(0);
+  await expect(item).toHaveValue('Melange');
+  const recovery = page.locator('.saved-expense-recovery');
+  await expect(recovery).toContainText('Unsaved receipt names, purchase details, amounts and shares on this device');
+  const before = reads;
+  await recovery.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(title).toHaveValue('  Personal café correction  ');
+  await expect(item).toHaveValue('  Coffee edit  ');
+  await openLine(1);
+  await expect(page.getByRole('textbox', { name: 'Item 2 name', exact: true })).toHaveValue('Sachertorte');
+  await expect(page.getByRole('combobox', { name: 'Currency', exact: true })).toHaveValue('EUR');
+  expect(reads).toBeGreaterThan(before);
+  expect(posts).toBe(0);
+});
+
+test('receipt purchase corrections survive interruption without restoring a stale rate or posting', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  const details = page.locator('.purchase-details');
+  const date = details.locator('input[type=date]');
+  const time = details.locator('input[type=time]');
+  const expand = async () => {
+    await expect(details).toBeVisible();
+    if (!await date.isVisible()) await details.getByRole('button', { name: 'Change' }).click();
+  };
+  await openDraft(page);
+  await expand();
+  await date.fill('2026-10-04');
+  await time.fill('09:31');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 3, fields: {
+    purchase: { date: '2026-10-04', time: '09:31' },
+  } });
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expand();
+  await expect(date).toHaveValue('2026-10-05');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(date).toHaveValue('2026-10-04');
+  await expect(time).toHaveValue('09:31');
+  expect(posts).toBe(0);
+});
+
+function readReceiptSlot(page: Page) { return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('triptab-manual-recovery', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<unknown>((resolve, reject) => {
+        const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify(['flow-owner', 'flow-trip', 'receipt', 'flow-draft']);
+        const request = db.transaction('drafts').objectStore('drafts').get(key);
+        request.onsuccess = () => resolve(request.result?.draft?.entry);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+}
+
+test('receipt amount recovery restores corrected and unfinished amounts without reusing confirmation', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++;
+  });
+  await openDraft(page);
+  const openLine = async (index: number) => {
+    const detail = page.locator('.item-edit').nth(index);
+    if (!(await detail.evaluate(el => el.hasAttribute('open')))) await detail.locator('summary').first().click();
+    await expect(detail).toHaveAttribute('open', '');
+  };
+  await openLine(0);
+  await openLine(1);
+  const first = page.getByRole('textbox', { name: 'Item 1 total', exact: true });
+  const second = page.getByRole('textbox', { name: 'Item 2 total', exact: true });
+  await first.fill('6.20');
+  await second.fill('1000001.25');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 4, fields: { money: {
+    currency: 'EUR', items: [{ id: 'flow-coffee', amount: 620 }], unfinished: { 'item:flow-cake': '1000001.25' },
+  } } });
+  const stored = JSON.stringify(await readReceiptSlot(page));
+  expect(stored).not.toContain('printedTotal');
+  expect(stored).not.toContain('Sachertorte');
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await openLine(0);
+  await openLine(1);
+  await expect(first).toHaveValue('5.20');
+  await expect(second).toHaveValue('7.90');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(first).toHaveValue('6.20');
+  await expect(second).toHaveValue('1000001.25');
+  await expect(second).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  await second.fill('7.90');
+  await expect(second).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
