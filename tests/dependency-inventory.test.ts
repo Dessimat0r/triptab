@@ -26,7 +26,7 @@ test('inventory separates rendered, zero-length and external package edges witho
   });
   assert.deepEqual(report, {
     chunks: 2, renderedPackages: ['react', 'zod'], zeroLengthPackages: ['sharp'],
-    externalImports: ['@runtime/provider', 'next', 'node:crypto'], unclassifiedDependencyModules: 1, unclassifiedExternalImports: 2,
+    externalImports: ['@runtime/provider', 'next', 'node:crypto'], generatedAssetImports: [], unclassifiedDependencyModules: 1, unclassifiedExternalImports: 2,
   });
   assert.doesNotMatch(JSON.stringify(report), /private|checkout|\.js/);
 });
@@ -112,4 +112,18 @@ test('compatible security updates stay at the reviewed floor in every locked maj
         `Review advisory applicability before installing ${path}@${entry.version}`);
     }
   }
+});
+
+test('only explicitly reviewed generated manifest identifiers are separated from unknown external imports', () => {
+  const report = bundleDependencyInventory({
+    'entry.js': { type: 'chunk', imports: [
+      'virtual:vite-rsc/assets-manifest', './vinext-client-assets.js',
+      './other.js', '../vinext-client-assets.js', 'virtual:vite-rsc/unrecognised-manifest',
+      '/private/vinext-client-assets.js', 'https://external.invalid/vinext-client-assets.js',
+    ] },
+  });
+  assert.deepEqual(report.generatedAssetImports, ['./vinext-client-assets.js', 'virtual:vite-rsc/assets-manifest']);
+  assert.equal(report.unclassifiedExternalImports, 5);
+  assert.deepEqual(report.externalImports, []);
+  assert.doesNotMatch(JSON.stringify(report), /private|external\.invalid|unrecognised|other\.js/);
 });

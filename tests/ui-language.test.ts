@@ -127,3 +127,64 @@ test('receipt review localises warnings and missing-price counts without interpr
     assert.ok(summary.includes(literal));
   }
 });
+
+test('dynamic receipt states, location hints and image warnings have actual translated catalogue entries',()=>{
+  const keys=[
+    'Reading receipt with AI…','Reading receipt with ChatGPT…','You can leave this screen; the items appear when ready.',
+    'Cancel upload','Receipt location','Use current location','Your position is unavailable. Enter a place or leave it to the receipt.',
+    'This photo has little detail. Check that small receipt prices are readable, or take a closer photo.',
+    'This large photo needed substantial resizing. Check the stored image for readable text before processing it.',
+    'This photo looks almost blank or has very little contrast. Check that it shows the complete receipt.',
+    'Save holiday details','Shared holiday ledger, saved securely.',
+  ];
+  for(const language of ['es','fr','de'] as const){
+    const catalogue=getUiCatalog(language);
+    for(const key of keys) {
+      assert.ok(catalogue[key]?.trim(),`Missing ${language}: ${key}`);
+      assert.notEqual(catalogue[key],key);
+    }
+  }
+});
+
+test('receipt language tools localise complete messages, including singular and plural actions',()=>{
+  for(const [locale,language,one,many,name] of [
+    ['es','inglés','Traducir el nombre que falta al inglés','Traducir los 3 nombres que faltan al inglés','Nombre del artículo 2 en inglés'],
+    ['fr','anglais','Traduire le nom manquant en anglais','Traduire les 3 noms manquants en anglais','Nom de l’article 2 en anglais'],
+    ['de','Englisch','Fehlenden Namen ins Englisch übersetzen','3 fehlende Namen ins Englisch übersetzen','Name von Posten 2 (Englisch)'],
+  ] as const){
+    assert.equal(translateUi('Translate missing name to {language}',locale,{language}),one);
+    assert.equal(translateUi('Translate {count} missing names to {language}',locale,{count:3,language}),many);
+    assert.equal(translateUi('Item {index} {language} name',locale,{index:2,language}),name);
+    assert.notEqual(translateUi('Unable to translate this name.',locale),'Unable to translate this name.');
+  }
+  const name='English {index}';
+  assert.equal(translateUi('Item {index} {language} name','en',{index:2,language:name}),'Item 2 English {index} name');
+});
+
+test('sign-out warning translates all local draft and offline inspection safety messages',()=>{
+  const warning='Signing out removes local payment and receipt drafts, pending receipt uploads, and edits to saved expenses for this account, including copies in other tabs. Save or sync anything you want to keep first.';
+  for(const locale of ['es','fr','de'] as const){
+    for(const key of [warning,'Pending offline expenses and photos could not be checked. They may remain on this device.',
+      'Some local recovery copies could not be checked and may remain on this device.','Verified unsaved manual expense drafts on this device will also be removed. Older or other-tab copies that cannot be verified may remain.','Continue signing out?',
+      'Your account changed before signing out. Reopen settings and try again.']){
+      assert.notEqual(translateUi(key,locale),key);
+    }
+    const count=translateUi('Unsynced offline expenses, drafts or photos on this device: {count}.',locale,{count:3});
+    assert.match(count,/3/);assert.doesNotMatch(count,/Unsynced|\{count\}/);
+  }
+});
+
+test('financial confirmation templates preserve participant names, dates and amounts literally', () => {
+  const name = 'Sam {to}', other = 'Gary $&', amount = '6,20 £', date = '2026-11-06';
+  const remove = 'Remove the recorded payment of {amount} from {from} to {to}? It will remain in activity history.';
+  const compare = 'The saved payment changed to {oldFrom} paid {oldTo} {oldAmount} on {oldDate}. Your version records {from} paid {to} {amount} on {date}. Replace the saved payment with your version?';
+  for (const language of ['es', 'fr', 'de'] as const) {
+    const text = translateUi(remove, language, { amount, from: name, to: other });
+    assert.ok(text.includes(name) && text.includes(other) && text.includes(amount));
+    assert.doesNotMatch(text, /Remove the recorded payment/);
+    const difference = translateUi(compare, language, { oldFrom: name, oldTo: other, oldAmount: amount, oldDate: date,
+      from: other, to: name, amount: '7,30 £', date: '2026-11-07' });
+    for (const literal of [name, other, amount, '7,30 £', date, '2026-11-07']) assert.ok(difference.includes(literal), language);
+    assert.doesNotMatch(difference, /The saved payment changed/);
+  }
+});

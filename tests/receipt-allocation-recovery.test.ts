@@ -1,6 +1,8 @@
+import 'fake-indexeddb/auto';
+import { capturePaymentDraftEpoch, receiptSlot } from '../lib/payment-recovery-storage';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis, receiptAllocationRecovery } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
 import { adjustmentIntents, recordAdjustmentIntents } from '../lib/receipt-adjustment-recovery';
@@ -138,10 +140,17 @@ test('typed reading-name recovery preserves paired evidence from the authorized 
   assert.equal(restored.items[0].name, original.name);
   assert.equal(restored.items[0].amount, original.amount);
   const refreshed = setPairedTranslation(original, 'en', 'New automatic pairing', 'de', 'user');
-  const unrepresentable = { ...initial, items:[refreshed] };
-  const incomplete = receiptEdits(unrepresentable, initial);
-  assert.equal(incomplete.translated, undefined);
-  assert.equal(receiptTextRecoveryComplete(unrepresentable, initial, incomplete), false);
+  const selected = { ...initial, items:[refreshed] };
+  const refresh = receiptEdits(selected, initial);
+  assert.equal(refresh.translated, undefined);
+  assert.deepEqual(refresh.pairs,[{id:'line',language:'en',source:'original',sourceLanguage:'de',output:{kind:'new',value:'New automatic pairing'}}]);
+  assert.doesNotMatch(JSON.stringify(refresh), /Wasser|Water|"sourceText"|"pairedText"|"provenance"/);
+  assert.equal(receiptTextRecoveryComplete(selected,initial,refresh),true);
+  assert.deepEqual(applyAllocations(initial,refresh,trip)?.items[0].translations,refreshed.translations);
+  const impossible={...initial,items:[{...refreshed,translations:{en:{...refreshed.translations!.en!,sourceText:'unrelated source'}}}]};
+  const incomplete=receiptEdits(impossible,initial);
+  assert.equal(incomplete.pairs,undefined);
+  assert.equal(receiptTextRecoveryComplete(impossible,initial,incomplete),false);
   assert.equal(receiptTextRecoveryComplete({ ...initial, items:[corrected] }, initial, data), true);
   assert.equal(receiptEdits(initial, initial).translated, undefined);
 });
@@ -161,6 +170,46 @@ test('new typed translations keep the source name from before or after an origin
     assert.equal(restored.items[0].name, edited.name);
     assert.deepEqual(restored.items[0].translations, edited.translations);
   }
+});
+
+test('selected forward and reverse pairing refreshes recover against exact authorised names without copying earlier text',()=>{
+  const original=setPairedTranslation({...receipt.items[0],name:'Brot',nameLanguage:'de' as const},'en','Bread','de');
+  const initial={...receipt,items:[original]};
+  const renamed={...original,name:'Vollkornbrot',fieldSources:{name:'user' as const}};
+  const cases=[
+    editReadingName(setPairedTranslation(renamed,'en','Wholemeal bread','de','user'),'en','Wholegrain loaf'),
+    setPairedTranslation({...original,name:'pain complet',nameLanguage:'fr' as const,fieldSources:{name:'user' as const}},'en','Bread','fr','user'),
+    {...setPairedTranslation(original,'en','First result','de','user'),name:'Vollkornbrot',fieldSources:{name:'user' as const}},
+    setPairedTranslation({...original,name:'Vollkornbrot',fieldSources:{name:'user' as const}},'en','Bread','de','user'),
+  ];
+  for(const edited of cases){
+    const working={...initial,items:[edited]},data=receiptEdits(working,initial);
+    assert.equal(receiptTextRecoveryComplete(working,initial,data),true);
+    assert.equal(data.pairs?.length,1);
+    const restored=applyAllocations(initial,data,trip);
+    assert(restored);
+    assert.equal(restored.items[0].name,edited.name);
+    assert.equal(restored.items[0].nameLanguage,edited.nameLanguage);
+    assert.deepEqual(restored.items[0].translations,edited.translations);
+    assert.equal(restored.items[0].amount,original.amount);
+    assert.doesNotMatch(JSON.stringify(data), /"sourceText"|"pairedText"|"provenance"|Brot|"Bread"/);
+  }
+  const withUnknown={...receipt.items[0],name:'Brot'};
+  const detected=setPairedTranslation(withUnknown,'en','Bread','de','user');
+  const unknown={...receipt,items:[withUnknown]},data=receiptEdits({...unknown,items:[detected]},unknown);
+  assert.equal(data.pairs?.[0].establishLanguage,true);
+  assert.equal(applyAllocations(unknown,data,trip)?.items[0].nameLanguage,'de');
+});
+
+test('pair recovery rejects unknown items, duplicate pair edits, copied evidence and unsupported original-language changes',()=>{
+  const base=allocations(receipt);
+  const good={id:'line',language:'fr',source:'original',output:{kind:'new',value:'Pain'}};
+  for(const pairs of [
+    [{...good,id:'unknown'}],[good,good],[{...good,source:'edited'}],[{...good,output:{kind:'prior-reading'}}],
+    [{...good,output:{kind:'new',value:'x'.repeat(201)}}],[{...good,sourceText:'copied'}],[{...good,provenance:'ai'}],
+    [{...good,establishLanguage:true}],[{...good,output:{kind:'new',value:'   '}}]
+  ])assert.equal(applyAllocations(receipt,{...base,pairs},trip),null);
+  assert.equal(applyAllocations(receipt,{...base,pairs:[good],translated:[{id:'line',language:'fr',text:'Pain',source:'original'}]},trip),null);
 });
 
 test('translation recovery rejects forged, duplicate, unbound and overlong fields', () => {
@@ -560,4 +609,211 @@ test('explicit typed place and device-hint removal recover without copying origi
   const removal=receiptEdits(cleared,original,{},undefined,undefined,undefined,undefined,undefined,{label:null});
   assert.deepEqual(removal.place,{label:null});
   assert.equal(applyAllocations(original,removal,trip)?.location,undefined);
+});
+
+test('dependent photo operation waits for exact receipt recovery projection and rejects unsupported edits',async()=>{
+  const accountId='flush-account',current=()=>true,notices:string[]=[];
+  const scopeTrip={...trip,id:'flush-trip'};
+  const recovery=receiptAllocationRecovery(accountId,scopeTrip,receipt,current,current,value=>notices.push(value));
+  const changed:ReceiptEditor={...receipt,title:'Typed title',fieldSources:{title:'user'}};
+  assert.equal(await recovery.flush(changed),true);
+  const epoch=await capturePaymentDraftEpoch(accountId,current);assert.equal(epoch.status,'current');
+  if(epoch.status!=='current')return;
+  const scope={accountId,tripId:scopeTrip.id,entryId:receipt.draftId!,accountEpoch:epoch.value};
+  const slot=await receiptSlot(scope,current);
+  assert.equal(slot.status,'current');if(slot.status!=='current')return;
+  assert(slot.value.draft);
+  const prior=structuredClone(slot.value.draft);
+  const unsupported={...changed,title:'Automatic unreadable change',fieldSources:{title:'ai' as const}};
+  assert.equal(await recovery.flush(unsupported),false);
+  const after=await receiptSlot(scope,current);
+  assert.equal(after.status,'current');if(after.status!=='current')return;
+  assert.deepEqual(after.value.draft,prior,'unsupported projection must retain earlier owned checkpoint');
+  assert(notices.includes('unavailable'));
+  const competing=receiptAllocationRecovery(accountId,scopeTrip,receipt,current,current,()=>{});
+  assert.equal(await competing.flush(receipt),false);
+});
+
+function waitingFixture(tripId:string){
+  const initial:ReceiptEditor={...receipt,id:'waiting-draft',draftId:'waiting-draft',title:'',items:[],fieldSources:{}};
+  const {draftId:_,...data}=initial;void _;
+  const waiting={...trip,id:tripId,drafts:[{...data,status:'waiting' as const}]};
+  const scanned:ReceiptEditor={...initial,title:'Recognised shop',items:[{id:'scan-line',name:'Recognised bread',amount:765,members:['a','b']}],fieldSources:{title:'receipt'}};
+  const {draftId:__,...scannedData}=scanned;void __;
+  const reviewed={...waiting,drafts:[{...scannedData,status:'review' as const}]};
+  const personalised:ReceiptEditor={...initial,title:'  Typed café  ',date:'2026-12-19',payer:'b',
+    location:{label:'My typed place',source:'user'},fieldSources:{title:'user',date:'user',payer:'user',location:'user'}};
+  return {initial,waiting,scanned,reviewed,personalised};
+}
+async function waitRecoveryStatus(start:(notify:(value:string)=>void)=>ReturnType<typeof receiptAllocationRecovery>,expected:string){
+  let resolve!:()=>void;
+  const status=new Promise<void>(done=>resolve=done);
+  const controller=start(value=>{if(value===expected)resolve();});
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{await Promise.race([status,new Promise<void>((_,reject)=>{timer=setTimeout(()=>reject(Error('Missing recovery state '+expected)),1500);})]);}
+  finally{clearTimeout(timer);}
+  return controller;
+}
+test('pre-proposal personal details survive reload and require an explicit scoped resume with recognised amounts',async()=>{
+  const account='waiting-personal-reload',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-personal-trip');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  assert.equal(first.waiting,true);assert.equal(await first.flush(personalised),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);assert.equal(epoch.status,'current');if(epoch.status!=='current')return;
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const stored=await receiptSlot(scope,current);assert.equal(stored.status,'current');if(stored.status!=='current')return;
+  const payload=stored.value.draft?.entry as {version:number;personal:unknown};
+  assert.equal(payload.version,17);
+  assert.deepEqual(payload.personal,{title:personalised.title,purchase:{date:personalised.date},payer:'b',place:{label:'My typed place'}});
+  assert.deepEqual(Object.keys(payload).sort(),["binding","digest","personal","version"]);
+  assert.doesNotMatch(JSON.stringify(payload.personal),/private-image|Personal item|1250|scan-line|765/);
+  const reopened=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,waiting,initial,current,current,notify),'available');
+  const fields=await reopened.choose(waiting,false,current);
+  assert.ok(fields);const restored=applyAllocations(initial,fields,waiting)!;
+  assert.equal(restored.title,personalised.title);assert.equal(restored.date,personalised.date);assert.equal(restored.payer,'b');
+  assert.deepEqual(restored.location,personalised.location);
+  const prior=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-personal');
+  const result=await prior.choose(reviewed,false,current);
+  assert.ok(result);const withScan=applyAllocations(scanned,result,reviewed)!;
+  assert.deepEqual(JSON.parse(JSON.stringify(withScan.items)),JSON.parse(JSON.stringify(scanned.items)));
+  assert.equal(withScan.title,personalised.title);assert.equal(withScan.payer,'b');assert.equal(withScan.date,personalised.date);
+  const migrated=await receiptSlot(scope,current);assert.equal(migrated.status,'current');if(migrated.status==='current')assert.notEqual((migrated.value.draft?.entry as {version:number}).version,17);
+});
+test('waiting details cannot be rebased onto another photo or changed roster, and unsupported money is not copied',async()=>{
+  const account='waiting-personal-isolation',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-personal-isolation');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  assert.equal(await first.flush(personalised),true);
+  assert.equal(await first.flush({...personalised,tip:100,fieldSources:{...personalised.fieldSources,tip:'user'}},{tip:'1000001'}),false);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const before=await receiptSlot(scope,current);
+  assert.doesNotMatch(JSON.stringify(before),/1000001|"tip"/);
+  for(const [candidate,entry] of [
+    [{...reviewed,drafts:reviewed.drafts.map(d=>({...d,receiptId:'different-photo'}))},{...scanned,receiptId:'different-photo'}],
+    [{...reviewed,members:reviewed.members.slice(0,1)},scanned],
+  ] as const){
+    const other=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,candidate as Trip,entry,current,current,notify),'available');
+    assert.equal(await other.choose(candidate as Trip,false,current),undefined);
+    assert.deepEqual(await receiptSlot(scope,current),before);
+  }
+});
+test('a still-mounted first scan adopts only its exact waiting personal generation',async()=>{
+  const account='waiting-personal-handoff',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-handoff-trip');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  first.update(personalised);
+  const displayed:ReceiptEditor={...scanned,title:personalised.title,date:personalised.date,payer:personalised.payer,location:personalised.location,
+    fieldSources:personalised.fieldSources};
+  const handoff=first.finishWaiting(displayed);assert.ok(handoff);
+  const next=receiptAllocationRecovery(account,reviewed,scanned,current,current,()=>{},handoff);
+  next.recordPlaceEdit(scanned,displayed);
+  assert.equal(await next.flush(displayed),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const slot=await receiptSlot({accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value},current);
+  assert.equal(slot.status,'current');if(slot.status==='current'){
+    assert.notEqual((slot.value.draft?.entry as {version:number}).version,17);
+    assert.doesNotMatch(JSON.stringify(slot.value.draft?.entry),/Recognised bread|765/);
+  }
+});
+
+test('an explicitly selected pre-recognition revision cannot replace a newer or tampered checkpoint',async()=>{
+  const account='waiting-personal-cas',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-cas-trip');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  assert.equal(await first.flush(personalised),true);
+  const prior=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-personal');
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const stored=await receiptSlot(scope,current);
+  if(stored.status!=='current'||!stored.value.draft)throw Error('missing checkpoint');
+  const payload=stored.value.draft.entry as {version:number;personal:Record<string,unknown>};
+  const forged=await receiptSlot(scope,current,{expected:stored.value.revision,entry:{...payload,personal:{...payload.personal,money:{amount:999999}}}});
+  assert.equal(forged.status,'current');
+  assert.equal(await prior.choose(reviewed,false,current),undefined);
+  assert.deepEqual(await receiptSlot(scope,current),forged);
+  const untrusted=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'available');
+  assert.equal(await untrusted.choose(reviewed,false,current),undefined);
+  assert.deepEqual(await receiptSlot(scope,current),forged);
+});
+
+test('explicit pre-recognition lines, shares and unresolved amount text resume only against the unchanged waiting draft',async()=>{
+  const account='waiting-manual-unchanged',current=()=>true;
+  const {initial,waiting,scanned,reviewed,personalised}=waitingFixture('waiting-manual-trip');
+  const controller=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  controller.recordLineAdd(initial,'manual-line');
+  const entry:ReceiptEditor={...personalised,items:[{id:'manual-line',name:'Manual bread',amount:1250,members:['b'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  controller.recordPlaceEdit(initial,entry);
+  const raw={'item:manual-line':'1000001'};
+  assert.equal(await controller.flush(entry,raw),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const saved=await receiptSlot(scope,current);if(saved.status!=='current'||!saved.value.draft)throw Error('missing checkpoint');
+  assert.equal((saved.value.draft.entry as {version:number}).version,18);
+  assert.doesNotMatch(JSON.stringify(saved.value.draft.entry),/Recognised bread|scan-line|private-image/);
+  const reopened=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,waiting,initial,current,current,notify),'waiting-manual');
+  const fields=await reopened.choose(waiting,false,current);
+  assert.ok(fields);
+  assert.deepEqual(fields.money?.unfinished,raw);
+  const restored=applyAllocations(initial,fields,waiting)!;
+  assert.equal(restored.title,entry.title);assert.equal(restored.payer,entry.payer);assert.equal(restored.date,entry.date);
+  assert.deepEqual(restored.items.map(({id,name,amount,members})=>({id,name,amount,members})),entry.items.map(({id,name,amount,members})=>({id,name,amount,members})));
+  assert.equal(await reopened.flush(restored,raw),true);
+  // A provider result is a different basis; inspect only, never merge old
+  // manual IDs, amounts or splits into the recognised receipt automatically.
+  const changed=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await changed.choose(reviewed,false,current),undefined);
+  const prior=await changed.inspectPriorManual(reviewed,current);
+  assert.ok(prior);
+  assert.equal(prior.fields.text?.names?.[0].name,'Manual bread');
+  assert.deepEqual(prior.fields.money?.unfinished,raw);
+  assert.equal(prior.currency,entry.currency);
+  changed.update({...scanned,title:'Another title',fieldSources:{title:'user'}});
+  assert.deepEqual(await receiptSlot(scope,current),saved,'recognised edits must not replace an unresolved manual checkpoint');
+  assert.equal(await changed.inspectPriorManual({...reviewed,members:[...reviewed.members,{id:'c',name:'C'}]},current),undefined);
+  await changed.choose(reviewed,true,current);
+  const discarded=await receiptSlot(scope,current);assert.equal(discarded.status,'current');if(discarded.status==='current')assert.equal(discarded.value.draft,null);
+});
+
+test('unsupported waiting edits retain the older exact manual line rather than replacing it with personal fields',async()=>{
+  const account='waiting-manual-refusal',current=()=>true;
+  const {initial,waiting,personalised,reviewed,scanned}=waitingFixture('waiting-manual-refusal-trip');
+  const controller=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  controller.recordLineAdd(initial,'manual-line');
+  const entry:ReceiptEditor={...initial,items:[{id:'manual-line',name:'Earlier line',amount:100,members:['a'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  assert.equal(await controller.flush(entry),true);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const before=await receiptSlot(scope,current);
+  assert.equal(await controller.flush({...personalised,items:entry.items},{'item:forged':'1000001'}),false);
+  assert.deepEqual(await receiptSlot(scope,current),before);
+  const wrong=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,{...reviewed,drafts:reviewed.drafts.map(d=>({...d,receiptId:'other'}))},
+    {...scanned,receiptId:'other'},current,current,notify),'available');
+  assert.equal(await wrong.inspectPriorManual(reviewed,current),undefined);
+  assert.deepEqual(await receiptSlot(scope,current),before);
+});
+
+test('a stale manual comparison cannot show or discard a newer generation or another account',async()=>{
+  const account='waiting-manual-cas',current=()=>true;
+  const {initial,waiting,reviewed,scanned}=waitingFixture('waiting-manual-cas-trip');
+  const first=receiptAllocationRecovery(account,waiting,initial,current,current,()=>{});
+  first.recordLineAdd(initial,'manual');
+  const entry:ReceiptEditor={...initial,items:[{id:'manual',name:'My earlier line',amount:500,members:['a'],splitMode:'default',fieldSources:{name:'user',amount:'user'}}]};
+  assert.equal(await first.flush(entry),true);
+  const other=receiptAllocationRecovery('different-account',reviewed,scanned,current,current,()=>{});
+  assert.equal(await other.unresolvedManual(),false);
+  assert.equal(await other.inspectPriorManual(reviewed,current),undefined);
+  const stale=await waitRecoveryStatus(notify=>receiptAllocationRecovery(account,reviewed,scanned,current,current,notify),'prior-manual');
+  assert.equal(await stale.unresolvedManual(),true);
+  const initialView=await stale.inspectPriorManual(reviewed,current);assert.ok(initialView);
+  const epoch=await capturePaymentDraftEpoch(account,current);if(epoch.status!=='current')throw Error('missing epoch');
+  const scope={accountId:account,tripId:waiting.id,entryId:initial.draftId!,accountEpoch:epoch.value};
+  const before=await receiptSlot(scope,current);if(before.status!=='current'||!before.value.draft)throw Error('missing checkpoint');
+  const newer=await receiptSlot(scope,current,{expected:before.value.revision,entry:{...before.value.draft.entry as object,
+    manual:{...initialView,fields:{...initialView.fields,text:{names:[{id:'manual',name:'Newer deliberate edit'}]}}}}});
+  assert.equal(newer.status,'current');
+  assert.equal(await stale.inspectPriorManual(reviewed,current),undefined);
+  await stale.choose(reviewed,true,current);
+  assert.equal(await stale.unresolvedManual(),true);
+  assert.deepEqual(await receiptSlot(scope,current),newer);
 });

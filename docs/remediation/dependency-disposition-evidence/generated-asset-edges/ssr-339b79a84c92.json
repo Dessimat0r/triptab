@@ -1,0 +1,24 @@
+{
+  "environment": "ssr",
+  "lockfileSha256": "e7009927bfc9bdb956cdb51f03a3b14dc809520c590b310e1e41fefd218780e4",
+  "chunks": 10,
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "lucide-react",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "vinext",
+    "zod"
+  ],
+  "zeroLengthPackages": [],
+  "externalImports": [
+    "node:async_hooks"
+  ],
+  "generatedAssetImports": [
+    "./vinext-client-assets.js",
+    "virtual:vite-rsc/assets-manifest"
+  ],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 0
+}

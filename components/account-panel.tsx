@@ -10,7 +10,7 @@ import AccountSecurity from "./account-security";
 import { clearOfflineContext, inspectOfflineWork } from "@/lib/offline-store";
 import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from "@/lib/payment-logout-account";
 import { preparePaymentDraftSignOut } from "@/lib/payment-recovery-signout";
-import { clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
+import { captureAccountManualRecoveryCopies, clearAccountManualRecoveryCopies, captureAccountSavedExpenseEdits, clearAccountSavedExpenseEdits } from "@/lib/unsaved-entry";
 import DataExport from "./data-export";
 import AccountActivityPanel from "./account-activity-panel";
 import ReceiptAISettings from "./receipt-ai-settings";
@@ -177,11 +177,23 @@ export default function AccountPanel({
                 try {
                   const current = capturePaymentDraftSessionGuard(profile.id);
                   const offline = await inspectOfflineWork(profile.id).catch(() => undefined);
-                  if (offline?.count && !window.confirm(uiText("Unsynced expenses, drafts or photos on this device: {count}. Sign out and delete these local copies?", { count: offline.count }))) {
+                  const cleanup = await preparePaymentDraftSignOut(profile.id, current);
+                  const savedEdits = captureAccountSavedExpenseEdits(profile.id);
+                  const manualCopies = captureAccountManualRecoveryCopies(profile.id);
+                  // This sign-out also retires the account's separate payment,
+                  // receipt/upload and saved-expense recovery records. The
+                  // offline queue count does not include those records.
+                  const localDraftWarning = uiText("Signing out removes local payment and receipt drafts, pending receipt uploads, and edits to saved expenses for this account, including copies in other tabs. Save or sync anything you want to keep first.");
+                  const offlineWarning = offline === undefined
+                    ? uiText("Pending offline expenses and photos could not be checked. They may remain on this device.")
+                    : offline.count ? uiText("Unsynced offline expenses, drafts or photos on this device: {count}.", { count: offline.count }) : "";
+                  if (!current()) throw Error("Your account changed before signing out. Reopen settings and try again.");
+                  const manualWarning = uiText("Verified unsaved manual expense drafts on this device will also be removed. Older or other-tab copies that cannot be verified may remain.");
+                  if (!window.confirm([offlineWarning, localDraftWarning, manualWarning, cleanup && savedEdits && manualCopies ? "" : uiText("Some local recovery copies could not be checked and may remain on this device."), uiText("Continue signing out?")].filter(Boolean).join("\n\n"))) {
                     setAccountBusy(false);
                     return;
                   }
-                  const cleanup = await preparePaymentDraftSignOut(profile.id, current);
+                  if (!current()) throw Error("Your account changed before signing out. Reopen settings and try again.");
                   const response = await fetch("/api/auth", {
                     method: "POST",
                     headers: {
@@ -195,7 +207,10 @@ export default function AccountPanel({
                   const paymentCleanup = cleanup?.(response);
                   try { rememberActiveTrip(window.localStorage, profile.id, ""); } catch { /* Storage is optional. */ }
                   const confirmed = current() && response.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER) === profile.id;
-                  if (confirmed) clearAccountSavedExpenseEdits(profile.id);
+                  if (confirmed) {
+                    clearAccountSavedExpenseEdits(profile.id, savedEdits ?? new Map());
+                    clearAccountManualRecoveryCopies(profile.id,manualCopies);
+                  }
                   await paymentCleanup;
                   await clearBrowserNotifications().catch(() => {});
                   await clearOfflineContext(profile.id, confirmed && offline ? offline : { entries: [], photos: [] }).catch(() => {});

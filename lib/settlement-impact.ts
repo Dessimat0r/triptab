@@ -1,4 +1,5 @@
 import { balances, prepareCalculationRules, settlements, type Expense, type Trip } from './model';
+import { translateUi, type UiValues } from './ui-language';
 
 /**
  * What an edit or deletion does to who owes whom (F-13). Recorded payments
@@ -47,12 +48,23 @@ export function settlementImpact(trip: Trip, change: { replace: Expense } | { re
 /** Plain-language summary, e.g. "This bill was settled. After this change, Sam pays Gary £5.00." */
 export function describeSettlementImpact(impact: SettlementImpact, options: {
   kind: 'bill' | 'holiday'; name: (memberId: string) => string; money: (amount: number) => string; action: 'change' | 'deletion';
+  translate?: (key: string, values?: UiValues) => string;
 }): string | null {
   if (!impact.hasPayments) return null;
-  if (!impact.available) return `Recorded payments stay as they are. Check the balances after this ${options.action}.`;
-  const lead = impact.wasSettled ? `This ${options.kind} was settled.` : 'Recorded payments stay as they are.';
+  // Formatting is independent of the financial calculation. Translate each
+  // complete sentence and transfer, preserving names and amounts as values.
+  const text = options.translate ?? ((key, values) => translateUi(key, 'en', values));
+  const deletion = options.action === 'deletion';
+  if (!impact.available) return text(deletion ? 'Recorded payments stay as they are. Check the balances after this deletion.'
+    : 'Recorded payments stay as they are. Check the balances after this change.');
+  const lead = text(impact.wasSettled ? options.kind === 'bill' ? 'This bill was settled.' : 'This holiday was settled.'
+    : 'Recorded payments stay as they are.');
   const result = impact.after.length
-    ? `After this ${options.action}, ${impact.after.map(transfer => `${options.name(transfer.from)} pays ${options.name(transfer.to)} ${options.money(transfer.amount)}`).join(', ')}.`
-    : `After this ${options.action}, everyone is still settled.`;
+    ? text(deletion ? 'After this deletion, {transfers}.' : 'After this change, {transfers}.', {
+        transfers: impact.after.map(transfer => text('{from} pays {to} {amount}', {
+          from: options.name(transfer.from), to: options.name(transfer.to), amount: options.money(transfer.amount),
+        })).join(', '),
+      })
+    : text(deletion ? 'After this deletion, everyone is still settled.' : 'After this change, everyone is still settled.');
   return `${lead} ${result}`;
 }
