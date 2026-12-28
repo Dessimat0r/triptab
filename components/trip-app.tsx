@@ -630,8 +630,9 @@ export default function Home({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [selectionAccountId]);
   const hasLedgerSnapshot = useRef(false);
+  const formatBlocked = useRef(false);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
-    if (snapshot.revision < latestSnapshot.current.revision) return false;
+    if (formatBlocked.current || snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
     hasLedgerSnapshot.current = true;
     setInitialLoadFailed(false);
@@ -642,12 +643,14 @@ export default function Home({ children }: { children: ReactNode }) {
     if (invalidateRefresh) { loadRequest.current++; setLoading(false); }
     return true;
   }, []);
-  const [formatRefused, setFormatRefused] = useState(false);
+  const [formatNotice, setFormatRefused] = useState("");
+  const formatRefused = !!formatNotice;
   // R01: drop every loaded amount when the server refuses this bundle's money
   // format, so no row, total, balance or suggested payment can be shown or
   // recorded from data this bundle may misread. A reload fetches the bundle
   // that can read it.
-  const refuseFinancialFormat = useCallback(() => {
+  const refuseFinancialFormat = useCallback((unconfirmed = false) => {
+    formatBlocked.current = true;
     loadRequest.current++;
     hasLedgerSnapshot.current = false;
     setInitialLoadFailed(false);
@@ -657,8 +660,11 @@ export default function Home({ children }: { children: ReactNode }) {
     setLedger({ trips: [] }); setRevision(0); setActivityRefreshKey(0);
     setRefreshError(""); setLoading(false);
     draftLedgerAccount.current = "";
-    setFormatRefused(true);
-    setError(FINANCIAL_FORMAT_REFUSAL);
+    const message = unconfirmed
+      ? "TripTab has been updated. We could not confirm whether your change was saved. Reload and check the ledger before trying again."
+      : FINANCIAL_FORMAT_REFUSAL;
+    setFormatRefused(message);
+    setError(message);
   }, []);
   const trip = ledger.trips.find((t) => t.id === selected) || ledger.trips[0];
   const scopedEditorPhoto=editorPhotoPending?.accountId===profile?.id&&editorPhotoPending?.tripId===trip?.id&&editorPhotoPending?.entryId===editing?.id?editorPhotoPending:null;
@@ -730,6 +736,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }, [profile?.id]);
   const { confirm, dialog: confirmationDialog } = useConfirmation(`${trip?.id || ""}:${profile?.id || ""}`);
   const load = useCallback(async (options?: { background?: boolean; fresh?: boolean }) => {
+    if (formatBlocked.current) return;
     const pending = inFlightLoad.current;
     // Background refreshes share the active request. A foreground action starts
     // a fresh read if the pending request began before it in the background.
@@ -1054,7 +1061,7 @@ export default function Home({ children }: { children: ReactNode }) {
       const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(),
         signal: AbortSignal.timeout(8000) });
       if (activeProfile.current?.id !== accountId) return false;
-      if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+      if (refusedFinancialFormat(response)) { refuseFinancialFormat(true); return false; }
       if (response.ok && response.headers.get("X-TripTab-Account") === accountId) {
         const snapshot = await response.json() as LedgerSaveResponse;
         if (activeProfile.current?.id !== accountId) return false;
@@ -1079,6 +1086,7 @@ export default function Home({ children }: { children: ReactNode }) {
     accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
   }, onUnconfirmed?: () => void) {
     const accountId = activeProfile.current?.id;
+    if (formatBlocked.current) return false;
     const checkWrite = async (base: Ledger, proposed: Ledger, token: number) => {
       if (paymentWrite) {
         setCheckingSave(true);
@@ -1102,7 +1110,9 @@ export default function Home({ children }: { children: ReactNode }) {
     async function reconcilePayment() {
       if (!paymentWrite?.isCurrent()) return false;
       try {
-        const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
+        const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(), signal: AbortSignal.timeout(8000) });
+        if (!paymentWrite.isCurrent()) return false;
+        if (refusedFinancialFormat(response)) { refuseFinancialFormat(true); return false; }
         if (response.ok && verifyProof(response, await response.json())) return true;
       } catch { /* No exact authoritative acknowledgement. */ }
       if (paymentWrite.isCurrent()) setError("TripTab could not confirm that this payment was recorded. Your details are still here. Check the saved payments before trying again.");
@@ -1111,7 +1121,7 @@ export default function Home({ children }: { children: ReactNode }) {
     try {
       let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (paymentWrite && !paymentWrite.isCurrent()) return false;
+        if (formatBlocked.current || (paymentWrite && !paymentWrite.isCurrent())) return false;
         const requestBody = JSON.stringify(ledgerSaveBody(proposed, base, token));
         let response: Response, body: LedgerSaveResponse;
         try {
@@ -1137,11 +1147,12 @@ export default function Home({ children }: { children: ReactNode }) {
         }
         if (response.status !== 409) throw Error(body.error || "Unable to save this change.");
         const freshResponse = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
-        const fresh = await freshResponse.json() as LedgerSaveResponse;
         const freshAccount = freshResponse.headers.get("X-TripTab-Account");
         if (activeProfile.current?.id !== accountId) return false;
         if (freshAccount && freshAccount !== accountId) throw Error("Your account changed. Refresh before trying again.");
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
+        const fresh = await freshResponse.json() as LedgerSaveResponse;
+        if (formatBlocked.current || activeProfile.current?.id !== accountId) return false;
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
         if (paymentWrite) {
           if (!paymentWrite.isCurrent() || freshResponse.headers.get("X-TripTab-Account") !== paymentWrite.accountId) return false;
@@ -4673,9 +4684,9 @@ export default function Home({ children }: { children: ReactNode }) {
             </div>}
           </div>
           {checkingSave && !editing && !paymentEditor && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
-          {error && (
+          {(formatNotice || error) && (
             <div className="error" role="alert">
-              {uiText(error)}
+              {uiText(formatNotice || error)}
               {auth && (
                 <button className="textbutton" onClick={requestAccount}>{uiText("Sign in to TripTab")}</button>
               )}
