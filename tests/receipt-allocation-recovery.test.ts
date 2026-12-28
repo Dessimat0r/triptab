@@ -296,3 +296,58 @@ test('new currency conversion edits are bound to the selected currency, includin
   assert.equal(applyAllocations(start,reverted,trip)?.bankAmount,undefined);
   assert.equal(applyAllocations(start,reverted,trip)?.fx,undefined);
 });
+
+test('explicit manual line addition and removal recover only chosen IDs, typed values and allocations', () => {
+  const start: ReceiptEditor = {...receipt, items:[receipt.items[0],{id:'remove',name:'Scanned private line',amount:600,members:['a']}],
+    receiptScan:{version:1,status:'matched',printedTotal:1850,printedCurrency:'GBP',warnings:[],
+      acknowledgement:{fingerprint:'scan-v1:'+'e'.repeat(64),reason:'Earlier approval'}}};
+  const added = {id:'manual',name:'  Missing line  ',amount:250,members:['b'],splitMode:'custom' as const,
+    fieldSources:{name:'user' as const,amount:'user' as const}};
+  const edit: ReceiptEditor = {...start,items:[start.items[0],added]};
+  const lineChange={added:['manual'],removed:['remove']};
+  const raw={'item:manual':'1000001.25'};
+  const data=receiptEdits(edit,start,raw,undefined,undefined,undefined,lineChange);
+  assert.deepEqual(data.lineChange,lineChange);
+  assert.deepEqual(data.text?.names,[{id:'manual',name:added.name}]);
+  assert.deepEqual(data.money?.items,[{id:'manual',amount:250}]);
+  assert.deepEqual(data.money?.unfinished,raw);
+  assert.equal(receiptTextRecoveryComplete(edit,start,data),true);
+  assert.doesNotMatch(JSON.stringify(data),/Scanned private line|Personal item|private-image|Earlier approval|1850|1250/);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.deepEqual(restored.items.map(item=>[item.id,item.name,item.amount,item.members]),edit.items.map(item=>[item.id,item.name,item.amount,item.members]));
+  assert.equal(restored.receiptScan?.printedTotal,1850);
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  const unapproved=receiptEdits(edit,start,raw);
+  assert.equal(unapproved.lineChange,undefined);
+  assert.equal(receiptTextRecoveryComplete(edit,start,unapproved),false);
+  assert.equal(applyAllocations(start,unapproved,trip),null);
+});
+
+test('line recovery refuses wrong scope, forged evidence and non-manual new values', () => {
+  const start: ReceiptEditor={...receipt,items:[receipt.items[0],{id:'remove',name:'Scanned',amount:600,members:['a']}]};
+  const added={id:'manual',name:'',amount:0,members:['a'],splitMode:'default' as const};
+  const edit: ReceiptEditor={...start,items:[start.items[0],added]};
+  const change={added:['manual'],removed:['remove']};
+  const data=receiptEdits(edit,start,{},undefined,undefined,undefined,change);
+  assert.equal(receiptTextRecoveryComplete(edit,start,data),true);
+  for(const lineChange of [
+    {added:['manual','manual'],removed:['remove']}, {added:['line'],removed:['remove']},
+    {added:['manual'],removed:['unknown']}, {added:['manual'],removed:['remove','remove']},
+    {added:[],removed:['remove','line']}, {added:['manual'],removed:['remove'],receiptId:'forged'},
+    {added:Array(201).fill('manual'),removed:['remove']},
+  ]) assert.equal(applyAllocations(start,{...data,lineChange},trip),null);
+  assert.equal(applyAllocations(start,{...data,items:[data.items[1],data.items[0]]},trip),null);
+  for(const item of [
+    {...added,name:'OCR copied name',fieldSources:{name:'receipt' as const}},
+    {...added,amount:250,fieldSources:{amount:'ai' as const}},
+    {...added,nameLanguage:'de' as const},
+  ]) {
+    const candidate={...edit,items:[edit.items[0],item]};
+    const projection=receiptEdits(candidate,start,{},undefined,undefined,undefined,change);
+    assert.equal(receiptTextRecoveryComplete(candidate,start,projection),false);
+  }
+  const removedOnly={...start,items:[start.items[0]]};
+  const removed=receiptEdits(removedOnly,start,{},undefined,undefined,undefined,{added:[],removed:['remove']});
+  assert.deepEqual(applyAllocations(start,removed,trip)?.items.map(item=>item.id),['line']);
+  assert.equal(removed.money,undefined);
+});

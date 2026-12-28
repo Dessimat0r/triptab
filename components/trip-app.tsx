@@ -1595,7 +1595,7 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money || result?.currencyChange) {
+    if (result?.money || result?.currencyChange || result?.lineChange) {
       setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
@@ -4605,14 +4605,10 @@ export default function Home({ children }: { children: ReactNode }) {
                                   className="iconbutton"
                                   aria-label={"Remove item " + (i + 1)}
                                   disabled={editing.items.length === 1}
-                                  onClick={() =>
-                                    setEditing({
-                                      ...editing,
-                                      items: editing.items.filter(
-                                        (x) => x.id !== item.id,
-                                      ),
-                                    })
-                                  }
+                                  onClick={() => {
+                                    allocationRecovery.current?.recordLineRemove(editing, item.id);
+                                    setEditing({ ...editing, items: editing.items.filter(x => x.id !== item.id) });
+                                  }}
                                 >
                                   <X size={17} />
                                 </button>
@@ -4646,6 +4642,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         disabled={editing.items.length >= 200}
                         onClick={() => {
                           const itemId = uid();
+                          allocationRecovery.current?.recordLineAdd(editing, itemId);
                           pendingEditorFocus.current = { editorId: editing.id, target: expenseItemTarget(itemId), focus: "input[required]" };
                           setEditorMode({ id: editing.id, itemised: true });
                           setEditing({

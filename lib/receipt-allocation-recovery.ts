@@ -11,13 +11,13 @@ import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storag
 const id = z.string().min(1).max(100);
 const percentages = z.record(id, z.number().finite().min(0).max(100)).optional();
 const fields = z.object({
-  payer: id, percentages, splitMembers: z.array(id).max(50).optional(),
-  items: z.array(z.object({ id, members: z.array(id).max(50), percentages,
-    splitMode: z.enum(['default', 'custom']).optional(), units: draftUnitsSchema.optional() }).strict()).max(200),
+  payer: id, percentages, splitMembers: boundedArray(id, 50).optional(),
+  items: boundedArray(z.object({ id, members: boundedArray(id, 50), percentages,
+    splitMode: z.enum(['default', 'custom']).optional(), units: draftUnitsSchema.optional() }).strict(), 200),
 }).strict();
 const textEdits = z.object({
   title: z.string().max(200).optional(),
-  names: z.array(z.object({ id, name: z.string().max(200) }).strict()).max(200).optional(),
+  names: boundedArray(z.object({ id, name: z.string().max(200) }).strict(), 200).optional(),
 }).strict();
 const editableFields = fields.extend({ text: textEdits.optional() }).strict();
 const purchaseKeys = ['date', 'time', 'timezone'] as const;
@@ -30,7 +30,7 @@ const moneyKeys = ['tax', 'tip', 'discount'] as const;
 const moneyValue = z.number().int().min(0).max(MAX_AMOUNT);
 const moneyFields = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
-  items: z.array(z.object({ id, amount: moneyValue.nullable() }).strict()).max(200).optional(),
+  items: boundedArray(z.object({ id, amount: moneyValue.nullable() }).strict(), 200).optional(),
   tax: moneyValue.optional(), tip: moneyValue.optional(), discount: moneyValue.optional(),
   unfinished: boundedRecord(z.record(z.string().max(120), z.string().max(400)), 210, 'Too many unfinished amounts.').optional(),
 }).strict();
@@ -48,6 +48,9 @@ const fxFields = bankFields.extend({ money: moneyFields.extend({ bank: bankEdit.
 type FxIntent = z.infer<typeof fxEdit> & { receiptCurrency: ReceiptEditor['currency'] };
 const currencyCode = z.enum(CURRENCIES.map(value => value.code) as [Currency, ...Currency[]]);
 const currencyFields = fxFields.extend({ currencyChange: currencyCode.optional() }).strict();
+const lineChangeSchema = z.object({ added: boundedArray(id, 200), removed: boundedArray(id, 200) }).strict();
+type LineChange = z.infer<typeof lineChangeSchema>;
+const lineFields = currencyFields.extend({ lineChange: lineChangeSchema.optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
@@ -57,6 +60,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(6), digest: z.string(), fields: bankFields }).strict(),
   z.object({ version: z.literal(7), digest: z.string(), fields: fxFields }).strict(),
   z.object({ version: z.literal(8), digest: z.string(), fields: currencyFields }).strict(),
+  z.object({ version: z.literal(9), digest: z.string(), fields: lineFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -81,7 +85,27 @@ function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>)
   }));
 }
 
-export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency) {
+function receiptLineBasis(entry: ReceiptEditor, change?: LineChange): ReceiptEditor | null {
+  if (!change) return entry;
+  const known = new Set(entry.items.map(item => item.id)), removed = new Set(change.removed), added = new Set(change.added);
+  if (known.size !== entry.items.length || removed.size !== change.removed.length || added.size !== change.added.length
+    || (!removed.size && !added.size) || [...removed].some(value => !known.has(value))
+    || [...added].some(value => known.has(value))) return null;
+  const items: ReceiptEditor['items'] = [
+    ...entry.items.filter(item => !removed.has(item.id)),
+    ...change.added.map(id => ({ id, name: '', amount: 0, members: [], splitMode: 'default' as const })),
+  ];
+  return items.length && items.length <= 200 ? { ...entry, items } : null;
+}
+
+function matchingLineIds(entry: ReceiptEditor, basis: ReceiptEditor) {
+  return entry.items.length === basis.items.length && entry.items.every((item, index) => item.id === basis.items[index].id);
+}
+
+export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency, lineIntent?: LineChange) {
+  const lineBasis = lineIntent && receiptLineBasis(initial, lineIntent);
+  const lineChange = lineBasis && matchingLineIds(entry, lineBasis) ? lineIntent : undefined;
+  if (lineChange && lineBasis) initial = lineBasis;
   const currencyChange = currencyIntent === entry.currency && entry.fieldSources?.currency === 'user' ? currencyIntent : undefined;
   const title = entry.fieldSources?.title === 'user' && entry.title !== initial.title ? entry.title : undefined;
   const names: { id: string; name: string }[] = [];
@@ -145,17 +169,27 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const money = (entry.currency === initial.currency || !!currencyChange) && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank || fx)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
         ...(bank ? { bank } : {}), ...(fx ? { fx } : {}), unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
-  return { ...allocations(entry), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+  return { ...allocations(entry), ...(lineChange ? { lineChange } : {}), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
 }
 
 /** A changed explicit pair that cannot be reconstructed must not silently
  * replace an earlier useful checkpoint or claim the current text is durable. */
 export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: ReceiptEditor, data: ReturnType<typeof receiptEdits>) {
+  const added = new Set(data.lineChange?.added ?? []);
+  const basis = receiptLineBasis(initial, data.lineChange);
+  if (!basis || !matchingLineIds(entry, basis)) return false;
+  initial = basis;
   const names = new Set((data.text?.names ?? []).map(item => item.id));
   const translations = new Set((data.translated ?? []).map(item => JSON.stringify([item.id,item.language])));
   return entry.items.every((item,index) => {
     const before = initial.items[index];
     if (!before || before.id !== item.id) return false;
+    // New lines represent deliberate blank-row additions, not new OCR or
+    // provider output. Keep only their typed values and chosen allocations.
+    if (added.has(item.id) && (item.scanSource || item.quantity || item.nameLanguage
+      || item.name !== '' && item.fieldSources?.name !== 'user'
+      || item.amount !== 0 && item.fieldSources?.amount !== 'user'
+      || Object.values(item.translations ?? {}).some(next => next?.provenance !== 'user'))) return false;
     if (item.fieldSources?.name === 'user' && (item.name !== before.name || item.nameLanguage !== before.nameLanguage) && !names.has(item.id)) return false;
     return Object.entries(item.translations ?? {}).every(([language,next]) =>
       next?.provenance !== 'user' || canonicalJson(next) === canonicalJson(before.translations?.[language as ReceiptLanguage])
@@ -164,9 +198,12 @@ export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: Recei
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = currencyFields.safeParse(input);
+  const parsed = lineFields.safeParse(input);
   if (!parsed.success) return null;
-  const { items, payer, splitMembers, percentages, text, money, translated, currencyChange } = parsed.data;
+  const { items, payer, splitMembers, percentages, text, money, translated, currencyChange, lineChange } = parsed.data;
+  const lineBasis = receiptLineBasis(entry, lineChange);
+  if (!lineBasis) return null;
+  entry = lineBasis;
   // Selecting a new currency has the same semantics as its live control:
   // retain integer line values, invalidate old conversion inputs and review.
   if (currencyChange) entry = { ...userReceiptField(entry, 'currency', currencyChange), fx: undefined, bankAmount: undefined };
@@ -210,7 +247,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     if (value !== undefined) updated = userReceiptField(updated, key, value);
   }
   // An earlier confirmation must never authorise recovered financial edits.
-  if ((money || currencyChange) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
+  if ((money || currencyChange || lineChange) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
     acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
   return { ...updated, payer, splitMembers, percentages,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
@@ -249,13 +286,12 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
   const source = (value: Trip) => canonicalJson([value.currency, value.members, value.drafts.find(d => d.id === entryId),
     value.expenses.find(e => e.id === initial.expenseId)]);
   const original = source(trip);
-  const matchesLines = (entry: ReceiptEditor) => entry.items.length === initial.items.length &&
-    entry.items.every((item, index) => item.id === initial.items[index].id);
   const baseline = canonicalJson(receiptEdits(initial, initial));
   let previous = baseline;
   let bankIntent: BankIntent | undefined;
   let fxIntent: FxIntent | undefined;
   let currencyIntent: Currency | undefined;
+  let lineIntent: LineChange = { added: [], removed: [] };
   let revision: string | null = null;
   let owned = false, blocked = false;
   const alert = (status: ReceiptRecoveryStatus) => { if (mounted()) notify(status); };
@@ -280,7 +316,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -291,6 +327,18 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     entryId,
     canResume(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
+    },
+    recordLineAdd(entry: ReceiptEditor, id: string) {
+      if (!current() || entry.draftId !== entryId || entry.items.some(item => item.id === id)
+        || initial.items.some(item => item.id === id) || lineIntent.added.includes(id)) return;
+      lineIntent = { ...lineIntent, added: [...lineIntent.added, id] };
+    },
+    recordLineRemove(entry: ReceiptEditor, id: string) {
+      if (!current() || entry.draftId !== entryId || !entry.items.some(item => item.id === id) || entry.items.length <= 1) return;
+      if (lineIntent.added.includes(id)) lineIntent = { ...lineIntent, added: lineIntent.added.filter(value => value !== id) };
+      else if (initial.items.some(item => item.id === id) && !lineIntent.removed.includes(id)) {
+        lineIntent = { ...lineIntent, removed: [...lineIntent.removed, id] };
+      }
     },
     recordCurrencyEdit(entry: ReceiptEditor, currency: Currency) {
       if (!current() || entry.draftId !== entryId || !currencyCode.safeParse(currency).success) return;
@@ -308,8 +356,11 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}) {
-      if (!matchesLines(entry) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
-      const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent);
+      const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
+      const basis = receiptLineBasis(initial, changes);
+      if (!basis || !matchingLineIds(entry, basis) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
+      const data = receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes);
+      if (changes && !data.lineChange) { alert('unavailable'); return; }
       if (currencyIntent && !data.currencyChange) { alert('unavailable'); return; }
       const manualChanged = canonicalJson(entry.fx?.source === 'manual' ? entry.fx : undefined)
         !== canonicalJson(!data.currencyChange && initial.fx?.source === 'manual' ? initial.fx : undefined);
@@ -342,13 +393,14 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const recoveredFields = currencyFields.parse(parsed.data.fields);
+      const recoveredFields = lineFields.parse(parsed.data.fields);
+      lineIntent = recoveredFields.lineChange ?? { added: [], removed: [] };
       const recoveredMoney = recoveredFields.money;
       currencyIntent = recoveredFields.currencyChange;
       const raw = recoveredMoney?.unfinished ?? {};
       bankIntent = recoveredMoney?.bank ? { ...recoveredMoney.bank, receiptCurrency: restored.currency } : undefined;
       fxIntent = recoveredMoney?.fx ? { ...recoveredMoney.fx, receiptCurrency: restored.currency } : undefined;
-      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent));
+      previous = canonicalJson(receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange));
       owned = true;
       blocked = false;
       alert('clear');

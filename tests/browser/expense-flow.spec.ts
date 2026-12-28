@@ -434,3 +434,37 @@ test('explicit receipt currency correction survives reload, preserves the printe
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('reviewed receipt retains manually added and removed lines across reload without approving the changed total', async ({ page }) => {
+  await fixtures(page);
+  let posts=0;
+  page.on('request',request=>{ if(request.method()==='POST' && new URL(request.url()).pathname==='/api/ledger') posts++; });
+  await openDraft(page);
+  await page.locator('.item-edit > summary').first().click();
+  await page.getByRole('button',{name:'Remove item 1',exact:true}).click();
+  await page.getByRole('button',{name:'Add item',exact:true}).click();
+  const name=page.getByRole('textbox',{name:'Item 2 name',exact:true});
+  const amount=page.getByRole('textbox',{name:'Item 2 total',exact:true});
+  await name.fill('Manual missing item');
+  await amount.fill('6.24');
+  await expect.poll(()=>readReceiptSlot(page)).toMatchObject({version:9,fields:{
+    lineChange:{removed:['flow-coffee'],added:[expect.any(String)]},
+    text:{names:[{id:expect.any(String),name:'Manual missing item'}]},
+    money:{items:[{id:expect.any(String),amount:624}]},
+  }});
+  const checkpoint=await readReceiptSlot(page);
+  expect(JSON.stringify(checkpoint)).not.toMatch(/Melange|Sachertorte|flow-photo|"amount":1310/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(page.locator('.item-edit')).toHaveCount(2);
+  await expect(page.locator('.item-edit').first()).toContainText('Sachertorte');
+  await expect(page.locator('.item-edit').nth(1)).toContainText('Manual missing item');
+  await expect(page.locator('.item-edit').first()).not.toContainText('Melange');
+  if (!await name.isVisible()) await page.locator('.item-edit > summary').nth(1).click();
+  await expect(name).toHaveValue('Manual missing item');
+  await expect(amount).toHaveValue('6.24');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
