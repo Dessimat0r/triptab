@@ -455,6 +455,12 @@ The shared upload implementation from #209 supersedes the separate saved-expense
 
 The engineering matrix keeps the original 59 findings and 28 packages exactly once, separately from release acceptance. The automated reconciliation verifies both sets of IDs, each status count including unstarted/blocked, and implemented (V+I only) and verified (V only) percentages. The historical release matrix links to the current engineering matrix without retrospectively claiming that device or production gates passed. The original #203 exact CI 52309933336 passed on its older base; this integrated checker preserves the new matrix rather than superseding it with the historical counts.
 
+### OPUS-09 · returning to suspended offline capture
+
+Cache v16 conceals the offline form and identifying status during suspension. The page checks the current IndexedDB account and opt-in session before showing them again. Cross-tab messages after active-session changes contain only a request to recheck storage. No message grants access, posts an expense or removes an unconfirmed draft.
+
+On a physical iPhone, installed PWA and Android, start an offline entry with a photo and suspend the app. Verify that returning to the same session preserves the file and unfinished amounts without submission. Repeat after sign-out, account change and a new opt-in by the same account. The stale screen must not reveal the entry, traveller names or previous account status. Record whether the OS evicted the page and whether a cold launch restored only authorised work. Browser lifecycle events simulated in Playwright do not establish device acceptance.
+
 ### OPUS-09 · known legacy draft cleanup — candidate
 
 A synthetic regression established that the earlier raw v1 account-and-holiday key, without embedded owner fields, survived explicit sign-out even where the current authorised ledger proves the scope. Capture only valid unambiguous colon-free keys from that exact current ledger, and remove only matching captured bytes after account-confirmed sign-out. Unknown, ambiguous, conflicting, corrupt, newer and other-account records are untouched. This is not a global purge. The fresh browser test also checks cancel versus confirmation; 13 focused recovery unit tests passed, integrated TypeScript and lint passed, and the combined build succeeded. Exact integrated CI required. Physical-device and inaccessible other-tab checks remain; OPUS-09 is still partial.

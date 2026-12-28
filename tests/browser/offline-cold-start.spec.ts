@@ -529,7 +529,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v15-capture-drafts');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v16-session-resume');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();
@@ -676,5 +676,47 @@ test('cancelling a holiday change preserves the original split and a slow save l
     const rows = await queued(page);
     expect(rows[0].expense.items[0].members).toEqual(['alice']);
     expect(rows[0].photo).toBe(photoBytes);
+  } finally { await preview.close(); }
+});
+
+test('a suspended offline form rechecks the opt-in session before revealing typed details', async ({ page, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page);
+    const form = page.locator('#offline-expense');
+    const status = page.locator('#capture-status');
+    const suspend = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    const resume = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await suspend();
+    await expect(form).toBeHidden();
+    await expect(status).toBeHidden();
+    await resume();
+    await expect(form).toBeVisible();
+    await expect(page.locator('#capture-title')).toHaveValue(title);
+    await suspend();
+    await page.evaluate(id => window.TripTabOffline!.operation('settings', 'put',
+      { key: 'active', accountId: id, session: 'different-session' }), accountId);
+    await resume();
+    await expect(status).toContainText('Offline details changed');
+    await expect(form).toBeHidden();
+    await expect(page.locator('body')).not.toContainText('waiting to sync for Alice');
+    expect(await queued(page)).toHaveLength(0);
+  } finally { await preview.close(); }
+});
+
+test('another tab changing the offline account conceals the open form without submitting it', async ({ page, context, baseURL }) => {
+  const preview = await disconnectablePreview(baseURL!);
+  try {
+    await openOfflineForm(page, preview);
+    await fillCapture(page, title, false);
+    const other = await context.newPage();
+    await other.goto(preview.url('/expenses'));
+    await expect(other.locator('#offline-expense')).toBeVisible();
+    await other.evaluate(() => window.TripTabOffline!.operation('settings', 'put', { key: 'active', accountId: 'other' }));
+    await page.bringToFront();
+    await expect(page.locator('#capture-status')).toContainText('Offline details changed');
+    await expect(page.locator('#offline-expense')).toBeHidden();
+    expect(await queued(page)).toHaveLength(0);
   } finally { await preview.close(); }
 });
