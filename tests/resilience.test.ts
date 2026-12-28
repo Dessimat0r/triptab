@@ -156,3 +156,29 @@ test('F-17: restoring is limited per kind, with a friendly message', async () =>
   await assert.rejects(setTripArchived(database.asD1(), actor, 'archived-bill', false), /100 open bills/);
   assert.deepEqual(await setTripArchived(database.asD1(), actor, 'archived-holiday', false), { archived: false }, 'a holiday restores despite 100 open bills');
 });
+
+test('new expense adjustment form is part of the same owned transactional checkpoint', async () => {
+  const { initialAdjustmentFormValues, projectAdjustmentForm, restoreAdjustmentForm } = await import('../lib/adjustment-form-recovery');
+  const original = entry('typed-form-draft', 'Private manual expense', 1200);
+  const form = {id:'charge-form',kind:'charge' as const};
+  const values = {...initialAdjustmentFormValues(form,original.currency),amountText:'1000001,25',scopeType:'receipt' as const};
+  const checkpoint = projectAdjustmentForm(form,values,original,members,'GBP')!;
+  const owner = {accountId:'form-owner',tripId:'form-trip',entryId:original.id,revision:null as string|null};
+  assert.equal(await writeUnsavedEntry(undefined,owner,original,{adjustmentForm:checkpoint}),'committed');
+  const read = async () => (await readUnsavedEntries<Expense>(undefined,owner.accountId,owner.tripId)).drafts[0];
+  const stored = await read();
+  assert.deepEqual(stored.adjustmentForm,checkpoint);
+  assert.deepEqual(restoreAdjustmentForm(stored.adjustmentForm,stored.entry,members,'GBP')?.resume,values);
+  assert.equal(stored.entry.adjustments,undefined);
+  assert.deepEqual((await readUnsavedEntries(undefined,'other-account',owner.tripId)).drafts,[]);
+  const stale = {...owner};
+  const corrected = {...checkpoint,changes:{...checkpoint.changes,amountText:'1.25'}};
+  assert.equal(await writeUnsavedEntry(undefined,owner,original,{adjustmentForm:corrected}),'committed');
+  assert.equal(await writeUnsavedEntry(undefined,stale,original,{adjustmentForm:checkpoint}),'changed');
+  assert.equal(await writeUnsavedEntry(undefined,owner,original,{adjustmentForm:null}),'unavailable');
+  assert.deepEqual((await read()).adjustmentForm,corrected);
+  // Explicit cancellation publishes the same entry without a pending form.
+  assert.equal(await writeUnsavedEntry(undefined,owner,original),'committed');
+  assert.equal((await read()).adjustmentForm,undefined);
+  assert.equal(await clearUnsavedEntry(undefined,owner),'committed');
+});

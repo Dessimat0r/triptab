@@ -713,3 +713,24 @@ test('blank holiday and traveller names are announced and focus their input with
   }
   expect(posts).toBe(0);
 });
+
+for (const [locale, total, heading, close] of [
+  ['es', 'Gasto total del viaje', 'Editar gasto', 'Cerrar editor'],
+  ['fr', 'Dépenses totales du voyage', 'Modifier la dépense', 'Fermer l’éditeur'],
+  ['de', 'Gesamtausgaben der Reise', 'Ausgabe bearbeiten', 'Editor schließen'],
+] as const) {
+  test(`translated expense headings and close control preserve literal input in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(language => localStorage.setItem('triptab.ui-language', language), locale);
+    const title = 'A week in Lisbon {title}';
+    await fixtures(page, { ...trip, expenses: [{ ...expenses[0], title }], payments: [], drafts: [] });
+    await page.goto('/expenses');
+    await expect(page.locator('.stats')).toContainText(total);
+    const opener = page.locator('[data-entry-id="e-0"] .expense-open');
+    await expect(opener).toContainText(title);
+    await opener.click();
+    await expect(page.locator('#expense-title')).toHaveText(heading);
+    await page.getByRole('button', { name: close, exact: true }).click();
+    await expect(page.locator('.editor')).toHaveCount(0);
+  });
+}

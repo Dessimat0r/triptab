@@ -69,3 +69,47 @@ test('Next and Sharp lock entries are outside the reviewed affected versions', (
     if (path.endsWith('/node_modules/sharp') || path === 'node_modules/sharp') assert.equal(entry.version, sharp);
   }
 });
+
+test('the reviewed build tooling advisories cannot recur through nested locked versions', () => {
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+    packages: Record<string, { version?: string }>;
+  };
+  const minimum = { vite: [8, 1, 7], 'cross-spawn': [7, 1, 1], 'source-map-js': [1, 2, 2], 'fast-uri': [3, 1, 9] };
+  for (const [name, [major, minor, patch]] of Object.entries(minimum)) {
+    const entries = Object.entries(lock.packages).filter(([path]) =>
+      path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`));
+    assert(entries.length, `Expected reviewed dependency ${name}`);
+    for (const [path, entry] of entries) {
+      const version = /^(\d+)\.(\d+)\.(\d+)$/.exec(entry.version ?? '');
+      assert(version, `Review non-release dependency version: ${path}`);
+      const [, installedMajor, installedMinor, installedPatch] = version.map(Number);
+      assert(installedMajor === major && (installedMinor > minor || installedMinor === minor && installedPatch >= patch),
+        `Review advisory applicability before installing ${path}@${entry.version}`);
+    }
+  }
+});
+
+test('compatible security updates stay at the reviewed floor in every locked major', () => {
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+    packages: Record<string, { version?: string }>;
+  };
+  const minimum: Record<string, Record<number, readonly [number, number]>> = {
+    '@babel/core': { 7: [29, 6] }, 'baseline-browser-mapping': { 2: [11, 0] },
+    'brace-expansion': { 1: [1, 21], 5: [0, 12] }, browserslist: { 4: [28, 7] },
+    'es-toolkit': { 1: [53, 1] }, fflate: { 0: [7, 5] },
+    'js-yaml': { 4: [3, 2] }, semver: { 6: [3, 2], 7: [8, 6] }, terser: { 5: [51, 3] },
+  };
+  for (const [name, majors] of Object.entries(minimum)) {
+    const entries = Object.entries(lock.packages).filter(([path]) =>
+      path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`));
+    assert(entries.length, `Expected reviewed dependency ${name}`);
+    for (const [path, entry] of entries) {
+      const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(entry.version ?? '');
+      assert(match, `Review release applicability: ${path}`);
+      const [, major, minor, patch] = match.map(Number);
+      const floor = majors[major];
+      assert(floor && (minor > floor[0] || minor === floor[0] && patch >= floor[1]),
+        `Review advisory applicability before installing ${path}@${entry.version}`);
+    }
+  }
+});
