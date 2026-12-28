@@ -587,7 +587,11 @@ test('a linked offer and explicitly entered purchased portions survive receipt r
   await form.getByRole('radio', { name: 'Offer rule' }).check();
   await form.getByRole('combobox', { name: 'Offer rule' }).selectOption('bogof');
   await form.getByRole('checkbox', { name: /Melange/ }).check();
-  await form.getByRole('spinbutton', { name: 'Purchased portions for Melange' }).fill('2');
+  const purchased = form.getByRole('textbox', { name: 'Purchased portions for Melange' });
+  await purchased.fill('2e-');
+  await expect(purchased).toHaveValue('2e-');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await purchased.fill('2');
   await expect(form.locator('.adjustment-preview')).toContainText('New total €10.50');
   await form.getByRole('button', { name: 'Add', exact: true }).click();
   await expect.poll(() => readReceiptSlot(page)).toMatchObject({ version: 12, fields: { adjustments: {
@@ -642,5 +646,72 @@ test('unfinished manual rate survives receipt interruption and is not replaced b
   await expect(page.locator('.rate-result')).toContainText('Manual rate');
   await expect(page.locator('.recovery-review')).toContainText('Exchange rate');
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('unsubmitted adjustment input resumes as a form and is never automatically applied', async ({ page }) => {
+  await fixtures(page);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const section = page.locator('.adjustment-list');
+  await section.getByRole('button', { name: 'Add charge', exact: true }).click();
+  const form = section.locator('.adjustment-form');
+  const label = form.getByRole('textbox', { name: 'Label (optional)' });
+  const amount = form.getByRole('textbox', { name: 'Charge amount' });
+  const add = form.getByRole('button', { name: 'Add', exact: true });
+  await label.fill('Retain my service charge');
+  await form.getByRole('radio', { name: 'Whole receipt' }).check();
+  await amount.fill('1000001,25');
+  await expect(add).toBeDisabled();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:14,fields:{adjustmentForm:{
+    origin:{type:'new',kind:'charge'},changes:{label:'Retain my service charge',amountText:'1000001,25',scopeType:'receipt'},
+  }}});
+  const stored = await readReceiptSlot(page) as {fields:{adjustmentForm:{id:string}}};
+  const id = stored.fields.adjustmentForm.id;
+  expect(JSON.stringify(stored)).not.toMatch(/flow-photo|Melange|Sachertorte|printedTotal|acknowledgement/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await expect(form).toHaveCount(0);
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(label).toHaveValue('Retain my service charge');
+  await expect(amount).toHaveValue('1000001,25');
+  await expect(add).toBeDisabled();
+  await expect(section.locator('[data-adjustment-id]')).toHaveCount(0);
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  await amount.fill('1.25');
+  await expect(form.locator('.adjustment-preview')).toContainText('€14.35');
+  await add.click();
+  await expect(section.locator('[data-adjustment-id]')).toHaveAttribute('data-adjustment-id',id);
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:12,fields:{adjustments:{added:[{id,set:{amount:125}}]}}});
+  expect((await readReceiptSlot(page) as {fields:unknown}).fields).not.toHaveProperty('adjustmentForm');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('typed receipt location and explicit hint removal recover without duplicating device coordinates', async ({ page }) => {
+  const ledger = { ...trip, drafts: [{ ...trip.drafts[0],
+    location: { label: 'Synthetic original place', source: 'receipt' },
+    locationHint: { latitude: 12.3456, longitude: 45.6789, accuracy: 15, capturedAt: at },
+  }] };
+  await fixtures(page, undefined, ledger);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const tools = page.locator('.expense-more-options');
+  const place = tools.getByRole('textbox', { name: /Receipt location/ });
+  if (!await place.isVisible()) await tools.locator('summary').first().click();
+  await expect(place).toHaveValue('Synthetic original place');
+  await place.fill('Typed synthetic cafe');
+  await tools.getByRole('button', { name: 'Remove device hint', exact: true }).click();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:15,fields:{place:{label:'Typed synthetic cafe',removeHint:true}}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Synthetic original place|latitude|longitude|accuracy|capturedAt|12\.3456|flow-photo/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  if (!await place.isVisible()) await tools.locator('summary').first().click();
+  await expect(place).toHaveValue('Typed synthetic cafe');
+  await expect(tools.getByRole('button', { name: 'Remove device hint', exact: true })).toHaveCount(0);
   expect(posts).toBe(0);
 });

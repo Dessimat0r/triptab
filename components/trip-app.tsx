@@ -40,6 +40,7 @@ import { parseExchangeRateText } from "@/lib/exchange-rate-text";
 import { applyAdjustments } from "@/lib/adjustments";
 import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
+import { restoreAdjustmentForm, type AdjustmentFormCheckpoint } from "@/lib/adjustment-form-recovery";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
 import PersonalActivity from "@/components/personal-activity";
@@ -237,7 +238,7 @@ function recoveryLines(entry: ReceiptEditor, settlement: Currency) {
 type ManualRecovery = UnsavedEntry<ReceiptEditor> | PendingUnsavedEntry<ReceiptEditor>;
 type ManualEditorRecovery = {
   owner: UnsavedEntryOwnership; editorId: string; storedValue?: string;
-  latestValue?: string; latestAmounts?: AmountDrafts; checkpoint?: string; checkpointing?: boolean; writer: string; version: number; timer?: ReturnType<typeof setTimeout>;
+  latestValue?: string; latestAmounts?: AmountDrafts; latestForm?: AdjustmentFormCheckpoint | null; checkpoint?: string; checkpointing?: boolean; writer: string; version: number; timer?: ReturnType<typeof setTimeout>;
 };
 function isManualRecovery(draft: ManualRecovery) {
   const entry = draft.entry;
@@ -519,9 +520,12 @@ export default function Home({ children }: { children: ReactNode }) {
     adjustmentDraft.amount !== undefined || adjustmentDraft.percent !== undefined || !!adjustmentDraft.rule ||
     adjustmentDraft.sourceLineIndex !== undefined || !!adjustmentDraft.label
   );
-  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment)
+  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment || adjustmentDraft.recovery)
     ? currentAdjustmentStatus?.kind ?? adjustmentDraft.kind ?? "discount" : undefined;
   const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
+  const adjustmentCheckpoint = currentAdjustmentStatus ? currentAdjustmentStatus.checkpoint : adjustmentDraft?.recovery;
+  const activeAdjustmentDraft = useRef<AdjustmentDraft | null>(null);
+  useLayoutEffect(() => { activeAdjustmentDraft.current = adjustmentDraft; }, [adjustmentDraft]);
   function openAdjustment(draft: AdjustmentDraft | null, focus = "input[type=radio]:checked") {
     // All launchers, including the receipt discrepancy shortcuts, use the
     // same gate. Refocus an unfinished offer rather than overwriting it.
@@ -1409,8 +1413,10 @@ export default function Home({ children }: { children: ReactNode }) {
       setUnsavedVersion(value => value + 1);
       return;
     }
-    openExpense(latest, false);
     const mine = applySavedExpenseEdit(latest, stored.changes);
+    const form = stored.adjustmentForm && current ? restoreAdjustmentForm(stored.adjustmentForm, mine, current.members, current.currency) : undefined;
+    if (stored.adjustmentForm !== undefined && !form) { setError("Refresh your holiday before resuming these edits."); return; }
+    openExpense(latest, false);
     const base = applySavedExpenseEdit(latest, stored.base);
     activeReceiptEditor.current = { ...mine, adjustmentAllocation: CURRENT_CALCULATION_RULE };
     // The persisted base was originally a valid saved expense; optional
@@ -1421,6 +1427,7 @@ export default function Home({ children }: { children: ReactNode }) {
     // A prior local write may have failed after this earlier checkpoint.
     // Never let its earlier financial values become immediately saveable.
     setAmountReview(emptyReview());
+    if (form) setAdjustmentDraft(form);
     savedExpenseWrite.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId, generation: stored.generation };
     resumedExpense.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId };
     reportEditorConflict(latest);
@@ -1591,7 +1598,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
     const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
       && !!activeReceiptEditor.current
-      && (discard || recovery.canResume(activeReceiptEditor.current, activeReceiptAmounts.current)));
+      && (discard || !activeAdjustmentDraft.current && recovery.canResume(activeReceiptEditor.current, activeReceiptAmounts.current)));
     if (allocationRecovery.current !== recovery || discard) return;
     const live = activeReceiptEditor.current;
     const next = live && result && applyAllocations(live, result, current);
@@ -1600,13 +1607,14 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments) {
+    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
       setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
       // reference lookup rather than reusing a stale local attempt marker.
       if (result.currencyChange || result.money?.fx?.rate === null) autoFxAttempted.current = "";
     }
+    if (result?.adjustmentForm) setAdjustmentDraft(restoreAdjustmentForm(result.adjustmentForm, next, current.members, current.currency));
     setEditing(next);
     setError("");
   }
@@ -2050,6 +2058,8 @@ export default function Home({ children }: { children: ReactNode }) {
     return processEditorReceipt(draft, service || undefined, questionId);
   }
   function setEditorPlace(place: ReceiptPlace) {
+    const active = activeReceiptEditor.current;
+    if (active) allocationRecovery.current?.recordPlaceEdit(active, place);
     setEditing(previous => {
       if (!previous) return previous;
       const locationChanged = !equalSavedValue(previous.location, place.location);
@@ -2232,7 +2242,7 @@ export default function Home({ children }: { children: ReactNode }) {
           const newer = manualRecovery && manualRecovery.latestValue !== submittedValue && activeReceiptEditor.current;
           if (newer) {
             const { owner, writer, version, checkpoint } = manualRecovery;
-            const latest = writePendingUnsavedEntry(owner, newer, manualRecovery.latestAmounts ?? {}, { editor: writer, version }, checkpoint);
+            const latest = writePendingUnsavedEntry(owner, newer, manualRecovery.latestAmounts ?? {}, { editor: writer, version }, checkpoint, manualRecovery.latestForm);
             if (!latest.stored) {
               setManualRecoveryNotice({ ...owner, message: "The expense was saved, but recovery could not store the newer form changes. An earlier recovery copy may still be available." });
             }
@@ -2613,8 +2623,8 @@ export default function Home({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     activeReceiptAmounts.current = amountDrafts;
     const recovery = allocationRecovery.current;
-    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing, amountDrafts);
-  }, [editing, amountDrafts]);
+    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing, amountDrafts, adjustmentCheckpoint);
+  }, [editing, amountDrafts, adjustmentCheckpoint]);
   // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
   useEffect(() => {
     if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
@@ -2626,22 +2636,23 @@ export default function Home({ children }: { children: ReactNode }) {
     const baseline = editorBaseline.current;
     if (auth || !editing || !recoveryTripId || !profile?.id || baseline?.draftAccountId !== profile.id || baseline.tripId !== recoveryTripId
       || editing.receiptId || editing.draftId || editing.receiptScan || editingSavedId) return;
-    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts && !baseline.recovery) return;
+    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts && adjustmentCheckpoint === undefined && !baseline.recovery) return;
     const recovery = baseline.recovery ??= {
       owner: { accountId: profile.id, tripId: recoveryTripId, entryId: editing.id, revision: baseline.recoveryVacancy ?? null, unclaimed: true },
       editorId: editing.id, writer: crypto.randomUUID(), version: 0,
     };
     const { owner } = recovery;
     if (recovery.editorId !== editing.id) return;
-    const value = canonicalJson([editing, amountDrafts]);
+    const value = canonicalJson([editing, amountDrafts, ...(adjustmentCheckpoint === undefined ? [] : [adjustmentCheckpoint])]);
     if (recovery.latestValue === value) return;
     recovery.latestValue = value;
     recovery.latestAmounts = amountDrafts;
+    recovery.latestForm = adjustmentCheckpoint;
     if (recovery.version === 0 && recovery.storedValue === value) return;
     const publication = { editor: recovery.writer, version: ++recovery.version };
-    recovery.checkpointing ||= hasAmountDrafts;
+    recovery.checkpointing ||= hasAmountDrafts || adjustmentCheckpoint !== undefined;
     const checkpoint = recovery.checkpointing
-      ? writePendingUnsavedEntry(owner, editing, amountDrafts, publication, recovery.checkpoint) : undefined;
+      ? writePendingUnsavedEntry(owner, editing, amountDrafts, publication, recovery.checkpoint, adjustmentCheckpoint) : undefined;
     recovery.checkpoint = checkpoint?.token;
     const warn = (message: string) => setUnavailableManualRecovery({ owner, message });
     if (checkpoint && !checkpoint.stored) {
@@ -2651,7 +2662,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const isCurrent = () => recoveryMounted.current && recovery.version === publication.version && activeReceiptEditor.current?.id === editing.id
       && editorBaseline.current === baseline && activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
     const persist = () => {
-      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token }).then(result => {
+      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token, adjustmentForm: adjustmentCheckpoint }).then(result => {
         if (result === "committed") {
           const removed = !checkpoint?.token || clearPendingUnsavedEntry(owner, checkpoint.token);
           if (removed && recovery.checkpoint === checkpoint?.token) recovery.checkpoint = undefined;
@@ -2669,9 +2680,9 @@ export default function Home({ children }: { children: ReactNode }) {
         }
       });
     };
-    if (hasAmountDrafts) persist();
+    if (hasAmountDrafts || adjustmentCheckpoint !== undefined) persist();
     else recovery.timer = setTimeout(persist, 400);
-  }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts]);
+  }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts, adjustmentCheckpoint]);
   useEffect(() => {
     const accountId = profile?.id, tripId = trip?.id;
     if (auth || editing || !tripId || !accountId) return;
@@ -2706,13 +2717,40 @@ export default function Home({ children }: { children: ReactNode }) {
       }
     }
     if (!scopeIsCurrent()) return;
-    const stored = trip.expenses.some(expense => expense.id === latest.entry.id) ? { ...latest.entry, id: uid() } : latest.entry;
-    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {}, trip.currency);
-    newExpense(undefined, trip);
+    let resumeTrip = trip;
+    if (latest.adjustmentForm !== undefined) {
+      const fresh = await load({ fresh: true });
+      const current = fresh?.data.trips.find(value => value.id === tripId);
+      if (!current || fresh?.revision !== latestSnapshot.current.revision || !scopeIsCurrent()) {
+        if (scopeIsCurrent()) setError("Refresh your holiday before resuming these edits.");
+        return;
+      }
+      // The shared slot may have changed while refreshing. Never adopt a
+      // different generation under the old confirmation.
+      const target = latest;
+      const recheck = (await readManualExpenseRecovery(accountId, tripId)).drafts.find(candidate =>
+        candidate.ownership.entryId === target.ownership.entryId && candidate.ownership.revision === target.ownership.revision
+        && manualRecoverySource(candidate) === manualRecoverySource(target)
+        && (!("token" in target) || "token" in candidate && candidate.token === target.token)
+        && canonicalJson([candidate.entry,candidate.amountDrafts,candidate.adjustmentForm]) === canonicalJson([target.entry,target.amountDrafts,target.adjustmentForm]));
+      if (!recheck || !scopeIsCurrent() || fresh.revision !== latestSnapshot.current.revision) {
+        setManualRecoveryVersion(value=>value+1);
+        return;
+      }
+      latest = recheck;
+      resumeTrip = current;
+    }
+    const stored = resumeTrip.expenses.some(expense => expense.id === latest.entry.id) ? { ...latest.entry, id: uid() } : latest.entry;
+    const originalForm = latest.adjustmentForm && restoreAdjustmentForm(latest.adjustmentForm, latest.entry, resumeTrip.members, resumeTrip.currency);
+    const formCheckpoint = originalForm && latest.adjustmentForm ? { ...latest.adjustmentForm, entryId: stored.id } : undefined;
+    const form = formCheckpoint && restoreAdjustmentForm(formCheckpoint, stored, resumeTrip.members, resumeTrip.currency);
+    if (latest.adjustmentForm !== undefined && !form) { setError("Refresh your holiday before resuming these edits."); return; }
+    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {}, resumeTrip.currency);
+    newExpense(undefined, resumeTrip);
     if (editorBaseline.current) {
       editorBaseline.current.resumedNewDraft = true;
       editorBaseline.current.recovery = {
-        owner: latest.ownership, editorId: stored.id, storedValue: canonicalJson([stored, amounts]),
+        owner: latest.ownership, editorId: stored.id, storedValue: canonicalJson([stored, amounts, ...(formCheckpoint === undefined ? [] : [formCheckpoint])]),
         writer: crypto.randomUUID(), version: 0, checkpointing: true,
         checkpoint: "token" in latest && typeof latest.token === "string" ? latest.token : undefined,
       };
@@ -2721,6 +2759,7 @@ export default function Home({ children }: { children: ReactNode }) {
     setManualRecoveryNotice(null);
     setAmountReview(emptyReview());
     setEditing(stored); setAmountDraftState({ id: stored.id, fields: amounts });
+    if (form) setAdjustmentDraft(form);
   }
   async function discardManualRecovery(draft: ManualRecovery) {
     const { ownership } = draft;
@@ -2749,21 +2788,21 @@ export default function Home({ children }: { children: ReactNode }) {
     const existing = readSavedExpenseEdit(storage, profile.id, trip.id, editing.id);
     const anotherDraft = !!existing && existing.generation !== owned?.generation;
     if (anotherDraft) { setSavedExpenseRecoveryUnavailable("competing"); return; }
-    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts);
+    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts, adjustmentCheckpoint);
     if (next) {
       savedExpenseWrite.current = next;
       setSavedExpenseRecoveryUnavailable(false);
-    } else if (hasAmountDrafts || savedExpenseEditDiffers(baseline.expense, editing)) {
+    } else if (hasAmountDrafts || adjustmentCheckpoint !== undefined || savedExpenseEditDiffers(baseline.expense, editing)) {
       // A refused write is not a discard. Preserve the exact previously
       // owned generation and make clear that the current form is not durable.
       setSavedExpenseRecoveryUnavailable("write-failed");
     } else if (owned) {
-      if (clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
+      if (clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts, adjustmentCheckpoint)) {
         savedExpenseWrite.current = null;
         setSavedExpenseRecoveryUnavailable(false);
       } else setSavedExpenseRecoveryUnavailable("write-failed");
     } else setSavedExpenseRecoveryUnavailable(false);
-  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts]);
+  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts, adjustmentCheckpoint]);
   useEffect(() => {
     function updateRecovery(event: StorageEvent) {
       if (event.key === null || event.key.startsWith("triptab:expense-edit")) setUnsavedVersion(value => value + 1);
@@ -4689,7 +4728,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
                       {!adjustmentsShown && <button type="button" className="quiet" onClick={() => setAdjustmentsFor(editing.id)}><Plus size={16} aria-hidden="true" />{uiText(" Tip, tax or discount")}</button>}
                     </div>
-                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
+                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} recoverySettlementCurrency={trip.currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
                       onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
@@ -4723,7 +4762,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     <h3 id="expense-step-check" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">3</span>{uiText("Check & save")}</h3>
                     {quickMode && editorShareSummary}
                     <ReceiptReviewSummary key={`summary:${editing.id}`} entry={editing} fxWarning={manualFxWarning} onChange={setEditing} onAdjustment={(kind, amount) => {
-                      openAdjustment({ kind, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
+                      openAdjustment({ kind, difference: true, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
                     }} onApplyLine={line => {
                       // The qualifying items are a person's choice: the form asks for them (D01).
                       openAdjustment({ kind: (line.amount ?? 0) > 0 ? "charge" : "discount", sourceLineIndex: line.lineIndex,
