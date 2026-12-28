@@ -1582,15 +1582,7 @@ export default function Home({ children }: { children: ReactNode }) {
     // Inbox upload starts reading in the same continuation, before React's
     // layout effect commits this editor. Bind its known values immediately.
     activeReceiptEditor.current = entry;
-    const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
-    if (accountId && draft.status === "review" && draft.receiptId) {
-      const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
-        && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
-        && displayedTripId.current === trip.id;
-      allocationRecovery.current = receiptAllocationRecovery(accountId, trip, entry, current,
-        () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
-        setAllocationStatus);
-    }
+    if (draft.status === "review") beginReceiptAllocationRecovery(trip, entry);
     editorDraftBinding.current = { draftId: draft.id, receiptId: draft.receiptId, expenseId: draft.expenseId };
     if (draft.status === "review") {
       reviewedReceipt.current = { draftId: draft.id, receiptId: draft.receiptId, financial: receiptEditableValue(entry) };
@@ -1601,6 +1593,19 @@ export default function Home({ children }: { children: ReactNode }) {
         draftId: draft.id, receiptId: draft.receiptId, financial: structuredClone(receiptEditableValue(entry)) };
     }
     stageEditorReceiptPrompt(draft);
+  }
+
+  function beginReceiptAllocationRecovery(trip: Trip, entry: ReceiptEditor) {
+    const accountId = profile?.id, session = savedExpenseDraftSession.current, editor = receiptSession.current;
+    const draft = trip.drafts.find(value => value.id === entry.draftId && value.receiptId === entry.receiptId
+      && value.expenseId === entry.expenseId && value.status === "review");
+    if (!accountId || !draft?.receiptId || allocationRecovery.current) return;
+    const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+      && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
+      && displayedTripId.current === trip.id;
+    allocationRecovery.current = receiptAllocationRecovery(accountId, trip, entry, current,
+      () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
+      setAllocationStatus);
   }
 
   async function chooseAllocations(discard: boolean) {
@@ -1766,6 +1771,10 @@ export default function Home({ children }: { children: ReactNode }) {
       && equalSavedValue(initial.pendingFinancial, receiptEditableValue(receiptProposalEditor(editing, proposal, current)))) {
       initialReceiptReview.current = null;
       reviewedReceipt.current = { draftId: proposal.id, receiptId: proposal.receiptId, financial: receiptEditableValue(editing) };
+      // The editor may have opened as a waiting draft, before any itemised
+      // proposal existed. Adopt the precise authorised, accepted baseline
+      // now, not only when the person reopens Receipts after an interruption.
+      beginReceiptAllocationRecovery(current, editing);
       setReceiptItemized(true); needsReview = null;
     } else if (proposal && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
       next = { ...receiptProposalEditor(next, proposal, current), conversation: next.conversation, memory: next.memory };

@@ -697,3 +697,30 @@ test('committed editor receipt draft after lost acknowledgement opens its canoni
   expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(1);expect(state.posts).toBe(0);
   await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('Saved coffee');
 });
+
+
+test('the first automatically filled scan keeps edits through a reload without submitting or rescanning', async ({page}) => {
+  const state=await fixtures(page);
+  await page.goto('/expenses');await scan(page);
+  const title=page.getByRole('textbox',{name:'Expense name',exact:true});
+  await expect(title).toHaveValue('Coffee and cake');
+  await expect(page.getByRole('textbox',{name:'Item 1 name',exact:true})).toHaveValue('Coffee');
+  await title.fill('My corrected café');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('43.50');
+  const id=state.trip.drafts[0].id;
+  await expect.poll(()=>page.evaluate(async id=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const op=indexedDB.open('triptab-manual-recovery',1);op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+    try{return await new Promise<unknown>((resolve,reject)=>{
+      const tx=db.transaction('drafts');const request=tx.objectStore('drafts').get('triptab:unsaved-entry:typed:v1:'+JSON.stringify(['owner','confirm-trip','receipt',id]));
+      request.onsuccess=()=>resolve(request.result?.draft?.entry?.fields);request.onerror=()=>reject(request.error);
+    });}finally{db.close();}
+  },id)).toMatchObject({text:{title:'My corrected café'},money:{items:[{id:'coffee',amount:4350}]}});
+  await page.goto('/receipts');
+  await page.getByRole('button',{name:'Review',exact:true}).click();
+  await expect(title).toHaveValue('Coffee and cake');
+  await page.locator('.saved-expense-recovery').filter({hasText:'Unsaved receipt names'}).getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(title).toHaveValue('My corrected café');
+  await expect(page.getByRole('textbox',{name:'Amount',exact:true})).toHaveValue('43.50');
+  await expect(save(page)).toBeDisabled(); // monetary recovery requires explicit fresh verification
+  expect(state.scans).toBe(1);expect(state.posts).toBe(0);
+});

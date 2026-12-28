@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import * as onlineReceipt from '../lib/online-receipt-upload';
+import { capturePaymentDraftEpoch, receiptSlot } from '../lib/payment-recovery-storage';
 import { receiptAllocationRecovery } from '../lib/receipt-allocation-recovery';
 import { defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate } from '../lib/default-split';
 import { firstBillExpense, isFirstBillReceipt } from '../lib/bills';
@@ -43,7 +44,7 @@ const pageSource = await readFile(new URL('../components/trip-app.tsx', import.m
 const syntax = createSourceFile('page.tsx', pageSource, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
 assert(home && isFunctionDeclaration(home) && home.body);
-const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
+const names = ['openExpense', 'openDraft', 'beginReceiptAllocationRecovery', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
 const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
@@ -174,7 +175,7 @@ const controllerSource = `return function createController(initial, boundary) {
     deferLayout(){commitLayout=false;activeReceiptEditor.current=null},get view(){return view},get help(){return help},
     accountSwitch(){receiptSession.current++;receiptSessionScope.current={accountId:'other',tripId:trip.id}},
     conflict(next){editorConflict={latest:next}},restoring(){restoration={actorName:'Earlier traveller',createdAt:'2026-10-04T00:00:00Z',adjustments:[]}},
-    setNotes(next){captureNotes=next},get captureNotes(){return captureNotes},get photoPending(){return scopedEditorPhoto},get restoration(){return restoration}};
+    setNotes(next){captureNotes=next},get captureNotes(){return captureNotes},get photoPending(){return scopedEditorPhoto},get allocation(){return allocationRecovery.current},get restoration(){return restoration}};
 }`;
 const compiled = transpileModule(controllerSource, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
 type Editing = ReceiptEditor;
@@ -197,6 +198,7 @@ type Controller = {
   uploading:boolean;connecting:boolean;refreshReceiptAIStatus(accountId:string,fresh?:boolean):Promise<unknown>;prompt:string;handoffError:string;clipboard:string[];requests:{url:string;options?:RequestInit}[];processing:boolean;itemized:boolean;pending:boolean;
   network(next:(url:string,options?:RequestInit)=>Promise<unknown>):void;clipboardUnavailable():void;persistenceFailure():void;persistenceRecovered():void;aiConnected():void;accountSwitch():void;
   participantAccount(connected?:boolean):void;statusNetwork(next:()=>Promise<unknown>):void;deferAIState():void;ai:{connected:boolean;accountId:string}|null;
+  allocation: ReturnType<typeof receiptAllocationRecovery>|null;
   restoring(): void; restoration: unknown;
 };
 const createController = new Function(compiled)() as (initial: Trip, boundary: object) => Controller;
@@ -497,6 +499,17 @@ test('native reading starts only after image and canonical draft save, and fills
   assert.equal(editor.editing!.id,id);assert.equal(editor.editing!.items[0].name,'Dinner from image');
   assert.equal(editor.itemized,true);assert.equal(editor.processed,null);assert.equal(editor.trip.expenses.length,0);
   assert.equal(editor.updates.length,1,'only the waiting draft was saved by the browser');
+  assert(editor.allocation,'the first accepted scan must establish an owned receipt recovery basis');
+  const entry=editor.editing!;
+  editor.edit({title:'Corrected by traveller',fieldSources:{...entry.fieldSources,title:'user'},items:entry.items.map(item=>({...item,amount:2450,fieldSources:{...item.fieldSources,amount:'user'}}))});
+  assert.equal(await editor.allocation.flush(editor.editing as ReceiptEditor),true);
+  const epoch=await capturePaymentDraftEpoch('owner',()=>true);
+  assert.equal(epoch.status,'current');if(epoch.status!=='current')return;
+  const read=await receiptSlot({accountId:'owner',tripId:editor.trip.id,entryId:entry.draftId!,accountEpoch:epoch.value},()=>true);
+  assert.equal(read.status,'current');if(read.status!=='current')return;
+  assert.equal((read.value.draft?.entry as {fields:{text:{title:string}}})?.fields.text.title,'Corrected by traveller');
+  assert.deepEqual((read.value.draft?.entry as {fields:{money:{items:unknown}}})?.fields.money.items,[{id:'native-item',amount:2450}]);
+  assert.equal(editor.updates.length,1,'checkpoint does not write the ledger');
 });
 
 test('choosing an icon before upload preserves it through the saved draft and initial itemisation', async () => {
