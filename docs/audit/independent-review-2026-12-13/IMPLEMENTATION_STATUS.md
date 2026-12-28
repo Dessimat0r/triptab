@@ -443,6 +443,10 @@ Run 52241172705 passed all WebKit receipt cases and the focused CI checks; Chrom
 
 Use the receipt projection for photo-linked saved expenses excluded from manual recovery. A dedicated saved-receipt slot in the shared store avoids collisions with consumed draft IDs and participates in exact sign-out snapshots. Recovery is offered when reopening the same expense, rechecks the current authorised roster, original expense and pending draft, and requires amount verification. Changed evidence blocks replay. The local record omits the photo, unchanged line names, prices and OCR. No automatic submission or change to the allocation rule. The original #222 exact CI 52310362676 passed on its older base; integrated targeted recovery, receipt editor and settlement checks passed locally on 28 December. Require complete exact integrated CI before merge. Physical restart and device lifecycle acceptance remain outstanding.
 
+### Storage refusal during recovery · packages 4.1 and 4.2
+
+A denied read or an unrecognised local edit no longer grants permission to remove or replace it. Saved manual edits check the exact prior bytes again before writing. The existing seven-day expiry applies only after ownership and age validation. Receipt and manual allocation maps reject excess participants before reading values. Local coverage includes a transient read refusal across a reload and exact raw amount recovery in Chromium and WebKit.
+
 ### Payment capacity · packages 1.5 and 2.4 — integrated candidate
 
 Balances, bills and shared summaries account for the 1,000-payment limit across the trip. When remaining slots cannot cover all suggested transfers, the app warns before payment, continues to show the full debt and limits a plan that cannot fit to the next payment. At capacity existing payments remain editable and new settlement actions are unavailable. Recovery checkpoints remain subject to normal discard and confirmation. Currency limits and format 5 are unchanged. Original #223 exact CI 52311341727 passed on the older base; require current integrated Chromium/WebKit and full CI before merge. F5 already has implemented acceptance outstanding.
@@ -454,6 +458,12 @@ The shared upload implementation from #209 supersedes the separate saved-expense
 ### Audit register reconciliation — acceptance follow-up
 
 The engineering matrix keeps the original 59 findings and 28 packages exactly once, separately from release acceptance. The automated reconciliation verifies both sets of IDs, each status count including unstarted/blocked, and implemented (V+I only) and verified (V only) percentages. The historical release matrix links to the current engineering matrix without retrospectively claiming that device or production gates passed. The original #203 exact CI 52309933336 passed on its older base; this integrated checker preserves the new matrix rather than superseding it with the historical counts.
+
+### OPUS-09 · returning to suspended offline capture
+
+Cache v16 conceals the offline form and identifying status during suspension. The page checks the current IndexedDB account and opt-in session before showing them again. Cross-tab messages after active-session changes contain only a request to recheck storage. No message grants access, posts an expense or removes an unconfirmed draft.
+
+On a physical iPhone, installed PWA and Android, start an offline entry with a photo and suspend the app. Verify that returning to the same session preserves the file and unfinished amounts without submission. Repeat after sign-out, account change and a new opt-in by the same account. The stale screen must not reveal the entry, traveller names or previous account status. Record whether the OS evicted the page and whether a cold launch restored only authorised work. Browser lifecycle events simulated in Playwright do not establish device acceptance.
 
 ### OPUS-09 · known legacy draft cleanup — candidate
 
@@ -468,3 +478,43 @@ Combined isolated rehearsal: exact confirmed per-use line savings feed the earli
 ### D1 · standalone allocation rehearsal — candidate
 
 The confirmed repeated-offer projection now also supports a receipt with no named credit. The dormant exact proportional helper preserves itemised or receipt-percentage intent, rounds only at the final settlement allocation, and leaves existing expense rules and the original named-only rehearsal unchanged. Independent assertions cover the three standalone D1 counterexamples in the audit and 90 native/foreign cases with a shared line, exact thirds, item/member permutations, and an uninvolved traveller. No runtime rule is selected; persisted offer evidence, stacking, compatibility, consent and production reconciliation remain outstanding. D1 is still partial.
+
+
+## Integrated checkpoint after #229 — 28 December 2026
+
+The references to candidates and required CI in earlier entries describe their original review state, not the current main branch. The following batches are now merged and all six applicable jobs (quality, regression, oracle, Chromium, WebKit and aggregate verification) passed on each exact PR head. The production deployment and external acceptance checks are not inferred from these results.
+
+| Merged PR | Exact CI run | Integrated result |
+| --- | --- | --- |
+| [#224](https://github.com/Dessimat0r/triptab/pull/224) | [52315274953](https://github.com/Dessimat0r/triptab/actions/runs/52315274953) | Fixed-major Zod, current-lock runtime evidence |
+| [#225](https://github.com/Dessimat0r/triptab/pull/225) | [52320235039](https://github.com/Dessimat0r/triptab/actions/runs/52320235039) | Four-language money and save-first conflict acceptance |
+| [#226](https://github.com/Dessimat0r/triptab/pull/226) | [52332980184](https://github.com/Dessimat0r/triptab/actions/runs/52332980184) | Existing-rule discount usability and price-edit guard |
+| [#222](https://github.com/Dessimat0r/triptab/pull/222) | [52336595153](https://github.com/Dessimat0r/triptab/actions/runs/52336595153) | Posted scanned-expense recovery |
+| [#223](https://github.com/Dessimat0r/triptab/pull/223) | [52341809211](https://github.com/Dessimat0r/triptab/actions/runs/52341809211) | Full debt and remaining payment capacity |
+| [#202](https://github.com/Dessimat0r/triptab/pull/202) | [52347132106](https://github.com/Dessimat0r/triptab/actions/runs/52347132106) | Saved expense attachment retry and conflict |
+| [#203](https://github.com/Dessimat0r/triptab/pull/203) | [52352345345](https://github.com/Dessimat0r/triptab/actions/runs/52352345345) (attempt 2) | Accounting for all 28 packages and 59 findings |
+| [#227](https://github.com/Dessimat0r/triptab/pull/227) | [52361883857](https://github.com/Dessimat0r/triptab/actions/runs/52361883857) | Proven-owner legacy sign-out cleanup |
+| [#228](https://github.com/Dessimat0r/triptab/pull/228) | [52364203013](https://github.com/Dessimat0r/triptab/actions/runs/52364203013) | Dormant explicit repeated-offer evidence and named allocation rehearsal |
+| [#229](https://github.com/Dessimat0r/triptab/pull/229) | [52368244825](https://github.com/Dessimat0r/triptab/actions/runs/52368244825) | Dormant standalone multibuy allocation rehearsal |
+
+Main at `42746f1b4fd917a4f8ce35cf1248eab10cef7252` has the exact tested #229 tree `50631c796398611e90c45f98765236d49d09d1ef`. [Engineering matrix](ENGINEERING_MATRIX.md): 52/59 findings implemented (88%), including 14/59 verified for their defined scope (24%); 38 implemented with further acceptance outstanding, six partial, one externally blocked. Of the 28 packages, three are verified, 14 implemented with acceptance outstanding, nine partial, and two externally blocked. These figures do not count partial protections as finished defects.
+
+### Outstanding work and release dependencies
+
+| Finding / gate | Remaining work |
+| --- | --- |
+| F1 / F2 / F4 | Versioned writer and reader compatibility, persisted intent, safe activation, reconciliation and rollback evidence. Existing accepted allocations and the 227 archived discrepant results retain their legacy interpretation. Synthetic comparisons do not certify production balances. |
+| D1 | Complete persisted editor capture of independently confirmed groups, quantity/tied reward identity and the policy for overlapping benefits, then integrate only under the versioned financial contract. Both dormant adapters now cover the original independent examples; do not activate them as a shortcut. |
+| OPUS-01 | Wider currency precision and limits require the same compatible writer and restore/reconciliation safeguards. |
+| OPUS-09 | Confirm device storage and sign-out behaviour, including inaccessible/stale tabs and OS lifecycle, on physical Safari, installed iOS PWA and Android. Do not globally purge ambiguous older data. |
+| C03 | Approve retention/redaction policy before touching older append-only or shared data. New minimised snapshots and structured read/export redaction are interim protections. |
+| F-05 (separate release gate) | Verify hosted ChatGPT gateway identity and continuity of both existing private profiles in authorised staging. Preserve working ChatGPT sign-in; no alternative account flow. |
+| Other acceptance | Physical devices, assistive technology, consented receipt evaluation and hosted candidate evidence. A production D1/R2 backup and restore is deferred, not passed; no financial migration or activation may proceed without the necessary safeguards. |
+
+### Product decisions carried forward
+
+The owner confirmed on 27 December 2026: show the entire outstanding debt and suggest individually recordable payments within the existing limit, refreshing the remainder after each confirmed payment; require agreement from everyone whose balance changes before altering accepted financial history; preserve both existing private account identities and ChatGPT sign-in (no replacement accounts, passwords or registration flows). These decisions supplement the already approved exact-remainder policy in the historical plan. They do not approve expanded monetary limits, overlapping-offer precedence, historical retention deletion or financial activation. Review unresolved decisions before the relevant release gate. **Neither release gate has passed.**
+
+### OPUS-09 · pending-photo discovery failure follow-up
+
+The device's interrupted editor photo chooser previously ignored unsuccessful list results (including an unavailable IndexedDB cursor or an invalidated account epoch). This could look identical to having no pending photo. The candidate reports an unavailable check for the exact account and holiday, returns no actionable stale page, and offers a fresh retry; no records are deleted. The newest scoped listing request wins over older focus and paging reads. A synthetic mobile-browser regression injects a failure specifically in the receipt-upload cursor after a failed upload and reload, proves that the warning appears with neither open nor discard offered, clears the fault, retries from the visible UI, and reopens the original form without a new post or upload. The old-client/physical-device gate and OPUS-09's partial status are unchanged.

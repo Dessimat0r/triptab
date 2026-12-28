@@ -882,3 +882,17 @@ test('an unfinished adjustment before recognition survives without inventing ite
   assert.equal(prior.fields.items.length,0);
   assert.equal(await stale.choose(reviewed,false,current),undefined);
 });
+test('oversized receipt percentages are refused before reading any participant value', () => {
+  const fields = allocations(receipt);
+  const percentages = Object.fromEntries(Array.from({ length: 51 }, (_, i) => ['person-' + i, 0]));
+  let reads = 0;
+  Object.defineProperty(percentages, 'person-0', { enumerable: true, get() { reads++; return 100; } });
+  assert.equal(applyAllocations(receipt, { ...fields, percentages }, trip), null);
+  assert.equal(applyAllocations(receipt, { ...fields, items: [{ ...fields.items[0], percentages }] }, trip), null);
+  assert.equal(reads, 0);
+  const members = Array.from({ length: 50 }, (_, i) => ({ id: 'person-' + i, name: String(i) }));
+  const valid = Object.fromEntries(members.map(member => [member.id, 2]));
+  const entry = { ...receipt, payer: members[0].id, items: [{ ...receipt.items[0], members: members.map(member => member.id) }] };
+  const restored = applyAllocations(entry, { ...allocations(entry), percentages: valid }, { ...trip, members });
+  assert.deepEqual(restored?.percentages, valid);
+});

@@ -1,4 +1,4 @@
-import { boundedArray } from './bounded-validation';
+import { boundedArray, boundedRecord } from './bounded-validation';
 import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
@@ -410,7 +410,7 @@ const editKey = (accountId: string, tripId: string, expenseId: string) => tripPr
 
 const id = z.string().min(1).max(100);
 const amount = z.number().int().min(0).max(MAX_AMOUNT);
-const shares = z.record(id, z.number().finite().min(0).max(100)).optional();
+const shares = boundedRecord(z.record(id, z.number().finite().min(0).max(100)), 50, 'Too many percentage entries.').optional();
 const itemEdit = z.object({
   id, name: z.string().max(200), amount: amount.nullable(), members: boundedArray(id, 50),
   splitMode: z.enum(['default', 'custom']).optional(), percentages: shares,
@@ -432,7 +432,7 @@ const storedEdit = z.object({
   // from the freshly authorised record, never from the local projection.
   attachment: id.optional(),
   generation: z.string().uuid(), revision: z.number().int().nonnegative(), base: expenseEdit, changes: expenseEdit,
-  amountDrafts: z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)).optional(),
+  amountDrafts: boundedRecord(z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)), DRAFT_FIELDS_MAX, 'Too many unfinished amounts.').optional(),
   adjustmentForm: z.unknown().optional(),
 });
 export type SavedExpenseEdit = Omit<z.infer<typeof storedEdit>, "adjustmentForm"> & { adjustmentForm?: AdjustmentFormCheckpoint | null };
@@ -470,16 +470,17 @@ export function readSavedExpenseEdit(storage: Storage | undefined, accountId: st
     const parsed = raw.length <= EDIT_LIMIT ? storedEdit.safeParse(JSON.parse(raw)) : null;
     if (parsed?.success) {
       const value = parsed.data, age = now - Date.parse(value.savedAt);
-      if (age >= 0 && age < EDIT_TTL && value.accountId === accountId && value.tripId === tripId
+      if (value.accountId === accountId && value.tripId === tripId
         && value.expenseId === expenseId && value.base.id === expenseId && value.changes.id === expenseId) {
+        if (age >= EDIT_TTL && storage?.getItem(key) === raw) storage.removeItem(key);
+        if (age < 0 || age >= EDIT_TTL) return null;
         // An unreadable new form is a recovery blocker, not a reason to
         // silently erase the prior supported expense edit or adopt it alone.
         const { adjustmentForm, ...rest } = value;
         return { ...rest, ...(adjustmentForm === undefined ? {} : { adjustmentForm: storedAdjustmentForm(adjustmentForm) }) };
       }
     }
-    storage?.removeItem(key);
-  } catch { try { storage?.removeItem(key); } catch { /* Private mode or corrupt storage. */ } }
+  } catch { /* A refused read never establishes ownership or expiry. */ }
   return null;
 }
 export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
@@ -488,7 +489,10 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
   if (!storage || edited.id !== original.id || original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return null;
   const key = editKey(accountId, tripId, original.id);
   try {
+    const previous = storage.getItem(key);
     const current = readSavedExpenseEdit(storage, accountId, tripId, original.id, now.getTime());
+    // An unreadable or newer checkpoint is occupied, even when parsing returned null.
+    if (previous !== null && !current) return null;
     // A clean original editor did not adopt a pending draft. An old editor
     // must not overwrite a generation written by another tab.
     if (current?.generation !== expectedGeneration || (current && current.attachment !== original.receiptId)) return null;
@@ -502,7 +506,7 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
       return { ...ownership, generation: current.generation };
     }
     const raw = JSON.stringify(parsed.data);
-    if (raw.length > EDIT_LIMIT) return null;
+    if (raw.length > EDIT_LIMIT || storage.getItem(key) !== previous) return null;
     storage.setItem(key, raw);
     return ownership;
   } catch { return null; }
@@ -575,7 +579,7 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
       }
       const draft = readSavedExpenseEdit(storage, accountId, tripId, expenseId);
       if (draft && draft.attachment === expense.receiptId && !savedExpenseStillNeedsRecovery(draft, expense)) clearSavedExpenseEditIfCurrent(storage, draft);
-    } catch { try { storage?.removeItem(key); } catch { /* Corrupt keys or unavailable storage. */ } }
+    } catch { /* An unreadable key or storage refusal cannot prove a draft is obsolete. */ }
   }
 }
 type ManualSignOutCopies = Readonly<{ accountId: string; local: ReadonlyMap<string,string>; tab: ReadonlyMap<string,string> }>;
