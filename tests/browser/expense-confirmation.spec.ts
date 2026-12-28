@@ -1,3 +1,4 @@
+import { observeReceiptBytes, receiptRequestBytes } from './receipt-request-body';
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
@@ -18,6 +19,7 @@ function deferred() { let resolve!: () => void; const promise = new Promise<void
 async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?: Partial<Draft>; holdScan?: Promise<void>; holdUpload?: (index: number) => Promise<void>; holdSave?: Promise<void>; rejectSave?: boolean; holdDraftSave?: Promise<void>; rejectDraftSave?: boolean; loseUploadResponse?: boolean; loseDraftResponse?: boolean; language?: 'es' | 'fr' | 'de' } = {}) {
   let current = structuredClone(options.trip ?? base), revision = 1, uploads = 0, scans = 0, posts = 0, draftPosts = 0;
   let rejectDraftSave = !!options.rejectDraftSave, loseUploadResponse=!!options.loseUploadResponse, loseDraftResponse=!!options.loseDraftResponse, hideLedgerAfterDraft=false;
+  await observeReceiptBytes(page);
   const attempts = new Map<string,{id:string;bytes:Buffer}>();
   const uploadKeys:string[]=[];
   if (options.draft) current.drafts.push(options.draft);
@@ -54,7 +56,8 @@ async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?
       const key=request.headers()['x-triptab-receipt-attempt'];
       expect(key).toMatch(/^\d{13}\.[0-9a-f-]{36}$/);
       uploadKeys.push(key);
-      const bytes=request.postDataBuffer()!;
+      const bytes=await receiptRequestBytes(request);
+      expect(bytes.length).toBeGreaterThan(0);
       const previous=attempts.get(key);
       if(previous) expect(bytes.equals(previous.bytes)).toBe(true);
       const stored=previous??{id:photoId(index),bytes};
@@ -632,4 +635,65 @@ for(const language of ['es','fr','de'] as const) test(`receipt capture and async
   holdScan.resolve();
   await expect(page.locator('.editor')).toBeVisible();
   await expect.poll(()=>state.trip.drafts[0]?.status).toBe('review');
+});
+
+test('explicit pending photo discard unlocks a new capture without reusing the discarded attempt',async({page})=>{
+ const state=await fixtures(page,{loseUploadResponse:true});
+ await page.goto('/receipts');await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Add a receipt'});
+ await dialog.locator('input[type=file]').last().setInputFiles(photo);
+ await expect(dialog.getByRole('button',{name:'Retry upload',exact:true})).toBeEnabled();
+ await dialog.getByRole('button',{name:'Close receipt upload',exact:true}).click();
+ const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+ await expect(resume).toBeVisible();
+ await resume.locator('..').getByRole('button',{name:'Discard',exact:true}).click();
+ await page.getByRole('dialog',{name:'Discard saved draft?'}).getByRole('button',{name:'Discard draft',exact:true}).click();
+ await expect(resume).toHaveCount(0);
+ await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const next=page.getByRole('dialog',{name:'Add a receipt'}).locator('input[type=file]').last();
+ await expect(next).toBeEnabled();await next.setInputFiles(photo);
+ await expect(page.locator('.editor')).toBeVisible();
+ expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(2);expect(state.draftPosts).toBe(1);
+});
+
+test('editor photo and its existing manual form survive reload with the same upload attempt',async({page})=>{
+  const holdScan=deferred(),state=await fixtures(page,{loseUploadResponse:true,holdScan:holdScan.promise});
+  await page.goto('/expenses');await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('Train coffee');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('3.75');
+  await page.locator('.editor input[type=file]').last().setInputFiles(photo);
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeVisible();
+  expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(0);expect(state.posts).toBe(0);
+  page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  const open=page.getByRole('button',{name:'Open receipt form',exact:true});
+  await expect(open).toBeVisible();expect(state.uploads).toBe(1);
+  await open.click();await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('Train coffee');
+  await expect(page.getByRole('textbox',{name:'Amount',exact:true})).toHaveValue('3.75');
+  const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+  await expect(resume).toBeVisible();expect(state.uploads).toBe(1);
+  await resume.click();await expect.poll(()=>state.draftPosts).toBe(1);
+  await expect.poll(()=>state.scans).toBe(1);
+  expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(1);expect(new Set(state.uploadKeys).size).toBe(1);
+  expect(state.trip.drafts[0].title).toBe('Train coffee');expect(state.trip.drafts[0].items[0].amount).toBe(375);expect(state.posts).toBe(0);
+  holdScan.resolve();
+  await expect.poll(()=>state.trip.drafts[0].status).toBe('review');
+});
+
+test('committed editor receipt draft after lost acknowledgement opens its canonical photo without another write',async({page})=>{
+  const state=await fixtures(page,{loseDraftResponse:true});
+  await page.goto('/expenses');await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('Saved coffee');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('3.75');
+  await page.locator('.editor input[type=file]').last().setInputFiles(photo);
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeVisible();
+  await expect.poll(()=>state.draftPosts).toBe(1);
+  const saved=state.trip.drafts[0].id;
+  state.restoreLedgerRead();page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  await page.getByRole('button',{name:'Open receipt form',exact:true}).click();
+  const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+  await expect(resume).toBeVisible();await resume.click();
+  await expect(resume).toHaveCount(0);
+  expect(state.trip.drafts.map(value=>value.id)).toEqual([saved]);
+  expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(1);expect(state.posts).toBe(0);
+  await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('Saved coffee');
 });

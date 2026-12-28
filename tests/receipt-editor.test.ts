@@ -7,7 +7,9 @@ import { canonicalJson, sha256Hex } from '../lib/data-utils';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import test from 'node:test';
+import test, {beforeEach} from 'node:test';
+import {IDBFactory} from 'fake-indexeddb';
+import * as manualRecoveryModule from '../lib/unsaved-entry';
 import { createSourceFile, isFunctionDeclaration, isJsxElement, isJsxAttribute, isJsxExpression, ModuleKind, ScriptKind, ScriptTarget, transpileModule } from 'typescript';
 import * as ts from 'typescript';
 import { equalFinancialValue, equalSavedValue } from '../lib/client-ledger';
@@ -19,7 +21,20 @@ import { acknowledgeReceiptDifference, acknowledgeReceiptReview, pendingReviewAc
 import { expenseSaveBlockers, visibleExpenseBlockers } from '../lib/expense-readiness';
 import { findLikelyDuplicates } from '../lib/duplicates';
 import { financialFormatHeaders, refusedFinancialFormat } from '../lib/financial-format';
-import { isBill, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, itemSplitError, ledgerSchema, receiptSplitError, total, validateLedger, type Draft, type Expense, type ReceiptMessage, type Trip } from '../lib/model';
+import { isBill, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, draftSchema, expenseSchema, itemSplitError, ledgerSchema, receiptSplitError, total, validateLedger, type Draft, type Expense, type ReceiptMessage, type Trip } from '../lib/model';
+
+beforeEach(()=>{
+  Object.defineProperty(globalThis,'indexedDB',{configurable:true,writable:true,value:new IDBFactory()});
+  const values=new Map<string,string>();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+    get length(){return values.size},key:(index:number)=>[...values.keys()][index]??null,
+    getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value),
+    removeItem:(key:string)=>{values.delete(key)},clear:()=>values.clear()
+  }});
+  Object.defineProperty(globalThis.navigator,'locks',{configurable:true,value:{request:async(name:string,options:unknown,callback?:((lock:unknown)=>unknown))=>{
+    const handler=typeof options==='function'?options:callback;return handler?.({name,mode:'exclusive'});
+  }}});
+});
 
 // Execute the actual page handlers against a small state/persistence boundary.
 // JSX, network, clipboard and React hooks are excluded; receipt transitions and
@@ -28,7 +43,7 @@ const pageSource = await readFile(new URL('../components/trip-app.tsx', import.m
 const syntax = createSourceFile('page.tsx', pageSource, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
 assert(home && isFunctionDeclaration(home) && home.body);
-const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'captureEditorReceipt', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
+const names = ['openExpense', 'openDraft', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
 const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
@@ -50,7 +65,10 @@ const controllerSource = `return function createController(initial, boundary) {
   let commitLayout = true, view = '', help = false;
   const clipboard = [], requests = [];
   const navigator = {clipboard:{writeText:async value=>{if(clipboardFailure)throw Error('Blocked clipboard');clipboard.push(value)}}};
-  const inboxRun={current:null},inboxLastAttempt={current:null},setInboxRecoveryVersion=()=>{};
+  const inboxRun={current:null},inboxLastAttempt={current:null},setInboxRecoveryVersion=()=>{},setInboxRecovery=()=>{};
+  const editorPhotoRun={current:false},activeAdjustmentDraft={current:null},activeReceiptAmounts={current:{}};
+  let scopedEditorPhoto=null;const setEditorPhotoPending=value=>{scopedEditorPhoto=value},setEditorPhotoVersion=()=>{};
+  const pendingAdjustment=undefined;
   const receiptSession={current:0}, receiptSessionScope={current:{accountId:'owner',tripId:trip.id}}, initialReceiptReview={current:null}, reviewedReceipt={current:null}, blankReceiptEditor={current:null};
   const editorDraftBinding={current:null}, shownReceiptReview={current:undefined};
   let reviewRequired = false;
@@ -67,16 +85,22 @@ const controllerSource = `return function createController(initial, boundary) {
   const receiptAIStatusRequest={current:0},receiptAIStatusInFlight={current:null};
   const updates = [], editorBaseline = {current:null}, editorSnapshot = {current:null};
   const savedExpenseWrite = {current:null}, savedExpenseOpened = {current:null}, resumedExpense = {current:null};
-  const savedExpenseDraftSession = {current:null};
+  const storageValues=new Map();
+  const storage={get length(){return storageValues.size},key:index=>[...storageValues.keys()][index]??null,getItem:key=>storageValues.get(key)??null,
+    setItem:(key,value)=>storageValues.set(key,value),removeItem:key=>{storageValues.delete(key)},clear:()=>storageValues.clear()};
+  const safeStorage=()=>storage;
+  const {bindSavedExpenseDraftSession,persistManualPhotoBasis,readSavedExpenseEdit,writeSavedExpenseEdit,supportsSavedExpenseEdit,applySavedExpenseEdit,clearUnsavedEntry,clearPendingUnsavedEntry}=boundary.manualRecoveryModule;
+  const savedExpenseDraftSession = {current:bindSavedExpenseDraftSession(storage,null,'owner')};
   // This handler fixture has no browser recovery epoch; storage behaviour is
   // exercised by the receipt allocation and mounted browser regression tests.
-  const allocationRecovery = {current:null}, draftLedgerAccount = {current:null}, recoveryMounted = {current:false};
+  const allocationRecovery = {current:null}, draftLedgerAccount = {current:'owner'}, recoveryMounted = {current:true};
+  const displayedTripId={get current(){return trip.id}};
   const setAllocationStatus = () => {};
   const receiptAllocationRecovery = boundary.receiptAllocationRecovery;
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};
   const latestSnapshot = {current:{data:{trips:[trip]},revision:0}};
-  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,EXACT_FX_RULE,stampCalculationRules,prepareCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,expenseSchema,acknowledgeReceiptReview,pendingReviewActions,receiptScanFingerprint,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor,clearSavedExpenseEditIfCurrent,savedExpenseDraftSessionIsCurrent} = boundary;
+  const {defaultSplit,billParticipantIds,defaultParticipantIds,knownPurchaseDate,financialFormatHeaders,refusedFinancialFormat,findLikelyDuplicates,isBlankApartFromPersonalDetails,mergeExpenseEdits,isBill,firstBillExpense,isFirstBillReceipt,CURRENT_CALCULATION_RULE,EXACT_FX_RULE,stampCalculationRules,prepareCalculationRules,tripMemberWeights,defaultParticipants,canonicalJson,sha256Hex,itemSchema,draftItemSchema,draftSchema,expenseSchema,acknowledgeReceiptReview,pendingReviewActions,receiptScanFingerprint,expenseSaveBlockers,visibleExpenseBlockers,receiptScanSaveError,receiptEditorTotal,itemSplitError,receiptSplitError,total,equalFinancialValue,equalSavedValue,buildReceiptPrompt,isBlankReceipt,isUnchangedInitialReceipt,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor,clearSavedExpenseEditIfCurrent,savedExpenseDraftSessionIsCurrent} = boundary;
   const uid = boundary.uid, today = () => '2026-10-04', localTime = () => '12:00';
   const money = (amount, currency) => currency+' '+amount/100;
   const previewTotal = entry => total(entry);
@@ -113,10 +137,11 @@ const controllerSource = `return function createController(initial, boundary) {
   let mergeNotice = null; const setMergeNotice = next => {mergeNotice=next}, setMergeChoices = () => {};
   let verifyRecoveredAmounts = false;
   const setAmountReview = next => { verifyRecoveredAmounts = !!next };
-  const manualRecoveries = null, resolveManualRecovery = async () => {}, expenseDate = value => value;
+  const manualRecoveries = null, expenseDate = value => value;
+  const resolveManualRecovery=async(owner,current,token,publication)=>{await clearUnsavedEntry(storage,owner,current,publication);if(token)clearPendingUnsavedEntry(owner,token);};
   const activeProfile = { get current() { return profile; } };
   const inboxScope=(tripId,accountId)=>trip.id===tripId&&profile.id===accountId&&receiptSessionScope.current.accountId===accountId;
-  const { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, startInboxOnlineReceipt, uploadPreparedOnlineReceipt } = boundary.onlineReceipt;
+  const { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, clearPhotoReviewConsent, inboxReceiptDraft, onlineReceiptBasis, onlineReceiptBasisValue, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, reviewOnlineReceiptTarget, startInboxOnlineReceipt, startOnlineReceipt, uploadPreparedOnlineReceipt } = boundary.onlineReceipt;
   const withOnlineReceiptLock=(identity,current,work)=>boundary.onlineReceipt.withOnlineReceiptLock(identity,current,work,{request:async(name,options,callback)=>callback({name,mode:"exclusive"})});
   const refuseFinancialFormat=()=>{throw Error('Financial format refused')};
   async function save(data,reviewed) {
@@ -144,12 +169,12 @@ const controllerSource = `return function createController(initial, boundary) {
     get prompt(){return receiptPrompt},get handoffError(){return receiptHandoffError},get clipboard(){return clipboard},get requests(){return requests},get processing(){return receiptProcessing},get itemized(){return receiptItemized},get pending(){return receiptPending},get uploading(){return uploading},get connecting(){return receiptAIConnecting},
     network(next){network=next},clipboardUnavailable(){clipboardFailure=true},persistenceFailure(){failSave=true},persistenceRecovered(){failSave=false},
     aiConnected(){receiptAI={accountId:profile.id,configured:true,connected:true,provider:'api',eligible:true,manageable:true,siwcAvailable:false}},
-    participantAccount(connected=true){profile.id='participant';receiptSessionScope.current.accountId='participant';receiptAI={accountId:'participant',configured:connected,connected,provider:'api',eligible:true,manageable:false,siwcAvailable:false}},
+    participantAccount(connected=true){profile.id='participant';draftLedgerAccount.current='participant';savedExpenseDraftSession.current=bindSavedExpenseDraftSession(storage,null,'participant');receiptSessionScope.current.accountId='participant';receiptAI={accountId:'participant',configured:connected,connected,provider:'api',eligible:true,manageable:false,siwcAvailable:false}},
     statusNetwork(next){statusNetwork=next},deferAIState(){commitAIState=false},get ai(){return receiptAI},
     deferLayout(){commitLayout=false;activeReceiptEditor.current=null},get view(){return view},get help(){return help},
     accountSwitch(){receiptSession.current++;receiptSessionScope.current={accountId:'other',tripId:trip.id}},
     conflict(next){editorConflict={latest:next}},restoring(){restoration={actorName:'Earlier traveller',createdAt:'2026-10-04T00:00:00Z',adjustments:[]}},
-    setNotes(next){captureNotes=next},get captureNotes(){return captureNotes},get restoration(){return restoration}};
+    setNotes(next){captureNotes=next},get captureNotes(){return captureNotes},get photoPending(){return scopedEditorPhoto},get restoration(){return restoration}};
 }`;
 const compiled = transpileModule(controllerSource, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
 type Editing = ReceiptEditor;
@@ -161,7 +186,7 @@ type Controller = {
   submitExpense(event: { preventDefault(): void }, adjustmentPending?: "discount" | "charge"): Promise<void>;
   completeReviewFrame():void;
   reviewProcessedReceipt():void;
-  closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
+  closeReceiptEditor():void;prepareEditorReceipt():Promise<void>;captureEditorReceipt(file:File):Promise<void>;photoPending:{accountId:string;tripId:string;entryId:string;revision:string;attempt:string}|null;chooseEditorPhoto(displayed:NonNullable<Controller["photoPending"]>,discard?:boolean):Promise<void>;processEditorReceipt(draft?:Draft):Promise<boolean>;reconcileEditorReceipt(trip:Trip):void;
   upload(file:File,options?:{notes:string;location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}},signal?:AbortSignal,onSaving?:()=>boolean,retry?:boolean):Promise<boolean>;deferLayout():void;view:string;help:boolean;
   sendReceiptQuestion(text:string,itemId?:string):Promise<boolean>;retryReceiptQuestion(questionId:string):Promise<boolean>;setEditorPlace(place:{location?:{label:string;source:'user'|'receipt'|'chat'};locationHint?:{latitude:number;longitude:number;accuracy:number;capturedAt:string}}):void;
   setNotes(text:string):void;captureNotes:string;
@@ -175,7 +200,7 @@ type Controller = {
   restoring(): void; restoration: unknown;
 };
 const createController = new Function(compiled)() as (initial: Trip, boundary: object) => Controller;
-const controller = (trip: Trip) => createController(trip, { onlineReceipt, receiptAllocationRecovery, defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, expenseSchema, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
+const controller = (trip: Trip) => createController(trip, { onlineReceipt, manualRecoveryModule, receiptAllocationRecovery, defaultSplit, billParticipantIds, defaultParticipantIds, knownPurchaseDate, financialFormatHeaders, refusedFinancialFormat, findLikelyDuplicates, isBlankApartFromPersonalDetails, mergeExpenseEdits, isBill, firstBillExpense, isFirstBillReceipt, canonicalJson, sha256Hex, uid: randomUUID, ledgerSchema, CURRENT_CALCULATION_RULE, EXACT_FX_RULE, stampCalculationRules, prepareCalculationRules, tripMemberWeights, defaultParticipants, itemSchema, draftItemSchema, draftSchema, expenseSchema, acknowledgeReceiptReview, pendingReviewActions, receiptScanFingerprint, expenseSaveBlockers, visibleExpenseBlockers, itemSplitError, receiptSplitError, total, validateLedger, equalFinancialValue, equalSavedValue, buildReceiptPrompt, isBlankReceipt, isUnchangedInitialReceipt, matchingReceiptProposal, mayFillInitialReceipt, receiptEditableValue, receiptProposalEditor, receiptEditorTotal, receiptScanSaveError, clearSavedExpenseEditIfCurrent, savedExpenseDraftSessionIsCurrent });
 const stamp = '2026-10-04T12:00:00Z';
 const question: ReceiptMessage = { id: 'question', role: 'user', text: 'Check the replacement image', createdAt: stamp };
 const reply: ReceiptMessage = { id: 'reply', role: 'assistant', replyTo: question.id, text: 'Reviewed replacement image', createdAt: stamp };
@@ -449,18 +474,18 @@ test('clipboard failure keeps the exact saved prompt visible without writing or 
 
 test('a failed draft save cannot launch AI processing or mark the uploaded photo as stored', async () => {
   const editor=controller(blankTrip());editor.newExpense();editor.aiConnected();editor.persistenceFailure();
-  editor.network(async()=>response({receiptId:'new-photo'}));
+  editor.network(async()=>response({receiptId:'11111111-1111-4111-8111-111111111111'}));
   await editor.captureEditorReceipt(receiptFile());
-  assert.equal(editor.requests.length,1);assert.equal(editor.prompt,'');assert.equal(editor.pending,true);
-  assert.match(editor.handoffError,/draft could not be saved/);assert.equal(editor.trip.drafts.length,0);
+  assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1);assert.equal(editor.prompt,'');assert.equal(editor.pending,false);assert(editor.photoPending);assert.equal(editor.editing?.receiptId,undefined);
+  assert.match(editor.error,/could not confirm the receipt draft/);assert.equal(editor.trip.drafts.length,0);
 });
 
 test('native reading starts only after image and canonical draft save, and fills an unchanged new editor without posting', async () => {
   const editor=controller(blankTrip());editor.newExpense();const id=editor.editing!.id;editor.aiConnected();
   editor.network(async(url,options)=>{
-    if(url.startsWith('/api/receipt?'))return response({receiptId:'new-photo'});
+    if(url.startsWith('/api/receipt?'))return response({receiptId:'11111111-1111-4111-8111-111111111111'});
     assert.equal(url,'/api/receipt/process');
-    const args=JSON.parse(String(options?.body));assert.equal(args.receiptId,'new-photo');
+    const args=JSON.parse(String(options?.body));assert.equal(args.receiptId,'11111111-1111-4111-8111-111111111111');
     assert.equal(args.draftId,editor.trip.drafts[0].id);
     assert.equal(args.draftHash,await sha256Hex(canonicalJson(editor.trip.drafts[0])),'scan uses the canonical saved draft as its server fence');
     assert.equal(Object.hasOwn(args,'revision'),false,'unrelated ledger revisions do not fence a receipt scan');
@@ -477,7 +502,7 @@ test('native reading starts only after image and canonical draft save, and fills
 test('choosing an icon before upload preserves it through the saved draft and initial itemisation', async () => {
   const editor=controller(blankTrip());editor.newExpense();editor.aiConnected();
   const icon={symbol:'Palmtree',background:'pink'} as const;editor.edit({icon});
-  editor.network(async url => url.startsWith('/api/receipt?') ? response({receiptId:'new-photo'})
+  editor.network(async url => url.startsWith('/api/receipt?') ? response({receiptId:'11111111-1111-4111-8111-111111111111'})
     : response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));
   await editor.captureEditorReceipt(receiptFile());editor.reconcileEditorReceipt(editor.trip);editor.reconcileEditorReceipt(editor.trip);
   assert.deepEqual(editor.trip.drafts[0].icon,icon);
@@ -501,7 +526,7 @@ test('retaining an incoming proposal for chat keeps the current icon or an expli
 
 test('metadata selected before uploading requires review rather than automatic replacement', async () => {
   const editor=controller(blankTrip());editor.newExpense();editor.edit({payer:'b',date:'2026-09-03'});editor.aiConnected();
-  editor.network(async url=>url.startsWith('/api/receipt?')?response({receiptId:'new-photo'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));
+  editor.network(async url=>url.startsWith('/api/receipt?')?response({receiptId:'11111111-1111-4111-8111-111111111111'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));
   await editor.captureEditorReceipt(receiptFile());editor.reconcileEditorReceipt(editor.trip);
   assert.equal(editor.editing!.payer,'b');assert.equal(editor.editing!.date,'2026-09-03');assert.equal(editor.editing!.items[0].amount,0);
   assert(editor.processed);assert.equal(editor.itemized,false);assert.equal(editor.trip.expenses.length,0);
@@ -512,7 +537,7 @@ test('typing while native reading is pending preserves local values and offers t
   let release!:(value:unknown)=>void, started!:()=>void;
   const pendingResponse=new Promise(resolve=>{release=resolve}),processingStarted=new Promise<void>(resolve=>{started=resolve});
   editor.network(async url=>{
-    if(url.startsWith('/api/receipt?'))return response({receiptId:'new-photo'});
+    if(url.startsWith('/api/receipt?'))return response({receiptId:'11111111-1111-4111-8111-111111111111'});
     started();return pendingResponse;
   });
   const captured=editor.captureEditorReceipt(receiptFile());await processingStarted;assert.equal(editor.processing,true);
@@ -528,7 +553,7 @@ test('F-07: a name typed while reading is kept and the items still fill in witho
     let release!:(value:unknown)=>void, started!:()=>void;
     const pendingResponse=new Promise(resolve=>{release=resolve}),processingStarted=new Promise<void>(resolve=>{started=resolve});
     editor.network(async url=>{
-      if(url.startsWith('/api/receipt?'))return response({receiptId:'new-photo'});
+      if(url.startsWith('/api/receipt?'))return response({receiptId:'11111111-1111-4111-8111-111111111111'});
       started();return pendingResponse;
     });
     // As userReceiptField does in the name field: provenance merges.
@@ -549,7 +574,7 @@ test('a reading response from a previous account cannot apply its proposal', asy
   const editor=controller(blankTrip());editor.newExpense();editor.aiConnected();
   let release!:(value:unknown)=>void, started!:()=>void;
   const pendingResponse=new Promise(resolve=>{release=resolve}),processingStarted=new Promise<void>(resolve=>{started=resolve});
-  editor.network(async url=>{if(url.startsWith('/api/receipt?'))return response({receiptId:'new-photo'});started();return pendingResponse;});
+  editor.network(async url=>{if(url.startsWith('/api/receipt?'))return response({receiptId:'11111111-1111-4111-8111-111111111111'});started();return pendingResponse;});
   const captured=editor.captureEditorReceipt(receiptFile());await processingStarted;editor.accountSwitch();
   release(response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));await captured;
   assert.equal(editor.trip.drafts[0].status,'waiting');assert.equal(editor.editing!.items.length,0);
@@ -572,11 +597,11 @@ test('an automatic snapshot for another holiday cannot import its replies or pro
 
 test('native failures preserve the photo and draft with a retryable error instead of fabricated receipt lines', async () => {
   const editor=controller(blankTrip());editor.newExpense();editor.aiConnected();
-  editor.network(async url=>url.startsWith('/api/receipt?')?response({receiptId:'new-photo'}):response({error:'The image is unreadable. Try another photo.'},false));
+  editor.network(async url=>url.startsWith('/api/receipt?')?response({receiptId:'11111111-1111-4111-8111-111111111111'}):response({error:'The image is unreadable. Try another photo.'},false));
   await editor.captureEditorReceipt(receiptFile());
   assert.equal(editor.processing,false);assert.match(editor.handoffError,/unreadable/);
-  assert.equal(editor.editing!.receiptId,'new-photo');assert.equal(editor.trip.drafts[0].status,'waiting');
-  assert.equal(editor.editing!.items.length,0);assert(editor.prompt.includes('new-photo')); assert.equal(editor.trip.expenses.length,0);
+  assert.equal(editor.editing!.receiptId,'11111111-1111-4111-8111-111111111111');assert.equal(editor.trip.drafts[0].status,'waiting');
+  assert.equal(editor.editing!.items.length,0);assert(editor.prompt.includes('11111111-1111-4111-8111-111111111111')); assert.equal(editor.trip.expenses.length,0);
 });
 
 test('item share questions use configured native text processing with saved context and review-only changes', async () => {
@@ -646,12 +671,12 @@ test('a signed-in participant can automatically read a receipt through shared AP
   const editor=controller(blankTrip());editor.participantAccount();editor.newExpense();
   let dispatched:Record<string,unknown>|undefined;
   editor.network(async(url,options)=>{
-    if(url.startsWith('/api/receipt?'))return response({receiptId:'participant-photo'});
+    if(url.startsWith('/api/receipt?'))return response({receiptId:'22222222-2222-4222-8222-222222222222'});
     dispatched=JSON.parse(String(options?.body));
     return response({data:{trips:[itemizedTrip(editor.trip)]},revision:2});
   });
   await editor.captureEditorReceipt(receiptFile());editor.reconcileEditorReceipt(editor.trip);editor.reconcileEditorReceipt(editor.trip);
-  assert.equal(editor.requests[2]?.url,'/api/receipt/process');assert.equal(dispatched?.receiptId,'participant-photo');
+  assert.equal(editor.requests.filter(request=>request.url==='/api/receipt/process').length,1);assert.equal(dispatched?.receiptId,'22222222-2222-4222-8222-222222222222');
   assert.equal(editor.editing?.items[0].name,'Dinner from image');assert.equal(editor.itemized,true);
   assert.equal(editor.trip.expenses.length,0,'shared inference still requires a separate approved expense save');
 });
@@ -661,7 +686,7 @@ test('uploads refresh newly activated shared AI and do not wait for an old parti
     const editor=controller(blankTrip());editor.participantAccount(false);editor.deferAIState();
     if(source==='editor')editor.newExpense();
     editor.statusNetwork(async()=>response({configured:true,connected:true,provider:'api',eligible:true,manageable:false,siwcAvailable:false}));
-    editor.network(async(url)=>url.startsWith('/api/receipt?')?response({receiptId:source==='inbox'?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'newly-enabled-photo'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));
+    editor.network(async(url)=>url.startsWith('/api/receipt?')?response({receiptId:source==='inbox'?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'33333333-3333-4333-8333-333333333333'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:2}));
 
     await (source==='editor'?editor.captureEditorReceipt(receiptFile()):editor.upload(receiptFile()));
     const status=editor.requests.find(request=>request.url==='/api/receipt/ai-status');
@@ -669,7 +694,7 @@ test('uploads refresh newly activated shared AI and do not wait for an old parti
     assert.equal(status?.options?.cache,'no-store','key activation in another browser requires a fresh server read');
     assert.equal(editor.ai?.connected,false,'React has not yet committed the status update to this upload closure');
     assert(processing,'the returned shared service status must start reading even while the previous render was disconnected');
-    assert.equal(JSON.parse(String(processing.options?.body)).receiptId,source==='inbox'?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'newly-enabled-photo');
+    assert.equal(JSON.parse(String(processing.options?.body)).receiptId,source==='inbox'?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'33333333-3333-4333-8333-333333333333');
     assert.equal(editor.trip.drafts[0].status,'review');assert.equal(editor.trip.expenses.length,0);
   });
 });
@@ -680,7 +705,7 @@ test('a pending shared AI status refresh cannot start reading for a different ac
     let release!:(value:unknown)=>void, started!:()=>void;
     const status=new Promise(resolve=>{release=resolve}),statusStarted=new Promise<void>(resolve=>{started=resolve});
     editor.statusNetwork(async()=>{started();return status});
-    editor.network(async()=>response({receiptId:'saved-before-status'}));
+    editor.network(async()=>response({receiptId:'44444444-4444-4444-8444-444444444444'}));
     const captured=editor.captureEditorReceipt(receiptFile());await statusStarted;
     if(change==='account')editor.accountSwitch();else{editor.closeReceiptEditor();editor.newExpense();}
     release(response({configured:true,connected:true,provider:'api',eligible:true,manageable:false,siwcAvailable:false}));
@@ -779,13 +804,14 @@ test('opening a legacy populated draft does not relabel saved metadata as replac
 
 test('closing an editor during upload clears busy controls without letting the old upload mutate a new receipt', async () => {
   const editor = controller(fixture()); editor.newExpense();
-  let finish!: (response: unknown) => void;
+  let finish: ((response: unknown) => void) | undefined;
   editor.network(() => new Promise(resolve => {finish=resolve}));
-  const upload = editor.captureEditorReceipt({type:'image/png',size:100} as File);
+  const upload = editor.captureEditorReceipt(receiptFile());
+  await new Promise<void>(resolve=>{const wait=()=>finish?resolve():setTimeout(wait,1);wait()});
   assert.equal(editor.uploading,true);
   editor.closeReceiptEditor(); assert.equal(editor.uploading,false); assert.equal(editor.connecting,false);
   editor.newExpense(); const freshId=editor.editing!.id;
-  finish({ok:true,json:async()=>({receiptId:'old-upload-photo'})}); await upload;
+  finish!({ok:true,json:async()=>({receiptId:'55555555-5555-4555-8555-555555555555'})}); await upload;
   assert.equal(editor.editing?.id,freshId); assert.equal(editor.editing?.receiptId,undefined);
   assert.equal(editor.uploading,false);
 });
@@ -856,15 +882,16 @@ test('upload notes and optional place are saved before the first vision request 
 
 test('editor capture notes survive a failed canonical save and are cleared after a successful retry',async()=>{
   const editor=controller(blankTrip());editor.newExpense();editor.setNotes('Gary had this; I had that.');editor.persistenceFailure();
-  editor.network(async()=>response({receiptId:'notes-photo'}));await editor.captureEditorReceipt(receiptFile());
+  editor.network(async()=>response({receiptId:'66666666-6666-4666-8666-666666666666'}));await editor.captureEditorReceipt(receiptFile());
   assert.equal(editor.captureNotes,'Gary had this; I had that.');assert.equal(editor.requests.filter(request=>request.url==='/api/receipt/process').length,0);
-  editor.persistenceRecovered();await editor.captureEditorReceipt(receiptFile());assert.equal(editor.captureNotes,'');
+  editor.persistenceRecovered();assert(editor.photoPending);await editor.chooseEditorPhoto(editor.photoPending!);assert.equal(editor.captureNotes,'');
+  assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1);
   assert.equal(editor.trip.drafts[0].conversation!.filter(message=>message.text==='Gary had this; I had that.').length,1);
 });
 
 test('place-only guidance keeps a new receipt eligible for initial extraction and is retained through proposal review',async()=>{
   const editor=controller(blankTrip());editor.newExpense();editor.aiConnected();editor.setEditorPlace({location:{label:'Bratislava',source:'user'}});
-  editor.network(async(url)=>url.startsWith('/api/receipt?')?response({receiptId:'new-photo'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:editor.updates.length+1}));
+  editor.network(async(url)=>url.startsWith('/api/receipt?')?response({receiptId:'11111111-1111-4111-8111-111111111111'}):response({data:{trips:[itemizedTrip(editor.trip)]},revision:editor.updates.length+1}));
   await editor.captureEditorReceipt(receiptFile());editor.reconcileEditorReceipt(editor.trip);
   assert.equal(editor.trip.drafts[0].location?.label,'Bratislava');assert.equal(editor.editing?.location?.label,'Bratislava');assert.equal(editor.editing?.items[0].name,'Dinner from image');
   assert.equal(editor.trip.expenses.length,0);
@@ -1048,4 +1075,68 @@ test('draft construction for a recovered upload binds a stable target and perfor
   const replacement=editor.buildEditorReceiptDraft({...entry,draftId:previous.id},existingTrip,'replacement',false,previous.id);
   assert.equal(replacement?.id,previous.id);assert.equal(replacement?.receiptId,'replacement');
   assert.equal(editor.updates.length,0);
+});
+
+test('retry does not create a fresh upload if another tab removed the prior pending attempt',async()=>{
+  const editor=controller({...blankTrip(),id:'inbox-cleared-elsewhere'});
+  editor.persistenceFailure();
+  editor.network(async()=>response({receiptId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'}));
+  assert.equal(await editor.upload(receiptFile(),{notes:'Original'}),false);
+  const identity={accountId:'owner',tripId:editor.trip.id,entryId:onlineReceipt.INBOX_UPLOAD_ENTRY};
+  const pending=await onlineReceipt.readOnlineReceipt(identity,()=>true);
+  assert.equal(pending.status,'available');if(pending.status!=='available')return;
+  assert.equal((await onlineReceipt.clearOnlineReceipt(pending.value,()=>true,{discard:true})).status,'current');
+  editor.persistenceRecovered();
+  assert.equal(await editor.upload(receiptFile(),{notes:'Original'},undefined,undefined,true),false);
+  assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1);
+  assert.equal(editor.trip.drafts.length,0);
+  assert.match(editor.error,/no longer on this device/);
+});
+
+test('a confirmed editor photo saves the exact typed manual draft and clears its matching recovery',async()=>{
+  const editor=controller(blankTrip());editor.newExpense();
+  editor.edit({title:'Manual coffee',fieldSources:{...editor.editing!.fieldSources,title:'user'},items:[{...editor.editing!.items[0],name:'Coffee',amount:375,members:['a']}]});
+  const id=editor.editing!.id;
+  editor.network(async()=>response({receiptId:'77777777-7777-4777-8777-777777777777'}));
+  await editor.captureEditorReceipt(receiptFile());
+  assert.equal(editor.trip.expenses.length,0);
+  assert.equal(editor.trip.drafts.length,1);assert.equal(editor.trip.drafts[0].id,id);
+  assert.equal(editor.trip.drafts[0].title,'Manual coffee');assert.equal(editor.trip.drafts[0].items[0].amount,375);
+  assert.equal((await onlineReceipt.readOnlineReceipt({accountId:'owner',tripId:editor.trip.id,entryId:id},()=>true)).status,'empty');
+  assert.equal((await manualRecoveryModule.readUnsavedEntries(undefined,'owner',editor.trip.id)).drafts.length,0,'exact confirmed draft owns the earlier form');
+});
+
+test('editor photo replay preserves exact original manual form, same bytes and attempt after lost response',async()=>{
+  const editor=controller(blankTrip());editor.newExpense();editor.setNotes('Typed synthetic guidance');
+  editor.edit({title:'Train coffee',fieldSources:{...editor.editing!.fieldSources,title:'user'}});
+  const id=editor.editing!.id,keys:string[]=[],bytes:number[][]=[];
+  let calls=0;
+  editor.network(async(url,options)=>{
+    assert(url.startsWith('/api/receipt?'));assert.equal(options?.method,'PUT');
+    keys.push(new Headers(options?.headers).get('X-TripTab-Receipt-Attempt')!);
+    bytes.push([...new Uint8Array(await (options?.body as Blob).arrayBuffer())]);
+    if(++calls===1)throw Error('response lost');
+    return response({receiptId:'88888888-8888-4888-8888-888888888888'});
+  });
+  await editor.captureEditorReceipt(receiptFile());
+  assert(editor.photoPending);assert.equal(editor.editing?.receiptId,undefined);assert.equal(editor.updates.length,0);
+  const recovered=(await manualRecoveryModule.readUnsavedEntries<ReceiptEditor>(undefined,'owner',editor.trip.id)).drafts[0];
+  assert.equal(recovered.entry.id,id);assert.equal(recovered.entry.title,'Train coffee');
+  await editor.chooseEditorPhoto(editor.photoPending!);
+  assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);assert.deepEqual(bytes[0],bytes[1]);
+  assert.equal(editor.trip.drafts[0].id,id);assert.equal(editor.trip.drafts[0].conversation?.[0].text,'Typed synthetic guidance');
+  assert.equal(editor.photoPending,null);assert.equal(editor.trip.expenses.length,0);
+});
+
+test('an existing saved manual expense attachment keeps its edited amount in a draft, without rewriting the expense',async()=>{
+  const initial=fixture();initial.drafts=[];
+  const editor=controller(initial);editor.openExpense(initial.expenses[0]);
+  editor.edit({title:'Edited dinner',items:[{...editor.editing!.items[0],amount:1400}]});
+  editor.network(async()=>response({receiptId:'99999999-9999-4999-8999-999999999999'}));
+  await editor.captureEditorReceipt(receiptFile());
+  assert.equal(editor.trip.expenses[0].items[0].amount,1000);
+  assert.equal(editor.trip.drafts.length,1,editor.error);
+  assert.equal(editor.trip.drafts[0].expenseId,posted.id);
+  assert.equal(editor.trip.drafts[0].items[0].amount,1400);
+  assert.equal(editor.editing?.receiptId,'99999999-9999-4999-8999-999999999999');
 });

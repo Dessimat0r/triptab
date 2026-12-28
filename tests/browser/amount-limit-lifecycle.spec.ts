@@ -41,7 +41,7 @@ async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<vo
       server.trip = body.data.trips[0];
       return route.fulfill({ json: { data: body.data, revision: ++revision }, headers: { 'X-TripTab-Account': account } });
     }
-    if (path === '/api/receipt' && route.request().method() === 'POST') return route.fulfill({ json: { receiptId: 'receipt-1' } });
+    if (path === '/api/receipt' && route.request().method() === 'PUT') return route.fulfill({ json: { receiptId: '11111111-1111-4111-8111-111111111111' } });
     const json = path === '/api/ledger' ? { data: { trips: [server.trip] }, revision }
       : path === '/api/profile' ? { id: account, displayName: 'Ana', email: 'ana@example.invalid', authMethod: 'password' }
       : path === '/api/trip-language' ? { accountId: owner, tripId: baseTrip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
@@ -291,8 +291,8 @@ test('13. attaching a receipt to a manual expense with an unresolved amount does
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await quickAmount(page).fill(OVER);
   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
-  await attachReceipt(page);
-  await page.waitForTimeout(800);
+  await expect(page.locator('.editor input[type=file]').first()).toBeDisabled();
+  await expect(page.locator('.editor').getByText('Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.',{exact:true}).first()).toBeVisible();
   await expect(page.locator('.editor [aria-invalid="true"]').first()).toBeVisible();
   await expect(save(page)).toBeDisabled();
   await expect(page.locator('.editor .amount-limit-error').first()).toBeVisible();
@@ -1101,6 +1101,11 @@ test('failed receipt attachment cannot bypass recovered amount review', async ({
   await attachReceipt(page);
   await expect(page.locator('.editor').getByRole('alert').filter({ hasText: 'Receipt upload unavailable' })).toBeVisible();
   await expect(save(page)).toBeDisabled();
+  // The failed photo remains recoverable, so discard it explicitly before
+  // re-verifying the original financial form.
+  await page.getByRole('button',{name:'Discard photo',exact:true}).click();
+  await page.getByRole('dialog',{name:'Discard saved draft?'}).getByRole('button',{name:'Discard draft',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Discard photo',exact:true})).toHaveCount(0);
   await verifyRecovery(page);
   await expect(save(page)).toBeEnabled();
 });
