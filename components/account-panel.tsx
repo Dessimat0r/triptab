@@ -55,12 +55,14 @@ export default function AccountPanel({
   onClose,
   onSaved,
   trips = [],
+  legacyRecoveryTripIds = [],
   capturePaymentDraftSessionGuard,
 }: {
   profile: Profile | null;
   onClose: () => void;
   onSaved: (p: Profile) => void;
   trips?: Pick<Trip, "id" | "name">[];
+  legacyRecoveryTripIds?: readonly string[];
   capturePaymentDraftSessionGuard: (accountId: string) => () => boolean;
 }) {
   const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
@@ -179,7 +181,7 @@ export default function AccountPanel({
                   const offline = await inspectOfflineWork(profile.id).catch(() => undefined);
                   const cleanup = await preparePaymentDraftSignOut(profile.id, current);
                   const savedEdits = captureAccountSavedExpenseEdits(profile.id);
-                  const manualCopies = captureAccountManualRecoveryCopies(profile.id);
+                  const manualCopies = captureAccountManualRecoveryCopies(profile.id, legacyRecoveryTripIds);
                   // This sign-out also retires the account's separate payment,
                   // receipt/upload and saved-expense recovery records. The
                   // offline queue count does not include those records.

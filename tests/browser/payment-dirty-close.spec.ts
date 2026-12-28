@@ -602,6 +602,16 @@ test('sign-out warns about a payment checkpoint even when the offline capture qu
     } finally { db.close(); }
     return key;
   }, { checkpoint, ownerId, tripId: trip.id });
+  // The original v1 recovery record has only its raw account/trip key.
+  // Sign-out can verify that exact unambiguous scope from the current ledger.
+  const legacyKeys = await page.evaluate(({ ownerId, tripId }) => {
+    const prefix = 'triptab:unsaved-entry:v1:';
+    const keys = [prefix + ownerId + ':' + tripId, prefix + ownerId + ':unknown-trip', prefix + ownerId + '-other:' + tripId];
+    const raw = JSON.stringify({ savedAt: new Date().toISOString(), entry: { id: 'legacy', title: 'Synthetic legacy draft' } });
+    for (const key of keys) localStorage.setItem(key, raw);
+    return keys;
+  }, { ownerId, tripId: trip.id });
+  const localLegacy = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key) !== null), legacyKeys);
   await page.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
   const signOut = page.getByRole('dialog',{name:'Profile & app settings'}).getByRole('button',{name:'Sign out',exact:true});
   const warnings: string[] = [];
@@ -614,11 +624,13 @@ test('sign-out warns about a payment checkpoint even when the offline capture qu
   expect(warnings[0]).toContain('including copies in other tabs');
   expect(logouts).toBe(0);
   expect(await localPaymentSlot(page)).toEqual(checkpoint);
+  expect(await localLegacy()).toEqual([true, true, true]);
   page.once('dialog', async dialog => { warnings.push(dialog.message()); await dialog.accept(); });
   await signOut.click();
   await expect.poll(() => logouts).toBe(1);
   await expect(page).toHaveURL(/\/$/);
   await expect.poll(() => localPaymentSlot(page)).toBeUndefined();
+  await expect.poll(localLegacy).toEqual([false, true, true]);
   const otherExists = await page.evaluate(async key => {
     const db = await new Promise<IDBDatabase>((resolve,reject)=>{
       const request=indexedDB.open('triptab-manual-recovery',1);

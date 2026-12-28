@@ -5619,6 +5619,7 @@ export default function Home({ children }: { children: ReactNode }) {
           key={profile?.id || "anonymous"}
           profile={profile}
           trips={ledger.trips}
+          legacyRecoveryTripIds={draftLedgerAccount.current === profile?.id ? ledger.trips.map(trip => trip.id) : []}
           capturePaymentDraftSessionGuard={(accountId) => {
             const session = savedExpenseDraftSession.current;
             return () => activeProfile.current?.id === accountId &&

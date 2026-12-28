@@ -254,3 +254,33 @@ test('manual sign-out removes only exact bound local and tab snapshots, never am
     if(existing)Object.defineProperty(globalThis,'window',existing);else delete (globalThis as {window?:Window}).window;
   }
 });
+
+test('explicit sign-out captures unambiguous legacy drafts for known holidays only and preserves changed bytes',()=>{
+  const {storage:local}=store(),{storage:tab}=store();
+  const existing=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:local,sessionStorage:tab}});
+  const prefix='triptab:unsaved-entry:v1:';
+  const raw=(title:string)=>JSON.stringify({entry:{...base,title},savedAt:now.toISOString()});
+  try {
+    local.setItem(prefix+'owner:current',raw('Known legacy'));
+    local.setItem(prefix+'owner:changed',raw('Observed'));
+    local.setItem(prefix+'owner:unknown',raw('Unknown'));
+    local.setItem(prefix+'owner:other:trip',raw('Ambiguous delimiter'));
+    local.setItem(prefix+'owner:conflicting',JSON.stringify({entry:base,savedAt:now.toISOString(),accountId:'other',tripId:'conflicting'}));
+    local.setItem(prefix+'other:current',raw('Different owner'));
+    local.setItem(prefix+'owner:corrupt','not a record');
+    const captured=captureAccountManualRecoveryCopies('owner',['current','changed','other:trip','conflicting','corrupt']);
+    assert.ok(captured);
+    assert.deepEqual([...captured.local.keys()].sort(),[prefix+'owner:changed',prefix+'owner:current']);
+    assert.equal(captureAccountManualRecoveryCopies('owner:other',['trip'])?.local.size,0);
+    local.setItem(prefix+'owner:changed',raw('Newer'));
+    clearAccountManualRecoveryCopies('other',captured);
+    assert.ok(local.getItem(prefix+'owner:current'));
+    clearAccountManualRecoveryCopies('owner',captured);
+    assert.equal(local.getItem(prefix+'owner:current'),null);
+    assert.match(local.getItem(prefix+'owner:changed')??'',/Newer/);
+    for (const suffix of ['owner:unknown','owner:other:trip','owner:conflicting','other:current','owner:corrupt']) assert.ok(local.getItem(prefix+suffix));
+  } finally {
+    if(existing)Object.defineProperty(globalThis,'window',existing);else delete (globalThis as {window?:Window}).window;
+  }
+});

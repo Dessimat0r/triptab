@@ -580,17 +580,27 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
 }
 type ManualSignOutCopies = Readonly<{ accountId: string; local: ReadonlyMap<string,string>; tab: ReadonlyMap<string,string> }>;
 /** Only retire local manual copies whose stored ownership can be checked.
- * Historical unbound keys and another tab's sessionStorage are not guessed. */
-export function captureAccountManualRecoveryCopies(accountId: string): ManualSignOutCopies | null {
+ * A legacy v1 key has no embedded owner: require an unambiguous account and
+ * trip from the current ledger. Never guess an unknown key or another tab's
+ * inaccessible sessionStorage. */
+export function captureAccountManualRecoveryCopies(accountId: string, knownTripIds: readonly string[] = []): ManualSignOutCopies | null {
   try {
     const local=new Map<string,string>(), tab=new Map<string,string>();
     const persistent=window.localStorage, temporary=window.sessionStorage;
+    // v1 used raw colon-separated IDs. A colon in either ID is ambiguous;
+    // modern encoded/bound keys are checked independently below.
+    const legacyKeys = new Set(accountId && !accountId.includes(':')
+      ? knownTripIds.filter(id => id && !id.includes(':')).map(id => LEGACY_PREFIX + accountId + ':' + id)
+      : []);
     for (let i=0;i<persistent.length;i++) {
       const storedKey=persistent.key(i);
       if (!storedKey || !(storedKey.startsWith(PREFIX+encodeURIComponent(accountId)+':') || storedKey.startsWith(LEGACY_PREFIX+accountId+':'))) continue;
       const raw=persistent.getItem(storedKey), value=readRecord(raw);
-      if (raw!==null && value?.accountId===accountId && typeof value.tripId==='string'
-        && (storedKey===key(accountId,value.tripId) || storedKey===LEGACY_PREFIX+accountId+':'+value.tripId)) local.set(storedKey,raw);
+      const bound = value?.accountId===accountId && typeof value.tripId==='string'
+        && (storedKey===key(accountId,value.tripId) || storedKey===LEGACY_PREFIX+accountId+':'+value.tripId);
+      const ownedLegacy = !!value && legacyKeys.has(storedKey)
+        && value.accountId===undefined && value.tripId===undefined && value.generation===undefined;
+      if (raw!==null && (bound || ownedLegacy)) local.set(storedKey,raw);
     }
     for(let i=0;i<temporary.length;i++){
       const storedKey=temporary.key(i);
