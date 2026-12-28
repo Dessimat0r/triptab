@@ -715,11 +715,37 @@ test('a write finishing during a delayed save does not obstruct the next draft a
     await expect.poll(() => recoveryRecord(page)).toContain('Booked during pending recovery');
   } finally { respond(); }
   await expect(name(page)).toHaveCount(0);
+  expect(await recoveryRecord(page)).toBeNull();
   await page.reload();
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await name(page).fill('Next expense after reload');
   await quickAmount(page).fill('300000');
   await expect.poll(() => recoveryRecord(page)).toContain('Next expense after reload');
+});
+
+test('an interrupted confirmed cleanup releases its exact saved generation for the next draft after reload',async({page})=>{
+  const posted=await fixtures(page);
+  await newExpense(page);await quickAmount(page).fill('250000');
+  // Wait for the corrected, fully parsed checkpoint to reach IndexedDB.
+  // A surviving earlier unresolved amount must not be treated as an
+  // acknowledgement of the later, different server expense.
+  await expect.poll(async()=>{
+    const raw=await recoveryRecord(page);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return [record.entry.title,record.entry.items[0].amount,record.amountDrafts];
+  }).toEqual(['Beach hotel',25000000,{}]);
+  await failRecoveryTransaction(page,'discard');
+  await save(page).click();await expect(name(page)).toHaveCount(0);
+  expect(posted).toHaveLength(1);expect(await recoveryRecord(page)).toContain('Beach hotel');
+  // The native storage failure is gone after reopening. The next draft
+  // can claim the slot only after rereading the exact saved expense.
+  await page.reload();
+  await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  let freshReads=0;page.on('request',request=>{if(request.method()==='GET'&&new URL(request.url()).pathname==='/api/ledger')freshReads++;});
+  await name(page).fill('Next expense after failed cleanup');await quickAmount(page).fill('300000');
+  await expect.poll(()=>recoveryRecord(page)).toContain('Next expense after failed cleanup');
+  expect(freshReads).toBeGreaterThan(0);expect(posted).toHaveLength(1);
 });
 
 test('a queued recovery write cannot recreate the draft after a successful save', async ({ page }) => {

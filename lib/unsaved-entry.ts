@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
@@ -385,7 +386,7 @@ const id = z.string().min(1).max(100);
 const amount = z.number().int().min(0).max(MAX_AMOUNT);
 const shares = z.record(id, z.number().finite().min(0).max(100)).optional();
 const itemEdit = z.object({
-  id, name: z.string().max(200), amount: amount.nullable(), members: z.array(id).max(50),
+  id, name: z.string().max(200), amount: amount.nullable(), members: boundedArray(id, 50),
   splitMode: z.enum(['default', 'custom']).optional(), percentages: shares,
   units: draftUnitsSchema.optional(),
   quantity: z.object({ total: z.number().finite().positive(), label: z.string().max(40).optional() }).optional(),
@@ -393,10 +394,10 @@ const itemEdit = z.object({
 const expenseEdit = z.object({
   id, title: z.string().max(200), date: z.string().max(10), time: z.string().max(5), timezone: z.string().max(100),
   currency: z.enum(CURRENCIES.map(value => value.code) as [Currency, ...Currency[]]).nullable(),
-  payer: id, items: z.array(itemEdit).max(200), tax: amount, tip: amount, discount: amount,
-  icon: expenseIconSchema.optional(), splitMembers: z.array(id).max(50).optional(),
+  payer: id, items: boundedArray(itemEdit, 200), tax: amount, tip: amount, discount: amount,
+  icon: expenseIconSchema.optional(), splitMembers: boundedArray(id, 50).optional(),
   percentages: shares, fx: z.object({ rate: z.number().finite().positive(), asOf: z.string().max(10), source: z.enum(['manual', 'reference']) }).optional(),
-  bankAmount: amount.optional(), adjustments: z.array(adjustmentSchema).max(40).optional(),
+  bankAmount: amount.optional(), adjustments: boundedArray(adjustmentSchema, 40).optional(),
 });
 type ExpenseEdit = z.infer<typeof expenseEdit>;
 const storedEdit = z.object({

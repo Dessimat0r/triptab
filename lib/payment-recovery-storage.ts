@@ -83,7 +83,7 @@ export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpo
 async function access<T, E = PaymentRecoveryDraft>(
   scope: Scope, isCurrent: () => boolean, write: boolean,
   action: (slot: Slot<E>, put: (slot: Slot<E>) => void, scope: Scope) => Result<T>,
-  kind: 'payment' | 'receipt' = 'payment',
+  kind: 'payment' | 'receipt' | 'receipt-upload' = 'payment',
 ): Promise<Result<T>> {
   const keyScope = { ...scope };
   if ([keyScope.accountId, keyScope.tripId, keyScope.entryId].some(id => !id)) return { status: 'stale' };
@@ -139,12 +139,11 @@ const discoveryPageSize = 25;
  * chooser metadata; restoring still requires reading and validating the exact
  * selected revision separately. An empty page can have more keys (vacancies).
  */
-export async function listPaymentDrafts(
-  scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean,
-): Promise<Result<DraftPage>> {
+async function listTypedDrafts(scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean,
+  kind: 'payment' | 'receipt-upload', validEntry: (entry: unknown, id: string) => boolean): Promise<Result<DraftPage>> {
   const captured = { ...scope };
   if (!captured.accountId || !captured.tripId || !isCurrent()) return { status: 'stale' };
-  const tuple = [captured.accountId, captured.tripId, 'payment'];
+  const tuple = [captured.accountId, captured.tripId, kind];
   const start = slotNamespace + JSON.stringify(tuple).slice(0, -1);
   try {
     const db = await openRecovery();
@@ -160,7 +159,7 @@ export async function listPaymentDrafts(
         epoch.onsuccess = () => {
           try {
             if (!isCurrent() || readEpoch(epoch.result) !== captured.accountEpoch) return;
-            const lower = afterEntryId === null ? start + ',' : slotKey({ ...captured, entryId: afterEntryId });
+            const lower = afterEntryId === null ? start + ',' : slotKey({ ...captured, entryId: afterEntryId }, kind);
             const request = store.openCursor(IDBKeyRange.bound(lower, start + '-', afterEntryId !== null, true));
             let count = 0;
             let last: string | null = null;
@@ -177,7 +176,7 @@ export async function listPaymentDrafts(
                 const key = JSON.parse(cursor.key.slice(slotNamespace.length));
                 const entryId: unknown = Array.isArray(key) ? key[3] : undefined;
                 if (typeof entryId !== 'string' || !entryId
-                  || slotKey({ ...captured, entryId }) !== cursor.key) throw Error('Invalid draft key');
+                  || slotKey({ ...captured, entryId }, kind) !== cursor.key) throw Error('Invalid draft key');
                 count++;
                 last = entryId;
                 const slot: Slot = cursor.value;
@@ -185,7 +184,7 @@ export async function listPaymentDrafts(
                 if (draft && typeof slot.revision === 'string' && slot.revision
                   && draft.ownership?.accountId === captured.accountId && draft.ownership.tripId === captured.tripId
                   && draft.ownership.entryId === entryId && draft.ownership.revision === slot.revision
-                  && parsePaymentRecoveryDraft(draft.entry)?.id === entryId
+                  && validEntry(draft.entry, entryId)
                   && typeof draft.savedAt === 'string' && Number.isFinite(Date.parse(draft.savedAt))) {
                   drafts.push({ entryId, savedAt: draft.savedAt, revision: slot.revision });
                 }
@@ -198,6 +197,14 @@ export async function listPaymentDrafts(
       return isCurrent() ? result : { status: 'stale' };
     } finally { db.close(); }
   } catch { return { status: 'unavailable' }; }
+}
+
+export function listPaymentDrafts(scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean) {
+  return listTypedDrafts(scope, afterEntryId, isCurrent, 'payment', (entry, id) => parsePaymentRecoveryDraft(entry)?.id === id);
+}
+
+export function listReceiptUploadDrafts(scope: TripScope, afterEntryId: string | null, isCurrent: () => boolean, validEntry: (entry: unknown, id: string) => boolean) {
+  return listTypedDrafts(scope, afterEntryId, isCurrent, 'receipt-upload', validEntry);
 }
 
 export function checkpointPaymentDraft(scope: Scope, expectedRevision: string | null, draft: unknown, isCurrent: () => boolean): Promise<Result<string>> {
@@ -227,7 +234,7 @@ export function discardPaymentDraft(scope: Scope, expectedRevision: string, isCu
 
 // Receipt recovery uses the same logout epoch and account-range deletion.
 // A read is distinct from an explicit compare-and-swap to an empty slot.
-export function receiptSlot(scope: Scope, isCurrent: () => boolean,
+function scopedReceiptSlot(kind: 'receipt' | 'receipt-upload', scope: Scope, isCurrent: () => boolean,
   change?: { expected: string | null; entry: unknown | null }) {
   return access<Slot<unknown>, unknown>(scope, isCurrent, !!change, (slot, put, captured) => {
     const owner = slot.draft?.ownership;
@@ -240,5 +247,13 @@ export function receiptSlot(scope: Scope, isCurrent: () => boolean,
       ownership: { accountId: captured.accountId, tripId: captured.tripId, entryId: captured.entryId, revision } } : null };
     put(next);
     return { status: 'current', value: next };
-  }, 'receipt');
+  }, kind);
+}
+
+export function receiptSlot(scope: Scope, isCurrent: () => boolean, change?: { expected: string | null; entry: unknown | null }) {
+  return scopedReceiptSlot('receipt', scope, isCurrent, change);
+}
+
+export function receiptUploadSlot(scope: Scope, isCurrent: () => boolean, change?: { expected: string | null; entry: unknown | null }) {
+  return scopedReceiptSlot('receipt-upload', scope, isCurrent, change);
 }

@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { reconcileReceiptScan, RECEIPT_SCAN_WARNING_CODES } from './receipt-scan';
 
@@ -9,7 +10,7 @@ const scopedAdjustmentSchema = z.object({
   amount: z.number().int().positive().max(100_000_000).optional(),
   percent: z.number().positive().max(100).optional(),
   scope: z.enum(['receipt', 'items']),
-  itemLineIndexes: z.array(z.number().int().min(0).max(1000)).max(200),
+  itemLineIndexes: boundedArray(z.number().int().min(0).max(1000), 200),
   sourceLineIndex: z.number().int().min(0).max(1000).optional(),
 }).strict();
 type ScopedAdjustment = z.infer<typeof scopedAdjustmentSchema>;
@@ -24,17 +25,17 @@ const itemSchema = z.object({
 export const receiptEvaluationResultsSchema = z.object({
   corpusVersion: z.literal(1),
   // Operators supply real scan results; the tool never calls a model itself.
-  results: z.array(z.object({
+  results: boundedArray(z.object({
     fixtureId: z.string().min(1).max(100),
-    items: z.array(itemSchema).max(200),
+    items: boundedArray(itemSchema, 200),
     currency: z.string().max(10).nullable(),
     printedSubtotal: money.nullable(),
     printedTotal: money.nullable(),
     adjustments: adjustmentsSchema,
-    scopedAdjustments: z.array(scopedAdjustmentSchema).max(20).optional(),
-    warningCodes: z.array(z.enum(RECEIPT_SCAN_WARNING_CODES)).max(200),
-    unreadableFields: z.array(z.string().max(200)).max(200),
-  }).strict()).max(200),
+    scopedAdjustments: boundedArray(scopedAdjustmentSchema, 20).optional(),
+    warningCodes: boundedArray(z.enum(RECEIPT_SCAN_WARNING_CODES), 200),
+    unreadableFields: boundedArray(z.string().max(200), 200),
+  }).strict(), 200),
 }).strict();
 export type ReceiptEvaluationResult = z.infer<typeof receiptEvaluationResultsSchema>['results'][number];
 export type ReceiptGoldenFixture = {

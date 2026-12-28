@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { CURRENCIES, draftSchema, draftItemSchema, itemSplitError, receiptSplitError, total, MAX_AMOUNT, MAX_UNITS, type Draft, type DraftItem, type Trip } from './model';
 import { reconcileReceiptScan } from './receipt-scan';
@@ -30,8 +31,8 @@ export function nextSuggestedIcon(value: z.infer<typeof receiptExpenseIconSchema
 
 const id = z.string().min(1).max(100), text = z.string().trim().min(1).max(200);
 const money = z.number().int().min(0).max(MAX_AMOUNT);
-const shares = z.array(z.object({ memberId: id, value: z.number().finite().min(0).max(100) }).strict()).max(50);
-const counts = z.array(z.object({ memberId: id, value: z.number().finite().min(0).max(MAX_UNITS) }).strict()).max(50);
+const shares = boundedArray(z.object({ memberId: id, value: z.number().finite().min(0).max(100) }).strict(), 50);
+const counts = boundedArray(z.object({ memberId: id, value: z.number().finite().min(0).max(MAX_UNITS) }).strict(), 50);
 export const receiptChangesSchema = z.object({
   metadata: z.object({
     title: text.nullable(), currency: draftSchema.shape.currency.removeDefault().nullable(),
@@ -42,17 +43,17 @@ export const receiptChangesSchema = z.object({
     bankAmount: draftSchema.shape.bankAmount.unwrap().nullable(), fx: draftSchema.shape.fx.unwrap().nullable(),
     percentages: shares.nullable(),
   }).strict().nullable(),
-  items: z.array(z.object({
+  items: boundedArray(z.object({
     id: id.nullable(), itemIndex: z.number().int().min(0).max(199).nullable(),
-    name: text.nullable(), amount: money.nullable(), members: z.array(id).max(50).nullable(),
+    name: text.nullable(), amount: money.nullable(), members: boundedArray(id, 50).nullable(),
     units: z.object({ total: z.number().positive().max(MAX_UNITS), label: z.string().trim().max(40).nullable(), allocations: counts }).strict().nullable(),
     percentages: shares.nullable(),
-  }).strict()).max(200),
-  removeItemIds: z.array(id).max(200),
-  clear: z.array(z.enum(['location', 'locationHint', 'percentages', 'fx', 'bankAmount', 'receiptLanguage'])).max(6),
+  }).strict(), 200),
+  removeItemIds: boundedArray(id, 200),
+  clear: boundedArray(z.enum(['location', 'locationHint', 'percentages', 'fx', 'bankAmount', 'receiptLanguage']), 6),
   remember: z.string().trim().max(2000).nullable(),
-  aliases: z.array(z.object({ name: z.string().trim().min(1).max(60), itemId: id.nullable(), memberId: id.nullable(), scopeMemberId: id.nullable() }).strict()).max(50),
-  offers: z.array(receiptOfferProposalSchema).max(20).optional(),
+  aliases: boundedArray(z.object({ name: z.string().trim().min(1).max(60), itemId: id.nullable(), memberId: id.nullable(), scopeMemberId: id.nullable() }).strict(), 50),
+  offers: boundedArray(receiptOfferProposalSchema, 20).optional(),
 }).strict();
 export type ReceiptChanges = z.infer<typeof receiptChangesSchema>;
 

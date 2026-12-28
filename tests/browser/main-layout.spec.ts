@@ -85,6 +85,26 @@ test('a failed initial ledger read shows Retry, not empty-account onboarding', a
   await expect(retry).toHaveCount(0);
 });
 
+test('loading or an empty ledger never advertises a nonexistent local receipt upload', async ({page}) => {
+  await fixtures(page);
+  let release!:()=>void;
+  const hold = new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/api/profile',async route=>{
+    await hold;
+    return route.fulfill({json:{id:'audit-owner',displayName:'Alex',email:'alex@example.invalid',authMethod:'password'}});
+  });
+  await page.route('**/api/ledger',route=>route.fulfill({json:{data:{trips:[]},revision:1},headers:{'X-TripTab-Account':'audit-owner'}}));
+  const pending=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+  try {
+    await page.goto('/expenses',{waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('heading',{name:'Opening your holiday ledger…'})).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    release();
+    await expect(page.getByRole('button',{name:'Create your first holiday',exact:true})).toBeVisible();
+    await expect(pending).toHaveCount(0);
+  } finally { release(); }
+});
+
 for (const width of [320, 375, 390, 430, 768, 820, 901, 1024, 1440]) {
   test(`main layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
