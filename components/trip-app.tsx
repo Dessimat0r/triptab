@@ -3881,11 +3881,16 @@ export default function Home({ children }: { children: ReactNode }) {
           {manualBanners.map(draft => {
             const source = manualRecoverySource(draft);
             const posted = trip?.expenses.some(expense => expense.id === draft.entry.id);
-            return <p key={"token" in draft ? draft.token : source} className="saved-banner unsaved-entry" role="status">
+            // Adoption of the exact legacy draft in another tab must not unmount
+            // the Resume button midway through a touch/click. Distinct drafts
+            // still have distinct identities, including a new legacy revision.
+            const legacyOrigin = source === "legacy" ? draft.ownership.revision : draft.migratedFrom;
+            const key = "token" in draft ? draft.token : legacyOrigin ?? source;
+            return <p key={key} data-recovery-source={source} className="saved-banner unsaved-entry" role="status">
               <span>{uiText("Unsaved expense “{value0}” from {value1}.", { value0: draft.entry.title || uiText("Untitled"), value1: formatClockTime(new Date(draft.savedAt)) })}</span>
               {source === "tab" && <span>{uiText("Recovery from this tab")}</span>}
               {source === "shared" && manualBanners.some(copy => "token" in copy) && <span>{uiText("Separate recovery from another editor")}</span>}
-              {source === "legacy" && <span>{uiText("Draft from an earlier TripTab version")}</span>}
+              {(source === "legacy" || legacyOrigin && !draft.publication) && <span>{uiText("Draft from an earlier TripTab version")}</span>}
               {posted && <span>{uiText("The original expense is already recorded. Review this draft before adding a separate expense.")}</span>}
               <button type="button" className="quiet" onClick={() => void resumeManualRecovery(draft)}>{uiText(posted ? "Resume as new expense" : "Resume")}</button>
               <button type="button" className="danger quiet" disabled={source !== "tab" && !canMutateUnsavedEntries()}

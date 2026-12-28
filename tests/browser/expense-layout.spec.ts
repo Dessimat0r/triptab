@@ -406,6 +406,59 @@ test.describe('phone keyboard', () => {
     expect(await editor.evaluate(element => element.clientHeight)).toBe(originalHeight);
     await expect(field).toBeFocused();
   });
+  test('a delayed rate that expands the content keeps the active item above the sticky footer', async ({ page }) => {
+    await fixtures(page);
+    let releaseRate!: () => void;
+    let rateRequested!: () => void;
+    const pendingRate = new Promise<void>(resolve => { releaseRate = resolve; });
+    const requested = new Promise<void>(resolve => { rateRequested = resolve; });
+    await page.route(url => url.pathname === '/api/fx', async route => {
+      rateRequested();
+      await pendingRate;
+      await route.fulfill({ json: { rate: 0.85, asOf: '2026-10-05' } });
+    });
+    try {
+      await page.goto('/expenses');
+      await page.locator('.expense-open').first().click();
+      await requested;
+      await page.locator('.item-edit > summary').first().click();
+      const field = page.getByRole('textbox', { name: 'Item 1 name', exact: true });
+      await field.focus();
+      await setKeyboard(page, { height: keyboard, pan: keyboard });
+      await expect.poll(() => page.locator('.editor').evaluate(editor =>
+        Math.round(editor.getBoundingClientRect().top))).toBe(keyboard);
+      const before = await field.evaluate(element => {
+        const dialog = element.closest<HTMLElement>('.editor')!;
+        const footer = dialog.querySelector<HTMLElement>('.editor-footer')!;
+        // Position the active control at the bottom of the visible area as
+        // the normal viewport reveal does, with a 12px safety gap.
+        // WebKit quantises scroll offsets to device pixels. Round the
+        // requested offset upward so the achieved gap cannot be below 12px.
+        dialog.scrollTop = Math.ceil(dialog.scrollTop + element.getBoundingClientRect().bottom - footer.getBoundingClientRect().top + 12);
+        return {
+          body: dialog.querySelector('.editor-body')!.getBoundingClientRect().height,
+          viewport: dialog.clientHeight,
+          footer: footer.getBoundingClientRect().height,
+          gap: Math.round(footer.getBoundingClientRect().top - element.getBoundingClientRect().bottom),
+        };
+      });
+      expect(before.gap).toBeGreaterThanOrEqual(12);
+      expect(before.gap).toBeLessThanOrEqual(13);
+      releaseRate();
+      await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
+      await expect.poll(() => field.evaluate((element, previousBodyHeight) => {
+        const dialog = element.closest<HTMLElement>('.editor')!;
+        const rect = element.getBoundingClientRect();
+        return {
+          bodyChanged: dialog.querySelector('.editor-body')!.getBoundingClientRect().height !== previousBodyHeight,
+          viewport: dialog.clientHeight,
+          footer: dialog.querySelector('.editor-footer')!.getBoundingClientRect().height,
+          visible: rect.top >= dialog.getBoundingClientRect().top && rect.bottom <= dialog.querySelector('.editor-footer')!.getBoundingClientRect().top,
+        };
+      }, before.body)).toEqual({ bodyChanged: true, viewport: before.viewport, footer: before.footer, visible: true });
+      await expect(field).toBeFocused();
+    } finally { releaseRate(); }
+  });
   for (const pan of [keyboard, 0]) {
     test(`keeps the editor above the keyboard and covers the page behind it${pan ? ' when iOS pans the viewport' : ''}`, async ({ page }) => {
       await fixtures(page);
@@ -415,6 +468,9 @@ test.describe('phone keyboard', () => {
       // A saved expense opens for reading, so no field raises the keyboard.
       await expect(page.locator('.editor[role="dialog"]')).toBeFocused();
       await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).not.toBeFocused();
+      // The delayed-rate case above independently checks reflow while the
+      // keyboard is open. Here measure the stable editor's exact geometry.
+      await expect(page.locator('.rate-result')).toContainText('Daily reference rate');
       await page.locator('.item-edit > summary').first().click();
       // A field on screen where the keyboard will appear, the case that makes iOS pan.
       const found = await page.locator('.editor').evaluate((editor, target) => {

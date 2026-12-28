@@ -20,10 +20,10 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending |
 | 3.3 | P | - | FX consent only |
-| 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), translated name recovery candidate #193; translated names, changed lines and pending photos remain |
+| 4.1 | P | P O5, O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), typed translated-name recovery merged (#193); automatic pairing refresh, changed lines and pending photos remain |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); physical-device checks pending |
 | 4.3 | I | I R04, R05, U2, OPUS-10, V OPUS-11 | Receipt review and offer attribution; cross-buyer scope shown once (14 receipt UI model checks passed on d6534fd); consented receipts remain |
-| 4.4 | B | B C03 | New deletion snapshots minimised in #176; retention decision required before historical removal |
+| 4.4 | B | B C03 | New deletion snapshots minimised in #176; #184 candidate projects deleted-member contact/payment fields out of shared reads; retention decision required before historical removal |
 | 5.1 | I | I U4, V OPUS-04, OPUS-14 | #178 merged whole-unit display/input and neutral status wording; device checks remain |
 | 5.2 | I | I U3, OPUS-13, A3, U8, A4 | Navigation, physical large-text acceptance pending |
 | 5.3 | I | I OPUS-12 | Allocation shortcuts and range selection |

@@ -338,8 +338,10 @@ test('explicit bank debit and unfinished bank amount survive reload and need fre
   page.once('dialog', dialog => void dialog.accept());
   await openDraft(page);
   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(panel.locator('summary')).toContainText('£14.79');
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  if (!(await panel.evaluate(el => el.hasAttribute('open')))) await panel.locator('summary').click();
   await expect(useBank).toBeChecked();
-  if (!await bank.isVisible()) await panel.locator('summary').click();
   await expect(bank).toHaveValue('1000001.25');
   await expect(bank).toHaveAttribute('aria-invalid', 'true');
   await bank.fill('14.79');
