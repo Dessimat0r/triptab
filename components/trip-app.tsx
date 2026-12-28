@@ -4454,7 +4454,7 @@ export default function Home({ children }: { children: ReactNode }) {
             <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
             <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
           </p>}
-          {!editing && editorPhotoList?.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
             {editorPhotoList.drafts.map(value=><p key={value.entryId} className="saved-banner" role="status">
               <span>{uiText("A pending editor receipt photo is saved on this device.")} {formatClockTime(new Date(value.savedAt))}</span>
               <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void openEditorPhotoRecovery({...value,accountId:editorPhotoList.accountId,tripId:editorPhotoList.tripId})}>{uiText("Open receipt form")}</button>
