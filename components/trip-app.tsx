@@ -485,7 +485,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [inboxRecoveryVersion, setInboxRecoveryVersion] = useState(0),
     [editorPhotoVersion,setEditorPhotoVersion] = useState(0),
     [editorPhotoPending,setEditorPhotoPending] = useState<{accountId:string;tripId:string;entryId:string;revision:string;attempt:string}|null>(null),
-    [editorPhotoList,setEditorPhotoList] = useState<{accountId:string;tripId:string;drafts:{entryId:string;revision:string;savedAt:string}[];afterEntryId:string|null}|null>(null),
+    [editorPhotoList,setEditorPhotoList] = useState<{accountId:string;tripId:string;drafts:{entryId:string;revision:string;savedAt:string}[];afterEntryId:string|null;unavailable?:boolean}|null>(null),
     [inboxRecovery, setInboxRecovery] = useState<{accountId:string;tripId:string;revision:string;attempt:string}|null>(null),
     [captureNotes, setCaptureNotes] = useState(""),
     [receiptPending, setReceiptPending] = useState(false),
@@ -571,6 +571,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const existingSignInInFlight = useRef(false);
   const receiptSession = useRef(0);
   const editorPhotoRun = useRef(false);
+  const editorPhotoListRequest = useRef(0);
   const inboxRun = useRef<{ signal?: AbortSignal; settled: Promise<void> } | null>(null);
   const inboxLastAttempt = useRef<{ accountId:string;tripId:string;attempt:string } | null>(null);
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
@@ -629,8 +630,9 @@ export default function Home({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [selectionAccountId]);
   const hasLedgerSnapshot = useRef(false);
+  const formatBlocked = useRef(false);
   const applySnapshot = useCallback((snapshot: { data: Ledger; revision: number; revisions?: Record<string, number> }, etag = "", invalidateRefresh = false) => {
-    if (snapshot.revision < latestSnapshot.current.revision) return false;
+    if (formatBlocked.current || snapshot.revision < latestSnapshot.current.revision) return false;
     latestSnapshot.current = snapshot;
     hasLedgerSnapshot.current = true;
     setInitialLoadFailed(false);
@@ -641,12 +643,14 @@ export default function Home({ children }: { children: ReactNode }) {
     if (invalidateRefresh) { loadRequest.current++; setLoading(false); }
     return true;
   }, []);
-  const [formatRefused, setFormatRefused] = useState(false);
+  const [formatNotice, setFormatRefused] = useState("");
+  const formatRefused = !!formatNotice;
   // R01: drop every loaded amount when the server refuses this bundle's money
   // format, so no row, total, balance or suggested payment can be shown or
   // recorded from data this bundle may misread. A reload fetches the bundle
   // that can read it.
-  const refuseFinancialFormat = useCallback(() => {
+  const refuseFinancialFormat = useCallback((unconfirmed = false) => {
+    formatBlocked.current = true;
     loadRequest.current++;
     hasLedgerSnapshot.current = false;
     setInitialLoadFailed(false);
@@ -656,8 +660,11 @@ export default function Home({ children }: { children: ReactNode }) {
     setLedger({ trips: [] }); setRevision(0); setActivityRefreshKey(0);
     setRefreshError(""); setLoading(false);
     draftLedgerAccount.current = "";
-    setFormatRefused(true);
-    setError(FINANCIAL_FORMAT_REFUSAL);
+    const message = unconfirmed
+      ? "TripTab has been updated. We could not confirm whether your change was saved. Reload and check the ledger before trying again."
+      : FINANCIAL_FORMAT_REFUSAL;
+    setFormatRefused(message);
+    setError(message);
   }, []);
   const trip = ledger.trips.find((t) => t.id === selected) || ledger.trips[0];
   const scopedEditorPhoto=editorPhotoPending?.accountId===profile?.id&&editorPhotoPending?.tripId===trip?.id&&editorPhotoPending?.entryId===editing?.id?editorPhotoPending:null;
@@ -729,6 +736,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }, [profile?.id]);
   const { confirm, dialog: confirmationDialog } = useConfirmation(`${trip?.id || ""}:${profile?.id || ""}`);
   const load = useCallback(async (options?: { background?: boolean; fresh?: boolean }) => {
+    if (formatBlocked.current) return;
     const pending = inFlightLoad.current;
     // Background refreshes share the active request. A foreground action starts
     // a fresh read if the pending request began before it in the background.
@@ -1053,7 +1061,7 @@ export default function Home({ children }: { children: ReactNode }) {
       const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(),
         signal: AbortSignal.timeout(8000) });
       if (activeProfile.current?.id !== accountId) return false;
-      if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return false; }
+      if (refusedFinancialFormat(response)) { refuseFinancialFormat(true); return false; }
       if (response.ok && response.headers.get("X-TripTab-Account") === accountId) {
         const snapshot = await response.json() as LedgerSaveResponse;
         if (activeProfile.current?.id !== accountId) return false;
@@ -1078,6 +1086,7 @@ export default function Home({ children }: { children: ReactNode }) {
     accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
   }, onUnconfirmed?: () => void) {
     const accountId = activeProfile.current?.id;
+    if (formatBlocked.current) return false;
     const checkWrite = async (base: Ledger, proposed: Ledger, token: number) => {
       if (paymentWrite) {
         setCheckingSave(true);
@@ -1101,7 +1110,9 @@ export default function Home({ children }: { children: ReactNode }) {
     async function reconcilePayment() {
       if (!paymentWrite?.isCurrent()) return false;
       try {
-        const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
+        const response = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders(), signal: AbortSignal.timeout(8000) });
+        if (!paymentWrite.isCurrent()) return false;
+        if (refusedFinancialFormat(response)) { refuseFinancialFormat(true); return false; }
         if (response.ok && verifyProof(response, await response.json())) return true;
       } catch { /* No exact authoritative acknowledgement. */ }
       if (paymentWrite.isCurrent()) setError("TripTab could not confirm that this payment was recorded. Your details are still here. Check the saved payments before trying again.");
@@ -1110,7 +1121,7 @@ export default function Home({ children }: { children: ReactNode }) {
     try {
       let proposed = data, token = reviewed?.revision ?? revision, base = reviewed?.data ?? ledger;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (paymentWrite && !paymentWrite.isCurrent()) return false;
+        if (formatBlocked.current || (paymentWrite && !paymentWrite.isCurrent())) return false;
         const requestBody = JSON.stringify(ledgerSaveBody(proposed, base, token));
         let response: Response, body: LedgerSaveResponse;
         try {
@@ -1136,11 +1147,12 @@ export default function Home({ children }: { children: ReactNode }) {
         }
         if (response.status !== 409) throw Error(body.error || "Unable to save this change.");
         const freshResponse = await fetch("/api/ledger", { cache: "no-store", headers: financialFormatHeaders() });
-        const fresh = await freshResponse.json() as LedgerSaveResponse;
         const freshAccount = freshResponse.headers.get("X-TripTab-Account");
         if (activeProfile.current?.id !== accountId) return false;
         if (freshAccount && freshAccount !== accountId) throw Error("Your account changed. Refresh before trying again.");
         if (refusedFinancialFormat(freshResponse)) { refuseFinancialFormat(); return false; }
+        const fresh = await freshResponse.json() as LedgerSaveResponse;
+        if (formatBlocked.current || activeProfile.current?.id !== accountId) return false;
         if (!freshResponse.ok) throw Error(fresh.error || "Unable to refresh your ledger. Your edits are still here.");
         if (paymentWrite) {
           if (!paymentWrite.isCurrent() || freshResponse.headers.get("X-TripTab-Account") !== paymentWrite.accountId) return false;
@@ -2612,9 +2624,17 @@ export default function Home({ children }: { children: ReactNode }) {
     if(auth||editing||!accountId||!tripId){setEditorPhotoList(null);return;}
     let live=true;
     const current=()=>live&&inboxScope(tripId,accountId)&&!activeReceiptEditor.current;
-    const read=()=>void listOnlineReceiptUploads({accountId,tripId},null,current).then(result=>{
-      if(current()&&result.status==="current")setEditorPhotoList({accountId,tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)});
-    });
+    const read=()=>{
+      const request=++editorPhotoListRequest.current;
+      void listOnlineReceiptUploads({accountId,tripId},null,current).then(result=>{
+        if(!current()||request!==editorPhotoListRequest.current)return;
+        // An unreadable or invalidated snapshot is not an empty list. Keep the
+        // records untouched and allow an explicit fresh read in this scope.
+        setEditorPhotoList(result.status==="current"
+          ? {accountId,tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)}
+          : {accountId,tripId,drafts:[],afterEntryId:null,unavailable:true});
+      });
+    };
     read();window.addEventListener("focus",read);
     return()=>{live=false;window.removeEventListener("focus",read);};
   },[auth,profile?.id,trip?.id,editing,editorPhotoVersion]);
@@ -2622,8 +2642,12 @@ export default function Home({ children }: { children: ReactNode }) {
     const list=editorPhotoList;
     if(!list?.afterEntryId||!inboxScope(list.tripId,list.accountId)||activeReceiptEditor.current)return;
     const current=()=>inboxScope(list.tripId,list.accountId)&&!activeReceiptEditor.current;
+    const request=++editorPhotoListRequest.current;
     const result=await listOnlineReceiptUploads({accountId:list.accountId,tripId:list.tripId},list.afterEntryId,current);
-    if(current()&&result.status==="current")setEditorPhotoList({...list,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)});
+    if(!current()||request!==editorPhotoListRequest.current)return;
+    setEditorPhotoList(result.status==="current"
+      ? {accountId:list.accountId,tripId:list.tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)}
+      : {accountId:list.accountId,tripId:list.tripId,drafts:[],afterEntryId:null,unavailable:true});
   }
   async function openEditorPhotoRecovery(displayed:{accountId:string;tripId:string;entryId:string;revision:string},discard=false){
     const {accountId,tripId,entryId}=displayed;
@@ -4563,7 +4587,11 @@ export default function Home({ children }: { children: ReactNode }) {
             <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
             <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
           </p>}
-          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.unavailable||editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+            {editorPhotoList.unavailable && <p className="saved-banner" role="status">
+              <span>{uiText("Could not check for pending receipt photos on this device. Check again before uploading another photo.")}</span>
+              <button type="button" className="quiet" onClick={()=>setEditorPhotoVersion(value=>value+1)}>{uiText("Retry")}</button>
+            </p>}
             {editorPhotoList.drafts.map(value=><p key={value.entryId} className="saved-banner" role="status">
               <span>{uiText("A pending editor receipt photo is saved on this device.")} {formatClockTime(new Date(value.savedAt))}</span>
               <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void openEditorPhotoRecovery({...value,accountId:editorPhotoList.accountId,tripId:editorPhotoList.tripId})}>{uiText("Open receipt form")}</button>
@@ -4656,9 +4684,9 @@ export default function Home({ children }: { children: ReactNode }) {
             </div>}
           </div>
           {checkingSave && !editing && !paymentEditor && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
-          {error && (
+          {(formatNotice || error) && (
             <div className="error" role="alert">
-              {uiText(error)}
+              {uiText(formatNotice || error)}
               {auth && (
                 <button className="textbutton" onClick={requestAccount}>{uiText("Sign in to TripTab")}</button>
               )}

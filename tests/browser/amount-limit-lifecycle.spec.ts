@@ -1277,3 +1277,39 @@ test('a successful sign-out in another tab fences queued and new manual recovery
   expect(await tabCopies()).toEqual(beforeStaleEdit);
   expect(posted).toHaveLength(0);
 });
+
+test('refusing saved expense reads through one reload preserves the exact recoverable edit', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await name(page).fill('Unfinished villa edit');
+  await quickAmount(page).fill('2500000');
+  const checkpoint = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('triptab:expense-edit:v1:'));
+    return key && localStorage[key];
+  });
+  await expect.poll(checkpoint).toContain('2500000');
+  const prior = await checkpoint();
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('refused-once')) return;
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (this === localStorage && key.startsWith('triptab:expense-edit:v1:')) {
+        sessionStorage.setItem('refused-once', 'yes');
+        throw new DOMException('Read refused', 'SecurityError');
+      }
+      return get.call(this, key);
+    };
+  });
+  await page.reload();
+  await expect(page.locator('.expense-open').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('refused-once'))).toBe('yes');
+  await expect(page.locator('.saved-expense-recovery')).toHaveCount(0);
+  expect(await checkpoint()).toEqual(prior);
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(name(page)).toHaveValue('Unfinished villa edit');
+  await expect(quickAmount(page)).toHaveValue('2500000');
+  await expect(save(page)).toBeDisabled();
+  expect([...posted]).toEqual([]);
+});
