@@ -25,6 +25,7 @@ const factorySource = `return function createController(initialEditor, initialTr
   const initialReceiptReview = {current:null}, reviewedReceipt = {current:null}, editorDraftBinding = {current:null};
   const receiptSession = {current:1}, editorBaseline = {current:{tripId:initialTrip.id}};
   const profile = {id:'owner'}, updates = [], recoveryStarts = [];
+  const allocationRecovery = {current:null}, setAllocationStatus = () => {};
   const beginReceiptAllocationRecovery = (trip, entry) => recoveryStarts.push({trip:trip.id, entry:structuredClone(entry)});
   const {equalSavedValue,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor} = boundary;
   const setEditing = update => {updates.push(update)};
