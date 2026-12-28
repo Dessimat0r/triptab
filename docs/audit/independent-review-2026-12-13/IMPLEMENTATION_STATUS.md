@@ -439,6 +439,10 @@ Run 52241172705 passed all WebKit receipt cases and the focused CI checks; Chrom
 
 Use the receipt projection for photo-linked saved expenses excluded from manual recovery. A dedicated saved-receipt slot in the shared store avoids collisions with consumed draft IDs and participates in exact sign-out snapshots. Recovery is offered when reopening the same expense, rechecks the current authorised roster, original expense and pending draft, and requires amount verification. Changed evidence blocks replay. The local record omits the photo, unchanged line names, prices and OCR. No automatic submission or change to the allocation rule. The original #222 exact CI 52310362676 passed on its older base; integrated targeted recovery, receipt editor and settlement checks passed locally on 28 December. Require complete exact integrated CI before merge. Physical restart and device lifecycle acceptance remain outstanding.
 
+### Storage refusal during recovery · packages 4.1 and 4.2
+
+A denied read or an unrecognised local edit no longer grants permission to remove or replace it. Saved manual edits check the exact prior bytes again before writing. The existing seven-day expiry applies only after ownership and age validation. Receipt and manual allocation maps reject excess participants before reading values. Local coverage includes a transient read refusal across a reload and exact raw amount recovery in Chromium and WebKit.
+
 ### Payment capacity · packages 1.5 and 2.4 — integrated candidate
 
 Balances, bills and shared summaries account for the 1,000-payment limit across the trip. When remaining slots cannot cover all suggested transfers, the app warns before payment, continues to show the full debt and limits a plan that cannot fit to the next payment. At capacity existing payments remain editable and new settlement actions are unavailable. Recovery checkpoints remain subject to normal discard and confirmation. Currency limits and format 5 are unchanged. Original #223 exact CI 52311341727 passed on the older base; require current integrated Chromium/WebKit and full CI before merge. F5 already has implemented acceptance outstanding.

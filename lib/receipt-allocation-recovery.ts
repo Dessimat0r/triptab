@@ -14,7 +14,7 @@ import { capturePaymentDraftEpoch, receiptSlot as draftSlot, savedReceiptSlot } 
 import { adjustmentFormCheckpointSchema, restoreAdjustmentForm, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
 const id = z.string().min(1).max(100);
-const percentages = z.record(id, z.number().finite().min(0).max(100)).optional();
+const percentages = boundedRecord(z.record(id, z.number().finite().min(0).max(100)), 50, 'Too many percentage entries.').optional();
 const fields = z.object({
   payer: id, percentages, splitMembers: boundedArray(id, 50).optional(),
   items: boundedArray(z.object({ id, members: boundedArray(id, 50), percentages,
