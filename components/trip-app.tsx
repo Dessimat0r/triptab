@@ -38,7 +38,7 @@ import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-l
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
-import { amountLimitMessage, amountUnfinishedMessage, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
+import { amountLimitMessage, amountUnfinishedMessage, paymentCapacityNotice, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
 import { parseExchangeRateText } from "@/lib/exchange-rate-text";
 import { applyAdjustments } from "@/lib/adjustments";
 import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
@@ -130,6 +130,7 @@ import {
   travellerFinancialPreview,
   canReviewExactFx,
   EXACT_FX_RULE,
+  MAX_TRIP_PAYMENTS,
   isBill,
   balances,
   currencyQuantum,
@@ -3026,6 +3027,10 @@ export default function Home({ children }: { children: ReactNode }) {
     const source = restore && { actorName: restore.actorName, createdAt: restore.createdAt };
     const original = existing && current.payments.find(value => value.id === existing.id);
     if (existing && !original) { setError("This payment was removed. The current balances have been refreshed."); return; }
+    if (!existing && current.payments.length >= MAX_TRIP_PAYMENTS) {
+      setError(paymentCapacityNotice(current.payments.length, []));
+      return;
+    }
     let updatedSuggestion;
     try { updatedSuggestion = suggestion && settlements(current).find(value => value.from === suggestion.from && value.to === suggestion.to); }
     catch { setError("Review the flagged receipts before recording a suggested payment."); return; }
@@ -3063,6 +3068,10 @@ export default function Home({ children }: { children: ReactNode }) {
     const current = trip.payments.find(value => value.id === payment.id);
     if (current && !paymentEditor.original) { setError("This payment is already recorded. Your details are still here; close this form and review its current version from Balances."); return false; }
     if (paymentEditor.original && !current) { setError("This payment was removed. Your entered details are still here; record it as a new payment if needed."); return false; }
+    if (!paymentEditor.original && trip.payments.length >= MAX_TRIP_PAYMENTS) {
+      setError(paymentCapacityNotice(trip.payments.length, []));
+      return false;
+    }
     if (paymentEditor.original && !equalSavedValue(paymentEditor.original, current)) {
       if (paymentEditor.initialFields) {
         setError("The saved payment changed. Your draft has not been recorded.");
@@ -4008,6 +4017,8 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
+    const capacityNotice = paymentCapacityNotice(trip.payments.length, due);
+    const paymentsFull = trip.payments.length >= MAX_TRIP_PAYMENTS;
     if (isBill(trip) && section !== "history") return <BillView trip={trip} paymentReady={paymentScopeReady} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
         {trip.expenses.length >= 3 && breakdown && <SpendingBreakdownPanel breakdown={breakdown} members={trip.members} currency={trip.currency} category={expenseFilter.category} onCategory={category => setExpenseFilter({ ...expenseFilter, category })} filtered={expenseFilterActive(expenseFilter)} />}
@@ -4067,9 +4078,10 @@ export default function Home({ children }: { children: ReactNode }) {
                       {groupBalance(true)}
                       <div className="sectionheading">
                         <h2>{uiText("Settle up")}</h2>
-                        <button className="quiet" disabled={saving || loading || !paymentScopeReady || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
+                        <button className="quiet" disabled={saving || loading || !paymentScopeReady || paymentsFull || trip.members.length < 2} onClick={event => void openPayment(undefined, undefined, event.currentTarget)}><Plus size={16} />{uiText(" Record payment")}</button>
                       </div>
                       <p className="footnote">{uiText("Suggested transfers simplify the balances. Record what was actually transferred; partial payments and different pairs are supported.")}</p>
+                      {capacityNotice && <p className="footnote" role="status">{capacityNotice}</p>}
                       {due.some(value => value.amount % currencyQuantum(trip.currency)) && <p className="footnote" role="status">{uiText("Some historical amounts include a fraction of a whole currency unit. The exact balances are shown, but fractional transfers cannot be recorded. Review the original expenses before settling those amounts.")}</p>}
                       <div className="panel">
                         {calculationError ? <p className="error">{uiText("Review the flagged receipts before using settlement suggestions.")}</p> : due.length ? (
@@ -4082,14 +4094,14 @@ export default function Home({ children }: { children: ReactNode }) {
                               <b>{money(d.amount, trip.currency)}</b>
                               <button
                                 className="quiet"
-                                disabled={saving || loading || !paymentScopeReady || d.amount % currencyQuantum(trip.currency) !== 0}
-                                aria-describedby={d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
+                                disabled={saving || loading || paymentsFull || !paymentScopeReady || d.amount % currencyQuantum(trip.currency) !== 0}
+                                aria-describedby={!paymentsFull && d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
                                 <Check size={16} />{d.amount > MAX_AMOUNT_HUNDREDTHS ? uiText("Record next payment") : uiText(" Record paid")}</button>
-                              {d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementPlanText(d.amount, trip.currency)}</p>}
-                              {d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
-                              {d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={settlementPlan(d.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
+                              {!paymentsFull && d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementPlanText(d.amount, trip.currency, trip.payments.length)}</p>}
+                              {!capacityNotice && d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
+                              {!paymentsFull && d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={settlementPlan(d.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
                             </div>
                           )} />
                         ) : (

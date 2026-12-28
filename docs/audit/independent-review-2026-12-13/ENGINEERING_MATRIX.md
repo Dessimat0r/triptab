@@ -8,7 +8,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.2 | V | V U1 | Invitation identity |
 | 1.3 | I | I F6 | Attendance-aware selection and dated lines |
 | 1.4 | I | I R01 | Confirmation evidence, pending consented receipts |
-| 1.5 | I | P OPUS-01, I F5 | Cap warnings and individually confirmed payments |
+| 1.5 | I | P OPUS-01, I F5 | Cap warnings and individually confirmed payments; remaining payment capacity candidate covers full debt and next safe payment |
 | 1.6 | I | P D1, I D2 | Offer containment and consistent named-discount explanation; actual D1 activation remains gated |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
@@ -33,4 +33,4 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 6.2 | P | V C02, C06 | README corrected; #190 merged readiness and 0022–0024 rollout runbook; hosted acceptance pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
-Of 59 findings: V=14, I=38, P=6, N=0, B=1 (conditional on exact-head CI and merge of the posted scan recovery candidate, with discount UX already merged before it). This estimates 88% implemented (52/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages: V=3, I=14, P=9, N=0, B=2. Neither release gate has passed. The merged deletion event mitigation does not close C03.
+Of 59 findings: V=14, I=38, P=6, N=0, B=1 (after the posted scan recovery merge; capacity candidate does not change the existing F5 count). This estimates 88% implemented (52/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages: V=3, I=14, P=9, N=0, B=2. Neither release gate has passed. The merged deletion event mitigation does not close C03.
