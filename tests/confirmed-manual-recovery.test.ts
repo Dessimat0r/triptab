@@ -6,6 +6,7 @@ import { manualRecoveryAcknowledged, settleConfirmedManualRecovery } from '../li
 import { expenseSchema,stampCalculationRules,type Trip } from '../lib/model';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import { readUnsavedEntries, writeUnsavedEntry, clearUnsavedEntry,type UnsavedEntry,type UnsavedEntryOwnership } from '../lib/unsaved-entry';
+import { preparePaymentDraftSignOut } from '../lib/payment-recovery-signout';
 import { randomUUID } from 'node:crypto';
 
 beforeEach(()=>{
@@ -68,4 +69,20 @@ test('confirmed cleanup waits for the exact storage boundary and does not delete
     const records=(await readUnsavedEntries<ReceiptEditor>(undefined,'owner',owner.tripId)).drafts;
     if(newer)assert.equal(records[0].entry.title,'Newer entry');else assert.equal(records.length,0);
   }
+});
+
+test('explicit logout retires only approved modern manual generations and keeps changed and other-account slots',async()=>{
+  const accountId='manual-signout', changed={accountId,tripId:'changed',entryId:entry.id,revision:null,unclaimed:true} as UnsavedEntryOwnership;
+  const approved={...changed,tripId:'approved'},other={...changed,accountId:'manual-signout-other'};
+  const writer=randomUUID();
+  for(const owner of [changed,approved,other])assert.equal(await writeUnsavedEntry(undefined,owner,entry,{publication:{editor:writer,version:1}}),'committed');
+  const cleanup=await preparePaymentDraftSignOut(accountId,()=>true);
+  assert.ok(cleanup);
+  assert.equal(await writeUnsavedEntry(undefined,changed,{...entry,title:'Changed after the approval snapshot'},{publication:{editor:writer,version:2}}),'committed');
+  await cleanup(new Response(null,{headers:{'X-TripTab-Account':accountId}}));
+  const removed=await readUnsavedEntries<ReceiptEditor>(undefined,accountId,approved.tripId);
+  assert.equal(removed.drafts.length,0);assert.match(removed.vacancy??'',/^vacant:/);
+  const updated=await readUnsavedEntries<ReceiptEditor>(undefined,accountId,changed.tripId);
+  assert.equal(updated.drafts[0]?.entry.title,'Changed after the approval snapshot');
+  assert.equal((await readUnsavedEntries<ReceiptEditor>(undefined,other.accountId,other.tripId)).drafts[0]?.entry.title,entry.title);
 });

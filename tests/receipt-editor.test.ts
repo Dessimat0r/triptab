@@ -142,7 +142,9 @@ const controllerSource = `return function createController(initial, boundary) {
   const manualRecoveries = null, expenseDate = value => value;
   const resolveManualRecovery=async(owner,current,token,publication)=>{await clearUnsavedEntry(storage,owner,current,publication);if(token)clearPendingUnsavedEntry(owner,token);};
   const activeProfile = { get current() { return profile; } };
-  const inboxScope=(tripId,accountId)=>trip.id===tripId&&profile.id===accountId&&receiptSessionScope.current.accountId===accountId;
+  const manualRecoveryScope=(accountId,tripId,session=savedExpenseDraftSession.current)=>trip.id===tripId&&profile.id===accountId
+    &&draftLedgerAccount.current===accountId&&savedExpenseDraftSession.current===session&&savedExpenseDraftSessionIsCurrent(storage,session,accountId);
+  const inboxScope=(tripId,accountId)=>manualRecoveryScope(accountId,tripId)&&receiptSessionScope.current.accountId===accountId;
   const settleConfirmedManualRecovery = boundary.settleConfirmedManualRecovery;
   const { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, clearPhotoReviewConsent, inboxReceiptDraft, onlineReceiptBasis, onlineReceiptBasisValue, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, reviewOnlineReceiptTarget, startInboxOnlineReceipt, startOnlineReceipt, uploadPreparedOnlineReceipt } = boundary.onlineReceipt;
   const withOnlineReceiptLock=(identity,current,work)=>boundary.onlineReceipt.withOnlineReceiptLock(identity,current,work,{request:async(name,options,callback)=>callback({name,mode:"exclusive"})});

@@ -30,6 +30,6 @@ export async function preparePaymentDraftSignOut(accountId: string, isCurrent: (
     if (used) return;
     used = true;
     if (!response.ok || response.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER) !== accountId || !isCurrent()) return;
-    await withinStorageBudget(signal => clearSignedOutPaymentDrafts(accountId, snapshot.value.epoch, signal, snapshot.value.revisions));
+    await withinStorageBudget(signal => clearSignedOutPaymentDrafts(accountId, snapshot.value.epoch, signal, snapshot.value.revisions, snapshot.value.manualRevisions));
   };
 }

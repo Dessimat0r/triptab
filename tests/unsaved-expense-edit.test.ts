@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, captureAccountSavedExpenseEdits, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, captureAccountManualRecoveryCopies, clearAccountManualRecoveryCopies, captureAccountSavedExpenseEdits, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
 import { mergeExpenseEdits } from '../lib/expense-merge';
 import type { Expense, Trip } from '../lib/model';
 
@@ -219,5 +219,38 @@ test('explicit sign-out clears observed saved-edit bytes, not an edit replaced a
   }finally{
     if(existing)Object.defineProperty(globalThis,'window',existing);
     else delete (globalThis as {window?: Window}).window;
+  }
+});
+
+test('manual sign-out removes only exact bound local and tab snapshots, never ambiguous or newer copies',()=>{
+  const {storage:local}=store(),{storage:tab}=store();
+  const existing=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:local,sessionStorage:tab}});
+  const raw=(accountId:string,tripId:string,title:string)=>JSON.stringify({accountId,tripId,savedAt:now.toISOString(),entry:{...base,title},generation:'g'});
+  const checkpoint=(accountId:string,tripId:string,title:string)=>JSON.stringify({token:'t',ownership:{accountId,tripId,entryId:base.id,revision:null},savedAt:now.toISOString(),entry:{...base,title}});
+  try{
+    local.setItem('triptab:unsaved-entry:v2:owner:approved',raw('owner','approved','Approved'));
+    local.setItem('triptab:unsaved-entry:v2:owner:changed',raw('owner','changed','Before'));
+    local.setItem('triptab:unsaved-entry:v2:owner-other:approved',raw('owner-other','approved','Other'));
+    local.setItem('triptab:unsaved-entry:v1:owner:unbound',JSON.stringify({entry:base,savedAt:now.toISOString()}));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:approved',checkpoint('owner','approved','Approved'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:changed',checkpoint('owner','changed','Before'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner-other:approved',checkpoint('owner-other','approved','Other'));
+    const captured=captureAccountManualRecoveryCopies('owner');assert.ok(captured);
+    assert.equal(captured.local.size,2);assert.equal(captured.tab.size,2);
+    local.setItem('triptab:unsaved-entry:v2:owner:changed',raw('owner','changed','Newer'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:changed',checkpoint('owner','changed','Newer'));
+    clearAccountManualRecoveryCopies('other',captured);
+    assert.ok(local.getItem('triptab:unsaved-entry:v2:owner:approved'));
+    clearAccountManualRecoveryCopies('owner',captured);
+    assert.equal(local.getItem('triptab:unsaved-entry:v2:owner:approved'),null);
+    assert.equal(tab.getItem('triptab:unsaved-entry:checkpoint:owner:approved'),null);
+    assert.match(local.getItem('triptab:unsaved-entry:v2:owner:changed')??'',/Newer/);
+    assert.match(tab.getItem('triptab:unsaved-entry:checkpoint:owner:changed')??'',/Newer/);
+    assert.ok(local.getItem('triptab:unsaved-entry:v1:owner:unbound'));
+    assert.ok(local.getItem('triptab:unsaved-entry:v2:owner-other:approved'));
+    assert.ok(tab.getItem('triptab:unsaved-entry:checkpoint:owner-other:approved'));
+  }finally{
+    if(existing)Object.defineProperty(globalThis,'window',existing);else delete (globalThis as {window?:Window}).window;
   }
 });

@@ -251,8 +251,9 @@ function isManualRecovery(draft: ManualRecovery) {
     && !entry.items.some(item => typeof item?.id !== "string" || !Array.isArray(item.members))
     && !entry.receiptId && !entry.receiptScan && !entry.draftId;
 }
-async function readManualExpenseRecovery(accountId: string, tripId: string) {
-  const snapshot = await readUnsavedEntries<ReceiptEditor>(safeStorage(), accountId, tripId);
+async function readManualExpenseRecovery(accountId: string, tripId: string, isCurrent = () => true) {
+  const snapshot = await readUnsavedEntries<ReceiptEditor>(safeStorage(), accountId, tripId, isCurrent);
+  if (!isCurrent()) return { drafts: [], vacancy: null, available: false };
   const shared = snapshot.drafts.filter(isManualRecovery);
   const pending = readPendingUnsavedEntries<ReceiptEditor>(accountId, tripId);
   const hidden = new Set<ManualRecovery>();
@@ -549,7 +550,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const billDefaults = useRef<BillDefaults | null>(null);
   const editorBaseline = useRef<{ tripId: string; expense?: Expense; draftAccountId?: string; resumedNewDraft?: boolean;
-    recovery?: ManualEditorRecovery; recoveryVacancy?: string | null } | null>(null);
+    recovery?: ManualEditorRecovery; recoveryVacancy?: string | null; draftSession?: SavedExpenseDraftSession | null } | null>(null);
   const draftLedgerAccount = useRef("");
   const savedExpenseWrite = useRef<SavedExpenseEditOwnership | null>(null);
   const savedExpenseDraftSession = useRef<SavedExpenseDraftSession | null>(null);
@@ -666,6 +667,13 @@ export default function Home({ children }: { children: ReactNode }) {
   // panel left over from another trip or account can never act for the current one.
   const displayedTripId = useRef(trip?.id ?? "");
   useLayoutEffect(() => { displayedTripId.current = trip?.id ?? ""; }, [trip?.id]);
+  // The same account reappearing after a successful logout does not revive
+  // an old editor or its pending manual draft publication.
+  const manualRecoveryScope = useCallback((accountId: string, tripId: string, session: SavedExpenseDraftSession | null = savedExpenseDraftSession.current) =>
+    recoveryMounted.current && activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
+      && displayedTripId.current === tripId && savedExpenseDraftSession.current === session
+      && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId), []);
+
   const currentSharingScope = useCallback(() => ({ tripId: displayedTripId.current, accountId: activeProfile.current?.id ?? "" }), []);
   const previousParticipants = useRef({ tripId: trip?.id, ids: participantKey });
   useEffect(() => {
@@ -1490,7 +1498,7 @@ export default function Home({ children }: { children: ReactNode }) {
       setMergeNotice(result.applied.map(change => change.label));
     } else {
       if (resumedExpense.current) return false;
-      editorBaseline.current = { tripId: trip.id, draftAccountId: profile?.id };
+      editorBaseline.current = { tripId: trip.id, draftAccountId: profile?.id, draftSession: savedExpenseDraftSession.current };
       resetReceiptReview(); setRestoration(null);
       const identity = uid(), previous = editing.id;
       // The unresolved amounts belong to this editor, not to the identifier it has just replaced.
@@ -1510,7 +1518,7 @@ export default function Home({ children }: { children: ReactNode }) {
     resetReceiptReview();
     setPaste("");
     setFxError("");
-    editorBaseline.current = { tripId: current.id, draftAccountId: profile?.id,
+    editorBaseline.current = { tripId: current.id, draftAccountId: profile?.id, draftSession: savedExpenseDraftSession.current,
       recoveryVacancy: manualRecoveries?.accountId === profile?.id && manualRecoveries?.tripId === current.id ? manualRecoveries.vacancy : null };
     setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null);
     // Expenses are usually entered where the previous one was bought, even
@@ -1716,7 +1724,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (disposition === 'discard' && recovery && recovery.editorId === editing?.id) {
       const { owner, checkpoint } = recovery;
       clearTimeout(recovery.timer);
-      const isCurrent = () => activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
+      const isCurrent = () => manualRecoveryScope(owner.accountId, owner.tripId, baseline?.draftSession ?? null);
       void resolveManualRecovery(owner, isCurrent, checkpoint, { editor: recovery.writer, version: recovery.version });
     }
     if (disposition === 'discard' && ownership && ownership.accountId === profile?.id
@@ -1981,7 +1989,8 @@ export default function Home({ children }: { children: ReactNode }) {
         && onlineReceiptBasisValue(applySavedExpenseEdit(original,verified.changes))===basis && same();
     }
     const baseline=editorBaseline.current;
-    if(!baseline || baseline.tripId!==currentTrip.id || baseline.draftAccountId!==accountId)return false;
+    if(!baseline || baseline.tripId!==currentTrip.id || baseline.draftAccountId!==accountId
+      || !manualRecoveryScope(accountId,currentTrip.id,baseline.draftSession??null))return false;
     const recovery=baseline.recovery??={owner:{accountId,tripId:currentTrip.id,entryId:entry.id,revision:baseline.recoveryVacancy??null,unclaimed:true},
       editorId:entry.id,writer:crypto.randomUUID(),version:0};
     if(recovery.editorId!==entry.id)return false;
@@ -1990,7 +1999,7 @@ export default function Home({ children }: { children: ReactNode }) {
     recovery.latestValue=canonicalJson([entry,{}]);
     const publication={editor:recovery.writer,version:++recovery.version};
     return persistManualPhotoBasis(safeStorage(),recovery.owner,entry,publication,recovery.checkpoint,
-      ()=>same()&&editorBaseline.current===baseline&&recovery.version===publication.version,
+      ()=>same()&&editorBaseline.current===baseline&&recovery.version===publication.version&&manualRecoveryScope(accountId,currentTrip.id,baseline.draftSession??null),
       token=>{if(editorBaseline.current===baseline && recovery.version===publication.version)recovery.checkpoint=token;});
   }
   function photoDraftSource(entry:ReceiptEditor,owned:OwnedOnlineReceipt) {
@@ -2342,8 +2351,7 @@ export default function Home({ children }: { children: ReactNode }) {
       || !applySnapshot(value, response.headers.get("etag") || "", true)) return null;
     return value;
   }
-  const inboxScope = (tripId: string, accountId: string) => activeProfile.current?.id === accountId
-    && displayedTripId.current === tripId && draftLedgerAccount.current === accountId;
+  const inboxScope = (tripId: string, accountId: string) => manualRecoveryScope(accountId, tripId);
   async function finishInboxUpload(initial: OwnedOnlineReceipt, current: () => boolean, onOwned: (value: OwnedOnlineReceipt) => void,
     signal?: AbortSignal, onSaving?: () => boolean) {
     const { tripId, accountId } = initial.scope;
@@ -2596,7 +2604,7 @@ export default function Home({ children }: { children: ReactNode }) {
       }
       const original=ledger.expenses.find(value=>value.id===entryId);
       if(original&&!pending.value.entry.expenseId)throw Error("The original form is no longer available. The pending photo remains on this device; discard it only if you no longer need it.");
-      const manual=(await readManualExpenseRecovery(accountId,tripId)).drafts.find(value=>value.entry.id===entryId);
+      const manual=(await readManualExpenseRecovery(accountId,tripId,current)).drafts.find(value=>value.entry.id===entryId);
       if(!current())return;
       if(manual){await resumeManualRecovery(manual,ledger);return;}
       const saved=original&&readSavedExpenseEdit(safeStorage(),accountId,tripId,original.id);
@@ -2707,6 +2715,7 @@ export default function Home({ children }: { children: ReactNode }) {
     } : null;
     const committedDraft = savedExpenseWrite.current;
     const manualRecovery = editorBaseline.current?.recovery;
+    const manualRecoverySession = editorBaseline.current?.draftSession ?? null;
     const submittedValue = manualRecovery?.latestValue;
     const session = receiptSession.current;
     expenseSubmitInFlight.current = true;
@@ -2735,10 +2744,10 @@ export default function Home({ children }: { children: ReactNode }) {
         if (billDefaults.current?.tripId === trip.id) billDefaults.current = null;
         if (session === receiptSession.current && manualRecovery && manualRecovery.latestValue === submittedValue)
           await settleConfirmedManualRecovery(manualRecovery, submittedValue, (owner, token, publication) =>
-            resolveManualRecovery(owner, () => activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId, token, publication));
+            resolveManualRecovery(owner, () => manualRecoveryScope(owner.accountId, owner.tripId, manualRecoverySession), token, publication));
         if (session === receiptSession.current) {
           const newer = manualRecovery && manualRecovery.latestValue !== submittedValue && activeReceiptEditor.current;
-          if (newer) {
+          if (newer && manualRecoveryScope(manualRecovery.owner.accountId,manualRecovery.owner.tripId,manualRecoverySession)) {
             const { owner, writer, version, checkpoint } = manualRecovery;
             const latest = writePendingUnsavedEntry(owner, newer, manualRecovery.latestAmounts ?? {}, { editor: writer, version }, checkpoint, manualRecovery.latestForm);
             if (!latest.stored) {
@@ -3067,7 +3076,7 @@ export default function Home({ children }: { children: ReactNode }) {
         else if (!response.ok) throw Error("The receipt image could not be checked. Refresh and try restoring again.");
       } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to check the saved receipt."); return; }
     }
-    editorBaseline.current = { tripId: current.id, draftAccountId: profile?.id };
+    editorBaseline.current = { tripId: current.id, draftAccountId: profile?.id, draftSession: savedExpenseDraftSession.current };
     setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null); resetReceiptReview(); setError("");
     if (expense.percentages === undefined && expense.adjustmentAllocation === undefined && expense.items.every(item => item.amount === 0) && expense.tax + expense.tip > expense.discount && current.members.some(member => !expense.items.some(item => item.members.includes(member.id)))) {
       adjustments.push("This earlier receipt shared tax and tip across all travellers. Restoring it uses the current rule: share these adjustments between the people selected on receipt items. Review those shares before saving.");
@@ -3133,7 +3142,7 @@ export default function Home({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const baseline = editorBaseline.current;
     if (auth || !editing || !recoveryTripId || !profile?.id || baseline?.draftAccountId !== profile.id || baseline.tripId !== recoveryTripId
-      || editing.receiptId || editing.draftId || editing.receiptScan || editingSavedId) return;
+      || !manualRecoveryScope(profile.id, recoveryTripId, baseline.draftSession ?? null) || editing.receiptId || editing.draftId || editing.receiptScan || editingSavedId) return;
     if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts && adjustmentCheckpoint === undefined && !baseline.recovery) return;
     const recovery = baseline.recovery ??= {
       owner: { accountId: profile.id, tripId: recoveryTripId, entryId: editing.id, revision: baseline.recoveryVacancy ?? null, unclaimed: true },
@@ -3158,14 +3167,14 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     clearTimeout(recovery.timer);
     const isCurrent = () => recoveryMounted.current && recovery.version === publication.version && activeReceiptEditor.current?.id === editing.id
-      && editorBaseline.current === baseline && activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
+      && editorBaseline.current === baseline && manualRecoveryScope(owner.accountId, owner.tripId, baseline.draftSession ?? null);
     const persist = () => {
       void (async () => {
         // If an abrupt close interrupted cleanup of an already committed
         // expense, release only the exact old shared generation after a
         // fresh authorised ledger read. Competing/newer drafts stay put.
         if (owner.unclaimed && isCurrent()) {
-          const snapshot = await readUnsavedEntries<ReceiptEditor>(safeStorage(), owner.accountId, owner.tripId);
+          const snapshot = await readUnsavedEntries<ReceiptEditor>(safeStorage(), owner.accountId, owner.tripId, isCurrent);
           const previous = snapshot.drafts.find(draft => !isLegacyUnsavedEntry(draft.ownership));
           const localTrip = latestSnapshot.current.data.trips.find(value => value.id === owner.tripId);
           if (previous && localTrip && manualRecoveryAcknowledged(previous, localTrip, owner.accountId) && isCurrent()) {
@@ -3206,21 +3215,24 @@ export default function Home({ children }: { children: ReactNode }) {
     const accountId = profile?.id, tripId = trip?.id;
     if (auth || editing || !tripId || !accountId) return;
     let current = true;
-    void readManualExpenseRecovery(accountId, tripId).then(recovery => {
-      if (current) setManualRecoveries({ accountId, tripId, ...recovery });
+    const session = savedExpenseDraftSession.current;
+    const currentScope = () => current && manualRecoveryScope(accountId, tripId, session);
+    void readManualExpenseRecovery(accountId, tripId, currentScope).then(recovery => {
+      if (currentScope()) setManualRecoveries({ accountId, tripId, ...recovery });
     });
     return () => { current = false; };
-  }, [auth, editing, trip?.id, profile?.id, manualRecoveryVersion]);
-  const scopedManualRecovery = !auth && !editing && manualRecoveries?.accountId === profile?.id && manualRecoveries?.tripId === trip?.id
+  }, [auth, editing, trip?.id, profile?.id, manualRecoveryVersion, manualRecoveryScope]);
+  const scopedManualRecovery = !auth && !editing && !!profile?.id && !!trip && manualRecoveryScope(profile.id, trip.id) && manualRecoveries?.accountId === profile?.id && manualRecoveries?.tripId === trip?.id
     ? manualRecoveries : null;
   const manualBanners = scopedManualRecovery?.drafts ?? [];
   async function resumeManualRecovery(displayed: ManualRecovery, currentTrip = trip) {
     const trip=currentTrip;
     if (!trip || editing) return;
     const { accountId, tripId } = displayed.ownership;
-    const scopeIsCurrent = () => activeProfile.current?.id === accountId && displayedTripId.current === tripId && !activeReceiptEditor.current;
+    const session = savedExpenseDraftSession.current;
+    const scopeIsCurrent = () => manualRecoveryScope(accountId, tripId, session) && !activeReceiptEditor.current;
     if (!scopeIsCurrent()) return;
-    const { drafts } = await readManualExpenseRecovery(accountId, tripId);
+    const { drafts } = await readManualExpenseRecovery(accountId, tripId, scopeIsCurrent);
     const source = manualRecoverySource(displayed);
     const available = drafts.filter(draft => draft.entry.id === displayed.entry.id);
     let latest = available.find(draft => manualRecoverySource(draft) === source
@@ -3230,7 +3242,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (manualRecoverySource(latest) === "legacy" && canMutateUnsavedEntries()) {
       const revision = latest.ownership.revision;
       if (await adoptLegacyUnsavedEntry(safeStorage(), latest, scopeIsCurrent) !== "committed") {
-        const reread = (await readManualExpenseRecovery(accountId, tripId)).drafts;
+        const reread = (await readManualExpenseRecovery(accountId, tripId, scopeIsCurrent)).drafts;
         latest = reread.find(draft => manualRecoverySource(draft) === "legacy" && draft.ownership.revision === revision)
           ?? reread.find(draft => draft.migratedFrom === revision);
         if (!latest) { setManualRecoveryVersion(value => value + 1); return; }
@@ -3248,7 +3260,7 @@ export default function Home({ children }: { children: ReactNode }) {
       // The shared slot may have changed while refreshing. Never adopt a
       // different generation under the old confirmation.
       const target = latest;
-      const recheck = (await readManualExpenseRecovery(accountId, tripId)).drafts.find(candidate =>
+      const recheck = (await readManualExpenseRecovery(accountId, tripId, scopeIsCurrent)).drafts.find(candidate =>
         candidate.ownership.entryId === target.ownership.entryId && candidate.ownership.revision === target.ownership.revision
         && manualRecoverySource(candidate) === manualRecoverySource(target)
         && (!("token" in target) || "token" in candidate && candidate.token === target.token)
@@ -3283,7 +3295,8 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   async function discardManualRecovery(draft: ManualRecovery) {
     const { ownership } = draft;
-    const scopeIsCurrent = () => activeProfile.current?.id === ownership.accountId && displayedTripId.current === ownership.tripId;
+    const session = savedExpenseDraftSession.current;
+    const scopeIsCurrent = () => manualRecoveryScope(ownership.accountId, ownership.tripId, session);
     const tab = "token" in draft ? draft : undefined;
     if (!await confirm({
       title: "Discard saved draft?",

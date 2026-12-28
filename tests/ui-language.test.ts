@@ -165,7 +165,7 @@ test('sign-out warning translates all local draft and offline inspection safety 
   const warning='Signing out removes local payment and receipt drafts, pending receipt uploads, and edits to saved expenses for this account, including copies in other tabs. Save or sync anything you want to keep first.';
   for(const locale of ['es','fr','de'] as const){
     for(const key of [warning,'Pending offline expenses and photos could not be checked. They may remain on this device.',
-      'Some local recovery copies could not be checked and may remain on this device.','Continue signing out?',
+      'Some local recovery copies could not be checked and may remain on this device.','Verified unsaved manual expense drafts on this device will also be removed. Older or other-tab copies that cannot be verified may remain.','Continue signing out?',
       'Your account changed before signing out. Reopen settings and try again.']){
       assert.notEqual(translateUi(key,locale),key);
     }
