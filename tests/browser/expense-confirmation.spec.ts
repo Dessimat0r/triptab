@@ -608,3 +608,22 @@ test('another tab cannot discard or resume an inbox photo while the original upl
   await other.reload();await expect(resume).toHaveCount(0);
   await other.close();
 });
+
+test('explicit pending photo discard unlocks a new capture without reusing the discarded attempt',async({page})=>{
+ const state=await fixtures(page,{loseUploadResponse:true});
+ await page.goto('/receipts');await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Add a receipt'});
+ await dialog.locator('input[type=file]').last().setInputFiles(photo);
+ await expect(dialog.getByRole('button',{name:'Retry upload',exact:true})).toBeEnabled();
+ await dialog.getByRole('button',{name:'Close receipt upload',exact:true}).click();
+ const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+ await expect(resume).toBeVisible();
+ await resume.locator('..').getByRole('button',{name:'Discard',exact:true}).click();
+ await page.getByRole('dialog',{name:'Discard saved draft?'}).getByRole('button',{name:'Discard draft',exact:true}).click();
+ await expect(resume).toHaveCount(0);
+ await page.getByRole('button',{name:'Add receipt',exact:true}).click();
+ const next=page.getByRole('dialog',{name:'Add a receipt'}).locator('input[type=file]').last();
+ await expect(next).toBeEnabled();await next.setInputFiles(photo);
+ await expect(page.locator('.editor')).toBeVisible();
+ expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(2);expect(state.draftPosts).toBe(1);
+});
