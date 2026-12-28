@@ -3,7 +3,8 @@ import { canonicalJson, sha256Hex } from './data-utils';
 import { draftSchema, draftUnitsSchema, MAX_AMOUNT, type Trip } from './model';
 import { receiptEditableValue, userReceiptField, type ReceiptEditor } from './receipt-processing';
 import { amountTextProblem, parseAmountText } from './amount-text';
-import { boundedRecord } from './bounded-validation';
+import { boundedArray, boundedRecord } from './bounded-validation';
+import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt-languages';
 import { cleanAmountDrafts } from './unsaved-entry';
 import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
 
@@ -34,11 +35,14 @@ const moneyFields = z.object({
   unfinished: boundedRecord(z.record(z.string().max(120), z.string().max(400)), 210, 'Too many unfinished amounts.').optional(),
 }).strict();
 const recoveredFields = purchaseFields.extend({ money: moneyFields.optional() }).strict();
+const translatedName = z.object({ id, language: languageSchema, text: z.string().max(200), source: z.enum(['original', 'edited']) }).strict();
+const currentFields = recoveredFields.extend({ translated: boundedArray(translatedName, 200).optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
   z.object({ version: z.literal(3), digest: z.string(), fields: purchaseFields }).strict(),
   z.object({ version: z.literal(4), digest: z.string(), fields: recoveredFields }).strict(),
+  z.object({ version: z.literal(5), digest: z.string(), fields: currentFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -65,12 +69,38 @@ function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>)
 
 export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}) {
   const title = entry.fieldSources?.title === 'user' && entry.title !== initial.title ? entry.title : undefined;
-  const names = entry.items.flatMap((item, index) => {
+  const names: { id: string; name: string }[] = [];
+  const translated: z.infer<typeof translatedName>[] = [];
+  for (const [index, item] of entry.items.entries()) {
     const before = initial.items[index];
-    return before?.id === item.id && item.fieldSources?.name === 'user' && item.name !== before.name &&
-      item.nameLanguage === before.nameLanguage && canonicalJson(item.translations) === canonicalJson(before.translations)
-      ? [{ id: item.id, name: item.name }] : [];
-  });
+    if (before?.id !== item.id || item.nameLanguage !== before.nameLanguage) continue;
+    const changedName = item.fieldSources?.name === 'user' && item.name !== before.name;
+    const edited = changedName ? { ...before, name: item.name } : before;
+    const itemTranslations: z.infer<typeof translatedName>[] = [];
+    let complete = true;
+    const languages = new Set([...Object.keys(before.translations ?? {}), ...Object.keys(item.translations ?? {})]);
+    for (const language of languages) {
+      const parsed = languageSchema.safeParse(language);
+      if (!parsed.success) { complete = false; continue; }
+      const key = parsed.data;
+      const previous = before.translations?.[key], next = item.translations?.[key];
+      if (canonicalJson(previous) === canonicalJson(next)) continue;
+      if (!next || next.provenance !== 'user') { complete = false; continue; }
+      // Reconstruct only exact typed edits from the authorized pair. A new
+      // translated string may have been typed before or after the original
+      // name changed. Never copy source text or AI pairing into the checkpoint.
+      const fromOriginal = editReadingName(before, key, next.text).translations?.[key];
+      const fromEdited = editReadingName(edited, key, next.text).translations?.[key];
+      const source = canonicalJson(next) === canonicalJson(fromOriginal) ? 'original'
+        : changedName && canonicalJson(next) === canonicalJson(fromEdited) ? 'edited' : null;
+      if (!source) { complete = false; continue; }
+      itemTranslations.push({ id: item.id, language: key, text: next.text, source });
+    }
+    // A newly refreshed pair cannot be represented as a typed edit. Preserve
+    // independent corrections only when the source name can also be restored.
+    if (changedName && complete) names.push({ id: item.id, name: item.name });
+    translated.push(...itemTranslations.filter(edit => edit.source === 'original' || complete));
+  }
   const changes = Object.fromEntries(purchaseKeys.flatMap(key =>
     entry.fieldSources?.[key] === 'user' && entry[key] !== initial[key] ? [[key, entry[key]]] : []));
   const items = entry.items.flatMap((item, index) => {
@@ -84,13 +114,28 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const money = entry.currency === initial.currency && (items.length || Object.keys(charges).length || Object.keys(unfinished).length)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
         unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
-  return { ...allocations(entry), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+  return { ...allocations(entry), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+}
+
+/** A changed explicit pair that cannot be reconstructed must not silently
+ * replace an earlier useful checkpoint or claim the current text is durable. */
+export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: ReceiptEditor, data: ReturnType<typeof receiptEdits>) {
+  const names = new Set((data.text?.names ?? []).map(item => item.id));
+  const translations = new Set((data.translated ?? []).map(item => JSON.stringify([item.id,item.language])));
+  return entry.items.every((item,index) => {
+    const before = initial.items[index];
+    if (!before || before.id !== item.id) return false;
+    if (item.fieldSources?.name === 'user' && (item.name !== before.name || item.nameLanguage !== before.nameLanguage) && !names.has(item.id)) return false;
+    return Object.entries(item.translations ?? {}).every(([language,next]) =>
+      next?.provenance !== 'user' || canonicalJson(next) === canonicalJson(before.translations?.[language as ReceiptLanguage])
+      || translations.has(JSON.stringify([item.id,language])));
+  });
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = recoveredFields.safeParse(input);
+  const parsed = currentFields.safeParse(input);
   if (!parsed.success) return null;
-  const { items, payer, splitMembers, percentages, text, money } = parsed.data;
+  const { items, payer, splitMembers, percentages, text, money, translated } = parsed.data;
   const known = new Set(trip.members.map(member => member.id));
   const participants = [payer, ...splitMembers ?? [], ...Object.keys(percentages ?? {}),
     ...items.flatMap(item => [...item.members, ...Object.keys(item.percentages ?? {}), ...Object.keys(item.units?.allocations ?? {})])];
@@ -98,6 +143,13 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
       items.some((item, index) => item.id !== entry.items[index].id)) return null;
   const names = new Map((text?.names ?? []).map(item => [item.id, item.name]));
   if (names.size !== (text?.names?.length ?? 0) || [...names.keys()].some(key => !entry.items.some(item => item.id === key))) return null;
+  const translationKeys = new Set<string>();
+  for (const edit of translated ?? []) {
+    const key = JSON.stringify([edit.id, edit.language]);
+    if (translationKeys.has(key) || !entry.items.some(item => item.id === edit.id)
+      || (edit.source === 'edited' && !names.has(edit.id))) return null;
+    translationKeys.add(key);
+  }
   const amounts = new Map((money?.items ?? []).map(item => [item.id, item.amount]));
   if (money && (money.currency !== entry.currency || amounts.size !== (money.items?.length ?? 0) ||
       [...amounts.keys()].some(key => !entry.items.some(item => item.id === key)) ||
@@ -119,13 +171,21 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
   return { ...updated, payer, splitMembers, percentages,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
-    items: entry.items.map((item, i) => ({
+    items: entry.items.map((item, i) => {
+      let restored = {
       ...item, members: items[i].members, splitMode: items[i].splitMode, percentages: items[i].percentages, units: items[i].units,
       ...(names.has(item.id) ? { name: names.get(item.id)! } : {}),
       ...(amounts.has(item.id) ? { amount: amounts.get(item.id)! } : {}),
       ...(names.has(item.id) || amounts.has(item.id) ? { fieldSources: { ...item.fieldSources,
         ...(names.has(item.id) ? { name: 'user' as const } : {}), ...(amounts.has(item.id) ? { amount: 'user' as const } : {}) } } : {}),
-    })) };
+      };
+      for (const edit of translated ?? []) {
+        if (edit.id !== item.id) continue;
+        const name = restored.name;
+        restored = { ...editReadingName({ ...restored, name: edit.source === 'original' ? item.name : name }, edit.language, edit.text), name };
+      }
+      return restored;
+    }) };
 }
 
 /** A daily rate can arrive while the editor opens; other local edits must
@@ -174,7 +234,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -188,7 +248,9 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}) {
       if (!matchesLines(entry) || entry.currency !== initial.currency) { alert('unavailable'); return; }
-      const data = receiptEdits(entry, initial, raw), value = canonicalJson(data);
+      const data = receiptEdits(entry, initial, raw);
+      if (!receiptTextRecoveryComplete(entry, initial, data)) { alert('unavailable'); return; }
+      const value = canonicalJson(data);
       if (previous === value) return;
       previous = value;
       write(value === baseline ? null : data);
@@ -211,12 +273,12 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const raw = parsed.data.version === 4 ? parsed.data.fields.money?.unfinished ?? {} : {};
+      const raw = parsed.data.version === 4 || parsed.data.version === 5 ? parsed.data.fields.money?.unfinished ?? {} : {};
       previous = canonicalJson(receiptEdits(restored, initial, raw));
       owned = true;
       blocked = false;
       alert('clear');
-      return recoveredFields.parse(parsed.data.fields);
+      return currentFields.parse(parsed.data.fields);
     },
   };
 }

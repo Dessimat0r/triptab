@@ -19,7 +19,7 @@ const trip = {
 
 // `holdRate` lets a test keep the rate lookup pending until it is ready;
 // waiting on fixed delays races slower browsers.
-async function fixtures(page: Page, holdRate?: () => Promise<void>) {
+async function fixtures(page: Page, holdRate?: () => Promise<void>, ledgerTrip: unknown = trip) {
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/ledger' && route.request().method() === 'POST') return route.fulfill({ status: 409, json: { error: 'Revision changed' } });
@@ -29,7 +29,7 @@ async function fixtures(page: Page, holdRate?: () => Promise<void>) {
       await holdRate?.();
       return route.fulfill({ json: { rate: 0.86, asOf: '2026-10-05' } });
     }
-    const json = path === '/api/ledger' ? { data: { trips: [trip] }, revision: 1 }
+    const json = path === '/api/ledger' ? { data: { trips: [ledgerTrip] }, revision: 1 }
       : path === '/api/profile' ? { id: 'flow-owner', displayName: 'Gary', email: 'flow@example.invalid', authMethod: 'password' }
       : path === '/api/trip-language' ? { accountId: 'flow-owner', tripId: 'flow-trip', revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
       : path === '/api/receipt/ai-status' ? { configured: false, connected: false, provider: 'api', eligible: false, manageable: false, siwcAvailable: false }
@@ -278,5 +278,40 @@ test('receipt amount recovery restores corrected and unfinished amounts without 
   await second.fill('7.90');
   await expect(second).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
+
+test('typed translated receipt names survive reload and explicit resume without storing the original or AI pair', async ({ page }) => {
+  const draft = trip.drafts[0];
+  await fixtures(page, undefined, {...trip, drafts:[{...draft,items:[
+    {...draft.items[0],nameLanguage:'de',translations:{en:{text:'Coffee',sourceText:'Melange',pairedText:'Coffee',sourceLanguage:'de',provenance:'ai'}}},
+    draft.items[1],
+  ]}]});
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  const openLine = async () => {
+    const details = page.locator('.item-edit').first();
+    if (!(await details.evaluate(el => el.hasAttribute('open')))) await details.locator('summary').first().click();
+    await expect(details).toHaveAttribute('open', '');
+  };
+  await openDraft(page);
+  await openLine();
+  const original = page.getByRole('textbox', {name:'Item 1 name', exact:true});
+  const reading = page.getByRole('textbox', {name:'Item 1 English name', exact:true});
+  await expect(original).toHaveValue('Melange');
+  await expect(reading).toHaveValue('Coffee');
+  await reading.fill('  Coffee with milk  ');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:5, fields:{translated:[
+    {id:'flow-coffee',language:'en',text:'  Coffee with milk  ',source:'original'},
+  ]}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Melange|sourceText|pairedText|provenance|flow-photo/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await openLine();
+  await expect(reading).toHaveValue('Coffee');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(reading).toHaveValue('  Coffee with milk  ');
+  await expect(original).toHaveValue('Melange');
+  await expect(page.locator('.item-edit').first().locator('.translation-stale').filter({hasText:'refresh suggested'})).toBeVisible();
   expect(posts).toBe(0);
 });

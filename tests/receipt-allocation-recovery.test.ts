@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations, receiptEdits, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
+import { editReadingName, setPairedTranslation } from '../lib/receipt-languages';
 
 const receipt: ReceiptEditor = {
   id: 'entry', draftId: 'draft', receiptId: 'private-image', title: 'Personal title',
@@ -120,4 +121,51 @@ test('money recovery refuses mismatched currencies, forged fields, duplicate lin
     { currency: 'GBP', unfinished: { bank: '1000001' } },
     { currency: 'GBP', confirmation: true },
   ]) assert.equal(applyAllocations(receipt, { ...base, money }, trip), null);
+});
+
+test('typed reading-name recovery preserves paired evidence from the authorized line, never copies OCR or AI evidence', () => {
+  const original = setPairedTranslation({ ...receipt.items[0], name: 'Wasser', nameLanguage: 'de' as const }, 'en', 'Water', 'de');
+  const initial = { ...receipt, items: [original] };
+  const corrected = editReadingName(original, 'en', '  Sparkling water  ');
+  const data = receiptEdits({ ...initial, items: [corrected] }, initial);
+  assert.deepEqual(data.translated, [{ id:'line', language:'en', text:'  Sparkling water  ', source:'original' }]);
+  assert.doesNotMatch(JSON.stringify(data), /Wasser|"sourceText"|"pairedText"|private-image|"provenance"/);
+  const restored = applyAllocations(initial, data, trip)!;
+  assert.deepEqual(restored.items[0].translations, corrected.translations);
+  assert.equal(restored.items[0].name, original.name);
+  assert.equal(restored.items[0].amount, original.amount);
+  const refreshed = setPairedTranslation(original, 'en', 'New automatic pairing', 'de', 'user');
+  const unrepresentable = { ...initial, items:[refreshed] };
+  const incomplete = receiptEdits(unrepresentable, initial);
+  assert.equal(incomplete.translated, undefined);
+  assert.equal(receiptTextRecoveryComplete(unrepresentable, initial, incomplete), false);
+  assert.equal(receiptTextRecoveryComplete({ ...initial, items:[corrected] }, initial, data), true);
+  assert.equal(receiptEdits(initial, initial).translated, undefined);
+});
+
+test('new typed translations keep the source name from before or after an original-name correction', () => {
+  const original = { ...receipt.items[0], name: 'Brot', nameLanguage: 'de' as const };
+  const initial = { ...receipt, items:[original] };
+  const renamed = { ...original, name:'Vollkornbrot', fieldSources:{name:'user' as const} };
+  for (const [edited, source] of [
+    [{ ...editReadingName(original, 'en', 'Bread'), name:renamed.name, fieldSources:renamed.fieldSources }, 'original'],
+    [editReadingName(renamed, 'en', 'Bread'), 'edited'],
+  ] as const) {
+    const data = receiptEdits({ ...initial, items:[edited] }, initial);
+    assert.deepEqual(data.text?.names, [{id:'line',name:renamed.name}]);
+    assert.deepEqual(data.translated, [{id:'line',language:'en',text:'Bread',source}]);
+    const restored = applyAllocations(initial,data,trip)!;
+    assert.equal(restored.items[0].name, edited.name);
+    assert.deepEqual(restored.items[0].translations, edited.translations);
+  }
+});
+
+test('translation recovery rejects forged, duplicate, unbound and overlong fields', () => {
+  const base = allocations(receipt);
+  const edit = { id:'line',language:'fr',text:'Pain',source:'original' };
+  for (const translated of [
+    [{...edit,id:'unknown'}], [edit,edit], [{...edit, language:'invalid'}],
+    [{...edit, text:'x'.repeat(201)}], [{...edit,source:'edited'}],
+    [{...edit, sourceText:'forged'}], [ {...edit, provenance:'ai'} ],
+  ]) assert.equal(applyAllocations(receipt,{...base,translated},trip),null);
 });
