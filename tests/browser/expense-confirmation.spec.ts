@@ -727,3 +727,28 @@ test('the first automatically filled scan keeps edits through a reload without s
   await expect(save(page)).toBeDisabled(); // monetary recovery requires explicit fresh verification
   expect(state.scans).toBe(1);expect(state.posts).toBe(0);
 });
+
+test('an expense name entered during the first scan is recovered against the saved proposal', async ({page}) => {
+  const hold = deferred(), state = await fixtures(page,{holdScan:hold.promise});
+  await page.goto('/expenses');await scan(page);
+  await expect.poll(()=>state.scans).toBe(1);
+  const title=page.getByRole('textbox',{name:'Expense name',exact:true});
+  await title.fill('Personally named after upload');
+  expect(state.trip.drafts[0].title).not.toBe('Personally named after upload');
+  hold.resolve();
+  await expect(page.getByRole('textbox',{name:'Item 1 name',exact:true})).toHaveValue('Coffee');
+  await expect(title).toHaveValue('Personally named after upload');
+  const id=state.trip.drafts[0].id;
+  await expect.poll(()=>page.evaluate(async id=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const op=indexedDB.open('triptab-manual-recovery',1);op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+    try{return await new Promise<unknown>((resolve,reject)=>{
+      const tx=db.transaction('drafts');const request=tx.objectStore('drafts').get('triptab:unsaved-entry:typed:v1:'+JSON.stringify(['owner','confirm-trip','receipt',id]));
+      request.onsuccess=()=>resolve(request.result?.draft?.entry?.fields);request.onerror=()=>reject(request.error);
+    });}finally{db.close();}
+  },id)).toMatchObject({text:{title:'Personally named after upload'}});
+  await page.goto('/receipts');await page.getByRole('button',{name:'Review',exact:true}).click();
+  await expect(title).toHaveValue('Coffee and cake');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(title).toHaveValue('Personally named after upload');
+  expect(state.scans).toBe(1);expect(state.posts).toBe(0);
+});

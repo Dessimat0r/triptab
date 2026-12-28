@@ -45,7 +45,7 @@ const pageSource = await readFile(new URL('../components/trip-app.tsx', import.m
 const syntax = createSourceFile('page.tsx', pageSource, ScriptTarget.Latest, true, ScriptKind.TSX);
 const home = syntax.statements.find(statement => isFunctionDeclaration(statement) && statement.name?.text === 'Home');
 assert(home && isFunctionDeclaration(home) && home.body);
-const names = ['openExpense', 'openDraft', 'beginReceiptAllocationRecovery', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
+const names = ['openExpense', 'receiptDraftEditor', 'openDraft', 'beginReceiptAllocationRecovery', 'newExpense', 'reportEditorConflict', 'keepExpenseEdits', 'editorIsCurrent', 'resetReceiptReview', 'closeReceiptEditor', 'isReceiptSessionCurrent', 'stageEditorReceiptPrompt', 'refreshReceiptAIStatus', 'prepareEditorReceipt', 'copyEditorReceiptPrompt', 'ensureEditorPhotoBasis', 'photoDraftSource', 'photoDraftIncludesValues', 'finishEditorPhotoUpload', 'captureEditorReceipt', 'chooseEditorPhoto', 'receiptUploadLedger', 'finishInboxUpload', 'upload', 'processEditorReceipt', 'readEditorReceipt', 'sendReceiptQuestion', 'retryReceiptQuestion', 'setEditorPlace', 'reconcileEditorReceipt', 'buildEditorReceiptDraft', 'storeEditorReceipt', 'submitExpense', 'reviewProcessedReceipt', 'reviewRestore', 'lookupFx'];
 const declarations = [...syntax.statements, ...home.body.statements].filter(isFunctionDeclaration);
 const handlers = ['editorWorkValue', 'mergeReceiptConversation', 'hasPendingReceiptQuestions', ...names].map(name => {
   const declaration = declarations.find(statement => statement.name?.text === name);
@@ -582,7 +582,37 @@ test('F-07: a name typed while reading is kept and the items still fill in witho
     assert.equal(editor.editing!.title,'Snacks for the train',`${when}: the typed name wins over the merchant`);
     assert.deepEqual(editor.editing!.items.map(item=>item.name),['Dinner from image'],`${when}: items fill in`);
     assert.equal(editor.processed,null,`${when}: no Review processed receipt step`);
+    assert(editor.allocation);
+    assert.equal(await editor.allocation.flush(editor.editing!),true);
+    const epoch=await capturePaymentDraftEpoch('owner',()=>true);
+    assert.equal(epoch.status,'current');if(epoch.status!=='current')return;
+    const read=await receiptSlot({accountId:'owner',tripId:editor.trip.id,entryId:editor.editing!.draftId!,accountEpoch:epoch.value},()=>true);
+    assert.equal(read.status,'current');if(read.status!=='current')return;
+    assert.equal((read.value.draft?.entry as {fields:{text?:{title?:string}}})?.fields.text?.title,'Snacks for the train','typed name is measured against the canonical server proposal');
+
   }
+});
+
+test('explicit proposal review checkpoints the local title, purchase date, payer and place against the original proposal', async()=>{
+  const editor=controller({...blankTrip(),id:'local-review-basis'});
+  const waiting:Draft={id:'waiting-local-review',receiptId:'review-photo',title:'Original',currency:'EUR',payer:'a',status:'waiting',source:'manual',tax:0,tip:0,discount:0,items:[]};
+  editor.remote({...editor.trip,drafts:[waiting]});
+  editor.openDraft(waiting);
+  editor.edit({title:'Local confirmed name',date:'2026-10-05',payer:'b',location:{label:'Local confirmed café',source:'user'},
+    fieldSources:{...editor.editing!.fieldSources,title:'user',date:'user',payer:'user',location:'user'},
+    items:[{id:'local',name:'Local proposed item',amount:4500,members:['b']}]});
+  editor.remote(itemizedTrip(editor.trip));editor.reconcileEditorReceipt(editor.trip);
+  assert(editor.processed);editor.reviewProcessedReceipt();
+  assert.equal(editor.editing!.title,'Local confirmed name');assert.equal(editor.editing!.payer,'b');
+  assert.equal(editor.editing!.items[0].id,'native-item');
+  assert(editor.allocation);assert.equal(await editor.allocation.flush(editor.editing!),true);
+  const epoch=await capturePaymentDraftEpoch('owner',()=>true);assert.equal(epoch.status,'current');if(epoch.status!=='current')return;
+  const slot=await receiptSlot({accountId:'owner',tripId:editor.trip.id,entryId:waiting.id,accountEpoch:epoch.value},()=>true);
+  assert.equal(slot.status,'current');if(slot.status!=='current')return;
+  const fields=(slot.value.draft?.entry as {fields:{text:{title:string};purchase:{date:string};payer:string;place:{label:string}}}).fields;
+  assert.equal(fields.text.title,'Local confirmed name');assert.equal(fields.purchase.date,'2026-10-05');
+  assert.equal(fields.payer,'b');assert.equal(fields.place.label,'Local confirmed café');
+  assert.equal(editor.updates.length,0);assert.equal(editor.trip.expenses.length,0);
 });
 
 test('a reading response from a previous account cannot apply its proposal', async () => {

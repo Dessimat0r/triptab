@@ -1543,23 +1543,13 @@ export default function Home({ children }: { children: ReactNode }) {
     setEditing(entry);
     blankReceiptEditor.current = { tripId: current.id, editorId: entry.id, financial: structuredClone(receiptEditableValue(entry)) };
   }
-  function openDraft(d: Draft, currentTrip = trip) {
-    const trip = currentTrip;
-    if (!trip) return;
-    savedExpenseWrite.current = null;
-    savedExpenseOpened.current = null;
-    resumedExpense.current = null;
-    setCaptureNotes("");
-    setReceiptHistoryOpen(false);
-    setRestoration(null);
-    resetReceiptReview();
-    setPaste("");
-    setFxError("");
+  /** The authorised draft and the displayed draft use the same normalisation.
+   * The displayed copy may already include a person's local metadata edits;
+   * those edits must not become the recovery baseline. */
+  function receiptDraftEditor(d: Draft, trip: Trip): ReceiptEditor {
     const existing = trip.expenses.find(value => value.id === d.expenseId);
     const draft = structuredClone(d);
-    editorBaseline.current = { tripId: trip.id, expense: structuredClone(existing) };
-    setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null);
-    const entry: ReceiptEditor = {
+    return {
       ...draft,
       languageViewId: draft.languageViewId || existing?.languageViewId || draft.expenseId || draft.id,
       adjustmentAllocation: CURRENT_CALCULATION_RULE,
@@ -1580,6 +1570,25 @@ export default function Home({ children }: { children: ReactNode }) {
       },
       items: draft.expenseId ? draft.items : defaultSplit(draft, draft.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(draft)), true).items,
     };
+  }
+
+  function openDraft(d: Draft, currentTrip = trip) {
+    const trip = currentTrip;
+    if (!trip) return;
+    savedExpenseWrite.current = null;
+    savedExpenseOpened.current = null;
+    resumedExpense.current = null;
+    setCaptureNotes("");
+    setReceiptHistoryOpen(false);
+    setRestoration(null);
+    resetReceiptReview();
+    setPaste("");
+    setFxError("");
+    const existing = trip.expenses.find(value => value.id === d.expenseId);
+    const draft = structuredClone(d);
+    editorBaseline.current = { tripId: trip.id, expense: structuredClone(existing) };
+    setEditorConflict(null); setAdjustmentDraft(null); setMergeNotice(null); setMergeChoices({}); setScanFirst(false); setReferenceRate(null);
+    const entry = receiptDraftEditor(draft, trip);
     setEditing(entry);
     // Inbox upload starts reading in the same continuation, before React's
     // layout effect commits this editor. Bind its known values immediately.
@@ -1605,9 +1614,17 @@ export default function Home({ children }: { children: ReactNode }) {
     const current = () => activeProfile.current?.id === accountId && draftLedgerAccount.current === accountId
       && savedExpenseDraftSession.current === session && savedExpenseDraftSessionIsCurrent(safeStorage(), session, accountId)
       && displayedTripId.current === trip.id;
-    allocationRecovery.current = receiptAllocationRecovery(accountId, trip, entry, current,
+    const baseline = receiptDraftEditor(draft, trip);
+    const recovery = receiptAllocationRecovery(accountId, trip, baseline, current,
       () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
       setAllocationStatus);
+    allocationRecovery.current = recovery;
+    // The accepted scan may have been merged with a name, date, payer or
+    // typed location entered while the scan was in flight. Its server draft
+    // does not yet contain those edits. Record them against the real baseline
+    // immediately rather than waiting for a subsequent keystroke.
+    if (entry.fieldSources?.location === "user") recovery.recordPlaceEdit(baseline, entry);
+    recovery.update(entry);
   }
 
   async function chooseAllocations(discard: boolean) {
@@ -4448,7 +4465,7 @@ export default function Home({ children }: { children: ReactNode }) {
             <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
             <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
           </p>}
-          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
             {editorPhotoList.drafts.map(value=><p key={value.entryId} className="saved-banner" role="status">
               <span>{uiText("A pending editor receipt photo is saved on this device.")} {formatClockTime(new Date(value.savedAt))}</span>
               <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void openEditorPhotoRecovery({...value,accountId:editorPhotoList.accountId,tripId:editorPhotoList.tripId})}>{uiText("Open receipt form")}</button>
