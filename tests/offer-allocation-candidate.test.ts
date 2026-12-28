@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { namedConfirmedOfferCandidateShares } from '../lib/allocation-candidate';
+import { confirmedOfferCandidateShares, namedConfirmedOfferCandidateShares } from '../lib/allocation-candidate';
 import type { Expense } from '../lib/model';
 
 const people = [{id:'a'}, {id:'b'}];
@@ -121,6 +121,76 @@ test('explicit repeated offers preserve itemised entitlements through shared por
     assert.deepEqual(await namedConfirmedOfferCandidateShares(entry, members, 'GBP', evidence, receiptTotal), expected);
     const permuted = { ...entry, items: [...entry.items].reverse().map(item => ({ ...item, members: [...item.members].reverse() })) };
     assert.deepEqual(await namedConfirmedOfferCandidateShares(permuted, [members[2], { id: 'unrelated' }, members[0], members[1]], 'GBP', evidence, receiptTotal),
+      [expected[2], 0, expected[0], expected[1]]);
+    compared++;
+  }
+  assert.equal(compared, 90);
+});
+
+test('D1-only confirmed offers reproduce standalone audit examples without a synthetic named credit', async () => {
+  const purchase: Expense = { ...receipt, percentages: undefined, adjustments: [receipt.adjustments![0]] };
+  // The £8 item is £1 and the cheaper 50p item remains 50p. The £7
+  // saving belongs only to the first use, not across both reward lines.
+  assert.deepEqual(await confirmedOfferCandidateShares(purchase, people, 'GBP', confirmations, 1750), [1600, 150]);
+  assert.deepEqual(await confirmedOfferCandidateShares({ ...purchase, percentages: { a: 50, b: 50 } }, people, 'GBP', confirmations, 1750), [875, 875]);
+  await assert.rejects(confirmedOfferCandidateShares({ ...purchase, percentages: { a: 50, outsider: 50 } }, people, 'GBP', confirmations, 1750));
+  const bankCharge: Expense = { ...purchase, currency: 'EUR', bankAmount: 1301 };
+  assert.deepEqual(await confirmedOfferCandidateShares(bankCharge, people, 'GBP', confirmations, 1750), [1189, 112]);
+  // £1 off the cheaper item of each £10/£8 and £6/£2 pairing.
+  const fixed: Expense = {
+    ...purchase, items: purchase.items.map((item, i) => i === 3 ? { ...item, amount: 200 } : item),
+    adjustments: [{ ...purchase.adjustments![0], rule: { version: 1, buy: 2, cheapest: 1, benefit: 'amount', value: 100 } }]
+  };
+  const fixedEvidence = confirmations.map(c => ({ ...c, prices: c.prices.map((p, i) => i === 3 ? { ...p, amount: 200 } : p) }));
+  assert.deepEqual(await confirmedOfferCandidateShares(fixed, people, 'GBP', fixedEvidence, 2400), [1600, 800]);
+  // Confirm separately £3.50 + £3 and £2.80 + £2.50 at £5 per use.
+  const prices = [350, 300, 280, 250];
+  const bundle: Expense = {
+    ...purchase, items: purchase.items.map((item, i) => ({ ...item, amount: prices[i], members: [i < 2 ? 'a' : 'b'] })),
+    adjustments: [{ ...purchase.adjustments![0], rewardOnly: false, rule: { version: 1, buy: 2, benefit: 'price', value: 500 } }]
+  };
+  const bundleEvidence = confirmations.map(c => ({ ...c, prices: c.prices.map((p, i) => ({ ...p, amount: prices[i] })) }));
+  assert.deepEqual(await confirmedOfferCandidateShares(bundle, people, 'GBP', bundleEvidence, 1000), [500, 500]);
+  await assert.rejects(confirmedOfferCandidateShares(bundle, people, 'GBP', bundleEvidence, 1001));
+  await assert.rejects(confirmedOfferCandidateShares(bundle, [people[0]], 'GBP', bundleEvidence, 1000));
+  // Existing named-only API still refuses a receipt with no named split.
+  await assert.rejects(namedConfirmedOfferCandidateShares(purchase, people, 'GBP', confirmations, 1750));
+});
+
+test('D1-only allocation uses exact shared item fractions and one final conversion', async () => {
+  const people3 = [...people, { id: 'c' }];
+  const rank = (expense: string, id: string) => createHash('sha256')
+    .update(JSON.stringify(['triptab-tie-v1', expense, id]), 'utf8').digest('hex');
+  let compared = 0;
+  for (const rate of [100, 83, 129]) for (let i = 0; i < 30; i++) {
+    const gross = [1001 + i * 3, 800 + i * 2, 600 + i * 7, 50 + i * 3];
+    const netB = Math.min(gross[1], 100) + Math.min(gross[3], 100);
+    const total = gross[0] + gross[2] + netB;
+    const entry: Expense = {
+      ...receipt, id: 'standalone-' + rate + '-' + i, percentages: undefined,
+      currency: rate === 100 ? 'GBP' : 'EUR',
+      fx: rate === 100 ? undefined : { rate: rate / 100, asOf: '2026-12-01', source: 'manual' },
+      items: receipt.items.map((item, k) => ({
+        ...item, amount: gross[k], members: k === 0 ? ['a', 'b', 'c'] : item.members
+      })),
+      adjustments: [receipt.adjustments![0]]
+    };
+    const evidence = confirmations.map(c => ({ ...c, prices: c.prices.map((p, k) => ({ ...p, amount: gross[k] })) }));
+    const parts = [BigInt(gross[0] + 3 * gross[2]), BigInt(gross[0] + 3 * netB), BigInt(gross[0])];
+    const denominator = BigInt(3 * total);
+    const converted = (BigInt(total) * BigInt(rate) + BigInt(50)) / BigInt(100);
+    const expected = parts.map(part => Number(converted * part / denominator));
+    const remainders = parts.map(part => converted * part % denominator);
+    const ranks = people3.map(person => rank(entry.id, person.id));
+    const order = [0, 1, 2].sort((a, b) => remainders[a] === remainders[b]
+      ? ranks[a] < ranks[b] ? -1 : ranks[a] > ranks[b] ? 1 : a - b
+      : remainders[a] > remainders[b] ? -1 : 1);
+    const remaining = Number(converted) - expected.reduce((sum, share) => sum + share, 0);
+    for (let j = 0; j < remaining; j++) expected[order[j]]++;
+    assert.equal(expected.reduce((sum, share) => sum + share, 0), Number(converted));
+    assert.deepEqual(await confirmedOfferCandidateShares(entry, people3, 'GBP', evidence, total), expected);
+    const permuted = { ...entry, items: [...entry.items].reverse().map(item => ({ ...item, members: [...item.members].reverse() })) };
+    assert.deepEqual(await confirmedOfferCandidateShares(permuted, [people3[2], { id: 'outside' }, people3[0], people3[1]], 'GBP', evidence, total),
       [expected[2], 0, expected[0], expected[1]]);
     compared++;
   }

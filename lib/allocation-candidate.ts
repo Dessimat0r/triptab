@@ -1,6 +1,6 @@
 // Package 3.1 candidate only. No saved rule, API or client selects this path.
 import { sha256Hex } from './data-utils';
-import { allocateExact, currencyQuantum, expenseTotal, namedEntitlements, total, type Currency, type Expense } from './model';
+import { allocateExact, candidateProportionalWeights, currencyQuantum, expenseTotal, namedEntitlements, total, type Currency, type Expense } from './model';
 import { adjustmentSchema } from './adjustments';
 import { previewConfirmedPortionUses } from './offer-evidence-candidate';
 
@@ -48,8 +48,7 @@ type ConfirmedOfferAllocation = {
  * No persisted rule, adjustment record, history or approval is changed.
  * Reject overlapping item scopes until a stacked-offer policy is accepted.
  */
-export async function namedConfirmedOfferCandidateShares(entry: Expense, members: { id: string }[], currency: Currency,
-  evidence: readonly ConfirmedOfferAllocation[], confirmedReceiptTotal: number) {
+function projectConfirmedOffers(entry: Expense, evidence: readonly ConfirmedOfferAllocation[], confirmedReceiptTotal: number) {
   const adjustments = entry.adjustments ?? [];
   const offers = adjustments.filter(row => row.rule);
   const byId = new Map(evidence.map(row => [row.adjustmentId, row]));
@@ -83,5 +82,27 @@ export async function namedConfirmedOfferCandidateShares(entry: Expense, members
   });
   const projection = { ...entry, adjustments: projected };
   if (total(projection) !== confirmedReceiptTotal) throw Error('Confirmed offer savings do not reconcile to the receipt total.');
-  return namedCandidateShares(projection, members, currency);
+  return projection;
+}
+
+export async function namedConfirmedOfferCandidateShares(entry: Expense, members: { id: string }[], currency: Currency,
+  evidence: readonly ConfirmedOfferAllocation[], confirmedReceiptTotal: number) {
+  return namedCandidateShares(projectConfirmedOffers(entry, evidence, confirmedReceiptTotal), members, currency);
+}
+
+/** A D1-only receipt is not required to contain a named credit. Apply the
+ * same confirmed projection and stable final rounding, without changing the
+ * existing named candidate contract or any saved calculation rule. */
+export async function confirmedOfferCandidateShares(entry: Expense, members: { id: string }[], currency: Currency,
+  evidence: readonly ConfirmedOfferAllocation[], confirmedReceiptTotal: number) {
+  const projection = projectConfirmedOffers(entry, evidence, confirmedReceiptTotal);
+  if (projection.adjustments?.some(row => row.memberSplit)) return namedCandidateShares(projection, members, currency);
+  if (!projection.adjustments?.every(row => row.amount !== undefined && row.rule === undefined
+      && row.percent === undefined && (row.scope.type === 'receipt' || row.allocation !== undefined))) {
+    throw Error('Outside the fixed adjustment contract.');
+  }
+  const quantum = currencyQuantum(currency);
+  const units = await allocateStableUnits(entry.id, expenseTotal(projection, currency) / quantum,
+    members.map(member => member.id), candidateProportionalWeights(projection, members));
+  return units.map(value => value * quantum);
 }
