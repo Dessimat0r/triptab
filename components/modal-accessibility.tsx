@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useVisualViewportBounds } from '@/components/visual-viewport';
+import { watchEditorBack } from '@/lib/editor-history';
 
-type ModalLayer = { root: HTMLElement; revealKeyboardFocus: boolean };
+type ModalLayer = { root: HTMLElement; revealKeyboardFocus: boolean; close: () => void };
 
 const openModals: ModalLayer[] = [];
 let originalOverflow: { body: string; document: string } | null = null;
@@ -79,7 +80,7 @@ function focusFirst(layer: ModalLayer, preferInput = false) {
   focusControl(preferred || elements[0] || root.querySelector<HTMLElement>('[role="dialog"]') || root, layer);
 }
 
-export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, onClose, initialFocus, restoreFocus, revealKeyboardFocus = false }: {
+export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, onClose, initialFocus, restoreFocus, revealKeyboardFocus = false, editorHistory = false }: {
   active: boolean;
   onClose: () => void;
   /** Where focus starts; by default the first field, then the first focusable element. */
@@ -88,6 +89,8 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
   restoreFocus?: () => HTMLElement | null;
   /** Scroll the nearest in-layer overflow area when moving keyboard focus. */
   revealKeyboardFocus?: boolean;
+  /** Back closes this editor through the same guarded close path. */
+  editorHistory?: boolean;
 }) {
   const closeRef = useRef(onClose);
   const focusTargets = useRef({ initialFocus, restoreFocus });
@@ -113,9 +116,10 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
       document.body.style.overflow = 'hidden';
       document.documentElement.style.overflow = 'hidden';
     }
-    const layer = { root, revealKeyboardFocus };
+    const layer = { root, revealKeyboardFocus, close: () => closeRef.current() };
     openModals.push(layer);
     const isTopModal = () => openModals[openModals.length - 1] === layer;
+    const stopWatchingBack = editorHistory ? watchEditorBack(() => openModals.at(-1)?.close()) : undefined;
 
     function onKeyDown(event: KeyboardEvent) {
       if (!isTopModal() || event.defaultPrevented || event.isComposing) return;
@@ -144,11 +148,20 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
-    const initial = focusTargets.current.initialFocus?.(root);
-    if (initial) focusControl(initial, layer);
-    else focusFirst(layer, true);
+    // A WebKit input may already have received the person's click before
+    // this passive effect runs (especially when opening a recovered draft).
+    // Do not redirect typing into the title or another initial target.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && availableElements(root).includes(focused)) {
+      if (revealKeyboardFocus) revealFocusedControl(root, focused);
+    } else {
+      const initial = focusTargets.current.initialFocus?.(root);
+      if (initial) focusControl(initial, layer);
+      else focusFirst(layer, true);
+    }
 
     return () => {
+      stopWatchingBack?.();
       previousFocusRef.current = null;
       const wasTop = isTopModal();
       document.removeEventListener('keydown', onKeyDown);
@@ -168,22 +181,23 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
         else if (remaining) focusFirst(remaining);
       }
     };
-  }, [active, rootRef, revealKeyboardFocus]);
+  }, [active, rootRef, revealKeyboardFocus, editorHistory]);
 
 }
 
-export default function ModalA11y({ children, onClose, className, initialFocus, restoreFocus }: {
+export default function ModalA11y({ children, onClose, className, initialFocus, restoreFocus, editorHistory = false }: {
   children: ReactNode;
   onClose: () => void;
   className: string;
   initialFocus?: (root: HTMLElement) => HTMLElement | null;
   restoreFocus?: () => HTMLElement | null;
+  editorHistory?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   // Declared first so that on close its cleanup clears data-keyboard-open, which
   // hides the page, before the layer restores focus to an element on that page.
   useVisualViewportBounds(rootRef);
-  useModalLayer(rootRef, { active: true, onClose, initialFocus, restoreFocus, revealKeyboardFocus: true });
+  useModalLayer(rootRef, { active: true, onClose, initialFocus, restoreFocus, revealKeyboardFocus: true, editorHistory });
 
   return <div ref={rootRef} className={className} role="none" tabIndex={-1}>{children}</div>;
 }

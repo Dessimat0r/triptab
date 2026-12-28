@@ -31,7 +31,7 @@ function text(node: React.ReactNode): string {
 }
 const source = await readFile(new URL('../components/receipt-scan-review.tsx', import.meta.url), 'utf8');
 const compiled = transpileModule(source, {compilerOptions: {module: ModuleKind.CommonJS, target: ScriptTarget.ES2022, jsx: JsxEmit.ReactJSX}}).outputText;
-const exported = {exports: {} as {default: (props: {entry: ReceiptEditor; onChange(entry: ReceiptEditor): void}) => React.ReactNode; ReceiptReviewSummary: (props: {entry: ReceiptEditor}) => React.ReactNode}};
+const exported = {exports: {} as {default: (props: {entry: ReceiptEditor; onChange(entry: ReceiptEditor): void; amountDrafts: Record<string,string>; onAmountDraft(field: string, text: string | null): void}) => React.ReactNode; ReceiptReviewSummary: (props: {entry: ReceiptEditor}) => React.ReactNode}};
 new Function('require', 'module', 'exports', compiled)((name: string) => {
   if (name === 'react') return {useId: () => 'review-title', useMemo: (callback:()=>unknown) => callback(), useEffect() {}, useState: (initial: unknown) => [initial, () => {}]};
   if (name === '@/lib/ui-language') return uiLanguage;
@@ -50,12 +50,13 @@ function entry(overrides: Partial<ReceiptEditor> = {}): ReceiptEditor {
 }
 // The editor shows the receipt's evidence under Purchase and the points Save
 // confirms under Check & save; render both, as the editor does.
-function render(value: ReceiptEditor) {
+function render(value: ReceiptEditor, amountDrafts: Record<string, string> = {}) {
   let changed: ReceiptEditor | undefined;
-  const evidence = exported.exports.default({entry: value, onChange(next) {changed = next;}});
+  const rawChanges: [string,string | null][] = [];
+  const evidence = exported.exports.default({entry: value, onChange(next) {changed = next;}, amountDrafts, onAmountDraft(field, raw) {rawChanges.push([field, raw]);}});
   const summary = exported.exports.ReceiptReviewSummary({entry: value});
   const tree = [evidence, summary];
-  return {tree, evidence, elements: elements(tree), text: text(tree).replace(/\s+/g, " "), get changed() {return changed;}};
+  return {tree, evidence, rawChanges, elements: elements(tree), text: text(tree).replace(/\s+/g, " "), get changed() {return changed;}};
 }
 
 test('unprocessed photo shows no verified printed total or invented receipt line', () => {
@@ -125,7 +126,9 @@ test('correcting printed total requires a value from the photo and records user 
   const ui = render(entry({receiptScan: {version: 1, printedTotal: null, status: 'incomplete', warnings: []}}));
   const control = ui.elements.find(element => typeof element.type === 'function' && element.props.label === 'Printed grand total');
   assert(control);
-  (control.props.onChange as (value: number) => void)(1200);
+  const input = elements((control.type as (props: Record<string,unknown>) => React.ReactNode)(control.props)).find(element => element.type === 'input');
+  assert(input);
+  (input.props.onChange as (event: {target: {value: string}}) => void)({target:{value: '12.00'}});
   assert.equal(ui.changed?.receiptScan?.printedTotal, 1200);
   assert.equal(ui.changed?.receiptScan?.fieldSources?.printedTotal, 'user');
   assert.equal(scan.receiptScanSaveError(ui.changed!), null);
@@ -212,4 +215,28 @@ test('a matched receipt exposes each proposed cross-buyer discount once in Confi
   assert.equal(scan.pendingReviewActions(sameBuyer), 0);
   const manuallyEntered = { ...value, adjustments: value.adjustments!.map(item => ({ ...item, source: 'user' as const })) };
   assert.equal(scan.pendingReviewActions(manuallyEntered), 0);
+});
+
+test('the printed editor uses the shared exact amount limit and retains unresolved text without replacing evidence', () => {
+  const original = entry();
+  const raw = '1000000,01';
+  const ui = render(original, { printedTotal: raw });
+  const control = ui.elements.find(element => typeof element.type === 'function' && element.props.label === 'Printed grand total');
+  assert(control);
+  const tree = (control.type as (props: Record<string, unknown>) => React.ReactNode)(control.props);
+  const input = elements(tree).find(element => element.type === 'input');
+  assert(input);
+  assert.equal(input.props.value, raw);
+  assert.equal(input.props['aria-invalid'], true);
+  assert.match(text(tree), /Too large to record/);
+  const type = (value: string) => (input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } });
+  type(raw);
+  type('.');
+  assert.deepEqual(ui.rawChanges, [['printedTotal',raw],['printedTotal','.']]);
+  assert.equal(ui.changed, undefined);
+  type('1000000');
+  assert.deepEqual(ui.rawChanges.at(-1), ['printedTotal',null]);
+  const corrected = ui.changed as ReceiptEditor | undefined;
+  assert.equal(corrected?.receiptScan?.printedTotal, amountText.MAX_AMOUNT_HUNDREDTHS);
+  assert.equal(corrected?.receiptScan?.fieldSources?.printedTotal,'user');
 });

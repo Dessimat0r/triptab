@@ -36,9 +36,11 @@ import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage, amountUnfinishedMessage, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
+import { parseExchangeRateText } from "@/lib/exchange-rate-text";
 import { applyAdjustments } from "@/lib/adjustments";
 import { namedAdjustments, namedAdjustmentHeading } from "@/lib/whole-bill-note";
 import AdjustmentEditor, { OfferBadge, type AdjustmentDraft, type AdjustmentDraftStatus } from "@/components/adjustment-editor";
+import { restoreAdjustmentForm, type AdjustmentFormCheckpoint } from "@/lib/adjustment-form-recovery";
 import { RowActionsMenu, SwipeRow, type RowAction } from "@/components/row-actions";
 import { describeSettlementImpact, settlementImpact } from "@/lib/settlement-impact";
 import PersonalActivity from "@/components/personal-activity";
@@ -47,7 +49,7 @@ import { calculationHealth } from "@/lib/calculation-health";
 import { adoptLegacyUnsavedEntry, applySavedExpenseEdit, bindSavedExpenseDraftSession, canMutateUnsavedEntries, checkpointRelation,
   clearPendingUnsavedEntry, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, cleanAmountDrafts, clearUnsavedEntry,
   isLegacyUnsavedEntry, isUnsavedEntryStorageKey, purgeUnavailableExpenseEdits, readPendingUnsavedEntries, readSavedExpenseEdit,
-  readUnsavedEntries, savedExpenseDraftSessionIsCurrent, savedExpenseEdits, savedExpenseStillNeedsRecovery,
+  readUnsavedEntries, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseStillNeedsRecovery,
   subscribeToUnsavedEntries, supportsSavedExpenseEdit, writePendingUnsavedEntry, writeSavedExpenseEdit, writeUnsavedEntry,
   type AmountDrafts, type PendingUnsavedEntry, type SavedExpenseDraftSession, type SavedExpenseEdit, type SavedExpenseEditOwnership,
   type UnsavedEntry, type UnsavedEntryOwnership } from "@/lib/unsaved-entry";
@@ -197,10 +199,11 @@ function rateText(rate: number) {
  */
 const AmountDrafts = createContext<{ drafts: Record<string, string>; set: (key: string, text: string | null) => void } | null>(null);
 /** The drafts that still have a field to correct them in. */
-function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>) {
+function liveAmountDrafts(entry: ReceiptEditor | null, fields: Record<string, string>, settlement?: Currency) {
   if (!entry) return {};
   return Object.fromEntries(Object.entries(fields).filter(([key]) => key.startsWith("item:") ? entry.items.some(item => `item:${item.id}` === key)
-    : key === "bank" ? entry.bankAmount !== undefined : ["tax", "tip", "discount"].includes(key)));
+    : key === "fx" ? !!entry.currency && entry.currency !== settlement && entry.bankAmount === undefined
+    : key === "bank" ? entry.bankAmount !== undefined : key === "printedSubtotal" || key === "printedTotal" ? !!entry.receiptScan : ["tax", "tip", "discount"].includes(key)));
 }
 type AmountReview = { signature: string; checked: Set<number>; total: string };
 function emptyReview(signature = ""): AmountReview {
@@ -235,7 +238,7 @@ function recoveryLines(entry: ReceiptEditor, settlement: Currency) {
 type ManualRecovery = UnsavedEntry<ReceiptEditor> | PendingUnsavedEntry<ReceiptEditor>;
 type ManualEditorRecovery = {
   owner: UnsavedEntryOwnership; editorId: string; storedValue?: string;
-  latestValue?: string; latestAmounts?: AmountDrafts; checkpoint?: string; checkpointing?: boolean; writer: string; version: number; timer?: ReturnType<typeof setTimeout>;
+  latestValue?: string; latestAmounts?: AmountDrafts; latestForm?: AdjustmentFormCheckpoint | null; checkpoint?: string; checkpointing?: boolean; writer: string; version: number; timer?: ReturnType<typeof setTimeout>;
 };
 function isManualRecovery(draft: ManualRecovery) {
   const entry = draft.entry;
@@ -290,6 +293,13 @@ function Amount({
   // Held text means an earlier entry here was above the limit and is still unresolved, whatever the field shows now.
   const unresolved = held !== undefined;
   const [v, set] = useState(held !== undefined ? held : shown(value));
+  // Explicit resume may restore unfinished text after this input mounted.
+  // Never reformat it from the earlier valid numeric value.
+  const [seenHeld, setSeenHeld] = useState(held);
+  if (seenHeld !== held) {
+    setSeenHeld(held);
+    if (held !== undefined) set(held);
+  }
   const generated = useId();
   const fieldId = id ?? `amount-${generated}`;
   // Over the limit: the text stays exactly as typed and the field says why.
@@ -454,7 +464,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [manualRecoveryNotice, setManualRecoveryNotice] = useState<{ accountId: string; tripId: string; message: string } | null>(null),
     [unavailableManualRecovery, setUnavailableManualRecovery] = useState<{ owner: UnsavedEntryOwnership; message: string } | null>(null),
     [amountReview, setAmountReview] = useState<AmountReview | null>(null),
-    [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState(false),
+    [savedExpenseRecoveryUnavailable, setSavedExpenseRecoveryUnavailable] = useState<false | "competing" | "write-failed">(false),
     [checkingSave, setCheckingSave] = useState(false),
     [readingTick, setReadingTick] = useState(0),
     [help, setHelp] = useState(false),
@@ -510,9 +520,12 @@ export default function Home({ children }: { children: ReactNode }) {
     adjustmentDraft.amount !== undefined || adjustmentDraft.percent !== undefined || !!adjustmentDraft.rule ||
     adjustmentDraft.sourceLineIndex !== undefined || !!adjustmentDraft.label
   );
-  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment)
+  const pendingAdjustment = adjustmentDraft && (currentAdjustmentStatus?.changed || prefilledAdjustment || adjustmentDraft.recovery)
     ? currentAdjustmentStatus?.kind ?? adjustmentDraft.kind ?? "discount" : undefined;
   const pendingAdjustmentTotal = pendingAdjustment ? currentAdjustmentStatus?.previewTotal ?? null : null;
+  const adjustmentCheckpoint = currentAdjustmentStatus ? currentAdjustmentStatus.checkpoint : adjustmentDraft?.recovery;
+  const activeAdjustmentDraft = useRef<AdjustmentDraft | null>(null);
+  useLayoutEffect(() => { activeAdjustmentDraft.current = adjustmentDraft; }, [adjustmentDraft]);
   function openAdjustment(draft: AdjustmentDraft | null, focus = "input[type=radio]:checked") {
     // All launchers, including the receipt discrepancy shortcuts, use the
     // same gate. Refocus an unfinished offer rather than overwriting it.
@@ -545,6 +558,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const expenseSubmitInFlight = useRef(false);
   const receiptSession = useRef(0);
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
+  const activeReceiptAmounts = useRef<Record<string, string>>({});
   const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
   const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
@@ -1399,8 +1413,10 @@ export default function Home({ children }: { children: ReactNode }) {
       setUnsavedVersion(value => value + 1);
       return;
     }
-    openExpense(latest, false);
     const mine = applySavedExpenseEdit(latest, stored.changes);
+    const form = stored.adjustmentForm && current ? restoreAdjustmentForm(stored.adjustmentForm, mine, current.members, current.currency) : undefined;
+    if (stored.adjustmentForm !== undefined && !form) { setError("Refresh your holiday before resuming these edits."); return; }
+    openExpense(latest, false);
     const base = applySavedExpenseEdit(latest, stored.base);
     activeReceiptEditor.current = { ...mine, adjustmentAllocation: CURRENT_CALCULATION_RULE };
     // The persisted base was originally a valid saved expense; optional
@@ -1408,6 +1424,10 @@ export default function Home({ children }: { children: ReactNode }) {
     editorBaseline.current = { tripId: draft.tripId, expense: base as Expense };
     setEditing(activeReceiptEditor.current);
     setAmountDraftState({ id: latest.id, fields: cleanAmountDrafts(stored.amountDrafts) });
+    // A prior local write may have failed after this earlier checkpoint.
+    // Never let its earlier financial values become immediately saveable.
+    setAmountReview(emptyReview());
+    if (form) setAdjustmentDraft(form);
     savedExpenseWrite.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId, generation: stored.generation };
     resumedExpense.current = { accountId: draft.accountId, tripId: draft.tripId, expenseId: draft.expenseId };
     reportEditorConflict(latest);
@@ -1567,10 +1587,6 @@ export default function Home({ children }: { children: ReactNode }) {
     }
     stageEditorReceiptPrompt(draft);
   }
-  useLayoutEffect(() => {
-    const recovery = allocationRecovery.current;
-    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing);
-  }, [editing]);
 
   async function chooseAllocations(discard: boolean) {
     const recovery = allocationRecovery.current;
@@ -1581,8 +1597,8 @@ export default function Home({ children }: { children: ReactNode }) {
     if (allocationRecovery.current !== recovery) return;
     if (!current || fresh?.revision !== latestSnapshot.current.revision) { setError("Refresh your holiday before resuming these edits."); return; }
     const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
-      && activeReceiptEditor.current?.items.length === editing.items.length
-      && activeReceiptEditor.current.items.every((item, index) => item.id === editing.items[index].id));
+      && !!activeReceiptEditor.current
+      && (discard || !activeAdjustmentDraft.current && recovery.canResume(activeReceiptEditor.current, activeReceiptAmounts.current)));
     if (allocationRecovery.current !== recovery || discard) return;
     const live = activeReceiptEditor.current;
     const next = live && result && applyAllocations(live, result, current);
@@ -1591,10 +1607,19 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
+    if (result?.money || result?.currencyChange || result?.lineChange || result?.printed || result?.adjustments || result?.adjustmentForm) {
+      setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
+      setAmountReview(emptyReview());
+      // A restored request to drop the old rate needs a fresh authorised
+      // reference lookup rather than reusing a stale local attempt marker.
+      if (result.currencyChange || result.money?.fx?.rate === null) autoFxAttempted.current = "";
+    }
+    if (result?.adjustmentForm) setAdjustmentDraft(restoreAdjustmentForm(result.adjustmentForm, next, current.members, current.currency));
     setEditing(next);
     setError("");
   }
   function resetReceiptReview(sameExpense = false) {
+    setTypedFxRate(null);
     allocationRecovery.current = null;
     setAllocationStatus("clear");
     // Attaching or removing a photo must not waive a recovered expense's amount check.
@@ -2033,6 +2058,8 @@ export default function Home({ children }: { children: ReactNode }) {
     return processEditorReceipt(draft, service || undefined, questionId);
   }
   function setEditorPlace(place: ReceiptPlace) {
+    const active = activeReceiptEditor.current;
+    if (active) allocationRecovery.current?.recordPlaceEdit(active, place);
     setEditing(previous => {
       if (!previous) return previous;
       const locationChanged = !equalSavedValue(previous.location, place.location);
@@ -2215,7 +2242,7 @@ export default function Home({ children }: { children: ReactNode }) {
           const newer = manualRecovery && manualRecovery.latestValue !== submittedValue && activeReceiptEditor.current;
           if (newer) {
             const { owner, writer, version, checkpoint } = manualRecovery;
-            const latest = writePendingUnsavedEntry(owner, newer, manualRecovery.latestAmounts ?? {}, { editor: writer, version }, checkpoint);
+            const latest = writePendingUnsavedEntry(owner, newer, manualRecovery.latestAmounts ?? {}, { editor: writer, version }, checkpoint, manualRecovery.latestForm);
             if (!latest.stored) {
               setManualRecoveryNotice({ ...owner, message: "The expense was saved, but recovery could not store the newer form changes. An earlier recovery copy may still be available." });
             }
@@ -2266,7 +2293,7 @@ export default function Home({ children }: { children: ReactNode }) {
       );
     }
   }
-  async function lookupFx() {
+  async function lookupFx(userRequested = false) {
     if (!editing || !trip || !editing.currency) return;
     setFxLoading(true);
     setFxError("");
@@ -2291,6 +2318,14 @@ export default function Home({ children }: { children: ReactNode }) {
           b.error ||
             "No historical rate available. Enter a manual rate or your bank charge.",
         );
+      const active = activeReceiptEditor.current;
+      if (userRequested && active && equalSavedValue(active.fx, transaction.fx)
+        && active.currency === transaction.currency && active.date === transaction.date
+        && active.time === transaction.time && active.timezone === transaction.timezone) {
+        allocationRecovery.current?.recordFxEdit(transaction, undefined);
+        setTypedFxRate(null);
+        setAmountDraft("fx", null);
+      }
       setEditing((prev) =>
         prev &&
         prev.id === transaction.id &&
@@ -2576,7 +2611,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }, [profile?.id, trip?.id, editingSavedId]);
   // Over-limit amount text belongs to the entry being edited; opening another
   // entry (or closing this one) leaves it behind.
-  const amountDrafts = useMemo(() => liveAmountDrafts(editing, editing && amountDraftState.id === editing.id ? amountDraftState.fields : {}), [editing, amountDraftState]);
+  const amountDrafts = useMemo(() => liveAmountDrafts(editing, editing && amountDraftState.id === editing.id ? amountDraftState.fields : {}, trip?.currency), [editing, amountDraftState, trip?.currency]);
   const editingAmountId = editing?.id;
   const setAmountDraft = useCallback((key: string, text: string | null) => setAmountDraftState(previous => {
     const fields = previous.id === editingAmountId ? previous.fields : {};
@@ -2585,6 +2620,11 @@ export default function Home({ children }: { children: ReactNode }) {
   }), [editingAmountId]);
   const amountDraftContext = useMemo(() => ({ drafts: amountDrafts, set: setAmountDraft }), [amountDrafts, setAmountDraft]);
   const hasAmountDrafts = Object.keys(amountDrafts).length > 0;
+  useLayoutEffect(() => {
+    activeReceiptAmounts.current = amountDrafts;
+    const recovery = allocationRecovery.current;
+    if (editing && recovery && editing.draftId === recovery.entryId) recovery.update(editing, amountDrafts, adjustmentCheckpoint);
+  }, [editing, amountDrafts, adjustmentCheckpoint]);
   // Removing the bank charge (unchecking it, or changing currency) ends its unresolved text; re-adding starts clean.
   useEffect(() => {
     if (editing && editing.bankAmount === undefined && amountDraftState.id === editing.id && amountDraftState.fields.bank !== undefined) setAmountDraft("bank", null);
@@ -2596,22 +2636,23 @@ export default function Home({ children }: { children: ReactNode }) {
     const baseline = editorBaseline.current;
     if (auth || !editing || !recoveryTripId || !profile?.id || baseline?.draftAccountId !== profile.id || baseline.tripId !== recoveryTripId
       || editing.receiptId || editing.draftId || editing.receiptScan || editingSavedId) return;
-    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts && !baseline.recovery) return;
+    if (!editing.title.trim() && editing.items.every(item => !item.amount) && !editing.adjustments?.length && !hasAmountDrafts && adjustmentCheckpoint === undefined && !baseline.recovery) return;
     const recovery = baseline.recovery ??= {
       owner: { accountId: profile.id, tripId: recoveryTripId, entryId: editing.id, revision: baseline.recoveryVacancy ?? null, unclaimed: true },
       editorId: editing.id, writer: crypto.randomUUID(), version: 0,
     };
     const { owner } = recovery;
     if (recovery.editorId !== editing.id) return;
-    const value = canonicalJson([editing, amountDrafts]);
+    const value = canonicalJson([editing, amountDrafts, ...(adjustmentCheckpoint === undefined ? [] : [adjustmentCheckpoint])]);
     if (recovery.latestValue === value) return;
     recovery.latestValue = value;
     recovery.latestAmounts = amountDrafts;
+    recovery.latestForm = adjustmentCheckpoint;
     if (recovery.version === 0 && recovery.storedValue === value) return;
     const publication = { editor: recovery.writer, version: ++recovery.version };
-    recovery.checkpointing ||= hasAmountDrafts;
+    recovery.checkpointing ||= hasAmountDrafts || adjustmentCheckpoint !== undefined;
     const checkpoint = recovery.checkpointing
-      ? writePendingUnsavedEntry(owner, editing, amountDrafts, publication, recovery.checkpoint) : undefined;
+      ? writePendingUnsavedEntry(owner, editing, amountDrafts, publication, recovery.checkpoint, adjustmentCheckpoint) : undefined;
     recovery.checkpoint = checkpoint?.token;
     const warn = (message: string) => setUnavailableManualRecovery({ owner, message });
     if (checkpoint && !checkpoint.stored) {
@@ -2621,7 +2662,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const isCurrent = () => recoveryMounted.current && recovery.version === publication.version && activeReceiptEditor.current?.id === editing.id
       && editorBaseline.current === baseline && activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
     const persist = () => {
-      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token }).then(result => {
+      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token, adjustmentForm: adjustmentCheckpoint }).then(result => {
         if (result === "committed") {
           const removed = !checkpoint?.token || clearPendingUnsavedEntry(owner, checkpoint.token);
           if (removed && recovery.checkpoint === checkpoint?.token) recovery.checkpoint = undefined;
@@ -2639,9 +2680,9 @@ export default function Home({ children }: { children: ReactNode }) {
         }
       });
     };
-    if (hasAmountDrafts) persist();
+    if (hasAmountDrafts || adjustmentCheckpoint !== undefined) persist();
     else recovery.timer = setTimeout(persist, 400);
-  }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts]);
+  }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts, adjustmentCheckpoint]);
   useEffect(() => {
     const accountId = profile?.id, tripId = trip?.id;
     if (auth || editing || !tripId || !accountId) return;
@@ -2676,13 +2717,40 @@ export default function Home({ children }: { children: ReactNode }) {
       }
     }
     if (!scopeIsCurrent()) return;
-    const stored = trip.expenses.some(expense => expense.id === latest.entry.id) ? { ...latest.entry, id: uid() } : latest.entry;
-    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {});
-    newExpense(undefined, trip);
+    let resumeTrip = trip;
+    if (latest.adjustmentForm !== undefined) {
+      const fresh = await load({ fresh: true });
+      const current = fresh?.data.trips.find(value => value.id === tripId);
+      if (!current || fresh?.revision !== latestSnapshot.current.revision || !scopeIsCurrent()) {
+        if (scopeIsCurrent()) setError("Refresh your holiday before resuming these edits.");
+        return;
+      }
+      // The shared slot may have changed while refreshing. Never adopt a
+      // different generation under the old confirmation.
+      const target = latest;
+      const recheck = (await readManualExpenseRecovery(accountId, tripId)).drafts.find(candidate =>
+        candidate.ownership.entryId === target.ownership.entryId && candidate.ownership.revision === target.ownership.revision
+        && manualRecoverySource(candidate) === manualRecoverySource(target)
+        && (!("token" in target) || "token" in candidate && candidate.token === target.token)
+        && canonicalJson([candidate.entry,candidate.amountDrafts,candidate.adjustmentForm]) === canonicalJson([target.entry,target.amountDrafts,target.adjustmentForm]));
+      if (!recheck || !scopeIsCurrent() || fresh.revision !== latestSnapshot.current.revision) {
+        setManualRecoveryVersion(value=>value+1);
+        return;
+      }
+      latest = recheck;
+      resumeTrip = current;
+    }
+    const stored = resumeTrip.expenses.some(expense => expense.id === latest.entry.id) ? { ...latest.entry, id: uid() } : latest.entry;
+    const originalForm = latest.adjustmentForm && restoreAdjustmentForm(latest.adjustmentForm, latest.entry, resumeTrip.members, resumeTrip.currency);
+    const formCheckpoint = originalForm && latest.adjustmentForm ? { ...latest.adjustmentForm, entryId: stored.id } : undefined;
+    const form = formCheckpoint && restoreAdjustmentForm(formCheckpoint, stored, resumeTrip.members, resumeTrip.currency);
+    if (latest.adjustmentForm !== undefined && !form) { setError("Refresh your holiday before resuming these edits."); return; }
+    const amounts = liveAmountDrafts(stored, latest.amountDrafts ?? {}, resumeTrip.currency);
+    newExpense(undefined, resumeTrip);
     if (editorBaseline.current) {
       editorBaseline.current.resumedNewDraft = true;
       editorBaseline.current.recovery = {
-        owner: latest.ownership, editorId: stored.id, storedValue: canonicalJson([stored, amounts]),
+        owner: latest.ownership, editorId: stored.id, storedValue: canonicalJson([stored, amounts, ...(formCheckpoint === undefined ? [] : [formCheckpoint])]),
         writer: crypto.randomUUID(), version: 0, checkpointing: true,
         checkpoint: "token" in latest && typeof latest.token === "string" ? latest.token : undefined,
       };
@@ -2691,6 +2759,7 @@ export default function Home({ children }: { children: ReactNode }) {
     setManualRecoveryNotice(null);
     setAmountReview(emptyReview());
     setEditing(stored); setAmountDraftState({ id: stored.id, fields: amounts });
+    if (form) setAdjustmentDraft(form);
   }
   async function discardManualRecovery(draft: ManualRecovery) {
     const { ownership } = draft;
@@ -2718,18 +2787,22 @@ export default function Home({ children }: { children: ReactNode }) {
     const owned = wrote?.accountId === profile.id && wrote.tripId === trip.id && wrote.expenseId === editing.id ? wrote : null;
     const existing = readSavedExpenseEdit(storage, profile.id, trip.id, editing.id);
     const anotherDraft = !!existing && existing.generation !== owned?.generation;
-    setSavedExpenseRecoveryUnavailable(anotherDraft);
-    if (anotherDraft) return;
-    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts);
-    if (next) savedExpenseWrite.current = next;
-    else if (hasAmountDrafts) {
-      // Could not store the unresolved amounts: drop the older copy rather than let it be recovered in their place.
-      if (existing) clearSavedExpenseEditIfCurrent(storage, { accountId: profile.id, tripId: trip.id, expenseId: editing.id, generation: existing.generation });
-    }
-    else if (owned && clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts)) {
-      savedExpenseWrite.current = null;
-    }
-  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts]);
+    if (anotherDraft) { setSavedExpenseRecoveryUnavailable("competing"); return; }
+    const next = writeSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, revision, new Date(), owned?.generation, amountDrafts, adjustmentCheckpoint);
+    if (next) {
+      savedExpenseWrite.current = next;
+      setSavedExpenseRecoveryUnavailable(false);
+    } else if (hasAmountDrafts || adjustmentCheckpoint !== undefined || savedExpenseEditDiffers(baseline.expense, editing)) {
+      // A refused write is not a discard. Preserve the exact previously
+      // owned generation and make clear that the current form is not durable.
+      setSavedExpenseRecoveryUnavailable("write-failed");
+    } else if (owned) {
+      if (clearRevertedSavedExpenseEdit(storage, profile.id, trip.id, baseline.expense, editing, owned.generation, amountDrafts, adjustmentCheckpoint)) {
+        savedExpenseWrite.current = null;
+        setSavedExpenseRecoveryUnavailable(false);
+      } else setSavedExpenseRecoveryUnavailable("write-failed");
+    } else setSavedExpenseRecoveryUnavailable(false);
+  }, [auth, editing, profile?.id, revision, trip, unsavedVersion, amountDrafts, hasAmountDrafts, adjustmentCheckpoint]);
   useEffect(() => {
     function updateRecovery(event: StorageEvent) {
       if (event.key === null || event.key.startsWith("triptab:expense-edit")) setUnsavedVersion(value => value + 1);
@@ -2872,6 +2945,7 @@ export default function Home({ children }: { children: ReactNode }) {
     })}</span>;
   }
   const [fxDetailsOpen, setFxDetailsOpen] = useState("");
+  const [typedFxRate, setTypedFxRate] = useState<{ scope: string; rate: number; text: string } | null>(null);
   if (editing && editorMode?.id !== editing.id) setEditorMode({ id: editing.id,
     itemised: editing.items.length > 1 || (editing.items.length === 1 && !quickEligible(editing) && !singleReceiptLineEligible(editing)) });
   else if (editing && editorMode && !editorMode.itemised && editing.items.length > 1) setEditorMode({ ...editorMode, itemised: true });
@@ -2946,11 +3020,13 @@ export default function Home({ children }: { children: ReactNode }) {
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
   const amountLimitProblems = useMemo(() => Object.entries(amountDrafts).map(([key, text]) => {
+    if (key === "fx") return { message: uiText("Add an exchange rate or the amount your bank charged."), text, target: EXPENSE_TARGETS.fx, focus: "#expense-fx-rate" };
     const itemId = key.startsWith("item:") ? key.slice(5) : "";
     const first = !!editing && editing.items[0]?.id === itemId;
-    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
-      target: itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
-      focus: itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
+    const printed = key === "printedSubtotal" || key === "printedTotal";
+    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : printed ? editing?.receiptScan?.printedCurrency || editing?.currency || "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
+      target: printed ? EXPENSE_TARGETS.review : itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
+      focus: printed ? `#expense-${key}-amount` : itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
   }), [amountDrafts, editing, trip?.currency, quickMode]);
   const editorBlockers = useMemo(() => editing && trip ? expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
     uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment, previous: previousTripEntry(billEditorTrip ?? trip, editing.id), amountLimits: amountLimitProblems,
@@ -2975,7 +3051,7 @@ export default function Home({ children }: { children: ReactNode }) {
   // reference rate once per currency/date/time/zone instead of asking for a
   // tap; a manual rate or bank charge always takes priority.
   const autoFxKey = !billEditorAdopts && editing && trip && editing.currency && editing.currency !== trip.currency && !editing.fx
-    && editing.bankAmount === undefined && editing.date && editing.time && editing.timezone && !receiptHistoryOpen
+    && !Object.hasOwn(amountDrafts, "fx") && editing.bankAmount === undefined && editing.date && editing.time && editing.timezone && !receiptHistoryOpen
     ? [trip.id, editing.id, editing.currency, trip.currency, editing.date, editing.time, editing.timezone].join("|") : "";
   const autoFxAttempted = useRef("");
   useEffect(() => {
@@ -3542,6 +3618,9 @@ export default function Home({ children }: { children: ReactNode }) {
         required
         onChange={(e) => {
           setFxError("");
+          setTypedFxRate(null);
+          setAmountDraft("fx", null);
+          allocationRecovery.current?.recordCurrencyEdit(editing, e.target.value as Currency);
           setEditing({
             ...userReceiptField(editing, "currency", e.target.value as Currency),
             fx: undefined,
@@ -3620,7 +3699,11 @@ export default function Home({ children }: { children: ReactNode }) {
     const missing = entry.bankAmount === undefined && !entry.fx?.rate;
     // Opens by itself only when a value is needed from the person: a failed or
     // impossible lookup, a suspicious manual rate, or a bank charge to enter.
-    const attention = !!fxError || !!manualFxWarning || entry.bankAmount === 0 || (missing && offline);
+    const rawRate = amountDrafts.fx;
+    const rateScope = canonicalJson([receiptSession.current, current.id, entry.id, entry.currency, current.currency, entry.date, entry.time, entry.timezone]);
+    const shownRate = typedFxRate?.scope === rateScope && entry.fx?.source === "manual" && entry.fx.rate === typedFxRate.rate
+      ? typedFxRate.text : entry.fx?.rate ?? "";
+    const attention = rawRate !== undefined || !!fxError || !!manualFxWarning || entry.bankAmount === 0 || (missing && offline);
     const estimate = estimatedCharge && "amount" in estimatedCharge ? money(estimatedCharge.amount, current.currency)
       : estimatedCharge?.unavailable === "range" ? "outside the supported amount range" : null;
     return <div className="fx-panel" id={EXPENSE_TARGETS.fx}>
@@ -3648,29 +3731,30 @@ export default function Home({ children }: { children: ReactNode }) {
           <label>
             1 {entry.currency}{uiText(" in ")}{current.currency}
             <input
-              type="number"
+              id="expense-fx-rate"
+              type="text"
               inputMode="decimal"
-              min="0.00000001"
-              max="100000000"
-              step="any"
-              value={entry.fx?.rate || ""}
+              autoComplete="off"
+              maxLength={400}
+              aria-invalid={rawRate !== undefined}
+              aria-describedby={rawRate !== undefined ? "expense-fx-rate-error" : undefined}
+              value={rawRate ?? shownRate}
               onChange={(e) => {
-                const rate = Number(e.target.value);
-                setEditing({
-                  ...entry,
-                  fx:
-                    rate > 0
-                      ? {
-                          rate,
-                          asOf: entry.date,
-                          source: "manual",
-                        }
-                      : undefined,
-                });
+                const text = e.target.value, rate = parseExchangeRateText(text);
+                // An incomplete explicit entry must not be replaced by an
+                // in-flight or automatic reference lookup. It is not a rate.
+                if (rate === undefined) { fxRequest.current++; setFxLoading(false); setFxError(""); }
+                setTypedFxRate(rate === undefined ? null : { scope: rateScope, rate, text });
+                setAmountDraft("fx", rate === undefined ? text : null);
+                allocationRecovery.current?.recordFxEdit(entry, rate);
+                setEditing({ ...entry, fx: rate === undefined ? undefined : {
+                  rate, asOf: entry.date, source: "manual",
+                } });
               }}
             />
+            {rawRate !== undefined && <span id="expense-fx-rate-error" className="amount-limit-error" role="alert">{uiText("Add an exchange rate or the amount your bank charged.")}</span>}
           </label>
-          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={lookupFx}>
+          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={() => void lookupFx(true)}>
             <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
             {fxLoading ? uiText("Finding rate…") : fxError ? uiText("Try the reference rate again") : uiText("Use the daily reference rate")}
           </button>}
@@ -3679,12 +3763,13 @@ export default function Home({ children }: { children: ReactNode }) {
           <input
             type="checkbox"
             checked={entry.bankAmount !== undefined}
-            onChange={(e) =>
-              setEditing({
-                ...entry,
-                bankAmount: e.target.checked ? 0 : undefined,
-              })
-            }
+            onChange={(e) => {
+              const bankAmount = e.target.checked ? 0 : undefined;
+              setTypedFxRate(null);
+              setAmountDraft("fx", null);
+              allocationRecovery.current?.recordBankEdit(entry, bankAmount);
+              setEditing({ ...entry, bankAmount });
+            }}
           />{uiText("Use the actual bank charge")}</label>
         {entry.bankAmount !== undefined && (
           <label>{uiText("Amount charged in ")}{current.currency}
@@ -3694,11 +3779,10 @@ export default function Home({ children }: { children: ReactNode }) {
               currency={current.currency}
               draftKey="bank"
               value={entry.bankAmount}
-              onChange={(bankAmount) =>
-                setEditing(
-                  (prev) => prev && { ...prev, bankAmount: bankAmount ?? 0 },
-                )
-              }
+              onChange={(bankAmount) => {
+                allocationRecovery.current?.recordBankEdit(entry, bankAmount ?? 0);
+                setEditing(prev => prev && { ...prev, bankAmount: bankAmount ?? 0 });
+              }}
             />
           </label>
         )}
@@ -3859,11 +3943,16 @@ export default function Home({ children }: { children: ReactNode }) {
           {manualBanners.map(draft => {
             const source = manualRecoverySource(draft);
             const posted = trip?.expenses.some(expense => expense.id === draft.entry.id);
-            return <p key={"token" in draft ? draft.token : source} className="saved-banner unsaved-entry" role="status">
+            // Adoption of the exact legacy draft in another tab must not unmount
+            // the Resume button midway through a touch/click. Distinct drafts
+            // still have distinct identities, including a new legacy revision.
+            const legacyOrigin = source === "legacy" ? draft.ownership.revision : draft.migratedFrom;
+            const key = "token" in draft ? draft.token : legacyOrigin ?? source;
+            return <p key={key} data-recovery-source={source} className="saved-banner unsaved-entry" role="status">
               <span>{uiText("Unsaved expense “{value0}” from {value1}.", { value0: draft.entry.title || uiText("Untitled"), value1: formatClockTime(new Date(draft.savedAt)) })}</span>
               {source === "tab" && <span>{uiText("Recovery from this tab")}</span>}
               {source === "shared" && manualBanners.some(copy => "token" in copy) && <span>{uiText("Separate recovery from another editor")}</span>}
-              {source === "legacy" && <span>{uiText("Draft from an earlier TripTab version")}</span>}
+              {(source === "legacy" || legacyOrigin && !draft.publication) && <span>{uiText("Draft from an earlier TripTab version")}</span>}
               {posted && <span>{uiText("The original expense is already recorded. Review this draft before adding a separate expense.")}</span>}
               <button type="button" className="quiet" onClick={() => void resumeManualRecovery(draft)}>{uiText(posted ? "Resume as new expense" : "Resume")}</button>
               <button type="button" className="danger quiet" disabled={source !== "tab" && !canMutateUnsavedEntries()}
@@ -4283,6 +4372,7 @@ export default function Home({ children }: { children: ReactNode }) {
       {editing && trip && editorBaseline.current?.tripId === trip.id && (
         <ModalA11y
           className="overlay editor-overlay"
+          editorHistory
           onClose={() => void requestCloseEditor()}
           // Opening a saved expense is mostly for reading, so start on the dialog
           // rather than a field that would raise the phone keyboard.
@@ -4354,17 +4444,17 @@ export default function Home({ children }: { children: ReactNode }) {
                 </aside>}
                 <div className="edit-fields">
                   {allocationStatus === "available" && <section className="saved-expense-recovery">
-                    <p>{uiText("Unsaved receipt shares on this device")}</p>
+                    <p>{uiText("Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText("Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>
                     {!editing.receiptId && renderReceiptCapture(editing, trip, "compact")}
                     <div id={EXPENSE_TARGETS.review} className="expense-target">
-                      <ReceiptScanReview entry={editing} onChange={setEditing} compact={isBill(trip)}
+                      <ReceiptScanReview entry={editing} onChange={setEditing} compact={isBill(trip)} amountDrafts={amountDrafts} onAmountDraft={setAmountDraft}
                         photo={editing.receiptId ? <ReceiptPhotoViewer receiptId={editing.receiptId} variant="thumbnail" /> : undefined}>
                         {editing.receiptId && renderReceiptCapture(editing, trip, "status")}
                       </ReceiptScanReview>
@@ -4416,35 +4506,35 @@ export default function Home({ children }: { children: ReactNode }) {
                             type="date"
                             required
                             value={editing.date}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              setTypedFxRate(null);
+                              setAmountDraft("fx", null);
                               setEditing(carryReviewAcknowledgements(editing, followPurchaseDate({
                                 ...userReceiptField(editing, "date", e.target.value),
                                 fx: undefined,
-                              }, trip, e.target.value)))
-                            }
+                              }, trip, e.target.value)));
+                            }}
                           />
                         </label>
                         <label>{uiText("Transaction time")}<input
                             type="time"
                             required
                             value={editing.time}
-                            onChange={(e) =>
-                              setEditing({
-                                ...userReceiptField(editing, "time", e.target.value),
-                                fx: undefined,
-                              })
-                            }
+                            onChange={(e) => {
+                              setTypedFxRate(null);
+                              setAmountDraft("fx", null);
+                              setEditing({ ...userReceiptField(editing, "time", e.target.value), fx: undefined });
+                            }}
                           />
                         </label>
                       </div>
                       <label>{uiText("Transaction time zone")}<select
                           value={editing.timezone}
-                          onChange={(e) =>
-                            setEditing({
-                              ...userReceiptField(editing, "timezone", e.target.value),
-                              fx: undefined,
-                            })
-                          }
+                          onChange={(e) => {
+                            setTypedFxRate(null);
+                            setAmountDraft("fx", null);
+                            setEditing({ ...userReceiptField(editing, "timezone", e.target.value), fx: undefined });
+                          }}
                         >
                           {receiptTimezones.map((z) => (
                             <option value={z} key={z}>
@@ -4582,14 +4672,10 @@ export default function Home({ children }: { children: ReactNode }) {
                                   className="iconbutton"
                                   aria-label={"Remove item " + (i + 1)}
                                   disabled={editing.items.length === 1}
-                                  onClick={() =>
-                                    setEditing({
-                                      ...editing,
-                                      items: editing.items.filter(
-                                        (x) => x.id !== item.id,
-                                      ),
-                                    })
-                                  }
+                                  onClick={() => {
+                                    allocationRecovery.current?.recordLineRemove(editing, item.id);
+                                    setEditing({ ...editing, items: editing.items.filter(x => x.id !== item.id) });
+                                  }}
                                 >
                                   <X size={17} />
                                 </button>
@@ -4623,6 +4709,7 @@ export default function Home({ children }: { children: ReactNode }) {
                         disabled={editing.items.length >= 200}
                         onClick={() => {
                           const itemId = uid();
+                          allocationRecovery.current?.recordLineAdd(editing, itemId);
                           pendingEditorFocus.current = { editorId: editing.id, target: expenseItemTarget(itemId), focus: "input[required]" };
                           setEditorMode({ id: editing.id, itemised: true });
                           setEditing({
@@ -4641,9 +4728,9 @@ export default function Home({ children }: { children: ReactNode }) {
                       {canCollapseToQuick && <button type="button" className="quiet" disabled={isManualSingleLine(editing) && !editing.items[0].members.length} title={!isManualSingleLine(editing) || editing.items[0].members.length ? undefined : uiText("Choose who shares this first")} onClick={stopItemSplitting}><Minus size={16} aria-hidden="true" />{uiText(" Use one amount")}</button>}
                       {!adjustmentsShown && <button type="button" className="quiet" onClick={() => setAdjustmentsFor(editing.id)}><Plus size={16} aria-hidden="true" />{uiText(" Tip, tax or discount")}</button>}
                     </div>
-                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
+                    {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} recoverySettlementCurrency={trip.currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
-                      onChange={setEditing} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
+                      onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
                     <div className="adjustments" id="expense-adjustments">
                       {(["tax", "tip", "discount"] as const).map((k) => (
@@ -4675,7 +4762,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     <h3 id="expense-step-check" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">3</span>{uiText("Check & save")}</h3>
                     {quickMode && editorShareSummary}
                     <ReceiptReviewSummary key={`summary:${editing.id}`} entry={editing} fxWarning={manualFxWarning} onChange={setEditing} onAdjustment={(kind, amount) => {
-                      openAdjustment({ kind, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
+                      openAdjustment({ kind, difference: true, ...(amount ? { amount } : {}), scope: kind === "charge" ? { type: "receipt" } : undefined });
                     }} onApplyLine={line => {
                       // The qualifying items are a person's choice: the form asks for them (D01).
                       openAdjustment({ kind: (line.amount ?? 0) > 0 ? "charge" : "discount", sourceLineIndex: line.lineIndex,
@@ -4735,7 +4822,7 @@ export default function Home({ children }: { children: ReactNode }) {
                 {error ? uiText(error) : null}
               </div>
               {checkingSave && <p className="connection-banner" role="status">{uiText("Checking whether it saved…")}</p>}
-              {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.")}</p>}
+              {savedExpenseRecoveryUnavailable && <p className="connection-banner" role="status">{savedExpenseRecoveryUnavailable === "competing" ? uiText("Local recovery is unavailable for this form because another draft is already stored on this device. Your other draft is unchanged. Save this form, or close it and choose Resume.") : uiText("Local recovery could not store your latest changes. An earlier draft, if any, is unchanged. Keep this form open to correct or save it.")}</p>}
               {editorBaseline.current?.draftAccountId && !canMutateUnsavedEntries()
                 && <p className="connection-banner" role="status">{uiText("This browser can read existing drafts. Saving or removing shared drafts requires Web Locks.")}</p>}
               {unavailableManualRecovery && unavailableManualRecovery.owner === editorBaseline.current?.recovery?.owner

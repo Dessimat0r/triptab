@@ -163,7 +163,7 @@ test('a pending rate lookup never blocks a manual rate or the next expense', asy
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
   await rateRequested;
   await page.locator('.manual-rate summary').click();
-  await page.getByRole('spinbutton', { name: /1 EUR in GBP/ }).fill('0.85');
+  await page.getByRole('textbox', { name: /1 EUR in GBP/ }).fill('0.85');
   await expect(page.getByRole('button', { name: 'Save expense', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Close editor', exact: true }).click();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
@@ -624,7 +624,7 @@ test('the bank debit replaces a manual estimate and never labels it as the daily
   await page.getByRole('textbox', { name: 'Amount', exact: true }).fill('20');
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
   await page.locator('.manual-rate summary').click();
-  const rate = page.getByRole('spinbutton', { name: /1 EUR in GBP/ });
+  const rate = page.getByRole('textbox', { name: /1 EUR in GBP/ });
   await rate.fill('0.85');
   await page.getByLabel('Use the actual bank charge').check();
   await expect(rate).toHaveCount(0);
@@ -635,4 +635,52 @@ test('the bank debit replaces a manual estimate and never labels it as the daily
   await page.getByRole('button', { name: 'Save expense', exact: true }).click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(posted.at(-1)!.data.trips[0].expenses[0]).toMatchObject({ bankAmount: 1800 });
+});
+
+test('browser Back guards an expense editor and then returns to the real previous section', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/balances');
+  await page.locator('.tabs').getByRole('link', { name: 'Expenses', exact: true }).click();
+  await expect(page).toHaveURL(/\/expenses$/);
+  const add = page.getByRole('button', { name: 'Add expense', exact: true });
+  await add.click();
+  const name = page.getByRole('textbox', { name: 'Expense name', exact: true });
+  await name.fill('Keep this draft');
+  const dialog = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await page.evaluate(() => history.back());
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/\/expenses$/);
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Keep this draft');
+  await page.evaluate(() => history.back());
+  await expect(dialog).toBeVisible();
+  // Back at the top confirmation is equivalent to cancelling it.
+  await page.evaluate(() => history.back());
+  await expect(dialog).toHaveCount(0);
+  await expect(name).toHaveValue('Keep this draft');
+  await page.evaluate(() => history.back());
+  await dialog.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/expenses$/);
+  await expect(add).toBeFocused();
+  await expect.poll(() => page.evaluate(() => history.state?.__triptabEditorBack?.closed === true)).toBe(true);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/balances$/);
+  await page.evaluate(() => history.forward());
+  await expect(page).toHaveURL(/\/expenses$/);
+  await expect(page.locator('.editor')).toHaveCount(0);
+  expect(posted).toHaveLength(0);
+});
+
+test('closing an editor never interrupts an immediate independent navigation', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses');
+  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await expect(page.locator('.editor')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.editor')).toHaveCount(0);
+  await page.goto('/balances?viewport-debug');
+  await expect(page).toHaveURL(/\/balances\?viewport-debug$/);
+  await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
+  expect(posted).toHaveLength(0);
 });

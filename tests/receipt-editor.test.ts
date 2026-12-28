@@ -57,6 +57,8 @@ const controllerSource = `return function createController(initial, boundary) {
   const requestAnimationFrame = next => {reviewFrames.push(next)};
   const completeReviewFrame = () => {for(const next of reviewFrames.splice(0))next()};
   const amountLimitProblems=[],amountDrafts={},hasAmountDrafts=false,setAmountDraftState=()=>{};let fxLoading=false;const fxRequest={current:0};const setFxLoading=next=>{fxLoading=next};
+  let typedFxRate = null; const setTypedFxRate = next => {typedFxRate=next};
+  const setAmountDraft = (key,value) => { if(value===null) delete amountDrafts[key]; else amountDrafts[key]=value; };
   const activeReceiptEditor={current:null};
   const receiptProcessRequest={current:0},receiptProcessInFlight={current:false};
   const receiptAIStatusRequest={current:0},receiptAIStatusInFlight={current:null};
