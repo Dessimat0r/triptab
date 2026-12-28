@@ -5,7 +5,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
 import { Ajv } from 'ajv';
-import { z } from 'zod';
+import { participantPercentageValue } from '../lib/receipt-mcp-validation';
 import { ModuleKind, ScriptTarget } from 'typescript';
 import { expenseTotal, expenseSchema, shares, validateLedger } from '../lib/model';
 import type { Ledger, Trip, Draft } from '../lib/model';
@@ -2676,11 +2676,11 @@ test('MCP rejects oversized nested tool collections without a ledger mutation', 
 
 test('MCP percentage maps over the participant limit skip all value parsing', async t => {
   const sentinel = 1.25;
-  const parse = z.ZodNumber.prototype._parse;
+  const parse = participantPercentageValue._zod.run;
   let visits = 0;
-  t.mock.method(z.ZodNumber.prototype, '_parse', function (this: z.ZodNumber, input: z.ParseInput) {
-    if (input.data === sentinel) visits++;
-    return parse.call(this, input);
+  t.mock.method(participantPercentageValue._zod, 'run', (payload: Parameters<typeof parse>[0], ctx: Parameters<typeof parse>[1]) => {
+    if (payload.value === sentinel) visits++;
+    return parse(payload, ctx);
   });
   const percentages = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`member-${index}`, sentinel]));
   const inputs = {
@@ -2698,6 +2698,17 @@ test('MCP percentage maps over the participant limit skip all value parsing', as
     assert.deepEqual(state.data.trips, [initialTrip]);
     assert.equal(visits, 0, `percentage value parser visits for ${name}`);
   });
+  // Prove the instrumented instance is the real route schema, rather
+  // than counting zero on an unrelated duplicate of the parser.
+  reset();
+  visits = 0;
+  const accepted = await invoke('update_receipt_draft', {
+    trip_id: 'trip-1', revision: 3,
+    draft: { id: 'draft-1', metadataPatch: { percentages: { a: sentinel, b: 98.75 } } },
+  });
+  assert.equal(accepted.result.isError, undefined);
+  assert.ok(visits > 0);
+  assert.equal(state.writes, 1);
 });
 
 test('compact multilingual MCP receipt evidence fits near the byte ceiling', async () => {

@@ -1,0 +1,26 @@
+{
+  "checkedDate": "2026-12-28",
+  "source": "https://api.github.com/advisories/GHSA-mrhx-c7xc-m3w5",
+  "advisory": {
+    "ghsa_id": "GHSA-mrhx-c7xc-m3w5",
+    "summary": "Zod can exhaust memory while validating oversized constrained collections",
+    "severity": "high",
+    "published_at": "2026-10-01T18:32:46Z",
+    "updated_at": "2026-10-23T18:26:52Z",
+    "withdrawn_at": null,
+    "vulnerabilities": [
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "zod"
+        },
+        "vulnerable_version_range": "< 4.6.6",
+        "first_patched_version": "4.6.6",
+        "vulnerable_functions": []
+      }
+    ]
+  },
+  "candidateQuery": "https://api.github.com/advisories?ecosystem=npm&affects=zod%404.6.6&per_page=100",
+  "candidateMatches": 0,
+  "candidateAdvisoryIds": []
+}

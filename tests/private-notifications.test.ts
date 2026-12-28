@@ -34,7 +34,7 @@ async function setup(t: TestContext, configuration: string | undefined) {
       ...(configuration === undefined ? {} : { TRIPTAB_PRIVATE_ACCOUNTS: configuration }),
       VAPID_PUBLIC_KEY: 'a'.repeat(87), VAPID_PRIVATE_KEY: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
     },
-    outboundService(request) {
+    outboundService(request: {url:string}) {
       pushes.push(request.url);
       return new Response(null, { status: 201 });
     },
