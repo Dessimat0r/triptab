@@ -16,10 +16,11 @@ const r1 = (): Draft => ({ id: 'r1-draft', receiptId: 'photo', title: 'Tesco', d
     sourceLines: [{ lineIndex: 3, observedText: 'BOGOF PRINGLES -3.00', amount: -300, kind: 'adjustment', mappedTo: 'unmapped' }] } });
 
 async function fixtures(page: Page, start: Trip = { ...structuredClone(base), drafts: [r1()] }, answer?: (trip: Trip, draft: Draft, questionId: string) => Draft) {
-  let current: Trip = start, revision = 1, posts = 0;
+  let current: Trip = start, revision = 1, posts = 0, attempts = 0;
   await page.route('**/api/**', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname;
     if (pathname === '/api/ledger' && request.method() === 'POST') {
+      attempts++;
       const body = request.postDataJSON();
       try { current = validateLedger(body.data, { source: 'web', previous: { trips: [current] } }).trips[0]; }
       catch (error) { return route.fulfill({ status: 400, json: { error: String(error) } }); }
@@ -44,7 +45,7 @@ async function fixtures(page: Page, start: Trip = { ...structuredClone(base), dr
       : { events: [], notifications: [], items: [] };
     return route.fulfill({ json, headers: pathname === '/api/ledger' ? { 'X-TripTab-Account': 'owner' } : {} });
   });
-  return { get trip() { return current; }, get posts() { return posts; } };
+  return { get trip() { return current; }, get posts() { return posts; }, get attempts() { return attempts; } };
 }
 const save = (page: Page) => page.locator('.editor-footer').getByRole('button', { name: /^(Confirm & save expense|Save expense)$/ });
 async function open(page: Page) {
@@ -555,7 +556,13 @@ test('D3: changing a price to make an exact named coupon invalid blocks save wit
   delete draft.receiptScan;
   draft.items = [{ id: 'tea', name: 'Tea', amount: 300, members: ['alice'] }, { id: 'meal', name: 'Meal', amount: 500, members: ['bob'] }];
   draft.adjustments = [{ id: 'exact-voucher', label: 'Alice voucher', kind: 'discount', amount: 200, scope: { type: 'receipt' }, memberSplit: { mode: 'exact', amounts: { alice: 200 } } }];
-  const state = await fixtures(page, { ...structuredClone(base), drafts: [draft] });
+  // This receipt was already processed and persisted before opening it.
+  // The actual server stamps its calculation rule; returning a raw fixture
+  // would make the unchanged corrected receipt invalid on the next write.
+  const seeded = validateLedger({ trips: [{ ...structuredClone(base), drafts: [draft] }] },
+    { source: 'web', previous: { trips: [structuredClone(base)] } }).trips[0];
+  expect(seeded.drafts[0].adjustmentAllocation).toBe('receipt-offers');
+  const state = await fixtures(page, seeded);
   await open(page);
   await expect(save(page)).toBeEnabled();
   const tea = page.locator('#expense-item-tea');
@@ -570,6 +577,7 @@ test('D3: changing a price to make an exact named coupon invalid blocks save wit
   await save(page).click();
   await expect(page.locator('.expense-save-announcement')).toContainText('A discount exceeds someone’s share');
   await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
+  expect(state.attempts).toBe(0);
   expect(state.posts).toBe(0);
   await problem.click();
   await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
@@ -578,6 +586,8 @@ test('D3: changing a price to make an exact named coupon invalid blocks save wit
   await expect(save(page)).toBeEnabled();
   await save(page).click();
   await expect(page.locator('.editor')).toHaveCount(0);
+  expect(state.attempts).toBe(1);
+  expect(state.posts).toBe(1);
   expect(state.trip.expenses).toHaveLength(1);
   expect(expenseShares(state.trip.expenses[0], members, 'GBP')).toEqual([100, 500]);
 });
