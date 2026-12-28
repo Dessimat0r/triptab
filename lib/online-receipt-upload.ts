@@ -12,7 +12,7 @@ const photo = z.custom<Blob>(value => typeof Blob !== 'undefined' && value insta
   && value.size > 0 && value.size <= 5 * 1024 * 1024 && ['image/jpeg','image/png','image/webp'].includes(value.type));
 export const pendingOnlineReceiptSchema = z.object({
   version: z.literal(1), entryId:id, draftId:id, expenseId:id.optional(), priorReceiptId:id.optional(),
-  basisDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  basisDigest: z.string().regex(/^[0-9a-f]{64}$/), targetDigest: z.string().regex(/^[0-9a-f]{64}$/),
   attempt, photo, uploadedReceiptId:receiptId.optional(),
   capture: z.object({ blank: z.boolean(), note: z.object({ id, text: z.string().min(1).max(4000), createdAt: z.string().datetime({offset:true}) }).strict().optional() }).strict().optional(),
 }).strict();
@@ -27,6 +27,32 @@ type Result = {status:'ready'|'available';value:OwnedOnlineReceipt} | {status:'s
 export function onlineReceiptBasis(entry: ReceiptEditor) {
   const {fx,...rest}=receiptEditableValue(entry);
   return sha256Hex(canonicalJson([entry.id,entry.draftId,entry.expenseId,entry.receiptId,rest,fx?.source==='manual'?fx:undefined]));
+}
+/** Bind the operation to the exact authorised target at the moment the photo
+ * is selected. An unrelated ledger write need not invalidate the upload, but
+ * an edited/deleted/consumed target or newly attached draft must. */
+async function onlineReceiptTargetDigest(trip:Trip, entry:Pick<PendingOnlineReceipt,'entryId'|'draftId'|'expenseId'|'priorReceiptId'>){
+  const expense=entry.expenseId?trip.expenses.find(value=>value.id===entry.expenseId):undefined;
+  const target=trip.drafts.find(value=>value.id===entry.draftId);
+  if(entry.expenseId && (!expense || expense.id!==entry.entryId))return null;
+  if(!entry.expenseId && trip.expenses.some(value=>value.id===entry.entryId||value.sourceDraftId===entry.draftId))return null;
+  if(target && (target.expenseId!==entry.expenseId || target.receiptId!==entry.priorReceiptId))return null;
+  if(entry.expenseId && trip.drafts.some(value=>value.expenseId===entry.expenseId&&value.id!==entry.draftId))return null;
+  return sha256Hex(canonicalJson([trip.currency,trip.members.map(value=>value.id).sort(),expense,target]));
+}
+
+/** Call only with a fresh, authorised ledger and the currently opened editor
+ * restored by the existing financial recovery path. The photo checkpoint is
+ * never itself permission to reconstruct financial content or save a draft. */
+export async function reviewOnlineReceiptTarget(owned:OwnedOnlineReceipt,trip:Trip,editor:ReceiptEditor,current:()=>boolean){
+  if(!current()||trip.id!==owned.scope.tripId)return 'stale' as const;
+  const fresh=await read(owned.scope,current);
+  if(fresh.status!=='available'||fresh.value.revision!==owned.revision||fresh.value.entry.attempt!==owned.entry.attempt)return 'stale' as const;
+  const entry=fresh.value.entry;
+  if(onlineReceiptLinked(entry,trip))return 'linked' as const;
+  if(editor.id!==entry.entryId||editor.expenseId!==entry.expenseId||editor.receiptId!==entry.priorReceiptId
+    || await onlineReceiptBasis(editor)!==entry.basisDigest||await onlineReceiptTargetDigest(trip,entry)!==entry.targetDigest)return 'conflict' as const;
+  return current()?'ready' as const:'stale' as const;
 }
 function valid(value:unknown,entryId:string) {
   const result=pendingOnlineReceiptSchema.safeParse(value);
@@ -49,15 +75,21 @@ export async function readOnlineReceipt(identity:UploadIdentity,current:()=>bool
 
 /** One explicit prepared image per exact editor slot. Never overwrite a
  * competing attempt, including another tab opening an older draft. */
-export async function startOnlineReceipt(identity:UploadIdentity,editor:ReceiptEditor,draftId:string,prepared:Blob,current:()=>boolean,capture?:PendingOnlineReceipt['capture']):Promise<Result>{
-  if(identity.entryId!==editor.id||editor.draftId!==undefined&&editor.draftId!==draftId||!current())return {status:'stale'};
+export async function startOnlineReceipt(identity:UploadIdentity,editor:ReceiptEditor,trip:Trip,draftId:string,prepared:Blob,current:()=>boolean,capture?:PendingOnlineReceipt['capture']):Promise<Result>{
+  if(identity.tripId!==trip.id||identity.entryId!==editor.id||editor.draftId!==undefined&&editor.draftId!==draftId||!current())return {status:'stale'};
   const epoch=await capturePaymentDraftEpoch(identity.accountId,current);
   if(epoch.status!=='current')return epoch;
   const scope={...identity,accountEpoch:epoch.value};
   const slot=await receiptUploadSlot(scope,current);
   if(slot.status!=='current')return slot;
   if(slot.value.draft)return read(scope,current);
-  const entry=valid({version:1,entryId:editor.id,draftId,expenseId:editor.expenseId,priorReceiptId:editor.receiptId,
+  // For a new receipt the chosen target must be vacant. If the editor
+  // references a draft already, require that same authorised row to exist.
+  if(trip.drafts.some(row=>row.id===draftId)!==(editor.draftId===draftId))return {status:'stale'};
+  const target={entryId:editor.id,draftId,expenseId:editor.expenseId,priorReceiptId:editor.receiptId};
+  const targetDigest=await onlineReceiptTargetDigest(trip,target);
+  if(!targetDigest)return {status:'stale'};
+  const entry=valid({version:1,...target,targetDigest,
     basisDigest:await onlineReceiptBasis(editor),attempt:`${Date.now()}.${crypto.randomUUID()}`,photo:prepared,capture},editor.id);
   if(!entry||!current())return {status:'unavailable'};
   const stored=await receiptUploadSlot(scope,current,{expected:slot.value.revision,entry});

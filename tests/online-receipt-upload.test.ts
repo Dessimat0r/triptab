@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
-import { clearOnlineReceipt, listOnlineReceiptUploads, onlineReceiptBasis, pendingOnlineReceiptSchema, readOnlineReceipt, startOnlineReceipt, uploadPreparedOnlineReceipt } from '../lib/online-receipt-upload';
+import { clearOnlineReceipt, listOnlineReceiptUploads, onlineReceiptBasis, pendingOnlineReceiptSchema, readOnlineReceipt, reviewOnlineReceiptTarget, startOnlineReceipt, uploadPreparedOnlineReceipt } from '../lib/online-receipt-upload';
 import { capturePaymentDraftEpoch, clearSignedOutPaymentDrafts, receiptSlot, receiptUploadSlot } from '../lib/payment-recovery-storage';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Draft, Trip } from '../lib/model';
+import { expenseSchema } from '../lib/model';
 
 const owner='online-photo-owner',tripId='photo-holiday';
 const editor:ReceiptEditor={id:'entry',title:'Synthetic private cafe',currency:'GBP',payer:'a',date:'2026-12-28',time:'12:00',timezone:'Europe/London',
@@ -17,13 +18,13 @@ const trip:Trip={id:tripId,name:'Trip',currency:'GBP',members:[{id:'a',name:'A'}
 
 test('online upload checkpoint uses exact prepared bytes and stable attempt, never overwrites a competing form',async()=>{
   assert.equal((await readOnlineReceipt(scope,current)).status,'empty');
-  const first=await startOnlineReceipt(scope,editor,'stable-draft',prepared,current,{blank:false,note:{id:'typed-note',text:'Typed synthetic note',createdAt:'2026-12-28T00:00:00.000Z'}});
+  const first=await startOnlineReceipt(scope,editor,trip,'stable-draft',prepared,current,{blank:false,note:{id:'typed-note',text:'Typed synthetic note',createdAt:'2026-12-28T00:00:00.000Z'}});
   assert.equal(first.status,'ready');if(first.status!=='ready')return;
   const value=first.value;
   assert.doesNotMatch(JSON.stringify(value.entry),/Synthetic private|Private purchase|"items"|"amount"/);
   assert.equal(await onlineReceiptBasis({...editor,fx:{source:'reference',rate:1,asOf:editor.date}}),value.entry.basisDigest);
   assert.notEqual(await onlineReceiptBasis({...editor,title:'Changed'}),value.entry.basisDigest);
-  const competing=await startOnlineReceipt(scope,{...editor,title:'Different'},'other-draft',new Blob(['different'],{type:'image/jpeg'}),current);
+  const competing=await startOnlineReceipt(scope,{...editor,title:'Different'},trip,'other-draft',new Blob(['different'],{type:'image/jpeg'}),current);
   assert.equal(competing.status,'available');if(competing.status!=='available')return;
   assert.equal(competing.value.entry.attempt,value.entry.attempt);
   assert.deepEqual(competing.value.entry.capture,value.entry.capture);
@@ -70,7 +71,7 @@ test('online upload checkpoint uses exact prepared bytes and stable attempt, nev
 
 test('sign-out fences a live prepared photo slot and rejects inappropriate payloads',async()=>{
   const scope={accountId:'logout-photo',tripId,entryId:editor.id};
-  const first=await startOnlineReceipt(scope,editor,'draft',prepared,current);
+  const first=await startOnlineReceipt(scope,editor,trip,'draft',prepared,current);
   assert.equal(first.status,'ready');if(first.status!=='ready')return;
   const {value}=first;
   assert.equal(pendingOnlineReceiptSchema.safeParse({...value.entry,photo:new Blob(['bad'],{type:'text/html'})}).success,false);
@@ -86,7 +87,7 @@ test('sign-out fences a live prepared photo slot and rejects inappropriate paylo
 
 test('expired or superseded attempt never sends bytes or clears a newer recovery record',async()=>{
   const identity={accountId:'expired-photo',tripId,entryId:editor.id};
-  const first=await startOnlineReceipt(identity,editor,'draft',prepared,current);
+  const first=await startOnlineReceipt(identity,editor,trip,'draft',prepared,current);
   assert.equal(first.status,'ready');if(first.status!=='ready')return;
   const {value}=first;
   const expired={...value.entry,attempt:`${Date.now()-8*86400000}.${crypto.randomUUID()}`};
@@ -102,4 +103,35 @@ test('expired or superseded attempt never sends bytes or clears a newer recovery
   assert.equal(calls,0);
   assert.equal((await readOnlineReceipt(identity,current)).status,'available');
   assert.equal((await clearOnlineReceipt(newer.value,current,{discard:true})).status,'current');
+});
+
+test('fresh ledger and recovered editor must still identify the exact unmodified target',async()=>{
+  const identity={accountId:'target-photo',tripId,entryId:editor.id};
+  const expense=expenseSchema.parse({...editor,receiptId:imageId});
+  const existingEditor={...expense,expenseId:editor.id};
+  const ledger={...trip,expenses:[expense]} as Trip;
+  const started=await startOnlineReceipt(identity,existingEditor,ledger,'replacement-draft',prepared,current);
+  assert.equal(started.status,'ready');if(started.status!=='ready')return;
+  const {value}=started;
+  assert.equal(await reviewOnlineReceiptTarget(value,ledger,existingEditor,current),'ready');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,name:'Renamed trip'},existingEditor,current),'ready');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,expenses:[]},existingEditor,current),'conflict');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,expenses:[{...expense,title:'Remote edit'}]},existingEditor,current),'conflict');
+  assert.equal(await reviewOnlineReceiptTarget(value,ledger,{...existingEditor,title:'Unrestored edits'},current),'conflict');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,drafts:[{...expense,id:'competing',expenseId:expense.id,status:'waiting'} as Draft]},existingEditor,current),'conflict');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,currency:'EUR'},existingEditor,current),'conflict');
+  assert.equal(await reviewOnlineReceiptTarget(value,{...ledger,id:'other-trip'},existingEditor,current),'stale');
+  assert.equal(await reviewOnlineReceiptTarget(value,ledger,existingEditor,()=>false),'stale');
+  const uploaded=await uploadPreparedOnlineReceipt(value,current,(async()=>new Response(JSON.stringify({receiptId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}))) as typeof fetch);
+  assert.equal(uploaded.status,'ready');if(uploaded.status!=='ready')return;
+  const linked={...expense,id:'replacement-draft',expenseId:expense.id,receiptId:uploaded.value.entry.uploadedReceiptId,status:'waiting'} as Draft;
+  assert.equal(await reviewOnlineReceiptTarget(uploaded.value,{...ledger,drafts:[linked]},existingEditor,current),'linked');
+});
+
+test('first selection refuses a missing saved draft or occupied new target',async()=>{
+  const identity={accountId:'occupied-photo',tripId,entryId:editor.id};
+  const draft={...editor,id:'existing-draft',status:'waiting'} as Draft;
+  assert.equal((await startOnlineReceipt(identity,{...editor,draftId:draft.id},trip,draft.id,prepared,current)).status,'stale');
+  assert.equal((await startOnlineReceipt(identity,editor,{...trip,drafts:[draft]},draft.id,prepared,current)).status,'stale');
+  assert.equal((await readOnlineReceipt(identity,current)).status,'empty');
 });
