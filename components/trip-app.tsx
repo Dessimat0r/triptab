@@ -1595,12 +1595,12 @@ export default function Home({ children }: { children: ReactNode }) {
       return;
     }
     activeReceiptEditor.current = next;
-    if (result?.money) {
-      setAmountDraftState({ id: next.id, fields: result.money.unfinished ?? {} });
+    if (result?.money || result?.currencyChange) {
+      setAmountDraftState({ id: next.id, fields: result.money?.unfinished ?? {} });
       setAmountReview(emptyReview());
       // A restored request to drop the old rate needs a fresh authorised
       // reference lookup rather than reusing a stale local attempt marker.
-      if (result.money.fx?.rate === null) autoFxAttempted.current = "";
+      if (result.currencyChange || result.money?.fx?.rate === null) autoFxAttempted.current = "";
     }
     setEditing(next);
     setError("");
@@ -3564,6 +3564,7 @@ export default function Home({ children }: { children: ReactNode }) {
         required
         onChange={(e) => {
           setFxError("");
+          allocationRecovery.current?.recordCurrencyEdit(editing, e.target.value as Currency);
           setEditing({
             ...userReceiptField(editing, "currency", e.target.value as Currency),
             fx: undefined,

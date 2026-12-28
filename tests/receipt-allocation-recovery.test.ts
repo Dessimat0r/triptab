@@ -250,3 +250,49 @@ test('explicit reference reset restores no rate, while automated reference resul
   assert.equal(receiptEdits({ ...start, fx: undefined }, start, {}, undefined, intent).money?.fx?.rate, null);
   assert.equal(receiptEdits(start, start, {}, undefined, intent).money, undefined);
 });
+
+test('explicit receipt currency correction recovers the selected code and amounts, never the old conversion', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', bankAmount: 1479, fx: { source:'manual', rate:0.73, asOf:receipt.date },
+    receiptScan: { version:1, status:'matched', printedTotal:1250, printedCurrency:'EUR', warnings:[],
+      acknowledgement:{fingerprint:'scan-v1:'+'d'.repeat(64),reason:'Old review'} } };
+  const changed: ReceiptEditor = { ...start, currency:'USD', fx:undefined, bankAmount:undefined,
+    fieldSources:{currency:'user'},
+    items:[{...start.items[0],amount:1300,fieldSources:{amount:'user'}}] };
+  const raw = {'item:line':'1000001.25'};
+  const data = receiptEdits(changed,start,raw,undefined,undefined,'USD');
+  assert.equal(data.currencyChange,'USD');
+  assert.deepEqual(data.money,{currency:'USD',items:[{id:'line',amount:1300}],unfinished:raw});
+  assert.doesNotMatch(JSON.stringify(data), /1250|1479|0\.73|Old review|private-image/);
+  const restored = applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'USD');
+  assert.equal(restored.fieldSources?.currency,'user');
+  assert.equal(restored.items[0].amount,1300);
+  assert.equal(restored.fx,undefined);
+  assert.equal(restored.bankAmount,undefined);
+  assert.equal(restored.receiptScan?.printedCurrency,'EUR');
+  assert.equal(restored.receiptScan?.acknowledgement,undefined);
+  assert.equal(receiptEdits(changed,start,raw).currencyChange,undefined);
+  assert.equal(receiptEdits(changed,start,raw,undefined,undefined,'GBP').money,undefined);
+  assert.equal(receiptEdits({...changed,fieldSources:{currency:'ai'}},start,raw,undefined,undefined,'USD').currencyChange,undefined);
+  for (const value of ['XYZ','EUR',null]) assert.equal(applyAllocations(start,{...data,currencyChange:value},trip),null);
+});
+
+test('new currency conversion edits are bound to the selected currency, including switching back to the original', () => {
+  const start: ReceiptEditor = {...receipt,currency:'EUR',bankAmount:740,fx:{source:'manual',rate:0.73,asOf:receipt.date}};
+  const changed: ReceiptEditor = {...start,currency:'USD',bankAmount:829,fx:{source:'manual',rate:0.8,asOf:receipt.date},fieldSources:{currency:'user'}};
+  const bank={receiptCurrency:'USD' as const,settlementCurrency:'GBP',amount:829};
+  const fx={receiptCurrency:'USD' as const,settlementCurrency:'GBP',date:receipt.date,time:receipt.time,timezone:receipt.timezone,rate:0.8};
+  const data=receiptEdits(changed,start,{},bank,fx,'USD');
+  assert.deepEqual(data.money?.bank,{settlementCurrency:'GBP',amount:829});
+  assert.equal(data.money?.fx?.rate,0.8);
+  const restored=applyAllocations(start,data,trip)!;
+  assert.equal(restored.currency,'USD');
+  assert.equal(restored.bankAmount,829);
+  assert.deepEqual(restored.fx,changed.fx);
+  assert.equal(receiptEdits(changed,start,{}, {...bank,receiptCurrency:'EUR'}, {...fx,receiptCurrency:'EUR'},'USD').money,undefined);
+  const back={...start,bankAmount:undefined,fx:undefined,fieldSources:{currency:'user' as const}};
+  const reverted=receiptEdits(back,start,{},undefined,undefined,'EUR');
+  assert.equal(reverted.currencyChange,'EUR');
+  assert.equal(applyAllocations(start,reverted,trip)?.bankAmount,undefined);
+  assert.equal(applyAllocations(start,reverted,trip)?.fx,undefined);
+});

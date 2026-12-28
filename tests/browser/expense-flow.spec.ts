@@ -405,3 +405,32 @@ test('choosing the daily reference instead of a saved manual rate recovers a fre
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('explicit receipt currency correction survives reload, preserves the printed currency and requires review', async ({ page }) => {
+  const ledger = { ...trip, drafts: [{ ...trip.drafts[0], fx: { source: 'manual', rate: 0.73, asOf: '2026-10-05' }, bankAmount: 1479 }] };
+  await fixtures(page, undefined, ledger);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const currency = page.getByRole('combobox', { name:'Currency', exact:true });
+  await expect(currency).toHaveValue('EUR');
+  await currency.selectOption('GBP');
+  await page.locator('.item-edit > summary').first().click();
+  const amount = page.getByRole('textbox', { name:'Item 1 total', exact:true });
+  await amount.fill('5.35');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:8,fields:{currencyChange:'GBP',money:{
+    currency:'GBP',items:[{id:'flow-coffee',amount:535}],
+  }}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/0\.73|1479|flow-photo/);
+  page.once('dialog',dialog=>void dialog.accept());
+  await openDraft(page);
+  await expect(currency).toHaveValue('EUR');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(currency).toHaveValue('GBP');
+  await expect(page.locator('.receipt-scan-totals').first()).toContainText('€13.10');
+  await page.locator('.item-edit > summary').first().click();
+  await expect(amount).toHaveValue('5.35');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
+  expect(posts).toBe(0);
+});
