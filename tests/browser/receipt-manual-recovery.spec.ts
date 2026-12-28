@@ -98,7 +98,7 @@ for(const withAdjustment of [false,true])for(const recognised of [false,true])te
   await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('My manual receipt');
   await page.getByRole('button',{name:'Add item',exact:true}).click();
   const name=page.getByRole('textbox',{name:'Item 1 name',exact:true});
-  const amount=page.getByRole('textbox',{name:'Amount',exact:true});
+  const amount=page.getByRole('textbox',{name:'Item 1 total',exact:true}).or(page.getByRole('textbox',{name:'Amount',exact:true}));
   await name.fill('Earlier bread');
   await amount.fill('12.50');
   if(withAdjustment){
