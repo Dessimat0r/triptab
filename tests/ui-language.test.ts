@@ -173,3 +173,18 @@ test('sign-out warning translates all local draft and offline inspection safety 
     assert.match(count,/3/);assert.doesNotMatch(count,/Unsynced|\{count\}/);
   }
 });
+
+test('financial confirmation templates preserve participant names, dates and amounts literally', () => {
+  const name = 'Sam {to}', other = 'Gary $&', amount = '6,20 £', date = '2026-11-06';
+  const remove = 'Remove the recorded payment of {amount} from {from} to {to}? It will remain in activity history.';
+  const compare = 'The saved payment changed to {oldFrom} paid {oldTo} {oldAmount} on {oldDate}. Your version records {from} paid {to} {amount} on {date}. Replace the saved payment with your version?';
+  for (const language of ['es', 'fr', 'de'] as const) {
+    const text = translateUi(remove, language, { amount, from: name, to: other });
+    assert.ok(text.includes(name) && text.includes(other) && text.includes(amount));
+    assert.doesNotMatch(text, /Remove the recorded payment/);
+    const difference = translateUi(compare, language, { oldFrom: name, oldTo: other, oldAmount: amount, oldDate: date,
+      from: other, to: name, amount: '7,30 £', date: '2026-11-07' });
+    for (const literal of [name, other, amount, '7,30 £', date, '2026-11-07']) assert.ok(difference.includes(literal), language);
+    assert.doesNotMatch(difference, /The saved payment changed/);
+  }
+});
