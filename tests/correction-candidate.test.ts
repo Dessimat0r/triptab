@@ -60,7 +60,8 @@ test('foreign-currency proposals preserve the independent total and every pinned
   for (const fixture of fixtures) {
     if (fixture.trip.expenses[0].currency === fixture.trip.currency) continue;
     const trip = validateLedger({ trips: [fixture.trip] }, { previous: { trips: [] }, source: 'web', claimEditedProposals: true }).trips[0];
-    const reference = expectedEntry(trip.expenses[0], trip);
+    const reference = expectedEntry(trip.expenses[0], { id: trip.id, name: trip.name, currency: trip.currency,
+      members: trip.members.map(({ id, name }) => ({ id, name })), expenses: [], drafts: [], payments: [] });
     if (reference.tie) continue;
     const result = await rehearseNamedCorrection(await snapshot(trip), [], now);
     assert.equal(result.total, reference.total);
