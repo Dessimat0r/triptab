@@ -39,3 +39,21 @@ For every release candidate, retain the build reports, lockfile hash and current
 Updated the three React packages together to the advisory-fixed 19.2.9 release, using the registry-generated lockfile rather than editing integrity metadata manually. No other locked dependency was changed. A clean locked install confirmed all three actual installed package versions; TypeScript, focused lint, the three inventory/lock regression tests and a second isolated production build succeeded. The patched lockfile SHA-256 is `6d271dac5ec65a5dfc3f0ba4a9da5fdb6af0b9d233f9a90f7faa659184a58a1e`. The [baseline](dependency-disposition-evidence/baseline) and [patched](dependency-disposition-evidence/patched) reports are stored with this record. The complete candidate CI suite and production rollout verification are separate requirements. A second bounded npm audit request timed out without a report; no claim of complete advisory coverage is made.
 
 The 19.2.9 change addresses the cited React advisories in the candidate dependencies. It is **not deployed**, and it does not establish the deployed version, previous exploitation, or completion of C05/L2.
+
+## Public GitHub advisory enumeration on the patched RSC lockfile (27 December)
+
+The public GitHub advisory API successfully answered all 22 batches for the **856 distinct package/version pairs** in the patched RSC lockfile. Each request used the exact package/version filter and followed pagination. Independently matching the returned affected semver ranges to the lockfile yielded **97 unique advisories across 24 locked package names (104 package/advisory rows)**. The [dated evidence](dependency-disposition-evidence/github-advisories-2026-12-27.json) records the lock hash, query counts and matched rows. This includes dev-only and optional packages; it is not proof of exploitable server code, a complete view of unpublished flaws, or a production deployment scan.
+
+Repeat the public advisory query on a later candidate if its lockfile changes:
+
+```sh
+python3 scripts/github-advisories.py package-lock.json /tmp/triptab-advisories-new.json
+```
+
+The script writes only after every page has succeeded and refuses to overwrite an existing output. The response is public advisory metadata; the only inputs sent are registry package names and versions. The earlier npm-audit timeout still does not count as a clean scan.
+
+The patched RSC package was not among the matches. Of the eight package names observed as rendered in the prior build, **only Zod 3.25.76** matched; GHSA-mrhx-c7xc-m3w5 is fixed in Zod 4.6.6. Migration must preserve the current early-abort issue cap, request/collection limits, sparse language records, exact saved ledger keys and validation-message privacy. Do not drop these protections solely to change a dependency version.
+
+The next candidate updates locked Next and its ESLint config from 16.3.4 to 16.4.5, and the shared Sharp/Miniflare pin from 0.35.4 to 0.35.5. This retires 18 of the 97 identified advisory matches (17 Next, one Sharp, including all three listed critical Next advisories). The registry-generated lockfile adds 40 distinct package/version pairs; a separate exact GitHub query returned no advisories for those new pairs. There are still 79 known matches from the preceding scan. Neither absence from Vite's named rendered graph nor a dev-only lock marker proves no runtime reachability. Vite, cross-spawn, es-toolkit, source-map-js, fast-uri, Zod and other remaining matches require separate disposition. Keep deployment and actual serving revision verification separate.
+
+The candidate was installed from the new lockfile and passed TypeScript, targeted lint, all 12 inventory and Worker configuration checks, and a complete isolated production build. The [five new build reports](dependency-disposition-evidence/next-sharp-patched) match lockfile SHA-256 `5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b`. The same eight named client packages appear, with two unclassified external edges in each server report. Full integrated CI and a deployed revision remain separate gates.
