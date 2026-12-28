@@ -317,7 +317,7 @@ export function receiptContext(trip: Trip, draft: Draft, callerMemberId: string 
   };
 }
 
-async function completedStructured<T>(response: Response, provider: 'api' | 'siwc', schema:z.ZodType<T, z.ZodTypeDef, unknown>, maxResultBytes=1_000_000): Promise<T> {
+async function completedStructured<T>(response: Response, provider: 'api' | 'siwc', schema:z.ZodType<T, unknown>, maxResultBytes=1_000_000): Promise<T> {
   if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') || !response.body) {
     throw new ReceiptAIError('OpenAI did not return a completed receipt stream.');
   }

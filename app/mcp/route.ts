@@ -1,5 +1,5 @@
 import { decodeJsonBody, readBoundedBody, RequestError } from '@/lib/request-body';
-import { boundedArray, boundedRecord, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
+import { boundedArray, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
 import { sitePolicy } from '@/lib/site-access';
 import { z } from 'zod';
 import { adjustmentSchema, personControlled, type Adjustment } from '@/lib/adjustments';
@@ -18,6 +18,7 @@ import { defaultParticipantIds, equalItem, knownPurchaseDate } from '@/lib/defau
 import { applyOfferProposals, receiptOfferInstructions, receiptOfferProposalJsonSchema, receiptOfferProposalSchema } from '@/lib/receipt-offer-proposals';
 import { builtInOffers } from '@/lib/offer-rules';
 import { readSavedOffers } from '@/lib/saved-offer-rules';
+import { participantPercentages } from '@/lib/receipt-mcp-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -317,9 +318,6 @@ const createArgs = z.object({
   startDate: tripSchema.shape.startDate,
   endDate: tripSchema.shape.endDate,
 }).strict().refine(value => value.kind !== 'bill' || (!value.startDate && !value.endDate), 'Bills don’t have dates or a budget.').refine(value => value.kind !== 'bill' || value.travellers.length <= 20, 'A bill can be split between up to 20 people.').refine(value => !value.startDate || !value.endDate || value.endDate >= value.startDate, 'Holiday end date must be on or after its start date');
-const participantPercentages = boundedRecord(
-  z.record(z.number().finite().min(0).max(100)), 50, 'Choose no more than 50 people for the percentage split.',
-);
 const metadataInput = z.object({
   receiptLanguage: receiptLanguageSchema.nullable().optional(),
   location: draftSchema.shape.location.unwrap().nullable().optional(),

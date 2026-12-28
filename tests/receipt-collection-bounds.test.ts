@@ -9,7 +9,7 @@ const receipt = { title:'Synthetic receipt', currency:'GBP', items:[], tax:0, ti
   printedTotal:0, date:null, time:null, summary:'No readable items.' };
 const changes = { metadata:null, items:[], removeItemIds:[], clear:[], remember:null, aliases:[] };
 
-function rejectsBeforeChildren(schema: {safeParse(input:unknown): {success:boolean; error?: {issues:{path:(number|string)[];message:string}[]}}},
+function rejectsBeforeChildren(schema: {safeParse(input:unknown): {success:boolean; error?: {issues:{path:PropertyKey[];message:string}[]}}},
   data: Record<string,unknown>, path: (string|number)[], count: number) {
   const result = schema.safeParse(data);
   assert.equal(result.success,false);
