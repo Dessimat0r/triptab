@@ -24,7 +24,8 @@ const factorySource = `return function createController(initialEditor, initialTr
   let processedReceipt = null, itemized = false;
   const initialReceiptReview = {current:null}, reviewedReceipt = {current:null}, editorDraftBinding = {current:null};
   const receiptSession = {current:1}, editorBaseline = {current:{tripId:initialTrip.id}};
-  const profile = {id:'owner'}, updates = [];
+  const profile = {id:'owner'}, updates = [], recoveryStarts = [];
+  const beginReceiptAllocationRecovery = (trip, entry) => recoveryStarts.push({trip:trip.id, entry:structuredClone(entry)});
   const {equalSavedValue,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor} = boundary;
   const setEditing = update => {updates.push(update)};
   const setProcessedReceipt = next => {processedReceipt=next};
@@ -46,7 +47,7 @@ const factorySource = `return function createController(initialEditor, initialTr
     flush() {for(const update of updates.splice(0)) latestEditing=typeof update==='function'?update(latestEditing):update},
     advanceSession() {receiptSession.current++;initialReceiptReview.current=null;reviewedReceipt.current=null;processedReceipt=null;itemized=false},
     get editing() {return latestEditing}, get proposal() {return processedReceipt}, get itemized() {return itemized},
-    get initial() {return initialReceiptReview.current}, get pendingUpdates() {return updates.length}
+    get initial() {return initialReceiptReview.current}, get pendingUpdates() {return updates.length}, get recoveryStarts() {return recoveryStarts}
   };
 }`;
 const compiled = transpileModule(factorySource, { compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.CommonJS } }).outputText;
@@ -55,6 +56,7 @@ type Controller = {
   change(next: Partial<ReceiptEditor>): void; remote(next: Trip): void; flush(): void; advanceSession(): void;
   readonly editing: ReceiptEditor; readonly proposal: Draft | null; readonly itemized: boolean;
   readonly initial: InitialReceiptReview | null; readonly pendingUpdates: number;
+  readonly recoveryStarts: {trip:string;entry:ReceiptEditor}[];
 };
 const createController = new Function(compiled)() as (editor: ReceiptEditor, trip: Trip, boundary: object) => Controller;
 function blankEditor(): ReceiptEditor {
@@ -93,11 +95,16 @@ test('a queued initial itemisation yields to a newer financial edit and leaves R
 test('an initial itemisation is confirmed only after its accepted values render', () => {
   const editor = controller(); editor.initialise(); editor.reconcile();
   assert.equal(editor.itemized, false); assert.equal(editor.editing.items[0].amount, 0);
+  assert.equal(editor.recoveryStarts.length, 0, 'unrendered itemisation must not start recovery');
   editor.flush(); assert.equal(editor.editing.items[0].amount, 1200);
   editor.reconcile(); editor.flush();
   assert.equal(editor.itemized, true); assert.equal(editor.proposal, null); assert.equal(editor.initial, null);
+  assert.equal(editor.recoveryStarts.length, 1);
+  assert.equal(editor.recoveryStarts[0].trip, 'trip');
+  assert.equal(editor.recoveryStarts[0].entry.items[0].amount, 1200, 'recovery starts from the actually accepted itemisation');
   editor.change({items:[{...editor.editing.items[0],amount:1400}]}); editor.reconcile(); editor.flush();
   assert.equal(editor.editing.items[0].amount, 1400, 'later local edits cannot trigger another automatic fill');
+  assert.equal(editor.recoveryStarts.length, 1, 'later edits must not reset the recovery baseline');
 });
 
 test('queued initial itemisation retains a newer icon choice without delaying transcription', () => {
