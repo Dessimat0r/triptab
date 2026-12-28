@@ -812,12 +812,12 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
       await expect(recoveryUnavailable(page)).toContainText('This tab could not store your latest changes');
       await expect(quickAmount(page)).toHaveValue('1600000');
       await expect(save(page)).toBeDisabled();
-      if (refusal === 'injected write and removal') expect(await checkpoint(page)).toContain('30000000');
-      else expect(await checkpoint(page)).toBeNull();
+      // Earlier recovery is deliberate, not silent data loss on quota refusal.
+      expect(await checkpoint(page)).toContain('30000000');
       await page.reload();
     } finally { await release(); }
     await resumeRecovery(page).click();
-    await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000' : '250000');
+    await expect(quickAmount(page)).toHaveValue('300000');
     await expect(save(page)).toBeDisabled();
     await expect(page.getByText('Recovery may contain earlier amounts.', { exact: false })).toBeVisible();
     const total = page.getByLabel('Enter the total from your records', { exact: false });

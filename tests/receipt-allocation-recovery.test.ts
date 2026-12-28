@@ -1,6 +1,8 @@
+import 'fake-indexeddb/auto';
+import { capturePaymentDraftEpoch, receiptSlot } from '../lib/payment-recovery-storage';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis } from '../lib/receipt-allocation-recovery';
+import { allocations, applyAllocations, receiptEdits, receiptEvidenceRecoveryComplete, receiptTextRecoveryComplete, sameReceiptRecoveryBasis, receiptAllocationRecovery } from '../lib/receipt-allocation-recovery';
 import type { ReceiptEditor } from '../lib/receipt-processing';
 import type { Trip } from '../lib/model';
 import { adjustmentIntents, recordAdjustmentIntents } from '../lib/receipt-adjustment-recovery';
@@ -560,4 +562,27 @@ test('explicit typed place and device-hint removal recover without copying origi
   const removal=receiptEdits(cleared,original,{},undefined,undefined,undefined,undefined,undefined,{label:null});
   assert.deepEqual(removal.place,{label:null});
   assert.equal(applyAllocations(original,removal,trip)?.location,undefined);
+});
+
+test('dependent photo operation waits for exact receipt recovery projection and rejects unsupported edits',async()=>{
+  const accountId='flush-account',current=()=>true,notices:string[]=[];
+  const scopeTrip={...trip,id:'flush-trip'};
+  const recovery=receiptAllocationRecovery(accountId,scopeTrip,receipt,current,current,value=>notices.push(value));
+  const changed:ReceiptEditor={...receipt,title:'Typed title',fieldSources:{title:'user'}};
+  assert.equal(await recovery.flush(changed),true);
+  const epoch=await capturePaymentDraftEpoch(accountId,current);assert.equal(epoch.status,'current');
+  if(epoch.status!=='current')return;
+  const scope={accountId,tripId:scopeTrip.id,entryId:receipt.draftId!,accountEpoch:epoch.value};
+  const slot=await receiptSlot(scope,current);
+  assert.equal(slot.status,'current');if(slot.status!=='current')return;
+  assert(slot.value.draft);
+  const prior=structuredClone(slot.value.draft);
+  const unsupported={...changed,title:'Automatic unreadable change',fieldSources:{title:'ai' as const}};
+  assert.equal(await recovery.flush(unsupported),false);
+  const after=await receiptSlot(scope,current);
+  assert.equal(after.status,'current');if(after.status!=='current')return;
+  assert.deepEqual(after.value.draft,prior,'unsupported projection must retain earlier owned checkpoint');
+  assert(notices.includes('unavailable'));
+  const competing=receiptAllocationRecovery(accountId,scopeTrip,receipt,current,current,()=>{});
+  assert.equal(await competing.flush(receipt),false);
 });

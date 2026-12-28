@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit } from '../lib/unsaved-entry';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
 import { mergeExpenseEdits } from '../lib/expense-merge';
 import type { Expense, Trip } from '../lib/model';
 
@@ -167,4 +167,33 @@ test('an unreadable stored adjustment form blocks recovery rather than dropping 
   assert.equal(writeSavedExpenseEdit(storage,'owner','trip',base,base,2,new Date(),owned.generation,{},null),null);
   assert.equal(storage.getItem(key),malformed);
   assert.equal(clearSavedExpenseEditIfCurrent(storage,owned),true);
+});
+
+test('new manual tab checkpoint quota refusal preserves prior exact bytes and competing drafts',()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+  const {storage,entries}=store();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:storage});
+  try {
+    const owner={accountId:'owner',tripId:'trip',entryId:base.id,revision:null};
+    const first=writePendingUnsavedEntry(owner,mine,{'item:line':'999999999'},{editor:'first',version:1});
+    assert.equal(first.stored,true);assert(first.token);
+    const other=writePendingUnsavedEntry({...owner,entryId:'other-entry'},{...base,id:'other-entry'},{},{editor:'second',version:1});
+    assert.equal(other.stored,true);assert(other.token);
+    const before=Array.from(entries.entries());
+    const setItem=storage.setItem;
+    storage.setItem=()=>{throw new DOMException('Quota','QuotaExceededError')};
+    const refused=writePendingUnsavedEntry(owner,{...mine,title:'Later input'},{'item:line':'1600000'},{editor:'first',version:2},first.token);
+    assert.deepEqual(refused,{token:first.token,stored:false});
+    assert.deepEqual(Array.from(entries.entries()),before);
+    const recovered=readPendingUnsavedEntries<Expense>('owner','trip').entries;
+    assert.equal(recovered.length,2);
+    assert.equal(recovered.find(row=>row.token===first.token)?.entry.title,mine.title);
+    assert.equal(recovered.find(row=>row.token===first.token)?.amountDrafts?.['item:line'],'999999999');
+    storage.setItem=setItem;
+    assert.equal(clearPendingUnsavedEntry(owner,first.token),true);
+    assert.equal(readPendingUnsavedEntries<Expense>('owner','trip').entries[0].token,other.token);
+  } finally {
+    if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);
+    else Reflect.deleteProperty(globalThis,'sessionStorage');
+  }
 });

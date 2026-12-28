@@ -293,7 +293,8 @@ export function isUnsavedEntryStorageKey(key: string) {
 // already occupies it, only its own token may replace that snapshot.
 function checkpointKeys(accountId: string, tripId: string) {
   const base = checkpointKey(accountId, tripId);
-  return [base, ...Object.keys(sessionStorage).filter(key => key.startsWith(base + ':'))];
+  return [base, ...Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+    .filter((key): key is string => !!key && key.startsWith(base + ':'))];
 }
 
 function parseCheckpoint<T extends { id: string }>(raw: string) {
@@ -328,23 +329,21 @@ export function readPendingUnsavedEntries<T extends { id: string }>(accountId: s
 export function writePendingUnsavedEntry<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
   publication: Publication, previousToken?: string, adjustmentForm?: AdjustmentFormCheckpoint | null) {
   if (adjustmentForm !== undefined && (!adjustmentForm || adjustmentForm.entryId !== entry.id || !adjustmentFormCheckpointSchema.safeParse(adjustmentForm).success)) return { token: previousToken, stored: false } as const;
-  let hadForm = false;
   try {
     const token = crypto.randomUUID();
     const base = checkpointKey(owner.accountId, owner.tripId);
     const existing = previousToken ? checkpointSlot(owner, previousToken) : undefined;
     const slot = existing ?? (sessionStorage.getItem(base) === null ? base : base + ':' + token);
-    if (existing) hadForm = parseCheckpoint(sessionStorage.getItem(existing) ?? "")?.adjustmentForm !== undefined;
     sessionStorage.setItem(slot, JSON.stringify({
       token, entry, ownership: { ...owner, unclaimed: undefined }, publication, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts), ...(adjustmentForm ? { adjustmentForm } : {}),
     }));
     return { token, stored: true } as const;
   } catch {
-    // A failed write leaves the previous value intact, including on quota
-    // exhaustion. Try removing it and retain its token only for cleanup.
-    if (adjustmentForm || hadForm) return { token: previousToken, stored: false } as const;
-    const removed = !previousToken || clearPendingUnsavedEntry(owner, previousToken);
-    return { token: removed ? undefined : previousToken, stored: false } as const;
+    // Replacement refusal is not an explicit discard. Keep the exact
+    // earlier bytes, even without an adjustment form. All resumed manual
+    // editors already require a new amount review, so the prior amount can
+    // never be silently treated as the failed newer edit.
+    return { token: previousToken, stored: false } as const;
   }
 }
 
