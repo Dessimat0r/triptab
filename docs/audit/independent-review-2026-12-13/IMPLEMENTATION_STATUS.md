@@ -446,3 +446,7 @@ Balances, bills and shared summaries account for the 1,000-payment limit across 
 ### Saved expense attachment integration — acceptance follow-up
 
 The shared upload implementation from #209 supersedes the separate saved-expense prototype. #202 adds two browser cases exercising the original saved expense after response loss and reload, comparing the exact bytes and stable attempt ID, and refusing a changed target until explicit discard. Original exact CI 52310012719 passed on the older base; require fresh integrated Chromium/WebKit and full CI. No new financial behaviour or completion-count increase.
+
+### Audit register reconciliation — acceptance follow-up
+
+The engineering matrix keeps the original 59 findings and 28 packages exactly once, separately from release acceptance. The automated reconciliation verifies both sets of IDs, each status count including unstarted/blocked, and implemented (V+I only) and verified (V only) percentages. The historical release matrix links to the current engineering matrix without retrospectively claiming that device or production gates passed. The original #203 exact CI 52309933336 passed on its older base; this integrated checker preserves the new matrix rather than superseding it with the historical counts.
