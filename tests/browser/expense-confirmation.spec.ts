@@ -1,3 +1,4 @@
+import { observeReceiptBytes, receiptRequestBytes } from './receipt-request-body';
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
@@ -17,6 +18,7 @@ function deferred() { let resolve!: () => void; const promise = new Promise<void
 async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?: Partial<Draft>; holdScan?: Promise<void>; holdUpload?: (index: number) => Promise<void>; holdSave?: Promise<void>; rejectSave?: boolean; holdDraftSave?: Promise<void>; rejectDraftSave?: boolean; loseUploadResponse?: boolean; loseDraftResponse?: boolean; language?: 'es' | 'fr' | 'de' } = {}) {
   let current = structuredClone(options.trip ?? base), revision = 1, uploads = 0, scans = 0, posts = 0, draftPosts = 0;
   let rejectDraftSave = !!options.rejectDraftSave, loseUploadResponse=!!options.loseUploadResponse, loseDraftResponse=!!options.loseDraftResponse, hideLedgerAfterDraft=false;
+  await observeReceiptBytes(page);
   const attempts = new Map<string,{id:string;bytes:Buffer}>();
   const uploadKeys:string[]=[];
   if (options.draft) current.drafts.push(options.draft);
@@ -53,7 +55,8 @@ async function fixtures(page: Page, options: { trip?: Trip; draft?: Draft; scan?
       const key=request.headers()['x-triptab-receipt-attempt'];
       expect(key).toMatch(/^\d{13}\.[0-9a-f-]{36}$/);
       uploadKeys.push(key);
-      const bytes=request.postDataBuffer()!;
+      const bytes=await receiptRequestBytes(request);
+      expect(bytes.length).toBeGreaterThan(0);
       const previous=attempts.get(key);
       if(previous) expect(bytes.equals(previous.bytes)).toBe(true);
       const stored=previous??{id:photoId(index),bytes};
