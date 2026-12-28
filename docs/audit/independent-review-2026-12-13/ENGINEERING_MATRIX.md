@@ -12,7 +12,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.6 | I | P D1, D2 | Offer containment only |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
-| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; subsequent exact lock advisory scan and Next/Sharp #191 merged; remaining Zod/tooling/reachability pending |
+| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; subsequent exact lock advisory scan and Next/Sharp patch #191 merged (all six CI jobs passed); remaining Zod/tooling/reachability pending |
 | 2.1 | V | - | Independent oracle and archived vectors |
 | 2.2 | P | P F4, V F3 | Recording off, legacy tie order preserved |
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
@@ -30,7 +30,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 5.4 | P | I U9, A5, U5, A1, A2, V A6, P U6, U11 | Panned keyboard focus #175 merged; merged #177 keeps history Retry/Refresh focus; stale screen cases remain |
 | 5.5 | P | P U7 | Original-amount/count (#174) and adjustment controls (#182) merged; remaining catalogue/rendered-language gaps |
 | 6.1 | I | - | CI coverage and prior clients, candidate replay pending |
-| 6.2 | P | V C02, C06 | README corrected, rollout runbooks pending |
+| 6.2 | P | V C02, C06 | README corrected; #190 merged readiness and 0022–0024 rollout runbook; hosted acceptance pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
 Of 59 findings, 14 are V, 27 I, 17 P and one B. This estimates 69% implemented (41/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages, three are V, twelve I, eleven P and two B. Neither release gate has passed. The classification includes #178, merged after all six exact-head CI jobs passed; #177 and #182 are merged and main CI passed. The merged deletion event mitigation does not close C03.
