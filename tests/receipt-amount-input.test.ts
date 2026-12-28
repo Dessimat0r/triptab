@@ -15,12 +15,14 @@ const parserSource = (await readFile(new URL('../lib/amount-text.ts', import.met
 assert(declaration);
 const compiled = transpileModule(parserSource + '\n' + declaration.getText(syntax) + '\nmodule.exports = Amount; module.exports.parseAmountText = parseAmountText;', {compilerOptions: {module: ModuleKind.CommonJS, target: ScriptTarget.ES2022, jsx: JsxEmit.ReactJSX}}).outputText;
 function control(initial: number | null, nullable: boolean, currency = 'GBP') {
-  let value = initial, text: unknown;
+  let value = initial, hookIndex = 0;
+  const states: unknown[] = [];
   const changes: (number | null)[] = [];
-  const hooks = {useEffect() {}, useId() {return 'test';}, useContext() {return null;}, useRef(initial: unknown) {return {current: initial};}, useState(next: unknown) {if(text === undefined)text = next;return [text, (next: unknown) => {text = next;}];}};
+  const hooks = {useEffect() {}, useId() {return 'test';}, useContext() {return null;}, useRef(initial: unknown) {return {current: initial};}, useState(next: unknown) {const slot = hookIndex++; if (slot >= states.length) states[slot] = next; return [states[slot], (next: unknown) => {states[slot] = typeof next === "function" ? next(states[slot]) : next;}];}};
   const loaded = {exports: {} as (props: {value: number | null; nullable: boolean; label: string; currency?: string; onChange(value: number | null): void}) => React.ReactElement<Record<string, unknown>>};
   new Function('require', 'module', 'exports', 'useState', 'useEffect', 'useId', 'useContext', 'useRef', 'AmountDrafts', 'amountLimitMessage', 'uiText', 'formatMoneyInput', compiled)(() => runtime, loaded, loaded.exports, hooks.useState, hooks.useEffect, hooks.useId, hooks.useContext, hooks.useRef, null, amountLimitMessage, t, formatMoneyInput);
   const parts = () => {
+    hookIndex = 0;
     const rendered = loaded.exports({value, nullable, label: 'Full line total', currency, onChange(next) {value = next; changes.push(next);}});
     return (rendered.type === React.Fragment ? React.Children.toArray(rendered.props.children as React.ReactNode) : [rendered]) as React.ReactElement<Record<string, unknown>>[];
   };

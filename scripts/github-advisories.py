@@ -65,19 +65,23 @@ def main():
         batches.append({"entries": len(terms), "pages": pages, "advisories": sorted(set(found))})
         print(f"Checked {min(start + 40, len(pairs))}/{len(pairs)} locked package versions", flush=True)
         time.sleep(0.25)
+    active_count = sum(record["withdrawn_at"] is None for record in records.values())
     report = {
         "source": "https://api.github.com/advisories",
         "lockfileSha256": hashlib.sha256(source).hexdigest(),
         "queriedPackageVersions": len(pairs),
         "batches": batches,
         "advisories": list(records.values()),
+        "activeReturnedAdvisoryCount": active_count,
+        "withdrawnReturnedAdvisoryCount": len(records) - active_count,
     }
     # Only publish an output after all pages have been read. Never overwrite
     # a preceding scan with partial data or silently reuse it as a new result.
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2, sort_keys=True)
         output.write("\n")
-    print(f"Complete: {len(pairs)} package versions, {len(records)} advisories")
+    print(f"Complete: {len(pairs)} package versions, {len(records)} returned advisories "
+          f"({active_count} not withdrawn, {len(records) - active_count} withdrawn)")
 
 
 if __name__ == "__main__":
