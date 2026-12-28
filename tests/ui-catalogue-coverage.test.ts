@@ -79,3 +79,27 @@ if (process.argv.includes('--print-current-debt')) {
     assert.deepEqual([...expected].filter(issue => !reported.has(issue)), [], 'Remove retired entries from the debt fixture when copy is translated or removed');
   });
 }
+
+test('direct trip editor errors and confirmation prompts have all three translations', () => {
+  const path = 'components/trip-app.tsx';
+  const src = ts.createSourceFile(path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const issues = new Set<string>();
+  function check(node?: ts.Expression) {
+    for (const key of literalBranches(node)) if (human(key))
+      for (const language of languages)
+        if (!Object.hasOwn(catalogue[language], key) || !catalogue[language][key].trim())
+          issues.add(`${language}: ${key}`);
+  }
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      if (['setError', 'setReceiptHandoffError'].includes(node.expression.text)) check(node.arguments[0]);
+      if (node.expression.text === 'confirm' && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]))
+        for (const property of node.arguments[0].properties)
+          if (ts.isPropertyAssignment(property) && ['title', 'message', 'confirmLabel', 'cancelLabel'].includes(property.name.getText(src)))
+            check(property.initializer);
+    }
+    node.forEachChild(visit);
+  }
+  visit(src);
+  assert.deepEqual([...issues], [], 'Direct errors and confirmation branches must remain translated');
+});

@@ -152,3 +152,30 @@ test('drawer: a holiday row\'s ⋯ opens Holiday settings without deleting anyth
   await expect(page.getByRole('heading', { name: 'Manage this holiday' })).toBeVisible();
   expect(state.tripActions).toEqual([]);
 });
+
+for (const [locale, actions, removeMenu, title, remove, cancel, messageStart, messageEnd] of [
+  ['es','Acciones para','Eliminar pago','¿Eliminar el pago registrado?','Eliminar pago','Cancelar','¿Eliminar el pago registrado de','Permanecerá en el historial de actividad.'],
+  ['fr','Actions pour','Supprimer le paiement','Supprimer le paiement enregistré ?','Supprimer le paiement','Annuler','Supprimer le paiement enregistré de','Il restera dans l’historique d’activité.'],
+  ['de','Aktionen für','Zahlung löschen','Erfasste Zahlung entfernen?','Zahlung entfernen','Abbrechen','Erfasste Zahlung von','Sie bleibt im Aktivitätsverlauf erhalten.'],
+] as const) {
+  test(`payment deletion consent is localised without changing the payment in ${locale}`, async ({page}) => {
+    await page.addInitScript(value => localStorage.setItem('triptab.ui-language',value),locale);
+    const state=await fixtures(page,[bill()]);
+    await page.goto('/balances');
+    const payment=row(page,'menus-bill-paid');
+    await payment.getByRole('button',{name:`${actions} Sam → Gary`}).click();
+    await page.getByRole('menuitem',{name:removeMenu,exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:title});
+    await expect(dialog).toContainText(messageStart);
+    await expect(dialog).toContainText(messageEnd);
+    await expect(dialog).toContainText('Sam');
+    await expect(dialog).toContainText('Gary');
+    await expect(dialog).toContainText(new Intl.NumberFormat(locale,{style:'currency',currency:'GBP'}).format(6.20));
+    await expect(dialog.getByRole('button',{name:remove,exact:true})).toBeEnabled();
+    expect(state.posts).toHaveLength(0);
+    await dialog.getByRole('button',{name:cancel,exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.posts).toHaveLength(0);
+    expect(state.trips[0].payments).toEqual([{id:'menus-bill-paid',from:'sam',to:'gary',amount:620,date:'2026-11-06'}]);
+  });
+}

@@ -2695,7 +2695,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!exists) {
       const [match] = findLikelyDuplicates(trip, expense, draftId ? [draftId] : []);
       if (match && !await confirm({ title: "Possible duplicate",
-        message: `${match.draft ? "A receipt draft" : "An expense"} “${match.title}” for ${money(match.amount, match.currency as Currency)} on ${expenseDate(match.date)}, paid by ${name(match.payer)}, is already saved. Save this one too only if it is a separate purchase.`,
+        message: uiText(match.draft ? "A receipt draft “{title}” for {amount} on {date}, paid by {payer}, is already saved. Save this one too only if it is a separate purchase." : "An expense “{title}” for {amount} on {date}, paid by {payer}, is already saved. Save this one too only if it is a separate purchase.", { title: match.title, amount: money(match.amount, match.currency as Currency), date: expenseDate(match.date), payer: name(match.payer) }),
         confirmLabel: "Save anyway", cancelLabel: "Open existing" })) {
         const existing = trip.expenses.find(value => value.id === match.id), draft = trip.drafts.find(value => value.id === match.id);
         if (existing) openExpense(existing); else if (draft) openDraft(draft);
@@ -3011,7 +3011,7 @@ export default function Home({ children }: { children: ReactNode }) {
         setError("The saved payment changed. Your draft has not been recorded.");
         return false;
       }
-      if (!await confirm({ title: "Compare changed payment", message: `The saved payment changed to ${name(current!.from)} paid ${name(current!.to)} ${money(current!.amount, trip.currency)} on ${current!.date}. Your version records ${name(payment.from)} paid ${name(payment.to)} ${money(payment.amount, trip.currency)} on ${payment.date}. Replace the saved payment with your version?`, confirmLabel: "Replace saved payment" })) return false;
+      if (!await confirm({ title: "Compare changed payment", message: uiText("The saved payment changed to {oldFrom} paid {oldTo} {oldAmount} on {oldDate}. Your version records {from} paid {to} {amount} on {date}. Replace the saved payment with your version?", { oldFrom: name(current!.from), oldTo: name(current!.to), oldAmount: money(current!.amount, trip.currency), oldDate: current!.date, from: name(payment.from), to: name(payment.to), amount: money(payment.amount, trip.currency), date: payment.date }), confirmLabel: "Replace saved payment" })) return false;
     }
     const saved = await updateTrip(
       { ...trip, payments: current ? trip.payments.map(value => value.id === payment.id ? payment : value) : [...trip.payments, payment] },
@@ -3902,7 +3902,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const renderPaymentRow = (p: Payment) => {
     if (!trip) return null;
     const removePayment = async (payment: Payment) => {
-      if (!await confirm({ title: "Remove recorded payment?", message: `Remove the recorded payment of ${money(payment.amount, trip.currency)} from ${name(payment.from)} to ${name(payment.to)}? It will remain in activity history.`, confirmLabel: "Remove payment", destructive: true })) return;
+      if (!await confirm({ title: "Remove recorded payment?", message: uiText("Remove the recorded payment of {amount} from {from} to {to}? It will remain in activity history.", { amount: money(payment.amount, trip.currency), from: name(payment.from), to: name(payment.to) }), confirmLabel: "Remove payment", destructive: true })) return;
       void deleteWithUndo(trip, { message: `Removed the payment from ${name(payment.from)} to ${name(payment.to)}.`, expenses: [], drafts: [],
         payments: [{ entry: payment, index: trip.payments.findIndex(x => x.id === payment.id) }] });
     };
