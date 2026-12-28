@@ -12,7 +12,7 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.6 | I | P D1, D2 | Offer containment only |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
-| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 merged, remaining Zod/tooling/reachability pending |
+| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; remaining Zod/pinned tooling/reachability pending |
 | 2.1 | V | - | Independent oracle and archived vectors |
 | 2.2 | P | P F4, V F3 | Recording off, legacy tie order preserved |
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |

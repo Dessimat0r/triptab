@@ -148,9 +148,17 @@ export function useModalLayer(rootRef: RefObject<HTMLElement | null>, { active, 
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
-    const initial = focusTargets.current.initialFocus?.(root);
-    if (initial) focusControl(initial, layer);
-    else focusFirst(layer, true);
+    // A WebKit input may already have received the person's click before
+    // this passive effect runs (especially when opening a recovered draft).
+    // Do not redirect typing into the title or another initial target.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && availableElements(root).includes(focused)) {
+      if (revealKeyboardFocus) revealFocusedControl(root, focused);
+    } else {
+      const initial = focusTargets.current.initialFocus?.(root);
+      if (initial) focusControl(initial, layer);
+      else focusFirst(layer, true);
+    }
 
     return () => {
       stopWatchingBack?.();

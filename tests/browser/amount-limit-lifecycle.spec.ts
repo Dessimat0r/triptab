@@ -900,6 +900,35 @@ test('legacy fingerprint refusal leaves the source readable and reports the fail
   expect(await legacyRecord(page, `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`)).toBe(original);
 });
 
+test('resuming a draft never redirects an already focused amount field to its title', async ({ page }) => {
+  const posted = await fixtures(page);
+  const banner = await storedNewExpense(page, Promise.resolve(posted));
+  // A mutation observer focuses the newly mounted amount immediately, modelling
+  // a quick user click while the modal's passive initialization is pending.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const amount = document.querySelector<HTMLInputElement>('.editor input[aria-label="Amount"]');
+      if (!amount) return;
+      observer.disconnect();
+      amount.focus();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(quickAmount(page)).toBeFocused();
+  // Wait for the actual next paint, then type using keyboard focus rather than
+  // refocusing the locator. Initialization must not have moved the focus.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(quickAmount(page)).toBeFocused();
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('420000');
+  await expect(quickAmount(page)).toHaveValue('420000');
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await expect.poll(() => recoveryRecord(page)).toContain('42000000');
+  expect(posted).toHaveLength(0);
+});
+
 test('an unconfirmed expense save keeps the editor and recovery before a successful retry', async ({ page }) => {
   const posted = await fixtures(page);
   const banner = await storedNewExpense(page, Promise.resolve(posted));
