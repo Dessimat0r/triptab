@@ -1,5 +1,7 @@
 # Release acceptance matrix
 
+The results below describe the audited revision. See the [current engineering matrix](ENGINEERING_MATRIX.md) for merged implementation, remaining checks and live release blockers. A change in implementation status does not certify either release gate.
+
 Commit audited: `0db766c974211c3edc4d5c40cf28ffa14f2f95d2`. This matrix turns [FINAL_REMEDIATION_PLAN.md](FINAL_REMEDIATION_PLAN.md) into checkable release criteria.
 
 **Revised on 13 December 2026** after a maintainer review on PR #102. The matrix now follows the [reconciled priorities](CONSOLIDATED_FINDINGS.md#reconciled-priorities) and the plan's revised [release gates](FINAL_REMEDIATION_PLAN.md#22-release-gates):

@@ -126,6 +126,10 @@ Package 4.4 follow-up to #176 filters deleted members’ structured email and pa
 
 [#133](https://github.com/Dessimat0r/triptab/pull/133) stacks on [#121](https://github.com/Dessimat0r/triptab/pull/121), [#135](https://github.com/Dessimat0r/triptab/pull/135) stacks on [#128](https://github.com/Dessimat0r/triptab/pull/128), and [#139](https://github.com/Dessimat0r/triptab/pull/139) stacks on [#119](https://github.com/Dessimat0r/triptab/pull/119). [#141](https://github.com/Dessimat0r/triptab/pull/141) stacks on [#136](https://github.com/Dessimat0r/triptab/pull/136). Review the parent first, then rebase, retest and review the combined candidate. Coordinate the shared `trip-app.tsx` and offline-capture patches rather than merging the drafts in parallel. No draft changes the financial authority or proves release readiness.
 
+### 28 December engineering reconciliation
+
+The [engineering matrix](ENGINEERING_MATRIX.md) reconciles all 59 finding IDs with 28 packages through #185, including #198 and #199. Browser, oracle and synthetic restore evidence remain separate from device, identity, retention and production gates.
+
 ### 18 December follow-up: exact draft checks
 
 GitHub CI passed on the listed draft commits. Results include Chromium and WebKit and do not establish combined-candidate, physical-device or hosted acceptance.
