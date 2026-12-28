@@ -160,3 +160,16 @@ test('receipt language tools localise complete messages, including singular and 
   const name='English {index}';
   assert.equal(translateUi('Item {index} {language} name','en',{index:2,language:name}),'Item 2 English {index} name');
 });
+
+test('sign-out warning translates all local draft and offline inspection safety messages',()=>{
+  const warning='Signing out removes local payment and receipt drafts, pending receipt uploads, and edits to saved expenses for this account, including copies in other tabs. Save or sync anything you want to keep first.';
+  for(const locale of ['es','fr','de'] as const){
+    for(const key of [warning,'Pending offline expenses and photos could not be checked. They may remain on this device.',
+      'Some local recovery copies could not be checked and may remain on this device.','Continue signing out?',
+      'Your account changed before signing out. Reopen settings and try again.']){
+      assert.notEqual(translateUi(key,locale),key);
+    }
+    const count=translateUi('Unsynced offline expenses, drafts or photos on this device: {count}.',locale,{count:3});
+    assert.match(count,/3/);assert.doesNotMatch(count,/Unsynced|\{count\}/);
+  }
+});

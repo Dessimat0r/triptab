@@ -573,12 +573,29 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
     } catch { try { storage?.removeItem(key); } catch { /* Corrupt keys or unavailable storage. */ } }
   }
 }
+/** Capture only this account's saved-expense draft bytes before confirmation.
+ * A refusal or concurrent replacement is not permission to delete a newer copy. */
+export function captureAccountSavedExpenseEdits(accountId: string): ReadonlyMap<string, string> | null {
+  try {
+    const storage = window.localStorage, prefix = accountPrefix(accountId);
+    const captured = new Map<string, string>();
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const value = storage.getItem(key);
+      if (value !== null) captured.set(key, value);
+    }
+    return captured;
+  } catch { return null; }
+}
 /** Called only on an explicit successful sign-out, not automatic session expiry. */
-export function clearAccountSavedExpenseEdits(accountId: string) {
+export function clearAccountSavedExpenseEdits(accountId: string, approved?: ReadonlyMap<string, string>) {
   try {
     const storage = window.localStorage;
     // Existing editors in other tabs were opened under the old epoch.
     try { storage.setItem(logoutEpochKey(accountId), crypto.randomUUID()); } catch { /* Still try to clear the drafts. */ }
-    for (const key of matchingStorageKeys(storage, accountPrefix(accountId))) storage.removeItem(key);
+    for (const key of matchingStorageKeys(storage, accountPrefix(accountId))) {
+      if (!approved || approved.has(key) && approved.get(key) === storage.getItem(key)) storage.removeItem(key);
+    }
   } catch { /* Browser storage may be unavailable. */ }
 }
