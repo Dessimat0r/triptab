@@ -1,6 +1,6 @@
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { formatMoney } from './money-format';
-import { currencyQuantum } from './model';
+import { currencyQuantum, MAX_TRIP_PAYMENTS } from './model';
 import { t } from './ui-language';
 
 /** The largest single amount, written in the currency it is being entered in. */
@@ -24,11 +24,23 @@ export function settlementPlan(amount: number, currency: string) {
   };
 }
 
-export function settlementPlanText(amount: number, currency: string): string {
+export function paymentCapacityNotice(recorded: number, transfers: readonly { amount: number }[]) {
+  const remaining = MAX_TRIP_PAYMENTS - recorded;
+  if (remaining <= 0) return t('You have reached the payment limit. You can still review existing payments.');
+  const required = transfers.reduce((sum, { amount }) => sum + Math.ceil(amount / MAX_AMOUNT_HUNDREDTHS), 0);
+  return required > remaining
+    ? t('Remaining payment slots: {count}. You cannot record all the suggested transfers. Check the balance after each payment.', { count: remaining })
+    : '';
+}
+
+export function settlementPlanText(amount: number, currency: string, recorded = 0): string {
+  const remaining = MAX_TRIP_PAYMENTS - recorded;
+  if (remaining <= 0) return '';
   const plan = settlementPlan(amount, currency);
   if (!plan) return t('This historical balance needs review before payment.');
   if (amount <= MAX_AMOUNT_HUNDREDTHS) return '';
   const max = maxAmountText(currency);
+  if (amount > remaining * MAX_AMOUNT_HUNDREDTHS) return t('Next payment: {max}. Check the remaining balance before paying more.', { max });
   const parts = plan.fullPayments === 1 ? max : plan.fullPayments + ' × ' + max;
   return t('Suggested payments: {parts}. Record each separately.', {
     parts: parts + (plan.remainder ? ' + ' + formatMoney(plan.remainder, currency) : ''),

@@ -4,6 +4,10 @@ See the [engineering matrix](ENGINEERING_MATRIX.md) for all packages and finding
 
 Package 5.5 follow-up: foreign original-amount labels and singular/plural suggested-payment counts now use the Spanish, French and German catalogue rather than embedding English nouns. Unit and rendered-screen regressions cover the changed copy. #174 merged after all six exact-head CI jobs passed; this closes those specific gaps, not all localisation acceptance.
 
+### Payment capacity · packages 1.5 and 2.4
+
+Balances, bills and shared summaries account for the 1,000-payment limit across the trip. When the remaining slots cannot cover all suggested transfers, the app warns before payment. It shows the full debt and limits a plan that cannot fit to the next payment. At capacity, existing payments remain editable and new settlement actions are unavailable. Recovery checkpoints remain subject to the normal discard and confirmation rules. The currency limits and format 5 are unchanged. The last-slot scenario runs in Chromium and WebKit in amount-limit.spec.ts.
+
 ## 27 December 2026 · Current engineering status
 
 #178 merged to c3c8b3d after all six exact-head checks passed (52184537803). Whole-unit inputs and neutral status wording now use the shared formatter; historical fractions and amounts are preserved.
