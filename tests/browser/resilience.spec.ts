@@ -145,7 +145,10 @@ test('TT-07: editing a saved expense survives reload; Resume never posts, explic
   await banner.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByRole('textbox', { name: 'Expense name', exact: true })).toHaveValue('Dinner with friends');
   expect(state.posts).toBe(0);
-  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  const save = page.getByRole('button', { name: 'Save expense', exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Enter the total from your records', { exact: false }).fill('45.20');
+  await save.click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.posts).toBe(1);
   expect(state.trip.expenses.map(value => [value.id, value.title])).toEqual([['pizza', 'Dinner with friends']]);
@@ -280,7 +283,10 @@ test('a saved manual expense with a photo retains edits and the live attachment 
   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
   await expect(title).toHaveValue('Dinner with a receipt');
   expect(state.posts).toBe(0);
-  await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  const save = page.getByRole('button', { name: 'Save expense', exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Enter the total from your records', { exact: false }).fill('45.20');
+  await save.click();
   await expect(page.locator('.editor')).toHaveCount(0);
   expect(state.trip.expenses).toMatchObject([{ id: pizza.id, receiptId: 'dinner-photo', title: 'Dinner with a receipt' }]);
 });

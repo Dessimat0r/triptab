@@ -376,6 +376,27 @@ async function twoRecoveryTabs(page: Page, posted?: ReturnType<typeof fixtures>)
   return other;
 }
 
+test('an exact legacy adoption keeps another tab’s Resume control and focus intact', async ({ page }) => {
+  const other = await twoRecoveryTabs(page);
+  const banner = other.locator('.unsaved-entry');
+  await expect(banner).toHaveAttribute('data-recovery-source', 'legacy');
+  const resume = resumeRecovery(other);
+  await resume.focus();
+  const original = await resume.elementHandle();
+  expect(original).not.toBeNull();
+  const before = await resume.boundingBox();
+  await resumeRecovery(page).click();
+  await expect(quickAmount(page)).toHaveValue('250000');
+  await expect(banner).toHaveAttribute('data-recovery-source', 'shared');
+  expect(await original!.evaluate(element => element.isConnected && element === document.activeElement)).toBe(true);
+  await expect(resume).toBeFocused();
+  const after = await resume.boundingBox();
+  expect(after).toEqual(before);
+  await resume.press('Enter');
+  await expect(quickAmount(other)).toHaveValue('250000');
+  await expect(save(other)).toBeDisabled();
+});
+
 test('a stale resumed discard leaves the other tab’s newer recovery intact', async ({ page }) => {
   const other = await twoRecoveryTabs(page);
   await resumeRecovery(page).click();
@@ -900,6 +921,35 @@ test('legacy fingerprint refusal leaves the source readable and reports the fail
   expect(await legacyRecord(page, `triptab:unsaved-entry:v1:${owner}:${baseTrip.id}`)).toBe(original);
 });
 
+test('resuming a draft never redirects an already focused amount field to its title', async ({ page }) => {
+  const posted = await fixtures(page);
+  const banner = await storedNewExpense(page, Promise.resolve(posted));
+  // A mutation observer focuses the newly mounted amount immediately, modelling
+  // a quick user click while the modal's passive initialization is pending.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const amount = document.querySelector<HTMLInputElement>('.editor input[aria-label="Amount"]');
+      if (!amount) return;
+      observer.disconnect();
+      amount.focus();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await banner.getByRole('button', { name: 'Resume' }).click();
+  await expect(quickAmount(page)).toBeFocused();
+  // Wait for the actual next paint, then type using keyboard focus rather than
+  // refocusing the locator. Initialization must not have moved the focus.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(quickAmount(page)).toBeFocused();
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('420000');
+  await expect(quickAmount(page)).toHaveValue('420000');
+  await expect(name(page)).toHaveValue('Recoverable lunch');
+  await expect.poll(() => recoveryRecord(page)).toContain('42000000');
+  expect(posted).toHaveLength(0);
+});
+
 test('an unconfirmed expense save keeps the editor and recovery before a successful retry', async ({ page }) => {
   const posted = await fixtures(page);
   const banner = await storedNewExpense(page, Promise.resolve(posted));
@@ -1054,3 +1104,107 @@ test('failed receipt attachment cannot bypass recovered amount review', async ({
   await verifyRecovery(page);
   await expect(save(page)).toBeEnabled();
 });
+
+test('saved-expense storage failure preserves the earlier owned draft and warns that current input is not durable', async ({ page }) => {
+  const posted = await fixtures(page);
+  await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+  await page.locator('.expense-open').first().click();
+  await name(page).fill('Villa (earlier durable edit)');
+  const key = 'triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved';
+  const read = () => page.evaluate(key => localStorage.getItem(key), key);
+  await expect.poll(read).toContain('Villa (earlier durable edit)');
+  const earlier = await read();
+  await page.evaluate(key => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (slot, value) {
+      if (this === localStorage && slot === key) throw new DOMException('Saved edit refused', 'QuotaExceededError');
+      set.call(this, slot, value);
+    };
+  }, key);
+  await quickAmount(page).fill(OVER);
+  await expect(page.getByText('Local recovery could not store your latest changes.', { exact: false })).toBeVisible();
+  await invalidAndBlocked(page, quickAmount(page));
+  expect(await read()).toBe(earlier);
+  expect([...posted]).toEqual([]);
+  page.once('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' }).click();
+  await expect(name(page)).toHaveValue('Villa (earlier durable edit)');
+  await expect(page.locator('.recovery-review')).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  expect([...posted]).toEqual([]);
+});
+
+for (const origin of ['new', 'existing'] as const) {
+  test(`unfinished FX text survives interruption in a ${origin} manual expense`, async ({ page }) => {
+    const posted = await fixtures(page);
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    if (origin === 'new') await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+    else await page.locator('.expense-open').first().click();
+    await name(page).fill('Foreign manual expense');
+    await quickAmount(page).fill('20');
+    await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('EUR');
+    const manual = page.getByRole('textbox', { name: /1 EUR in VND/ });
+    if (!await manual.isVisible()) await page.locator('.manual-rate summary').click();
+    await manual.fill('0,');
+    await expect(manual).toHaveValue('0,');
+    await expect(manual).toHaveAttribute('aria-invalid', 'true');
+    await expect(save(page)).toBeDisabled();
+    const read = origin === 'new' ? () => recoveryRecord(page) : () => page.evaluate(() => localStorage.getItem('triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved'));
+    await expect.poll(read).toContain('"fx":"0,"');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.reload();
+    await (origin === 'new' ? resumeRecovery(page) : page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' })).click();
+    await expect(manual).toHaveValue('0,');
+    await expect(manual).toHaveAttribute('aria-invalid', 'true');
+    await expect(save(page)).toBeDisabled();
+    await manual.fill('24500');
+    await expect(manual).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.locator('.rate-result')).toContainText('Manual rate');
+    await expect(page.locator('.recovery-review')).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    expect([...posted]).toEqual([]);
+  });
+}
+
+for (const origin of ['new', 'existing'] as const) {
+  test(`unsubmitted adjustment form survives interruption in a ${origin} manual expense`, async ({ page }) => {
+    const posted = await fixtures(page);
+    await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
+    if (origin === 'new') {
+      await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+      await name(page).fill('Manual lunch');
+      await quickAmount(page).fill('250000');
+    } else await page.locator('.expense-open').first().click();
+    const section = page.locator('.adjustment-list');
+    if (!await section.isVisible()) await page.getByRole('button', { name: 'Tip, tax or discount' }).click();
+    await section.getByRole('button', { name: 'Add charge', exact: true }).click();
+    const form = section.locator('.adjustment-form');
+    const label = form.getByRole('textbox', { name: 'Label (optional)' });
+    const amount = form.getByRole('textbox', { name: 'Charge amount' });
+    await label.fill('Unfinished service charge');
+    await form.getByRole('radio', { name: 'Whole receipt' }).check();
+    await amount.fill('1000001');
+    await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    const read = origin === 'new' ? () => recoveryRecord(page) : () => page.evaluate(() => localStorage.getItem('triptab:expense-edit:v1:lifecycle-owner:lifecycle-trip:saved'));
+    await expect.poll(read).toContain('"adjustmentForm"');
+    await expect.poll(read).toContain('"amountText":"1000001"');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.reload();
+    await (origin === 'new' ? resumeRecovery(page) : page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume' })).click();
+    await expect(label).toHaveValue('Unfinished service charge');
+    await expect(amount).toHaveValue('1000001');
+    await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await expect(section.locator('[data-adjustment-id]')).toHaveCount(0);
+    await expect(save(page)).toBeDisabled();
+    await expect(page.locator('.recovery-review')).toBeVisible();
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    if (origin === 'new') {
+      await expect.poll(async () => (await read()) ?? '').not.toContain('"adjustmentForm"');
+      await expect(name(page)).toHaveValue('Manual lunch');
+      await expect(quickAmount(page)).toHaveValue('250000');
+    } else await expect.poll(read).toBeNull();
+    expect([...posted]).toEqual([]);
+  });
+}

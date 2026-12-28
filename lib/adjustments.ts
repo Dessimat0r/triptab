@@ -95,6 +95,11 @@ const postedAdjustmentSchema = adjustmentFields.extend({
   allocation: boundedRecord(amounts, maxScopedItems, 'Allocate the adjustment across no more than 200 items.').optional(),
 }).superRefine(validateAdjustment);
 
+// Local recovery stores only fields explicitly changed by the form, and
+// reconstructs the complete record against the authorised opening receipt.
+export const adjustmentRecoveryPatch = adjustmentFields.omit({ id: true, source: true, sourceLineIndex: true }).extend({
+  allocation: boundedRecord(amounts, maxScopedItems, 'Allocate the adjustment across no more than 200 items.').optional(),
+}).partial().strict();
 export type Adjustment = z.infer<typeof adjustmentSchema>;
 /** Most adjustments one receipt can hold. */
 export const MAX_ADJUSTMENTS = 20;

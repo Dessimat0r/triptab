@@ -7,6 +7,7 @@ import { canonicalJson, sha256Hex } from './data-utils';
 import { expenseIconSchema } from './expense-icons';
 import { CURRENCIES, MAX_AMOUNT, draftUnitsSchema, type Currency, type Expense, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
+import { adjustmentFormCheckpointSchema, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
 /**
  * Recovery of an unsaved manual expense after the app was closed or killed
@@ -22,7 +23,7 @@ const CHECKPOINT_PREFIX = 'triptab:unsaved-entry:checkpoint:';
  * number; it is never part of the entry, the ledger or the offline queue.
  */
 export type AmountDrafts = Record<string, string>;
-export type UnsavedEntry<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; ownership: UnsavedEntryOwnership; publication?: Publication; migratedFrom?: string; checkpointToken?: string };
+export type UnsavedEntry<T> = { savedAt: string; entry: T; amountDrafts?: AmountDrafts; adjustmentForm?: AdjustmentFormCheckpoint | null; ownership: UnsavedEntryOwnership; publication?: Publication; migratedFrom?: string; checkpointToken?: string };
 export type PendingUnsavedEntry<T> = UnsavedEntry<T> & { token: string };
 export type UnsavedEntryOwnership = {
   accountId: string;
@@ -48,7 +49,7 @@ const checkpointKey = (accountId: string, tripId: string) => CHECKPOINT_PREFIX +
 
 type Publication = { editor: string; version: number };
 type RecordValue<T> = {
-  savedAt: string; entry: T; amountDrafts?: AmountDrafts;
+  savedAt: string; entry: T; amountDrafts?: AmountDrafts; adjustmentForm?: AdjustmentFormCheckpoint;
   generation?: string; accountId?: string; tripId?: string; migratedFrom?: string; publication?: Publication; checkpointToken?: string;
 };
 type DraftSlot = {
@@ -65,10 +66,16 @@ function readRecord<T extends { id: string }>(raw: string | null): RecordValue<T
   } catch { return null; }
 }
 
+function storedAdjustmentForm(value: unknown): AdjustmentFormCheckpoint | null | undefined {
+  if (value === undefined) return undefined;
+  const parsed = adjustmentFormCheckpointSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 function recovered<T extends { id: string }>(value: RecordValue<T>, accountId: string, tripId: string, revision: string): UnsavedEntry<T> {
   return {
     savedAt: value.savedAt, entry: value.entry, ownership: { accountId, tripId, entryId: value.entry.id, revision },
-    amountDrafts: cleanAmountDrafts(value.amountDrafts), publication: value.publication, migratedFrom: value.migratedFrom, checkpointToken: value.checkpointToken,
+    amountDrafts: cleanAmountDrafts(value.amountDrafts), ...(value.adjustmentForm === undefined ? {} : { adjustmentForm: storedAdjustmentForm(value.adjustmentForm) }), publication: value.publication, migratedFrom: value.migratedFrom, checkpointToken: value.checkpointToken,
   };
 }
 
@@ -86,7 +93,7 @@ async function readLegacyEntry<T extends { id: string }>(storage: Storage | unde
   const raw = storage.getItem(legacyKey);
   const value = readRecord<T>(raw);
   if (!value || (value.generation !== undefined && (value.accountId !== accountId || value.tripId !== tripId))) return null;
-  const revision = `legacy:${await sha256Hex(canonicalJson([value.entry, cleanAmountDrafts(value.amountDrafts)]))}`;
+  const revision = `legacy:${await sha256Hex(canonicalJson([value.entry, cleanAmountDrafts(value.amountDrafts), ...(value.adjustmentForm === undefined ? [] : [value.adjustmentForm])]))}`;
   // Earlier bundles still own this key. Dismissing a fingerprint leaves
   // subsequent changes to the contents available as a separate draft.
   return storage.getItem(legacyKey) === raw ? recovered(value, accountId, tripId, revision) : null;
@@ -206,9 +213,9 @@ export function checkpointRelation<T>(shared: UnsavedEntry<T>, checkpoint: Pendi
 }
 
 function publish<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
-  now: Date, publication?: Publication, migratedFrom?: string, checkpointToken?: string): RecordValue<T> {
+  now: Date, publication?: Publication, migratedFrom?: string, checkpointToken?: string, adjustmentForm?: AdjustmentFormCheckpoint): RecordValue<T> {
   return { generation: crypto.randomUUID(), accountId: owner.accountId, tripId: owner.tripId, entry, savedAt: now.toISOString(),
-    amountDrafts: cleanAmountDrafts(amountDrafts), publication, migratedFrom, checkpointToken };
+    amountDrafts: cleanAmountDrafts(amountDrafts), ...(adjustmentForm ? { adjustmentForm } : {}), publication, migratedFrom, checkpointToken };
 }
 
 export function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, draft: UnsavedEntry<T>, isCurrent: () => boolean) {
@@ -219,7 +226,8 @@ export function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Stora
     const result = await transact<Mutation>(storage, owner, (state, put) => {
       if (!isCurrent()) return 'cancelled';
       if (!legacy || legacy.ownership.revision !== owner.revision || state.record || state.dismissed.includes(owner.revision!)) return 'changed';
-      next = publish(owner, legacy.entry, legacy.amountDrafts ?? {}, new Date(legacy.savedAt), undefined, owner.revision!);
+      if (legacy.adjustmentForm === null) return 'unavailable';
+      next = publish(owner, legacy.entry, legacy.amountDrafts ?? {}, new Date(legacy.savedAt), undefined, owner.revision!, undefined, legacy.adjustmentForm);
       put({ ...state, record: next, dismissed: [...state.dismissed, owner.revision!] });
       return 'committed';
     }, true);
@@ -229,8 +237,9 @@ export function adoptLegacyUnsavedEntry<T extends { id: string }>(storage: Stora
 }
 
 export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | undefined, owner: UnsavedEntryOwnership, entry: T,
-  { amountDrafts = {}, now, isCurrent = () => true, rekey = false, publication, checkpointToken }:
-  { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean; rekey?: boolean; publication?: Publication; checkpointToken?: string } = {}): Promise<Mutation> {
+  { amountDrafts = {}, now, isCurrent = () => true, rekey = false, publication, checkpointToken, adjustmentForm }:
+  { amountDrafts?: AmountDrafts; now?: Date; isCurrent?: () => boolean; rekey?: boolean; publication?: Publication; checkpointToken?: string; adjustmentForm?: AdjustmentFormCheckpoint | null } = {}): Promise<Mutation> {
+  if (adjustmentForm !== undefined && (!adjustmentForm || adjustmentForm.entryId !== entry.id || !adjustmentFormCheckpointSchema.safeParse(adjustmentForm).success)) return Promise.resolve('unavailable');
   if ((!rekey && entry.id !== owner.entryId) || isLegacyUnsavedEntry(owner)) return Promise.resolve('changed');
   return withDraftLock(owner, isCurrent, async () => {
     let next: RecordValue<T> | undefined;
@@ -238,7 +247,7 @@ export function writeUnsavedEntry<T extends { id: string }>(storage: Storage | u
       if (!isCurrent()) return 'cancelled';
       const matches = state.record ? matchesDraft(state.record, owner) : owner.unclaimed || owner.revision === state.vacancy;
       if (owner.lost || !matches) return 'changed';
-      next = publish(owner, entry, amountDrafts, now ?? new Date(), publication, state.record?.migratedFrom, checkpointToken ?? state.record?.checkpointToken);
+      next = publish(owner, entry, amountDrafts, now ?? new Date(), publication, state.record?.migratedFrom, checkpointToken ?? state.record?.checkpointToken, adjustmentForm ?? undefined);
       put({ ...state, record: next });
       return 'committed';
     }, true);
@@ -309,7 +318,7 @@ export function readPendingUnsavedEntries<T extends { id: string }>(accountId: s
       const value = parseCheckpoint<T>(raw);
       if (value && typeof value.token === 'string' && typeof value.entry?.id === 'string'
         && Number.isFinite(Date.parse(value.savedAt)) && value.ownership?.accountId === accountId && value.ownership.tripId === tripId)
-        entries.push({ ...value, amountDrafts: cleanAmountDrafts(value.amountDrafts) });
+        entries.push({ ...value, amountDrafts: cleanAmountDrafts(value.amountDrafts), ...(value.adjustmentForm === undefined ? {} : { adjustmentForm: storedAdjustmentForm(value.adjustmentForm) }) });
       else available = false;
     }
     return { entries, available };
@@ -317,19 +326,23 @@ export function readPendingUnsavedEntries<T extends { id: string }>(accountId: s
 }
 
 export function writePendingUnsavedEntry<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
-  publication: Publication, previousToken?: string) {
+  publication: Publication, previousToken?: string, adjustmentForm?: AdjustmentFormCheckpoint | null) {
+  if (adjustmentForm !== undefined && (!adjustmentForm || adjustmentForm.entryId !== entry.id || !adjustmentFormCheckpointSchema.safeParse(adjustmentForm).success)) return { token: previousToken, stored: false } as const;
+  let hadForm = false;
   try {
     const token = crypto.randomUUID();
     const base = checkpointKey(owner.accountId, owner.tripId);
     const existing = previousToken ? checkpointSlot(owner, previousToken) : undefined;
     const slot = existing ?? (sessionStorage.getItem(base) === null ? base : base + ':' + token);
+    if (existing) hadForm = parseCheckpoint(sessionStorage.getItem(existing) ?? "")?.adjustmentForm !== undefined;
     sessionStorage.setItem(slot, JSON.stringify({
-      token, entry, ownership: { ...owner, unclaimed: undefined }, publication, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts),
+      token, entry, ownership: { ...owner, unclaimed: undefined }, publication, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts), ...(adjustmentForm ? { adjustmentForm } : {}),
     }));
     return { token, stored: true } as const;
   } catch {
     // A failed write leaves the previous value intact, including on quota
     // exhaustion. Try removing it and retain its token only for cleanup.
+    if (adjustmentForm || hadForm) return { token: previousToken, stored: false } as const;
     const removed = !previousToken || clearPendingUnsavedEntry(owner, previousToken);
     return { token: removed ? undefined : previousToken, stored: false } as const;
   }
@@ -394,8 +407,9 @@ const storedEdit = z.object({
   attachment: id.optional(),
   generation: z.string().uuid(), revision: z.number().int().nonnegative(), base: expenseEdit, changes: expenseEdit,
   amountDrafts: z.record(z.string().max(DRAFT_KEY_MAX), z.string().max(DRAFT_TEXT_MAX)).optional(),
+  adjustmentForm: z.unknown().optional(),
 });
-export type SavedExpenseEdit = z.infer<typeof storedEdit>;
+export type SavedExpenseEdit = Omit<z.infer<typeof storedEdit>, "adjustmentForm"> & { adjustmentForm?: AdjustmentFormCheckpoint | null };
 export type SavedExpenseEditOwnership = Pick<SavedExpenseEdit, 'accountId' | 'tripId' | 'expenseId' | 'generation'>;
 
 export function supportsSavedExpenseEdit(entry: Expense | ReceiptEditor): boolean {
@@ -431,14 +445,20 @@ export function readSavedExpenseEdit(storage: Storage | undefined, accountId: st
     if (parsed?.success) {
       const value = parsed.data, age = now - Date.parse(value.savedAt);
       if (age >= 0 && age < EDIT_TTL && value.accountId === accountId && value.tripId === tripId
-        && value.expenseId === expenseId && value.base.id === expenseId && value.changes.id === expenseId) return value;
+        && value.expenseId === expenseId && value.base.id === expenseId && value.changes.id === expenseId) {
+        // An unreadable new form is a recovery blocker, not a reason to
+        // silently erase the prior supported expense edit or adopt it alone.
+        const { adjustmentForm, ...rest } = value;
+        return { ...rest, ...(adjustmentForm === undefined ? {} : { adjustmentForm: storedAdjustmentForm(adjustmentForm) }) };
+      }
     }
     storage?.removeItem(key);
   } catch { try { storage?.removeItem(key); } catch { /* Private mode or corrupt storage. */ } }
   return null;
 }
 export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
-  original: Expense, edited: ReceiptEditor, revision: number, now = new Date(), expectedGeneration?: string, amountDrafts: AmountDrafts = {}): SavedExpenseEditOwnership | null {
+  original: Expense, edited: ReceiptEditor, revision: number, now = new Date(), expectedGeneration?: string, amountDrafts: AmountDrafts = {}, adjustmentForm?: AdjustmentFormCheckpoint | null): SavedExpenseEditOwnership | null {
+  if (adjustmentForm !== undefined && (!adjustmentForm || adjustmentForm.entryId !== edited.id || !adjustmentFormCheckpointSchema.safeParse(adjustmentForm).success)) return null;
   if (!storage || edited.id !== original.id || original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return null;
   const key = editKey(accountId, tripId, original.id);
   try {
@@ -448,10 +468,11 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
     if (current?.generation !== expectedGeneration || (current && current.attachment !== original.receiptId)) return null;
     const ownership = { accountId, tripId, expenseId: original.id, generation: crypto.randomUUID() };
     const drafts = Object.keys(amountDrafts).length ? cleanAmountDrafts(amountDrafts) : undefined;
-    const parsed = storedEdit.safeParse({ ...ownership, attachment: original.receiptId, revision, savedAt: now.toISOString(), base: original, changes: edited, ...(drafts ? { amountDrafts: drafts } : {}) });
-    if (!parsed.success || (!drafts && equalSavedValue(parsed.data.base, parsed.data.changes))) return null;
+    const parsed = storedEdit.safeParse({ ...ownership, attachment: original.receiptId, revision, savedAt: now.toISOString(), base: original, changes: edited, ...(drafts ? { amountDrafts: drafts } : {}), ...(adjustmentForm ? { adjustmentForm } : {}) });
+    if (!parsed.success || (!drafts && !adjustmentForm && equalSavedValue(parsed.data.base, parsed.data.changes))) return null;
     if (current && equalSavedValue(current.base, parsed.data.base) && equalSavedValue(current.changes, parsed.data.changes)
-      && JSON.stringify(current.amountDrafts ?? {}) === JSON.stringify(drafts ?? {})) {
+      && JSON.stringify(current.amountDrafts ?? {}) === JSON.stringify(drafts ?? {})
+      && canonicalJson(current.adjustmentForm) === canonicalJson(adjustmentForm)) {
       return { ...ownership, generation: current.generation };
     }
     const raw = JSON.stringify(parsed.data);
@@ -463,19 +484,29 @@ export function writeSavedExpenseEdit(storage: Storage | undefined, accountId: s
 
 /** Only discard a reverted edit if this editor still owns the stored write. */
 export function clearRevertedSavedExpenseEdit(storage: Storage | undefined, accountId: string, tripId: string,
-  original: Expense, edited: ReceiptEditor, generation: string, amountDrafts: AmountDrafts = {}): boolean {
-  if (Object.keys(amountDrafts).length) return false;
+  original: Expense, edited: ReceiptEditor, generation: string, amountDrafts: AmountDrafts = {}, adjustmentForm?: AdjustmentFormCheckpoint | null): boolean {
+  if (Object.keys(amountDrafts).length || adjustmentForm !== undefined) return false;
   if (original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
   const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
   if (!base.success || !changes.success || !equalSavedValue(base.data, changes.data)) return false;
-  clearSavedExpenseEditIfCurrent(storage, { accountId, tripId, expenseId: original.id, generation });
-  return true;
+  // A reverted form with no owned copy is already clean, including a
+  // stale editor whose newer competing generation is left alone.
+  if (readSavedExpenseEdit(storage, accountId, tripId, original.id)?.generation !== generation) return true;
+  return clearSavedExpenseEditIfCurrent(storage, { accountId, tripId, expenseId: original.id, generation });
+}
+
+/** Whether a supported existing-expense edit has checkpointable changes.
+ * A failed storage write must not be confused with a clean form. */
+export function savedExpenseEditDiffers(original: Expense, edited: ReceiptEditor) {
+  if (original.receiptId !== edited.receiptId || !supportsSavedExpenseEdit(original) || !supportsSavedExpenseEdit(edited)) return false;
+  const base = expenseEdit.safeParse(original), changes = expenseEdit.safeParse(edited);
+  return !base.success || !changes.success || !equalSavedValue(base.data, changes.data);
 }
 
 export function savedExpenseStillNeedsRecovery(draft: SavedExpenseEdit, latest: Expense) {
   const current = expenseEdit.safeParse(latest);
   return latest.id === draft.expenseId && draft.attachment === latest.receiptId && supportsSavedExpenseEdit(latest)
-    && current.success && (!equalSavedValue(current.data, draft.changes) || Object.keys(draft.amountDrafts ?? {}).length > 0);
+    && current.success && (!equalSavedValue(current.data, draft.changes) || Object.keys(draft.amountDrafts ?? {}).length > 0 || draft.adjustmentForm !== undefined);
 }
 
 /** Only the generation displayed, adopted or committed by this editor can be removed. */

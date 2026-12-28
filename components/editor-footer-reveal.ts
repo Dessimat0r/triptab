@@ -12,7 +12,7 @@ import { VISUAL_VIEWPORT_LAYOUT_EVENT } from "./visual-viewport";
  *
  * A phone keyboard shrinks the dialog to the area above it after focus has
  * already moved, so a focused field is revealed again after viewport, dialog
- * or footer layout changes.
+ * footer or content layout changes.
  */
 export function useStickyFooterReveal(scroller = ".editor") {
   const cleanup = useRef<(() => void) | null>(null);
@@ -98,10 +98,25 @@ export function useStickyFooterReveal(scroller = ".editor") {
       revealAfterLayout();
     }) : null;
     resized?.observe(dialog);
+    // A delayed rate or validation response can expand the receipt/share
+    // content without changing either the dialog or its sticky footer. The
+    // focused field can then slide under the footer even though the keyboard
+    // geometry is unchanged. Observe the scrolling content, not scroll
+    // events (which would fight intentional scrolling).
+    const body = dialog.querySelector<HTMLElement>(".editor-body");
+    let bodyHeight = body?.getBoundingClientRect().height;
+    const contentResized = body && typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      const nextHeight = body.getBoundingClientRect().height;
+      if (nextHeight === bodyHeight) return;
+      bodyHeight = nextHeight;
+      revealAfterLayout();
+    }) : null;
+    if (body) contentResized?.observe(body);
     cleanup.current = () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
       resized?.disconnect();
+      contentResized?.disconnect();
       overlay?.removeEventListener(VISUAL_VIEWPORT_LAYOUT_EVENT, revealAfterLayout);
       dialog.removeEventListener("pointerdown", pointerStarted, true);
       document.removeEventListener("pointerup", pointerEnded, true);
