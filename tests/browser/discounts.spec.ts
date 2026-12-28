@@ -559,6 +559,8 @@ test('D3: changing a price to make an exact named coupon invalid blocks save wit
   await open(page);
   await expect(save(page)).toBeEnabled();
   const tea = page.locator('#expense-item-tea');
+  await tea.locator('summary').click();
+  await expect(tea.getByRole('textbox', { name: 'Item 1 total', exact: true })).toBeVisible();
   await tea.getByRole('textbox', { name: 'Item 1 total', exact: true }).fill('1.00');
   const checklist = page.getByRole('group', { name: 'Before you can save' });
   const problem = checklist.getByRole('button', { name: 'A discount exceeds someone’s share. Choose a different split.' });

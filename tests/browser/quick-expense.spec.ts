@@ -332,7 +332,9 @@ for (const mobile of [true, false]) test.describe(`cancel item splitting on ${mo
   };
 
   test('Use one amount returns to Amount and saves the same line', async ({ page }) => {
-    const posted = await fixtures(page);
+    // This is a legacy discount retention case. New blank discount fields
+    // now use the named adjustment path, covered by the D5 browser case.
+    const posted = await fixtures(page, { trip: { ...trip, expenses: trip.expenses.map(expense => ({ ...expense, discount: 25 })) } });
     await page.goto('/expenses', { waitUntil: 'domcontentloaded' });
     await page.locator('.expense-open').first().click();
     await page.getByRole('combobox', { name: 'Paid by' }).selectOption('quick-sam');
