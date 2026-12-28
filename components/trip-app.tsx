@@ -1733,19 +1733,14 @@ export default function Home({ children }: { children: ReactNode }) {
   async function requestCloseEditor() {
     if (uploading || saving) return;
     const session = receiptSession.current;
-    let pendingPhoto=!!scopedEditorPhoto;
-    if(editing&&trip&&profile?.id&&!pendingPhoto){
-      const identity={accountId:profile.id,tripId:trip.id,entryId:editing.id};
-      const current=()=>inboxScope(identity.tripId,identity.accountId)&&session===receiptSession.current&&activeReceiptEditor.current?.id===identity.entryId;
-      const found=await readOnlineReceipt(identity,current);
-      if(session!==receiptSession.current)return;
-      pendingPhoto=found.status==="available";
-    }
-    if(pendingPhoto){
-      if(!await confirm({title:"Keep pending receipt upload?",message:"The pending photo and its last stored form will remain on this device. Newer edits that were not backed up may not be recoverable. Keep editing if you need to preserve them.",confirmLabel:"Close and keep upload",cancelLabel:"Keep editing"}))return;
+    const keepPhoto = async () => {
+      if (!await confirm({title:"Keep pending receipt upload?",message:"The pending photo and its last stored form will remain on this device. Newer edits that were not backed up may not be recoverable. Keep editing if you need to preserve them.",confirmLabel:"Close and keep upload",cancelLabel:"Keep editing"})) return;
       if(session===receiptSession.current)closeReceiptEditor("preserve");
-      return;
-    }
+    };
+    if(scopedEditorPhoto){await keepPhoto();return;}
+    // Present the normal dirty-form question promptly, without making Escape
+    // or Back depend on opening a local database. Recheck the photo slot
+    // before actually discarding, including a competing tab's new upload.
     if (hasUnsavedExpenseWork && !await confirm({
       title: "Discard unsaved changes?",
       message: editing?.draftId
@@ -1757,6 +1752,22 @@ export default function Home({ children }: { children: ReactNode }) {
       confirmLabel: "Discard changes", cancelLabel: "Keep editing", destructive: true,
     })) return;
     if (session !== receiptSession.current) return;
+    if(editing&&trip&&profile?.id){
+      const identity={accountId:profile.id,tripId:trip.id,entryId:editing.id};
+      const current=()=>inboxScope(identity.tripId,identity.accountId)&&session===receiptSession.current&&activeReceiptEditor.current?.id===identity.entryId;
+      if(!current())return;
+      const basis=canonicalJson([activeReceiptEditor.current,activeReceiptAmounts.current,activePendingAdjustment.current]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const found=await Promise.race([readOnlineReceipt(identity,current),new Promise<{status:"unavailable"}>(resolve=>{timer=setTimeout(()=>resolve({status:"unavailable"}),2000);})]);
+      clearTimeout(timer);
+      if(!current()||canonicalJson([activeReceiptEditor.current,activeReceiptAmounts.current,activePendingAdjustment.current])!==basis)return;
+      if(found.status==="available"){await keepPhoto();return;}
+      if(found.status!=="empty"){
+        closeReceiptEditor("preserve");
+        setError("This device could not check pending receipt photos. Existing local recovery copies were kept.");
+        return;
+      }
+    }
     closeReceiptEditor(hasUnsavedExpenseWork ? 'discard' : 'preserve');
     await discardNewBill();
   }
