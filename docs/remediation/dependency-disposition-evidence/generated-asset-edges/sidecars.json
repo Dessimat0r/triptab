@@ -1,0 +1,42 @@
+[
+  {
+    "environment": "server",
+    "name": "__vite_rsc_assets_manifest.js",
+    "sha256": "87d1a8dc597643a195821402b10856ff93d6232c0f7affb9e050dabd432a2ea1",
+    "fields": [
+      "bootstrapScriptContent",
+      "clientReferenceDeps",
+      "serverResources"
+    ]
+  },
+  {
+    "environment": "server",
+    "name": "vinext-client-assets.js",
+    "sha256": "f7ee103ed786f6b531acc56083c09377f5714f6393569a169191dd3355889727",
+    "fields": [
+      "appBootstrapPreinitModules",
+      "dynamicPreloads",
+      "lazyChunks"
+    ]
+  },
+  {
+    "environment": "server/ssr",
+    "name": "__vite_rsc_assets_manifest.js",
+    "sha256": "87d1a8dc597643a195821402b10856ff93d6232c0f7affb9e050dabd432a2ea1",
+    "fields": [
+      "bootstrapScriptContent",
+      "clientReferenceDeps",
+      "serverResources"
+    ]
+  },
+  {
+    "environment": "server/ssr",
+    "name": "vinext-client-assets.js",
+    "sha256": "f7ee103ed786f6b531acc56083c09377f5714f6393569a169191dd3355889727",
+    "fields": [
+      "appBootstrapPreinitModules",
+      "dynamicPreloads",
+      "lazyChunks"
+    ]
+  }
+]

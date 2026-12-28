@@ -22,6 +22,7 @@ export function modulePackage(id: string): string | undefined {
 
 export function bundleDependencyInventory(bundle: Readonly<Record<string, BundleEntry>>) {
   const rendered = new Set<string>(), zeroLength = new Set<string>(), external = new Set<string>();
+  const generated = new Set<string>();
   let chunks = 0, unclassifiedDependencyModules = 0, unclassifiedExternalImports = 0;
   for (const entry of Object.values(bundle)) {
     if (entry.type !== 'chunk') continue;
@@ -38,6 +39,13 @@ export function bundleDependencyInventory(bundle: Readonly<Record<string, Bundle
       // Chunk names and file URLs are output-internal; bare package names and
       // runtime built-ins are the external edges. Do not record absolute paths.
       if (Object.hasOwn(bundle, specifier)) continue;
+      // The two pinned build plugins supply these generated sidecars after
+      // analysis. Keep exact identifiers separate, never hide arbitrary
+      // relative paths, URLs or other virtual modules.
+      if (specifier === 'virtual:vite-rsc/assets-manifest' || specifier === './vinext-client-assets.js') {
+        generated.add(specifier);
+        continue;
+      }
       const name = specifier.match(/^(?:(?:node|cloudflare):[a-zA-Z0-9_-]+|(?:@[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*)(?=\/|$)/)?.[0];
       if (name) external.add(name);
       else unclassifiedExternalImports++;
@@ -48,6 +56,7 @@ export function bundleDependencyInventory(bundle: Readonly<Record<string, Bundle
     renderedPackages: [...rendered].sort(),
     zeroLengthPackages: [...zeroLength].filter(name => !rendered.has(name)).sort(),
     externalImports: [...external].sort(),
+    generatedAssetImports: [...generated].sort(),
     unclassifiedDependencyModules,
     unclassifiedExternalImports,
   };
