@@ -691,6 +691,10 @@ test('committed editor receipt draft after lost acknowledgement opens its canoni
   await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeVisible();
   await expect.poll(()=>state.draftPosts).toBe(1);
   const saved=state.trip.drafts[0].id;
+  // Do not restore the ledger read until the first upload has finished all
+  // its acknowledgement checks. Otherwise the test may successfully
+  // confirm and clear the pending photo before the reload it is testing.
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeEnabled();
   state.restoreLedgerRead();page.once('dialog',dialog=>void dialog.accept());await page.reload();
   await page.getByRole('button',{name:'Open receipt form',exact:true}).click();
   const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
