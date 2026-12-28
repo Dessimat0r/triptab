@@ -97,7 +97,8 @@ const controllerSource = `return function createController(initial, boundary) {
   // exercised by the receipt allocation and mounted browser regression tests.
   const allocationRecovery = {current:null}, draftLedgerAccount = {current:'owner'}, recoveryMounted = {current:true};
   const displayedTripId={get current(){return trip.id}};
-  const setAllocationStatus = () => {};
+  let allocationStatus = "clear"; const setAllocationStatus = value => {allocationStatus=value};
+  const setPriorReceiptReview=()=>{};
   const { receiptAllocationRecovery, isWaitingPersonalDraft } = boundary;
   let savedExpenseRecoveryUnavailable = false;
   const setSavedExpenseRecoveryUnavailable = next => {savedExpenseRecoveryUnavailable=next};

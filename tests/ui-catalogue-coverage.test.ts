@@ -6,7 +6,7 @@ import { getUiCatalog } from '../lib/ui-language';
 
 const core = [
   'trip-app', 'expense-item-row', 'adjustment-editor', 'receipt-scan-review',
-  'trip-details', 'auth-panel', 'payment-editor', 'receipt-upload-dialog', 'receipt-capture', 'receipt-location-fields', 'receipt-item-names',
+  'trip-details', 'auth-panel', 'payment-editor', 'receipt-upload-dialog', 'receipt-capture', 'receipt-location-fields', 'receipt-item-names', 'receipt-recovery-review',
 ];
 const languages = ['es', 'fr', 'de'] as const;
 const human = (text: string) => /\p{L}/u.test(text);

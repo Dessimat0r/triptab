@@ -26,6 +26,7 @@ const factorySource = `return function createController(initialEditor, initialTr
   const receiptSession = {current:1}, editorBaseline = {current:{tripId:initialTrip.id}};
   const profile = {id:'owner'}, updates = [], recoveryStarts = [];
   const allocationRecovery = {current:null}, setAllocationStatus = () => {};
+  const activeReceiptAmounts={current:{}},activePendingAdjustment={current:undefined};
   const beginReceiptAllocationRecovery = (trip, entry) => recoveryStarts.push({trip:trip.id, entry:structuredClone(entry)});
   const {equalSavedValue,matchingReceiptProposal,mayFillInitialReceipt,receiptEditableValue,receiptProposalEditor} = boundary;
   const setEditing = update => {updates.push(update)};
@@ -44,6 +45,7 @@ const factorySource = `return function createController(initialEditor, initialTr
         financial:structuredClone(receiptEditableValue(latestEditing)),...overrides};
     },
     change(next) {latestEditing={...latestEditing,...structuredClone(next)}},
+    raw(next) {activeReceiptAmounts.current=next}, adjustment(next) {activePendingAdjustment.current=next},
     remote(next) {current=structuredClone(next)},
     flush() {for(const update of updates.splice(0)) latestEditing=typeof update==='function'?update(latestEditing):update},
     advanceSession() {receiptSession.current++;initialReceiptReview.current=null;reviewedReceipt.current=null;processedReceipt=null;itemized=false},
@@ -54,7 +56,7 @@ const factorySource = `return function createController(initialEditor, initialTr
 const compiled = transpileModule(factorySource, { compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.CommonJS } }).outputText;
 type Controller = {
   reconcile(): void; initialise(overrides?: Partial<InitialReceiptReview>): void;
-  change(next: Partial<ReceiptEditor>): void; remote(next: Trip): void; flush(): void; advanceSession(): void;
+  change(next: Partial<ReceiptEditor>): void; raw(next:Record<string,string>):void; adjustment(next?:string):void; remote(next: Trip): void; flush(): void; advanceSession(): void;
   readonly editing: ReceiptEditor; readonly proposal: Draft | null; readonly itemized: boolean;
   readonly initial: InitialReceiptReview | null; readonly pendingUpdates: number;
   readonly recoveryStarts: {trip:string;entry:ReceiptEditor}[];
@@ -256,4 +258,23 @@ test('R04: a reading that brings its own discount still fills an untouched edito
   assert.equal(editor.editing.items[0].amount, 1200);
   assert.deepEqual(editor.editing.adjustments, [bogof]);
   assert.equal(editor.itemized, true);
+});
+
+test('an unresolved amount entered before a queued initial scan prevents its automatic replacement',()=>{
+  const editor=controller();
+  editor.initialise();editor.reconcile();
+  editor.raw({'item:line':'1000001'});
+  editor.flush();editor.reconcile();editor.flush();
+  assert.equal(editor.editing.items[0].amount,0);
+  assert.equal(editor.proposal?.items[0].amount,1200);
+  assert.equal(editor.itemized,false);
+  assert.equal(editor.recoveryStarts.length,0);
+});
+test('an unfinished adjustment prevents automatic initial itemisation without hiding the proposal',()=>{
+  const editor=controller();
+  editor.initialise();editor.adjustment('charge');editor.reconcile();editor.flush();
+  assert.equal(editor.editing.items[0].amount,0);
+  assert.equal(editor.proposal?.items[0].amount,1200);
+  assert.equal(editor.itemized,false);
+  assert.equal(editor.recoveryStarts.length,0);
 });

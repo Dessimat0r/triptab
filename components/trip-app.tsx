@@ -19,7 +19,8 @@ import { useBeforeUnload } from "@/hooks/use-before-unload";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
-import { applyAllocations, isWaitingPersonalDraft, receiptAllocationRecovery, type ReceiptRecoveryStatus, type WaitingRecoveryHandoff } from "@/lib/receipt-allocation-recovery";
+import { applyAllocations, isWaitingPersonalDraft, receiptAllocationRecovery, type ReceiptRecoveryStatus, type WaitingRecoveryHandoff, type WaitingManualRecovery } from "@/lib/receipt-allocation-recovery";
+import { ReceiptRecoveryReview } from "@/components/receipt-recovery-review";
 import { manualRecoveryAcknowledged, settleConfirmedManualRecovery } from "@/lib/confirmed-manual-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
 import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, clearPhotoReviewConsent, inboxReceiptDraft, listOnlineReceiptUploads, onlineReceiptBasis, onlineReceiptBasisValue, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, reviewOnlineReceiptTarget, startInboxOnlineReceipt, startOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
@@ -574,6 +575,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
   const activeReceiptAmounts = useRef<Record<string, string>>({});
   const [allocationStatus, setAllocationStatus] = useState<ReceiptRecoveryStatus>("clear");
+  const [priorReceiptReview, setPriorReceiptReview] = useState<{accountId:string;tripId:string;entryId:string;recovery:WaitingManualRecovery}|null>(null);
   const shownReceiptReview = useRef<string | undefined>(undefined);
   const receiptSessionScope = useRef<{ accountId: string; tripId: string }>({ accountId: "", tripId: "" });
   const initialReceiptReview = useRef<InitialReceiptReview | null>(null);
@@ -1630,6 +1632,7 @@ export default function Home({ children }: { children: ReactNode }) {
       () => current() && recoveryMounted.current && receiptSession.current === editor && activeReceiptEditor.current?.draftId === draft.id,
       setAllocationStatus, handoff);
     allocationRecovery.current = recovery;
+    setPriorReceiptReview(null);
     // The accepted scan may have been merged with a name, date, payer or
     // typed location entered while the scan was in flight. Its server draft
     // does not yet contain those edits. Record them against the real baseline
@@ -1650,7 +1653,18 @@ export default function Home({ children }: { children: ReactNode }) {
     const result = await recovery.choose(current, discard, () => latestSnapshot.current.revision === fresh.revision
       && !!activeReceiptEditor.current
       && (discard || !activeAdjustmentDraft.current && recovery.canResume(activeReceiptEditor.current, activeReceiptAmounts.current)));
-    if (allocationRecovery.current !== recovery || discard) return;
+    if (allocationRecovery.current !== recovery) return;
+    if(discard){
+      if(!await recovery.unresolvedManual()&&allocationRecovery.current===recovery){
+        setPriorReceiptReview(null);
+        // The earlier copy has been explicitly removed. Newly entered current
+        // values may now acquire their own ordinary checkpoint. Do not clear a
+        // resumed generation while the restored React form is still rendering.
+        if((allocationStatus==="prior-manual"||allocationStatus==="waiting-manual")&&activeReceiptEditor.current&&!activePendingAdjustment.current)
+          recovery.update(activeReceiptEditor.current,activeReceiptAmounts.current);
+      }
+      return;
+    }
     const live = activeReceiptEditor.current;
     const next = live && result && applyAllocations(live, result, current);
     if (!next || latestSnapshot.current.revision !== fresh.revision) {
@@ -1669,10 +1683,26 @@ export default function Home({ children }: { children: ReactNode }) {
     setEditing(next);
     setError("");
   }
+  async function inspectPriorReceipt() {
+    const recovery=allocationRecovery.current;
+    if(!recovery||!trip||!editing||!profile?.id||allocationStatus!=="prior-manual"||loading||saving)return;
+    const scope={accountId:profile.id,tripId:trip.id,entryId:editing.id};
+    const fresh=await load({fresh:true});
+    const current=fresh?.data.trips.find(value=>value.id===trip.id);
+    const valid=()=>allocationRecovery.current===recovery&&activeReceiptEditor.current?.id===scope.entryId
+      && activeProfile.current?.id===scope.accountId&&displayedTripId.current===scope.tripId
+      && latestSnapshot.current.revision===fresh?.revision;
+    if(!current||!valid())return;
+    const result=await recovery.inspectPriorManual(current,valid);
+    if(!valid())return;
+    if(!result){setError("Refresh your holiday before resuming these edits.");return;}
+    setPriorReceiptReview({...scope,recovery:result});
+  }
   function resetReceiptReview(sameExpense = false) {
     setTypedFxRate(null);
     allocationRecovery.current = null;
     setAllocationStatus("clear");
+    setPriorReceiptReview(null);
     // Attaching or removing a photo must not waive a recovered expense's amount check.
     if (!sameExpense) setAmountReview(null);
     setSaveAttempted(false);
@@ -1805,7 +1835,7 @@ export default function Home({ children }: { children: ReactNode }) {
     let next = { ...editing, conversation: mergeReceiptConversation(mergeReceiptConversation(target?.conversation, conversationMatches ? draft!.conversation : undefined), editing.conversation),
       ...(matching ? { suggestedIcon: draft.suggestedIcon } : {}),
       memory: conversationMatches ? draft!.memory ?? target?.memory ?? editing.memory : editing.memory };
-    let needsReview = proposal;
+    let needsReview = proposal, fillingInitial = false;
     const initial = initialReceiptReview.current;
     if (proposal && initial?.pendingFinancial && initial.accountId === (profile?.id || "") && initial.tripId === current.id
       && initial.editorId === editing.id && initial.draftId === proposal.id && initial.receiptId === editing.receiptId
@@ -1820,7 +1850,8 @@ export default function Home({ children }: { children: ReactNode }) {
       if(handoff){allocationRecovery.current=null;setAllocationStatus("clear");}
       beginReceiptAllocationRecovery(current, editing, handoff);
       setReceiptItemized(true); needsReview = null;
-    } else if (proposal && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
+    } else if (proposal && !Object.keys(activeReceiptAmounts.current).length && !activePendingAdjustment.current && mayFillInitialReceipt(initial, profile?.id || "", current, editing, proposal)) {
+      fillingInitial = true;
       next = { ...receiptProposalEditor(next, proposal, current), conversation: next.conversation, memory: next.memory };
       // A functional update can encounter a newer keystroke. Confirm filling
       // only after its accepted values render; a rejected update keeps Review.
@@ -1835,6 +1866,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (!equalSavedValue(processedReceipt, needsReview)) setProcessedReceipt(needsReview);
     if (!equalSavedValue(editing, next)) setEditing(previous => session === receiptSession.current && previous?.id === editing.id && previous.draftId === editing.draftId
       && previous.receiptId === editing.receiptId && equalSavedValue(receiptEditableValue(previous), receiptEditableValue(editing))
+      && (!fillingInitial || !Object.keys(activeReceiptAmounts.current).length && !activePendingAdjustment.current)
       ? { ...next, icon: previous.icon, conversation: mergeReceiptConversation(next.conversation, previous.conversation) } : previous);
   }
   function buildEditorReceiptDraft(entry: ReceiptEditor, current: Trip, receiptId?: string, keepProposal = false, stableDraftId?: string): Draft | null {
@@ -2330,6 +2362,8 @@ export default function Home({ children }: { children: ReactNode }) {
   function reviewProcessedReceipt() {
     if (!trip || !editing || !processedReceipt) return;
     if (!editorIsCurrent()) return;
+    if(hasAmountDrafts||pendingAdjustment){setError("Finish incomplete amounts or apply or cancel the adjustment before reviewing the recognised receipt.");return;}
+    if(allocationRecovery.current?.waiting&&allocationStatus==="unavailable"){setError("Some edits made before recognition could not be backed up. Keep this form open to preserve them.");return;}
     const latest = trip.drafts.find(draft => draft.id === processedReceipt.id && draft.receiptId === editing.receiptId && draft.status === "review");
     if (!latest) {
       setError("Check for the latest processed receipt before reviewing it.");
@@ -2636,6 +2670,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (receiptHistoryOpen) return;
     if (!trip || !editing || saving || expenseSubmitInFlight.current || verifyRecoveredAmounts) return;
     if(scopedEditorPhoto){setError("Resume or discard the pending receipt photo before saving the expense.");return;}
+    if(allocationStatus==="waiting-manual"||allocationStatus==="prior-manual"){setError("Review or discard the earlier manual receipt edits before saving.");return;}
     const blockers = visibleExpenseBlockers(expenseSaveBlockers(billEditorExpense || editing, billEditorTrip || trip, {
       uploading, processing: receiptProcessing, conflict: !!editorConflict, offline, fxLookupPending: fxLoading, pendingAdjustment: adjustmentPending, previous: [...(billEditorTrip || trip).expenses, ...(billEditorTrip || trip).drafts].find(value => value.id === editing.id), amountLimits: amountLimitProblems,
     }), quickMode);
@@ -2725,6 +2760,10 @@ export default function Home({ children }: { children: ReactNode }) {
     const session = receiptSession.current;
     expenseSubmitInFlight.current = true;
     try {
+      const recovery=allocationRecovery.current;
+      if(recovery&&recovery.entryId===editing.draftId&&await recovery.unresolvedManual()){
+        setError("Review or discard the earlier manual receipt edits before saving.");return false;
+      }
       if(profile?.id){
         const identity={accountId:profile.id,tripId:trip.id,entryId:editing.id};
         const current=()=>inboxScope(identity.tripId,identity.accountId)&&receiptSession.current===session&&activeReceiptEditor.current?.id===identity.entryId;
@@ -3578,7 +3617,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const totalMatches = typedTotal && Number(typedTotal[1] + (typedTotal[2] ?? "").padEnd(2, "0")) === editorOriginalTotal;
   const verifyRecoveredAmounts = !!amountReview && (hasAmountDrafts || !totalMatches
     || (reviewLines.length > 1 && amountReview.checked.size !== reviewLines.length));
-  const saveDisabled = saving || verifyRecoveredAmounts || amountLimitProblems.length > 0 || !!scopedEditorPhoto;
+  const saveDisabled = saving || verifyRecoveredAmounts || amountLimitProblems.length > 0 || !!scopedEditorPhoto || allocationStatus==="waiting-manual" || allocationStatus==="prior-manual";
   const manualFxWarning = editing && trip ? manualFxReview(editing, trip.currency, referenceRate) : undefined;
   const reviewRequired = !!editing && (pendingReviewActions(editing) > 0 || !!manualFxWarning);
   const visibleBlockers = visibleExpenseBlockers(editorBlockers, quickMode);
@@ -5004,12 +5043,18 @@ export default function Home({ children }: { children: ReactNode }) {
                     <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void chooseEditorPhoto(scopedEditorPhoto)}>{uiText("Resume receipt upload")}</button>
                     <button type="button" className="quiet danger" disabled={uploading||saving} onClick={()=>void chooseEditorPhoto(scopedEditorPhoto,true)}>{uiText("Discard photo")}</button>
                   </section>}
-                  {(allocationStatus === "available" || allocationStatus === "prior-personal") && <section className="saved-expense-recovery">
-                    <p>{uiText(allocationStatus==="prior-personal"?"Saved purchase details from before this receipt was read. Resume to review them with the recognised receipt.":allocationRecovery.current?.waiting?"Unsaved purchase details entered before recognition on this device.":"Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
+                  {(allocationStatus === "available" || allocationStatus === "prior-personal" || allocationStatus==="waiting-manual") && <section className="saved-expense-recovery">
+                    <p>{uiText(allocationStatus==="waiting-manual"?"Unsaved manual receipt items, amounts and shares from before recognition on this device.":allocationStatus==="prior-personal"?"Saved purchase details from before this receipt was read. Resume to review them with the recognised receipt.":allocationRecovery.current?.waiting?"Unsaved purchase details entered before recognition on this device.":"Unsaved receipt names, purchase details, amounts and shares on this device")}</p>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(false)}>{uiText("Resume")}</button>
                     <button type="button" className="quiet" disabled={loading || saving} onClick={() => void chooseAllocations(true)}>{uiText("Discard")}</button>
                   </section>}
-                  {allocationStatus === "unavailable" && <p role="status">{uiText(allocationRecovery.current?.waiting?"Before recognition, only typed purchase details can be backed up. Keep this form open to preserve other edits.":"Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
+                  {allocationStatus==="prior-manual"&&<section className="saved-expense-recovery">
+                    <p>{uiText("The receipt has changed since you entered manual values. Review the earlier entries separately; they will not replace the recognised items.")}</p>
+                    <button type="button" className="quiet" disabled={loading||saving} onClick={()=>void inspectPriorReceipt()}>{uiText("Review earlier manual entries")}</button>
+                    <button type="button" className="quiet danger" disabled={loading||saving} onClick={()=>void chooseAllocations(true)}>{uiText("Discard earlier edits")}</button>
+                    {priorReceiptReview&&priorReceiptReview.accountId===profile?.id&&priorReceiptReview.tripId===trip.id&&priorReceiptReview.entryId===editing.id&&draftLedgerAccount.current===profile.id&&<ReceiptRecoveryReview recovery={priorReceiptReview.recovery} trip={trip}/>}
+                  </section>}
+                  {allocationStatus === "unavailable" && <p role="status">{uiText(allocationRecovery.current?.waiting?"Some edits made before recognition could not be backed up. Keep this form open to preserve them.":"Receipt names, purchase details, amounts and shares could not be backed up. Keep this form open.")}</p>}
                   {restoration && <RestorationNotice info={restoration} />}
                   <section className={`expense-step${isBill(trip) ? ' bill-purchase-fields' : ''}`} aria-labelledby="expense-step-purchase">
                     <h3 id="expense-step-purchase" className="expense-step-title"><span className="expense-step-number" aria-hidden="true">1</span>{uiText("Purchase")}</h3>
