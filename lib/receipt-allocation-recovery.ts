@@ -10,7 +10,7 @@ import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt
 import { pairEditSchema, projectReceiptPair, restoreReceiptPair, type PairEdit } from './receipt-pair-recovery';
 import { cleanAmountDrafts } from './unsaved-entry';
 import { adjustmentIntents, adjustmentRecoverySchema, applyAdjustmentRecovery, projectAdjustmentRecovery, recordAdjustmentIntents, type AdjustmentIntents } from './receipt-adjustment-recovery';
-import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
+import { capturePaymentDraftEpoch, receiptSlot as draftSlot, savedReceiptSlot } from './payment-recovery-storage';
 import { adjustmentFormCheckpointSchema, restoreAdjustmentForm, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
 const id = z.string().min(1).max(100);
@@ -457,11 +457,17 @@ export type ReceiptRecoveryStatus = 'available' | 'prior-personal' | 'waiting-ma
 export type WaitingRecoveryHandoff = { settled:Promise<string|null>; displayed:ReceiptEditor };
 export function receiptAllocationRecovery(accountId: string, trip: Trip, initial: ReceiptEditor,
   current: () => boolean, mounted: () => boolean, notify: (status: ReceiptRecoveryStatus) => void, handoff?:WaitingRecoveryHandoff) {
-  const entryId = initial.draftId!;
-  const source = (value: Trip) => canonicalJson([value.currency, value.members, value.drafts.find(d => d.id === entryId),
+  const saved = !initial.draftId && !!initial.expenseId && initial.expenseId === initial.id;
+  const entryId = saved ? initial.id : initial.draftId!;
+  const receiptSlot = saved ? savedReceiptSlot : draftSlot;
+  const matchesEditor = (entry: ReceiptEditor) => saved
+    ? !entry.draftId && entry.expenseId === entryId && entry.id === entryId && entry.receiptId === initial.receiptId
+    : entry.draftId === entryId;
+  const source = (value: Trip) => canonicalJson([value.currency, value.members,
+    saved ? value.drafts.find(d => d.expenseId === entryId) : value.drafts.find(d => d.id === entryId),
     value.expenses.find(e => e.id === initial.expenseId)]);
   const original = source(trip);
-  const draft=trip.drafts.find(value=>value.id===entryId);
+  const draft = saved ? undefined : trip.drafts.find(value => value.id === entryId);
   const waiting=isWaitingPersonalDraft(draft);
   const bindingSource=canonicalJson([trip.id,trip.currency,trip.members,entryId,initial.receiptId,initial.expenseId]);
   const baseline = waiting?canonicalJson({}):canonicalJson(receiptEdits(initial, initial));
@@ -547,7 +553,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
     }).catch(fail);
   }
   return {
-    entryId,waiting,
+    entryId, waiting, saved, matchesEditor,
     finishWaiting(displayed:ReceiptEditor):WaitingRecoveryHandoff|undefined {
       if(!waiting)return;
       closed=true;
@@ -560,45 +566,45 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       return !Object.keys(raw).length && sameReceiptRecoveryBasis(entry, initial);
     },
     recordPlaceEdit(entry: ReceiptEditor, value: Pick<ReceiptEditor, 'location' | 'locationHint'>) {
-      if (!current() || entry.draftId !== entryId) return;
+      if (!current() || !matchesEditor(entry)) return;
       if (canonicalJson(entry.location) !== canonicalJson(value.location) && (!value.location || value.location.source === 'user')) {
         placeIntent = { ...placeIntent, label: value.location?.label ?? null };
       }
       if (entry.locationHint && !value.locationHint) placeIntent = { ...placeIntent, removeHint: true };
     },
     recordAdjustmentChange(before: ReceiptEditor, after: ReceiptEditor) {
-      if (!current() || before.draftId !== entryId || after.draftId !== entryId || before.id !== after.id) return;
+      if (!current() || !matchesEditor(before) || !matchesEditor(after) || before.id !== after.id) return;
       recordAdjustmentIntents(appliedAdjustmentIntents, before, after);
     },
     recordLineAdd(entry: ReceiptEditor, id: string) {
-      if (!current() || entry.draftId !== entryId || entry.items.some(item => item.id === id)
+      if (!current() || !matchesEditor(entry) || entry.items.some(item => item.id === id)
         || initial.items.some(item => item.id === id) || lineIntent.added.includes(id)) return;
       lineIntent = { ...lineIntent, added: [...lineIntent.added, id] };
     },
     recordLineRemove(entry: ReceiptEditor, id: string) {
-      if (!current() || entry.draftId !== entryId || !entry.items.some(item => item.id === id) || entry.items.length <= 1) return;
+      if (!current() || !matchesEditor(entry) || !entry.items.some(item => item.id === id) || entry.items.length <= 1) return;
       if (lineIntent.added.includes(id)) lineIntent = { ...lineIntent, added: lineIntent.added.filter(value => value !== id) };
       else if (initial.items.some(item => item.id === id) && !lineIntent.removed.includes(id)) {
         lineIntent = { ...lineIntent, removed: [...lineIntent.removed, id] };
       }
     },
     recordCurrencyEdit(entry: ReceiptEditor, currency: Currency) {
-      if (!current() || entry.draftId !== entryId || !currencyCode.safeParse(currency).success) return;
+      if (!current() || !matchesEditor(entry) || !currencyCode.safeParse(currency).success) return;
       currencyIntent = currency;
       bankIntent = undefined;
       fxIntent = undefined;
     },
     recordBankEdit(entry: ReceiptEditor, amount: number | undefined) {
-      if (!current() || entry.draftId !== entryId || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
+      if (!current() || !matchesEditor(entry) || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
       bankIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, amount: amount ?? null };
     },
     recordFxEdit(entry: ReceiptEditor, rate: number | undefined) {
-      if (!current() || entry.draftId !== entryId || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
+      if (!current() || !matchesEditor(entry) || entry.currency !== (currencyIntent ?? initial.currency) || !entry.currency || entry.currency === trip.currency) return;
       fxIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, rate: rate ?? null,
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
     update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null, requireExact = false) {
-      if(closed||manualChoice)return;
+      if(closed||manualChoice||!matchesEditor(entry))return;
       requested++;
       latestSupported = false;
       if(waiting){
