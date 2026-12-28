@@ -20,6 +20,7 @@ import { useConfirmation } from "@/components/confirmation-dialog";
 import type { PaymentRecoveryFields } from "@/lib/payment-recovery";
 import { preparePaymentDraftResume } from "@/lib/payment-recovery-resume";
 import { applyAllocations, receiptAllocationRecovery, type ReceiptRecoveryStatus } from "@/lib/receipt-allocation-recovery";
+import { manualRecoveryAcknowledged, settleConfirmedManualRecovery } from "@/lib/confirmed-manual-recovery";
 import { capturePaymentDraftEpoch, listPaymentDrafts } from "@/lib/payment-recovery-storage";
 import { INBOX_UPLOAD_ENTRY, clearOnlineReceipt, inboxReceiptDraft, onlineReceiptLinked, readOnlineReceipt, reviewInboxReceiptTarget, startInboxOnlineReceipt, uploadPreparedOnlineReceipt, withOnlineReceiptLock, type OwnedOnlineReceipt } from "@/lib/online-receipt-upload";
 import { paymentEditorCheckpoint } from "@/lib/payment-editor-checkpoint";
@@ -2389,6 +2390,9 @@ export default function Home({ children }: { children: ReactNode }) {
         })
       ) {
         if (billDefaults.current?.tripId === trip.id) billDefaults.current = null;
+        if (session === receiptSession.current && manualRecovery && manualRecovery.latestValue === submittedValue)
+          await settleConfirmedManualRecovery(manualRecovery, submittedValue, (owner, token, publication) =>
+            resolveManualRecovery(owner, () => activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId, token, publication));
         if (session === receiptSession.current) {
           const newer = manualRecovery && manualRecovery.latestValue !== submittedValue && activeReceiptEditor.current;
           if (newer) {
@@ -2813,7 +2817,25 @@ export default function Home({ children }: { children: ReactNode }) {
     const isCurrent = () => recoveryMounted.current && recovery.version === publication.version && activeReceiptEditor.current?.id === editing.id
       && editorBaseline.current === baseline && activeProfile.current?.id === owner.accountId && displayedTripId.current === owner.tripId;
     const persist = () => {
-      void writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token, adjustmentForm: adjustmentCheckpoint }).then(result => {
+      void (async () => {
+        // If an abrupt close interrupted cleanup of an already committed
+        // expense, release only the exact old shared generation after a
+        // fresh authorised ledger read. Competing/newer drafts stay put.
+        if (owner.unclaimed && isCurrent()) {
+          const snapshot = await readUnsavedEntries<ReceiptEditor>(safeStorage(), owner.accountId, owner.tripId);
+          const previous = snapshot.drafts.find(draft => !isLegacyUnsavedEntry(draft.ownership));
+          const localTrip = latestSnapshot.current.data.trips.find(value => value.id === owner.tripId);
+          if (previous && localTrip && manualRecoveryAcknowledged(previous, localTrip, owner.accountId) && isCurrent()) {
+            const fresh = await receiptUploadLedger(owner.accountId, isCurrent).catch(() => null);
+            const confirmedTrip = fresh?.data.trips.find(value => value.id === owner.tripId);
+            if (confirmedTrip && fresh?.revision === latestSnapshot.current.revision && isCurrent()
+              && manualRecoveryAcknowledged(previous, confirmedTrip, owner.accountId)) {
+              await clearUnsavedEntry(safeStorage(), previous.ownership, () => isCurrent() && latestSnapshot.current.revision === fresh.revision);
+            }
+          }
+        }
+        return writeUnsavedEntry(safeStorage(), owner, editing, { amountDrafts, isCurrent, rekey: owner.entryId !== editing.id, publication, checkpointToken: checkpoint?.token, adjustmentForm: adjustmentCheckpoint });
+      })().then(result => {
         if (result === "committed") {
           const removed = !checkpoint?.token || clearPendingUnsavedEntry(owner, checkpoint.token);
           if (removed && recovery.checkpoint === checkpoint?.token) recovery.checkpoint = undefined;
@@ -2833,6 +2855,9 @@ export default function Home({ children }: { children: ReactNode }) {
     };
     if (hasAmountDrafts || adjustmentCheckpoint !== undefined) persist();
     else recovery.timer = setTimeout(persist, 400);
+    // The re-read is fenced by the live account, editor publication and exact ledger revision.
+    // Adding the render-local reader would republish unchanged forms on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, editing, recoveryTripId, editingSavedId, profile?.id, amountDrafts, hasAmountDrafts, adjustmentCheckpoint]);
   useEffect(() => {
     const accountId = profile?.id, tripId = trip?.id;
