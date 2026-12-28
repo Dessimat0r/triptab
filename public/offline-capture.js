@@ -64,7 +64,9 @@
     select.append(item);
   };
   const notice = (value, reveal = false) => {
-    status.textContent = t(value);
+    lastNotice = t(value);
+    if (concealed) return;
+    status.textContent = lastNotice;
     if (reveal) {
       // Leaving the input dismisses the on-screen keyboard. The status is
       // above the form, so explicitly bring it into the visible scroll area.
@@ -75,6 +77,52 @@
   let scope, pendingWrite = Promise.resolve(), recoveredPhoto;
   const field = name => document.getElementById('capture-' + name);
   let latestWrite = 0;
+  // A restored document can still contain another account's names, inputs
+  // and file selection. Conceal it before suspension and verify the current
+  // opt-in session before displaying it again. Never republish on resume.
+  let ready = false, concealed = false, check = 0, lastNotice = status.textContent;
+  function conceal() {
+    check++;
+    concealed = true;
+    form.hidden = status.hidden = true;
+  }
+  function showForm() {
+    ready = true;
+    form.hidden = concealed;
+  }
+  async function verifySession() {
+    if (document.hidden) return;
+    if (!scope) {
+      concealed = status.hidden = false;
+      status.textContent = lastNotice;
+      return;
+    }
+    conceal();
+    const request = check;
+    try {
+      const active = await store.operation('settings', 'get', 'active');
+      if (request !== check) return;
+      if (active?.accountId !== scope.accountId || active.session !== scope.session) {
+        status.textContent = t('Offline details changed. Reopen TripTab before saving.');
+        status.hidden = false;
+        return;
+      }
+      status.textContent = lastNotice;
+      concealed = status.hidden = false;
+      form.hidden = !ready;
+    } catch {
+      if (request !== check) return;
+      status.textContent = t('This browser cannot save offline. Reconnect to record the expense.');
+      status.hidden = false;
+    }
+  }
+  window.addEventListener('pagehide', conceal);
+  window.addEventListener('pageshow', event => { if (event.persisted) void verifySession(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) conceal();
+    else void verifySession();
+  });
+  store.sessionChanges?.(verifySession);
   function checkpoint(draft) {
     const version = ++latestWrite;
     pendingWrite = pendingWrite.then(async () => {
@@ -105,7 +153,7 @@
   form.addEventListener('change', markDirty);
   const retry = document.getElementById('capture-retry');
   retry.addEventListener('click', async (event) => {
-    if (!dirty && !shared && !saving && !retrying) return;
+    if (concealed || (!dirty && !shared && !saving && !retrying)) return;
     event.preventDefault();
     if (saving || retrying) return;
     retrying = true;
@@ -115,7 +163,7 @@
       const response = await fetch(retry.href, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       await response.body?.cancel();
       if (!response.ok) throw Error();
-      if (!saving && ((!dirty && !shared) ||
+      if (!concealed && !saving && ((!dirty && !shared) ||
         window.confirm(t('Discard this unfinished expense and return to TripTab?')))) {
         form.inert = true;
         if (!dirty || await checkpoint(null)) location.assign(retry.href);
@@ -234,6 +282,7 @@
         );
         return;
       }
+      scope = { accountId: active.accountId, session: active.session };
       context = await store.operation('contexts', 'get', active.accountId);
       if (!context?.trips.length) {
         notice('Open TripTab online to refresh your holidays first.');
@@ -250,7 +299,7 @@
       notice(t('{count} expenses waiting to sync for {name}.', { count: pending.length, name: context.name }));
       const photos = await store.operation('shared', 'getAll');
       shared = photos.find((photo) => photo.createdAt >= Date.now() - 86400000);
-      scope = { accountId: active.accountId, session: active.session, trips: JSON.stringify(context.trips) };
+      scope.trips = JSON.stringify(context.trips);
       const { revision, draft } = await store.capture(scope);
       scope.revision = revision;
       if (draft) {
@@ -271,13 +320,13 @@
         shared = photos.find(photo => photo.id === draft.sharedId);
         if (draft.sharedId && !shared && !recoveredPhoto) {
           notice('This shared photo changed or was already saved. Reopen capture before retrying.');
-          form.hidden = false;
+          showForm();
           return;
         }
         notice('Unfinished expense recovered. Check the details before saving.');
       }
       field('shared').hidden = !(shared || recoveredPhoto);
-      form.hidden = false;
+      showForm();
     })
     .catch(() =>
       notice(
@@ -286,7 +335,7 @@
     );
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (saving) return;
+    if (saving || concealed) return;
     // Enter in a field or any other route to submit meets the same refusal.
     if (checkAmount()) { notice(limitMessage()); amountField.focus(); return; }
     saving = true;
