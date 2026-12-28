@@ -4,7 +4,7 @@ import { t as uiText } from "@/lib/ui-language";
 import { useLayoutEffect,useRef,useState,type ReactNode } from 'react';
 import { RefreshCw,Undo2 } from 'lucide-react';
 import { canonicalJson } from '@/lib/data-utils';
-import { editReadingName,isUntranslatedManualItem,itemDisplayKey,displayLanguageName,originalItemLanguage,observedItemLanguage,setPairedTranslation,type ReceiptLanguage,type DisplayVersion } from '@/lib/receipt-languages';
+import { editReadingName,isUntranslatedManualItem,itemDisplayKey,displayLanguageName,inlineLanguageName,originalItemLanguage,observedItemLanguage,setPairedTranslation,type ReceiptLanguage,type DisplayVersion } from '@/lib/receipt-languages';
 import type { DraftItem,Trip } from '@/lib/model';
 import type { ReceiptEditor } from '@/lib/receipt-processing';
 import type { LanguagePreferencesController } from './trip-language-preferences';
@@ -68,13 +68,13 @@ export default function ReceiptItemNames(props:Props){
       <div className="item-name-field">
         <label className="item-name-caption" htmlFor={fieldId}>{manual?uiText('Item name'):sameLanguage?displayLanguageName(language):translated?displayLanguageName(language):originalLanguage?uiText('Receipt · {value0}',{value0:displayLanguageName(originalLanguage)}):uiText('Receipt · original')}{!sameLanguage&&stale&&<span className="translation-stale">{uiText(" · refresh suggested")}</span>}</label>
         <div className={badges ? "item-name-with-offers" : undefined}>
-          <input id={fieldId} aria-label={translated?uiText('Item {index} {language} name',{index:index+1,language:displayLanguageName(language)}):uiText('Item {index} name',{index:index+1})} lang={translated?language:originalLanguage} dir="auto"
-            placeholder={translated?uiText("{value0} item name", { value0: displayLanguageName(language) }):uiText('Item name')} value={value} required={!translated} maxLength={200}
+          <input id={fieldId} aria-label={translated?uiText('Item {index} {language} name',{index:index+1,language:inlineLanguageName(language)}):uiText('Item {index} name',{index:index+1})} lang={translated?language:originalLanguage} dir="auto"
+            placeholder={translated?uiText("{value0} item name", { value0: inlineLanguageName(language) }):uiText('Item name')} value={value} required={!translated} maxLength={200}
             onChange={event=>{setError('');setUndo(null);const text=event.target.value;onUpdate(current=>translated?editReadingName(current,language,text):{...current,name:text,fieldSources:{...current.fieldSources,name:'user'}});}} />
           {badges}
         </div>
       </div>
-      {showTranslationAction&&<button type="button" className="iconbutton translation-refresh" aria-label={translated?uiText(!value.trim()?'Translate item {index} {language} name':'Refresh item {index} {language} name',{index:index+1,language:displayLanguageName(language)}):uiText(!value.trim()?'Translate item {index} receipt name':'Refresh item {index} receipt name',{index:index+1})} title={translated?uiText("Translate receipt name into {value0}", { value0: displayLanguageName(language) }):originalLanguage?uiText("Translate {value0} name into {value1}", { value0: displayLanguageName(language), value1: displayLanguageName(originalLanguage) }):uiText('Choose a receipt language to translate back')}
+      {showTranslationAction&&<button type="button" className="iconbutton translation-refresh" aria-label={translated?uiText(!value.trim()?'Translate item {index} {language} name':'Refresh item {index} {language} name',{index:index+1,language:inlineLanguageName(language)}):uiText(!value.trim()?'Translate item {index} receipt name':'Refresh item {index} receipt name',{index:index+1})} title={translated?uiText("Translate receipt name into {value0}", { value0: inlineLanguageName(language) }):originalLanguage?uiText("Translate {value0} name into {value1}", { value0: inlineLanguageName(language), value1: inlineLanguageName(originalLanguage) }):uiText('Choose a receipt language to translate back')}
         disabled={!settings.ready||pending!==null||!(translated?item.name.trim():reading?.text.trim())||(!translated&&!originalLanguage)} onClick={()=>void refresh(target)}>
         <RefreshCw size={15} className={pending===target?'translation-spinner':undefined} aria-hidden="true" />
         {!value.trim()&&<span aria-hidden="true">{uiText("Translate")}</span>}
@@ -121,5 +121,5 @@ export function TranslateMissingNames({accountId,trip,receipt,settings,onUpdate}
       if(skipped)setError('Some items changed while translating. Those edits were kept.');
     }catch(cause){if(token.current===request&&!abort.signal.aborted)setError(cause instanceof Error?cause.message:'Unable to translate these names.');}
     finally{if(token.current===request)setPending(false);}
-  }}>{pending?uiText('Translating…'):uiText(missing.length===1?'Translate missing name to {language}':'Translate {count} missing names to {language}',{count:missing.length,language:displayLanguageName(language)})}</button>{error&&<p className="error" role="alert">{uiText(error)}</p>}</div>;
+  }}>{pending?uiText('Translating…'):uiText(missing.length===1?'Translate missing name to {language}':'Translate {count} missing names to {language}',{count:missing.length,language:inlineLanguageName(language)})}</button>{error&&<p className="error" role="alert">{uiText(error)}</p>}</div>;
 }
