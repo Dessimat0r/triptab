@@ -209,3 +209,44 @@ test('explicit bank charge removal and empty charge recover without copying an u
     assert.equal(applyAllocations(start, { ...data, money: { ...data.money, bank } }, trip), null);
   }
 });
+
+test('manual FX recovery binds explicit intent to the precise purchase and both currencies', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', receiptScan: { version: 1, status: 'matched',
+    printedTotal: 1250, printedCurrency: 'EUR', warnings: [],
+    acknowledgement: { fingerprint: 'scan-v1:' + 'c'.repeat(64), reason: 'Old consent' } } };
+  const date = '2026-12-21', time = '10:21', timezone = 'Europe/Paris';
+  const changed: ReceiptEditor = { ...start, date, time, timezone, fx: { rate: 0.75234567, source: 'manual', asOf: date },
+    fieldSources: { date: 'user', time: 'user', timezone: 'user' } };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', date, time, timezone, rate: 0.75234567 };
+  const data = receiptEdits(changed, start, {}, undefined, intent);
+  assert.deepEqual(data.money?.fx, { date, time, timezone, settlementCurrency: 'GBP', rate: 0.75234567 });
+  assert.doesNotMatch(JSON.stringify(data), /1250|Old consent|private-image/);
+  const restored = applyAllocations(start, data, trip)!;
+  assert.deepEqual(restored.fx, changed.fx);
+  assert.equal(restored.receiptScan?.acknowledgement, undefined);
+  assert.equal(receiptEdits(changed, start).money?.fx, undefined);
+  for (const wrong of [{ ...intent, time: '10:22' }, { ...intent, date: start.date },
+    { ...intent, timezone: 'Europe/London' }, { ...intent, receiptCurrency: 'USD' as const }, { ...intent, rate: 0.75 }]) {
+    assert.equal(receiptEdits(changed, start, {}, undefined, wrong).money?.fx, undefined);
+  }
+  assert.equal(applyAllocations(start, data, { ...trip, currency: 'USD' }), null);
+  for (const wrong of [{ ...data.money?.fx, rate: -1 }, { ...data.money?.fx, rate: Infinity },
+    { ...data.money?.fx, asOf: date }, { ...data.money?.fx, date: start.date },
+    { ...data.money?.fx, settlementCurrency: 'EUR' }]) {
+    assert.equal(applyAllocations(start, { ...data, money: { ...data.money, fx: wrong } }, trip), null);
+  }
+});
+
+test('explicit reference reset restores no rate, while automated reference results are never copied', () => {
+  const start: ReceiptEditor = { ...receipt, currency: 'EUR', fx: { source: 'manual', rate: 0.75, asOf: receipt.date } };
+  const reference = { ...start, fx: { source: 'reference' as const, rate: 0.864321, asOf: receipt.date } };
+  const intent = { receiptCurrency: 'EUR' as const, settlementCurrency: 'GBP', date: start.date,
+    time: start.time, timezone: start.timezone, rate: null };
+  const data = receiptEdits(reference, start, {}, undefined, intent);
+  assert.equal(data.money?.fx?.rate, null);
+  assert.doesNotMatch(JSON.stringify(data), /0\.864321|reference/);
+  assert.equal(applyAllocations(start, data, trip)?.fx, undefined);
+  assert.equal(receiptEdits(reference, start).money, undefined);
+  assert.equal(receiptEdits({ ...start, fx: undefined }, start, {}, undefined, intent).money?.fx?.rate, null);
+  assert.equal(receiptEdits(start, start, {}, undefined, intent).money, undefined);
+});

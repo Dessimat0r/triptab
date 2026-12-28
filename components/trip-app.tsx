@@ -1598,6 +1598,9 @@ export default function Home({ children }: { children: ReactNode }) {
     if (result?.money) {
       setAmountDraftState({ id: next.id, fields: result.money.unfinished ?? {} });
       setAmountReview(emptyReview());
+      // A restored request to drop the old rate needs a fresh authorised
+      // reference lookup rather than reusing a stale local attempt marker.
+      if (result.money.fx?.rate === null) autoFxAttempted.current = "";
     }
     setEditing(next);
     setError("");
@@ -2274,7 +2277,7 @@ export default function Home({ children }: { children: ReactNode }) {
       );
     }
   }
-  async function lookupFx() {
+  async function lookupFx(userRequested = false) {
     if (!editing || !trip || !editing.currency) return;
     setFxLoading(true);
     setFxError("");
@@ -2299,6 +2302,12 @@ export default function Home({ children }: { children: ReactNode }) {
           b.error ||
             "No historical rate available. Enter a manual rate or your bank charge.",
         );
+      const active = activeReceiptEditor.current;
+      if (userRequested && active && equalSavedValue(active.fx, transaction.fx)
+        && active.currency === transaction.currency && active.date === transaction.date
+        && active.time === transaction.time && active.timezone === transaction.timezone) {
+        allocationRecovery.current?.recordFxEdit(transaction, undefined);
+      }
       setEditing((prev) =>
         prev &&
         prev.id === transaction.id &&
@@ -3669,6 +3678,7 @@ export default function Home({ children }: { children: ReactNode }) {
               value={entry.fx?.rate || ""}
               onChange={(e) => {
                 const rate = Number(e.target.value);
+                allocationRecovery.current?.recordFxEdit(entry, rate > 0 ? rate : undefined);
                 setEditing({
                   ...entry,
                   fx:
@@ -3683,7 +3693,7 @@ export default function Home({ children }: { children: ReactNode }) {
               }}
             />
           </label>
-          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={lookupFx}>
+          {entry.fx?.source !== "reference" && <button type="button" className="quiet" disabled={fxLoading} onClick={() => void lookupFx(true)}>
             <RefreshCw size={16} className={fxLoading ? "spin" : ""} aria-hidden="true" />
             {fxLoading ? uiText("Finding rate…") : fxError ? uiText("Try the reference rate again") : uiText("Use the daily reference rate")}
           </button>}
