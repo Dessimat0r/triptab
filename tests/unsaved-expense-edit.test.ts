@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, captureAccountSavedExpenseEdits, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
 import { mergeExpenseEdits } from '../lib/expense-merge';
 import type { Expense, Trip } from '../lib/model';
 
@@ -195,5 +195,29 @@ test('new manual tab checkpoint quota refusal preserves prior exact bytes and co
   } finally {
     if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);
     else Reflect.deleteProperty(globalThis,'sessionStorage');
+  }
+});
+
+test('explicit sign-out clears observed saved-edit bytes, not an edit replaced after confirmation',()=>{
+  const {storage}=store();
+  const existing=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:storage}});
+  try{
+    const before=writeSavedExpenseEdit(storage,'owner','trip',base,mine,1)!;
+    const otherBase={...base,id:'approved'};
+    assert.ok(writeSavedExpenseEdit(storage,'owner','trip',otherBase,{...mine,id:otherBase.id},1));
+    assert.ok(writeSavedExpenseEdit(storage,'other','trip',base,mine,1));
+    const confirmed=captureAccountSavedExpenseEdits('owner');
+    assert.ok(confirmed);assert.equal(confirmed.size,2);
+    assert.ok(writeSavedExpenseEdit(storage,'owner','trip',base,{...mine,title:'Newer draft'},2,new Date(),before.generation));
+    const beforeEpoch=savedExpenseLogoutEpoch(storage,'owner');
+    clearAccountSavedExpenseEdits('owner',confirmed);
+    assert.notEqual(savedExpenseLogoutEpoch(storage,'owner'),beforeEpoch);
+    assert.equal(readSavedExpenseEdit(storage,'owner','trip',base.id)?.changes.title,'Newer draft');
+    assert.equal(readSavedExpenseEdit(storage,'owner','trip',otherBase.id),null);
+    assert.ok(readSavedExpenseEdit(storage,'other','trip',base.id));
+  }finally{
+    if(existing)Object.defineProperty(globalThis,'window',existing);
+    else delete (globalThis as {window?: Window}).window;
   }
 });

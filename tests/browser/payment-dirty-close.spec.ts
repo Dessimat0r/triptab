@@ -566,3 +566,71 @@ test('reauthentication as a different permitted account does not expose the firs
   expect(await localPaymentSlot(page)).toEqual(checkpoint);
   expect(posts).toHaveLength(0);
 });
+
+test('sign-out warns about a payment checkpoint even when the offline capture queue is empty', async ({ page }) => {
+  const posts = await setup(page);
+  await openExisting(page);
+  await note(page).fill('Synthetic unsaved sign-out draft');
+  await expect.poll(() => localPaymentSlot(page)).toMatchObject({ draft: { entry: { fields: { note: 'Synthetic unsaved sign-out draft' } } } });
+  const checkpoint = await localPaymentSlot(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Recover a payment draft', exact: true })).toBeVisible();
+  let logouts = 0;
+  await page.route('**/api/auth', async route => {
+    expect(route.request().postDataJSON()).toEqual({ action: 'logout' });
+    expect(route.request().headers()['x-triptab-account']).toBe(ownerId);
+    logouts++;
+    return route.fulfill({ json: { authenticated: false }, headers: { 'X-TripTab-Account': ownerId } });
+  });
+  // A second synthetic account's slot must survive the explicit sign-out.
+  const other = await page.evaluate(async ({ checkpoint, ownerId, tripId }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('triptab-manual-recovery', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const key = 'triptab:unsaved-entry:typed:v1:' + JSON.stringify([ownerId + '-other', tripId, 'payment', 'existing']);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('drafts','readwrite');
+        const value = structuredClone(checkpoint) as { draft: { ownership: { accountId: string } } };
+        value.draft.ownership.accountId = ownerId + '-other';
+        tx.objectStore('drafts').put(value,key);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+    return key;
+  }, { checkpoint, ownerId, tripId: trip.id });
+  await page.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
+  const signOut = page.getByRole('dialog',{name:'Profile & app settings'}).getByRole('button',{name:'Sign out',exact:true});
+  const warnings: string[] = [];
+  page.once('dialog', async dialog => { warnings.push(dialog.message()); await dialog.dismiss(); });
+  await signOut.click();
+  await expect(signOut).toBeEnabled();
+  expect(warnings[0]).toContain('local payment and receipt drafts');
+  expect(warnings[0]).toContain('pending receipt uploads');
+  expect(warnings[0]).toContain('edits to saved expenses');
+  expect(warnings[0]).toContain('including copies in other tabs');
+  expect(logouts).toBe(0);
+  expect(await localPaymentSlot(page)).toEqual(checkpoint);
+  page.once('dialog', async dialog => { warnings.push(dialog.message()); await dialog.accept(); });
+  await signOut.click();
+  await expect.poll(() => logouts).toBe(1);
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => localPaymentSlot(page)).toBeUndefined();
+  const otherExists = await page.evaluate(async key => {
+    const db = await new Promise<IDBDatabase>((resolve,reject)=>{
+      const request=indexedDB.open('triptab-manual-recovery',1);
+      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve,reject)=>{
+        const request=db.transaction('drafts').objectStore('drafts').get(key);
+        request.onsuccess=()=>resolve(!!request.result?.draft);request.onerror=()=>reject(request.error);
+      });
+    } finally {db.close();}
+  }, other);
+  expect(otherExists).toBe(true);
+  expect(posts).toHaveLength(0);
+});
