@@ -6,7 +6,7 @@ import { getUiCatalog } from '../lib/ui-language';
 
 const core = [
   'trip-app', 'expense-item-row', 'adjustment-editor', 'receipt-scan-review',
-  'trip-details', 'auth-panel', 'payment-editor',
+  'trip-details', 'auth-panel', 'payment-editor', 'receipt-upload-dialog', 'receipt-capture', 'receipt-location-fields',
 ];
 const languages = ['es', 'fr', 'de'] as const;
 const human = (text: string) => /\p{L}/u.test(text);
@@ -16,6 +16,18 @@ const catalogue = Object.fromEntries(languages.map(language => [language, getUiC
 // Use syntax nodes, not a string regex, so placeholders, escaped quotes and
 // multiline copy are read as the compiler sees them. Runtime/dynamic copy
 // still needs linguistic review; this test deliberately covers static copy.
+// Conditional and fallback UI copy has a finite set of literal branches.
+// Checking these alongside simple literals prevents hidden untranslated
+// labels even when the containing screen has zero static debt.
+function literalBranches(node?: ts.Expression): string[] {
+  if (!node) return [];
+  if (ts.isStringLiteralLike(node)) return [node.text.trim()];
+  if (ts.isParenthesizedExpression(node)) return literalBranches(node.expression);
+  if (ts.isConditionalExpression(node)) return [...literalBranches(node.whenTrue), ...literalBranches(node.whenFalse)];
+  if (ts.isBinaryExpression(node) && [ts.SyntaxKind.BarBarToken,ts.SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind))
+    return [...literalBranches(node.left), ...literalBranches(node.right)];
+  return [];
+}
 function scan(): string[] {
   const issues = new Set<string>();
   for (const file of core) {
@@ -28,8 +40,7 @@ function scan(): string[] {
     function visit(node: ts.Node) {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'uiText') {
         const arg = node.arguments[0];
-        if (arg && ts.isStringLiteralLike(arg)) {
-          const key = arg.text.trim();
+        for (const key of literalBranches(arg)) {
           const missing = human(key) ? languages.filter(language =>
             !Object.hasOwn(catalogue[language], key) || !catalogue[language][key].trim()
           ) : [];

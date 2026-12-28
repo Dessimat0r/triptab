@@ -56,7 +56,7 @@ export default function ReceiptUploadDialog({ busy, nativeAvailable, error, reco
       <details className="receipt-upload-place"><summary>{uiText("Receipt location ")}<small>{uiText("optional")}</small></summary><ReceiptLocationFields value={place} onChange={setPlace} disabled={locked || recoveryPending} /></details>
       <div className="receipt-capture-inputs">
         {[{ id: cameraId, camera: true, label: "Scan receipt" }, { id: galleryId, camera: false, label: "Choose image" }].map(option => <label key={option.id} htmlFor={option.id} className={`receipt-capture-action${persisting || recoveryPending || (busy && !submitting) ? " disabled" : ""}`}>
-          {option.camera ? <Camera size={17} aria-hidden="true" /> : <ImagePlus size={17} aria-hidden="true" />}{option.label}
+          {option.camera ? <Camera size={17} aria-hidden="true" /> : <ImagePlus size={17} aria-hidden="true" />}{uiText(option.label)}
           <input id={option.id} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" capture={option.camera ? "environment" : undefined} disabled={persisting || recoveryPending || (busy && !submitting)} onChange={event => {
             const selected = event.target.files?.[0]; if (selected) void submit(selected); event.target.value = "";
           }} />
