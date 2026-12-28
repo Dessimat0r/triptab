@@ -1,4 +1,4 @@
-# Engineering assessment based on f5da826 (28 December 2026)
+# Engineering assessment: 28 December 2026, candidate after #221
 
 Provisional triage from the integrated tracker, CI and plan. V means complete with automated verification for that scope. I means implemented with outstanding acceptance checks. P means partial. N means unstarted. B means externally blocked. Each finding appears once, grouped by status until the next letter. Package status covers its own scope, including interim protections. Findings cover the full defect across packages. F-05 is a separate gate.
 
@@ -12,15 +12,15 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 1.6 | I | P D1, D2 | Offer containment only |
 | 1.7 | V | V F7, OPUS-02, OPUS-03 | CSV round trips and traveller mapping |
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
-| 1.9 | I | V OPUS-05, C04, P C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; additional collection bounds #194 merged; remaining Zod/pinned tooling/reachability pending |
+| 1.9 | I | V OPUS-05, C04, I C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; additional collection bounds #194 merged; Zod 4.6.6 candidate and complete current-lock runtime disposition; exact integrated CI required before merge; dev-only pinned tooling and hosted acceptance separate |
 | 2.1 | V | - | Independent oracle and archived vectors |
 | 2.2 | P | P F4, V F3 | Recording off, legacy tie order preserved |
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
 | 2.4 | P | - | Isolated currency limits |
 | 3.1 | P | P F1, F2 | Candidate rounding, writer compatibility pending |
 | 3.2 | P | I D4, P D3, D5 | Complex scopes and precedence pending; #186 merged; six exact checks 52249584070 and 600 independent comparisons for repeated-use groups/per-use caps (dormant) |
-| 3.3 | P | - | FX consent only |
-| 4.1 | P | I O5, P O6, R02, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), typed translated-name recovery merged (#193); #196 and #197 merged explicit currency, FX, added/removed lines, printed raw text and applied adjustment recovery. #198/#199 merged (52233025387/52234570297); inbox photo recovery #200 and exact confirmed manual cleanup #205 merged; #206 all six exact checks 52253469605 verify same-account reauthentication and isolation from a different account, with physical/restart acceptance outstanding. #209 exact run 52268058656 merged online editor photo recovery; #210 exact run 52270598727 merged personal edits during recognition; #211 exact run 52272575739 merged explicit translation pair recovery. Wider waiting-form and sign-out recovery acceptance remains |
+| 3.3 | P | - | FX consent and #204 isolated unanimous named correction rehearsal; no authorised history write |
+| 4.1 | P | I O5, R02, P O6, U10 | History payment (#169), saved photo-linked expense (#171), receipt allocations (#172) and payment bootstrap (#179) merged; receipt name/purchase/explicit amount recovery merged (#187 includes #183), typed translated-name recovery merged (#193); #196 and #197 merged explicit currency, FX, added/removed lines, printed raw text and applied adjustment recovery. #198/#199 merged (52233025387/52234570297); inbox photo recovery #200 and exact confirmed manual cleanup #205 merged; #206 all six exact checks 52253469605 verify same-account reauthentication and isolation from a different account, with physical/restart acceptance outstanding. #209 exact run 52268058656 merged online editor photo recovery; #210 exact run 52270598727 merged personal edits during recognition; #211 exact run 52272575739 merged explicit translation pair recovery. Waiting-form recovery #219/#221 and exact CI 52300350546/52309474914; saved scan recovery #222 remains outstanding; physical device and sign-out acceptance remains |
 | 4.2 | P | I OPUS-08, P OPUS-09 | Offline checkpoint/atomic queue and sign-out merged (#170); inbox photo retry/acknowledgement #200 merged; wider local sign-out safeguards and physical-device checks pending |
 | 4.3 | I | I R04, R05, U2, OPUS-10, V OPUS-11 | Receipt review and offer attribution; cross-buyer scope shown once (14 receipt UI model checks passed on d6534fd); consented receipts remain |
 | 4.4 | B | B C03 | New deletion snapshots minimised in #176; #184 merged deleted-member contact/payment read projections; retention decision required before historical removal |
@@ -33,4 +33,4 @@ Provisional triage from the integrated tracker, CI and plan. V means complete wi
 | 6.2 | P | V C02, C06 | README corrected; #190 merged readiness and 0022–0024 rollout runbook; hosted acceptance pending |
 | 6.3 | B | - | Hosted identity, device, assistive technology, backup and candidate evidence |
 
-Of 59 findings, 14 are V, 30 I, 14 P and one B. This estimates 75% implemented (44/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages, three are V, twelve I, eleven P and two B. Neither release gate has passed. The classification includes #178, merged after all six exact-head CI jobs passed; #177 and #182 are merged and main CI passed. The merged deletion event mitigation does not close C03.
+Of 59 findings, 14 are V, 32 I, 12 P and one B. This estimates 78% implemented (46/59) and 24% verified (14/59), with no credit for partial mitigations. Of 28 packages, three are V, twelve I, eleven P and two B. Neither release gate has passed. The two changes since the 44/59 baseline are R02 (merged #221) and C05 (this fixed-major candidate, count only when exact CI passes and the candidate merges). The merged deletion event mitigation does not close C03.
