@@ -316,6 +316,41 @@ test('typed translated receipt names survive reload and explicit resume without 
   expect(posts).toBe(0);
 });
 
+test('explicit translation pairing refresh survives reload with no repeated translation request or expense post', async ({page})=>{
+  const draft=trip.drafts[0];
+  await fixtures(page,undefined,{...trip,drafts:[{...draft,items:[
+    {...draft.items[0],nameLanguage:'de',translations:{en:{text:'Coffee',sourceText:'Melange',pairedText:'Coffee',sourceLanguage:'de',provenance:'ai'}}},
+    draft.items[1],
+  ]}]});
+  let translations=0,posts=0;
+  await page.route('**/api/receipt/translate',route=>{
+    translations++;
+    const request=route.request().postDataJSON();
+    expect(request.rows[0]).toMatchObject({id:'flow-coffee',sourceText:'Melange',targetLanguage:'en'});
+    return route.fulfill({json:{accountId:'flow-owner',tripId:'flow-trip',rows:[{id:'flow-coffee',text:'Viennese coffee',sourceLanguage:'de'}]}});
+  });
+  page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/ledger')posts++;});
+  const openLine=async()=>{
+    const detail=page.locator('.item-edit').first();
+    if(!(await detail.evaluate(value=>value.hasAttribute('open'))))await detail.locator('summary').first().click();
+  };
+  await openDraft(page);await openLine();
+  const reading=page.getByRole('textbox',{name:'Item 1 English name',exact:true});
+  await reading.fill('Coffee with milk');
+  await page.getByRole('button',{name:'Refresh item 1 English name',exact:true}).click();
+  await expect(reading).toHaveValue('Viennese coffee');
+  await expect.poll(()=>readReceiptSlot(page)).toMatchObject({version:16,fields:{pairs:[
+    {id:'flow-coffee',language:'en',source:'original',sourceLanguage:'de',output:{kind:'new',value:'Viennese coffee'}},
+  ]}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Melange|sourceText|pairedText|provenance|flow-photo/);
+  page.once('dialog',dialog=>void dialog.accept());await openDraft(page);await openLine();
+  await expect(reading).toHaveValue('Coffee');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(reading).toHaveValue('Viennese coffee');
+  await expect(page.getByRole('textbox',{name:'Item 1 name',exact:true})).toHaveValue('Melange');
+  expect(translations).toBe(1);expect(posts).toBe(0);
+});
+
 test('explicit bank debit and unfinished bank amount survive reload and need fresh review', async ({ page }) => {
   await fixtures(page);
   let posts = 0;

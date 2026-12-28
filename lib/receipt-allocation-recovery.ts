@@ -7,6 +7,7 @@ import { amountTextProblem, parseAmountText } from './amount-text';
 import { parseExchangeRateText } from './exchange-rate-text';
 import { boundedArray, boundedRecord } from './bounded-validation';
 import { editReadingName, languageSchema, type ReceiptLanguage } from './receipt-languages';
+import { pairEditSchema, projectReceiptPair, restoreReceiptPair, type PairEdit } from './receipt-pair-recovery';
 import { cleanAmountDrafts } from './unsaved-entry';
 import { adjustmentIntents, adjustmentRecoverySchema, applyAdjustmentRecovery, projectAdjustmentRecovery, recordAdjustmentIntents, type AdjustmentIntents } from './receipt-adjustment-recovery';
 import { capturePaymentDraftEpoch, receiptSlot } from './payment-recovery-storage';
@@ -67,6 +68,7 @@ const formFields = adjustmentFields.extend({ adjustmentForm: adjustmentFormCheck
 const placeEdit = z.object({ label: z.string().min(1).max(300).refine(value => !!value.trim()).nullable().optional(), removeHint: z.literal(true).optional() }).strict().refine(value => value.label !== undefined || value.removeHint === true);
 type PlaceIntent = z.infer<typeof placeEdit>;
 const placeFields = formFields.extend({ place: placeEdit.optional() }).strict();
+const pairFields = placeFields.extend({ pairs: boundedArray(pairEditSchema, 200).optional() }).strict();
 const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), digest: z.string(), fields }).strict(),
   z.object({ version: z.literal(2), digest: z.string(), fields: editableFields }).strict(),
@@ -83,6 +85,7 @@ const checkpoint = z.discriminatedUnion('version', [
   z.object({ version: z.literal(13), digest: z.string(), fields: adjustmentFields }).strict(),
   z.object({ version: z.literal(14), digest: z.string(), fields: formFields }).strict(),
   z.object({ version: z.literal(15), digest: z.string(), fields: placeFields }).strict(),
+  z.object({ version: z.literal(16), digest: z.string(), fields: pairFields }).strict(),
 ]);
 
 // Keep only editable sharing details. Never persist OCR, messages, the image,
@@ -144,12 +147,14 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const title = entry.fieldSources?.title === 'user' && entry.title !== initial.title ? entry.title : undefined;
   const names: { id: string; name: string }[] = [];
   const translated: z.infer<typeof translatedName>[] = [];
+  const pairs: PairEdit[] = [];
   for (const [index, item] of entry.items.entries()) {
     const before = initial.items[index];
-    if (before?.id !== item.id || item.nameLanguage !== before.nameLanguage) continue;
+    if (before?.id !== item.id) continue;
     const changedName = item.fieldSources?.name === 'user' && item.name !== before.name;
     const edited = changedName ? { ...before, name: item.name } : before;
     const itemTranslations: z.infer<typeof translatedName>[] = [];
+    const itemPairs: PairEdit[] = [];
     let complete = true;
     const languages = new Set([...Object.keys(before.translations ?? {}), ...Object.keys(item.translations ?? {})]);
     for (const language of languages) {
@@ -164,15 +169,20 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
       // name changed. Never copy source text or AI pairing into the checkpoint.
       const fromOriginal = editReadingName(before, key, next.text).translations?.[key];
       const fromEdited = editReadingName(edited, key, next.text).translations?.[key];
-      const source = canonicalJson(next) === canonicalJson(fromOriginal) ? 'original'
-        : changedName && canonicalJson(next) === canonicalJson(fromEdited) ? 'edited' : null;
-      if (!source) { complete = false; continue; }
-      itemTranslations.push({ id: item.id, language: key, text: next.text, source });
+      const source = item.nameLanguage===before.nameLanguage && canonicalJson(next) === canonicalJson(fromOriginal) ? 'original'
+        : item.nameLanguage===before.nameLanguage && changedName && canonicalJson(next) === canonicalJson(fromEdited) ? 'edited' : null;
+      if (source) { itemTranslations.push({ id: item.id, language: key, text: next.text, source }); continue; }
+      const pair=projectReceiptPair(before,item,key);
+      if (!pair) { complete = false; continue; }
+      itemPairs.push(pair);
     }
-    // A newly refreshed pair cannot be represented as a typed edit. Preserve
-    // independent corrections only when the source name can also be restored.
+    // Preserve a changed original name only if its dependent user-selected
+    // pairs can also be rebuilt. An unexplained original-language change is
+    // not a typed edit and cannot silently change the recovery baseline.
+    if (item.nameLanguage!==before.nameLanguage&&!itemPairs.some(pair=>pair.establishLanguage))complete=false;
     if (changedName && complete) names.push({ id: item.id, name: item.name });
     translated.push(...itemTranslations.filter(edit => edit.source === 'original' || complete));
+    pairs.push(...itemPairs.filter(edit=>complete||edit.source==='original'&&!edit.establishLanguage));
   }
   const printed = Object.fromEntries(printedKeys.flatMap(key =>
     entry.receiptScan && initial.receiptScan && entry.receiptScan.fieldSources?.[key] === 'user'
@@ -207,7 +217,7 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const money = (entry.currency === initial.currency || !!currencyChange) && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank || fx)
     ? { currency: entry.currency, items: items.length ? items : undefined, ...charges,
         ...(bank ? { bank } : {}), ...(fx ? { fx } : {}), unfinished: Object.keys(unfinished).length ? unfinished : undefined } : undefined;
-  return { ...allocations(entry), ...(Object.keys(place).length ? { place } : {}), ...(adjustmentChange ? { adjustments: adjustmentChange } : {}), ...(Object.keys(printed).length ? { printed } : {}), ...(lineChange ? { lineChange } : {}), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
+  return { ...allocations(entry), ...(Object.keys(place).length ? { place } : {}), ...(adjustmentChange ? { adjustments: adjustmentChange } : {}), ...(Object.keys(printed).length ? { printed } : {}), ...(lineChange ? { lineChange } : {}), ...(currencyChange ? { currencyChange } : {}), ...(translated.length ? { translated } : {}), ...(pairs.length ? { pairs } : {}), ...(money ? { money } : {}), ...(Object.keys(changes).length ? { purchase: changes } : {}), ...(title !== undefined || names.length ? { text: { title, names: names.length ? names : undefined } } : {}) };
 }
 
 /** A changed explicit pair that cannot be reconstructed must not silently
@@ -218,7 +228,8 @@ export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: Recei
   if (!basis || !matchingLineIds(entry, basis)) return false;
   initial = basis;
   const names = new Set((data.text?.names ?? []).map(item => item.id));
-  const translations = new Set((data.translated ?? []).map(item => JSON.stringify([item.id,item.language])));
+  const translations = new Set([...(data.translated ?? []),...(data.pairs??[])].map(item => JSON.stringify([item.id,item.language])));
+  const languageChanges = new Set((data.pairs??[]).filter(pair=>pair.establishLanguage).map(pair=>pair.id));
   return entry.items.every((item,index) => {
     const before = initial.items[index];
     if (!before || before.id !== item.id) return false;
@@ -228,7 +239,8 @@ export function receiptTextRecoveryComplete(entry: ReceiptEditor, initial: Recei
       || item.name !== '' && item.fieldSources?.name !== 'user'
       || item.amount !== 0 && item.fieldSources?.amount !== 'user'
       || Object.values(item.translations ?? {}).some(next => next?.provenance !== 'user'))) return false;
-    if (item.fieldSources?.name === 'user' && (item.name !== before.name || item.nameLanguage !== before.nameLanguage) && !names.has(item.id)) return false;
+    if (item.fieldSources?.name === 'user' && item.name !== before.name && !names.has(item.id)) return false;
+    if (item.nameLanguage !== before.nameLanguage && !languageChanges.has(item.id)) return false;
     return Object.entries(item.translations ?? {}).every(([language,next]) =>
       next?.provenance !== 'user' || canonicalJson(next) === canonicalJson(before.translations?.[language as ReceiptLanguage])
       || translations.has(JSON.stringify([item.id,language])));
@@ -258,9 +270,9 @@ export function receiptEvidenceRecoveryComplete(entry: ReceiptEditor, initial: R
 }
 
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
-  const parsed = placeFields.safeParse(input);
+  const parsed = pairFields.safeParse(input);
   if (!parsed.success) return null;
-  const { items, payer, splitMembers, percentages, text, money, translated, currencyChange, lineChange, printed, adjustments } = parsed.data;
+  const { items, payer, splitMembers, percentages, text, money, translated, pairs, currencyChange, lineChange, printed, adjustments } = parsed.data;
   const originalItemIds = entry.items.map(item => item.id);
   const lineBasis = receiptLineBasis(entry, lineChange);
   if (!lineBasis) return null;
@@ -280,6 +292,19 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
     const key = JSON.stringify([edit.id, edit.language]);
     if (translationKeys.has(key) || !entry.items.some(item => item.id === edit.id)
       || (edit.source === 'edited' && !names.has(edit.id))) return null;
+    translationKeys.add(key);
+  }
+  const establishedLanguages=new Map<string,ReceiptLanguage>();
+  for (const edit of pairs??[]) {
+    const key=JSON.stringify([edit.id,edit.language]),before=entry.items.find(item=>item.id===edit.id);
+    if(translationKeys.has(key)||!before||edit.source==='edited'&&!names.has(edit.id))return null;
+    const renamed=names.has(edit.id)?{...before,name:names.get(edit.id)!}:before;
+    if(!restoreReceiptPair(before,renamed,edit))return null;
+    if(edit.establishLanguage&&edit.sourceLanguage){
+      const existing=establishedLanguages.get(edit.id);
+      if(existing&&existing!==edit.sourceLanguage)return null;
+      establishedLanguages.set(edit.id,edit.sourceLanguage);
+    }
     translationKeys.add(key);
   }
   const amounts = new Map((money?.items ?? []).map(item => [item.id, item.amount]));
@@ -331,7 +356,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
   const restoredEntry = { ...updated, payer, splitMembers, percentages,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
     items: entry.items.map((item, i) => {
-      let restored = {
+      let restored: ReceiptEditor['items'][number] = {
       ...item, members: items[i].members, splitMode: items[i].splitMode, percentages: items[i].percentages, units: items[i].units,
       ...(names.has(item.id) ? { name: names.get(item.id)! } : {}),
       ...(amounts.has(item.id) ? { amount: amounts.get(item.id)! } : {}),
@@ -342,6 +367,11 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
         if (edit.id !== item.id) continue;
         const name = restored.name;
         restored = { ...editReadingName({ ...restored, name: edit.source === 'original' ? item.name : name }, edit.language, edit.text), name };
+      }
+      for (const edit of pairs??[]) {
+        if(edit.id!==item.id)continue;
+        // Prevalidated against this authoritative line and explicit edit name.
+        restored=restoreReceiptPair(item,restored,edit)!;
       }
       return restored;
     }) };
@@ -401,7 +431,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const context = await ready;
       if (!context || blocked) { if (data) fail(); return; }
       if (!data && !owned) return;
-      const entry = data && checkpoint.parse({ version: data.place ? 15 : data.adjustmentForm ? 14 : data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
+      const entry = data && checkpoint.parse({ version: data.pairs ? 16 : data.place ? 15 : data.adjustmentForm ? 14 : data.money?.unfinished && Object.hasOwn(data.money.unfinished, 'fx') ? 13 : data.adjustments ? 12 : data.money?.unfinished && ('printedSubtotal' in data.money.unfinished || 'printedTotal' in data.money.unfinished) ? 11 : data.printed ? 10 : data.lineChange ? 9 : data.currencyChange ? 8 : data.money?.fx ? 7 : data.money?.bank ? 6 : data.translated ? 5 : data.money ? 4 : data.purchase ? 3 : data.text ? 2 : 1, digest: context.digest, fields: data });
       const result = await receiptSlot(context.scope, current, { expected: revision, entry });
       if (result.status !== 'current') return fail();
       revision = result.value.revision;
@@ -518,7 +548,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (!parsed.success || parsed.data.digest !== context.digest) return;
       const restored = applyAllocations(initial, parsed.data.fields, fresh);
       if (!restored) return;
-      const recoveredFields = placeFields.parse(parsed.data.fields);
+      const recoveredFields = pairFields.parse(parsed.data.fields);
       lineIntent = recoveredFields.lineChange ?? { added: [], removed: [] };
       const recoveredMoney = recoveredFields.money;
       currencyIntent = recoveredFields.currencyChange;
