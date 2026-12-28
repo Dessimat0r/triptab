@@ -122,6 +122,10 @@ Review each draft's current checks before relying on CI from an earlier commit. 
 
 Package 4.4 follow-up to #176 filters deleted members’ structured email and payment fields in shared history, streamed downloads and both export formats. Existing immutable events, names, free text, earlier downloads and backups remain unchanged. Local activity, export, native D1 and account suites passed 61 tests. Historical retention remains undecided.
 
+### Explicit receipt translation refresh (4.1)
+
+Checkpoint version 16 records the result of a successful user-requested refresh and subsequent corrections. Reconstruct the source name and unchanged reading text from the authorised opening draft. A changed pair without the matching refresh action still fails closed. Resume neither posts the expense nor calls the translation provider. Earlier checkpoint formats remain readable. Mismatched source text, unrepresented translations and device-coordinate changes still require keeping the form open.
+
 ### Draft order
 
 [#133](https://github.com/Dessimat0r/triptab/pull/133) stacks on [#121](https://github.com/Dessimat0r/triptab/pull/121), [#135](https://github.com/Dessimat0r/triptab/pull/135) stacks on [#128](https://github.com/Dessimat0r/triptab/pull/128), and [#139](https://github.com/Dessimat0r/triptab/pull/139) stacks on [#119](https://github.com/Dessimat0r/triptab/pull/119). [#141](https://github.com/Dessimat0r/triptab/pull/141) stacks on [#136](https://github.com/Dessimat0r/triptab/pull/136). Review the parent first, then rebase, retest and review the combined candidate. Coordinate the shared `trip-app.tsx` and offline-capture patches rather than merging the drafts in parallel. No draft changes the financial authority or proves release readiness.

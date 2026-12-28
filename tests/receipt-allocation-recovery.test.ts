@@ -561,3 +561,25 @@ test('explicit typed place and device-hint removal recover without copying origi
   assert.deepEqual(removal.place,{label:null});
   assert.equal(applyAllocations(original,removal,trip)?.location,undefined);
 });
+
+test('only explicit refresh intents recover a pair and later edits without duplicating the opening evidence', () => {
+  const original = setPairedTranslation({ ...receipt.items[0], name: 'Wasser', nameLanguage: 'de' as const }, 'en', 'Water', 'de');
+  const initial = { ...receipt, items: [original] };
+  const forward = setPairedTranslation(original, 'en', 'Still water', 'de', 'user');
+  const reverse = setPairedTranslation({ ...original, name: 'Mineralwasser', fieldSources: { name: 'user' as const } }, 'en', 'Water', 'de', 'user');
+  for (const pair of [forward, reverse]) {
+    const intent = new Map([[JSON.stringify(['line','en']), pair.translations?.en]]);
+    const entry = { ...initial, items: [editReadingName(pair, 'en', '  Correction  ')] };
+    const data = receiptEdits(entry, initial, {}, undefined, undefined, undefined, undefined, undefined, undefined, intent);
+    assert.equal(receiptTextRecoveryComplete(entry, initial, data), true);
+    assert.doesNotMatch(JSON.stringify(data), /"Wasser"|"Water"|sourceText|pairedText|private-image/);
+    assert.equal(data.refreshed?.[0].reading, pair === forward ? 'Still water' : null);
+    assert.deepEqual(applyAllocations(initial, data, trip)?.items[0].translations, entry.items[0].translations);
+    const saved = data.refreshed![0];
+    for (const refreshed of [[saved, saved], [{...saved, id:'unknown'}], [{...saved, reading:''}],
+      [{...saved, sourceLanguage:'fr'}], [{...saved, sourceText:'forged'}]]) {
+      assert.equal(applyAllocations(initial, { ...data, refreshed }, trip), null);
+    }
+    assert.equal(receiptTextRecoveryComplete(entry, initial, receiptEdits(entry, initial)), false);
+  }
+});

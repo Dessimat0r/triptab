@@ -4473,6 +4473,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       const item = editing.items[0];
                       return <div className="receipt-line" id={expenseItemTarget(item.id)}>
                         <ReceiptItemNames accountId={profile?.id || ""} trip={trip} receipt={editing} item={item} index={0} settings={languageSettings}
+                          onPair={(row, language) => allocationRecovery.current?.recordPair(editing, row, language)}
                           offerBadges={itemOfferBadges(editing, item.id)}
                           onUpdate={change => setEditing(previous => previous && previous.id === editing.id && previous.receiptLanguage === editing.receiptLanguage
                             ? { ...previous, items: previous.items.map(current => current.id === item.id ? change(current) : current) } : previous)} />
@@ -4645,6 +4646,7 @@ export default function Home({ children }: { children: ReactNode }) {
                                 })} /> : undefined}>
                               <div className="item-top">
                                 <ReceiptItemNames accountId={profile?.id || ""} trip={trip} receipt={editing} item={item} index={i} settings={languageSettings}
+                                  onPair={(row, language) => allocationRecovery.current?.recordPair(editing, row, language)}
                                   onUpdate={change=>setEditing(previous=>previous&&previous.id===editing.id&&previous.receiptLanguage===editing.receiptLanguage
                                     ?{...previous,items:previous.items.map(current=>current.id===item.id?change(current):current)}:previous)} />
                                 <div className="moneyinput">

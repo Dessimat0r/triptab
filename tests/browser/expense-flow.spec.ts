@@ -715,3 +715,40 @@ test('typed receipt location and explicit hint removal recover without duplicati
   await expect(tools.getByRole('button', { name: 'Remove device hint', exact: true })).toHaveCount(0);
   expect(posts).toBe(0);
 });
+
+test('explicit translation refresh and a subsequent correction recover without another translation request', async ({ page }) => {
+  const draft = trip.drafts[0];
+  await fixtures(page, undefined, {...trip, drafts:[{...draft,items:[
+    {...draft.items[0],nameLanguage:'de',translations:{en:{text:'Coffee',sourceText:'Melange',pairedText:'Coffee',sourceLanguage:'de',provenance:'ai'}}},
+    draft.items[1],
+  ]}]});
+  let translations = 0, posts = 0;
+  await page.route('**/api/receipt/translate', route => {
+    translations++;
+    return route.fulfill({ json: { accountId: trip.ownerId, tripId: trip.id,
+      rows: [{ id: 'flow-coffee', text: 'Viennese coffee', sourceLanguage: 'de' }] } });
+  });
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  const line = page.locator('.item-edit').first();
+  const open = async () => {
+    await openDraft(page);
+    if (!(await line.evaluate(el => el.hasAttribute('open')))) await line.locator('summary').first().click();
+  };
+  await open();
+  const reading = page.getByRole('textbox', {name:'Item 1 English name', exact:true});
+  await line.getByRole('button', { name: 'Refresh item 1 English name' }).click();
+  await expect(reading).toHaveValue('Viennese coffee');
+  await reading.fill('  Hot coffee  ');
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:16, fields:{refreshed:[
+    {id:'flow-coffee', language:'en', reading:'Viennese coffee', correction:'  Hot coffee  ', source:'original'},
+  ]}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Melange|sourceText|pairedText|provenance|flow-photo/);
+  page.once('dialog', dialog => void dialog.accept());
+  await open();
+  await expect(reading).toHaveValue('Coffee');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(reading).toHaveValue('  Hot coffee  ');
+  await expect(line.locator('.translation-stale')).toBeVisible();
+  expect(translations).toBe(1);
+  expect(posts).toBe(0);
+});

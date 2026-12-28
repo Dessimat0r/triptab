@@ -10,7 +10,7 @@ import type { ReceiptEditor } from '@/lib/receipt-processing';
 import type { LanguagePreferencesController } from './trip-language-preferences';
 import './receipt-languages.css';
 export const itemNameSnapshot=(item:DraftItem,language:ReceiptLanguage)=>canonicalJson({name:item.name,nameLanguage:item.nameLanguage,nameSource:item.fieldSources?.name,translation:item.translations?.[language]});
-type Props={accountId:string;trip:Trip;receipt:ReceiptEditor;item:DraftItem;index:number;settings:LanguagePreferencesController;offerBadges?:ReactNode;onUpdate:(change:(item:DraftItem)=>DraftItem)=>void};
+type Props={accountId:string;trip:Trip;receipt:ReceiptEditor;item:DraftItem;index:number;settings:LanguagePreferencesController;offerBadges?:ReactNode;onPair?:(row:DraftItem,language:ReceiptLanguage)=>void;onUpdate:(change:(item:DraftItem)=>DraftItem)=>void};
 function restoredNames(current:DraftItem,before:DraftItem,language:ReceiptLanguage):DraftItem{
   const translations={...current.translations};
   if(before.translations?.[language])translations[language]=before.translations[language];else delete translations[language];
@@ -55,6 +55,7 @@ export default function ReceiptItemNames(props:Props){
       // Calculate without depending on React executing a state updater immediately.
       const expected=target==='reading'?setPairedTranslation(before,language,row.text,observedItemLanguage(item,receipt)??row.sourceLanguage??undefined,'user')
         :setPairedTranslation({...before,name:row.text,nameLanguage:targetLanguage,fieldSources:{...before.fieldSources,name:'user' as const}},language,reading!.text,targetLanguage,'user');
+      now.onPair?.(expected,language);
       setUndo({before,after:itemNameSnapshot(expected,language),language});
     }catch(cause){if(token===requestToken.current&&!abort.signal.aborted)setError(cause instanceof Error?cause.message:'Unable to translate this name.');}
     finally{if(token===requestToken.current)setPending(null);}
