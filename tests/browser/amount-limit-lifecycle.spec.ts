@@ -726,7 +726,15 @@ test('a write finishing during a delayed save does not obstruct the next draft a
 test('an interrupted confirmed cleanup releases its exact saved generation for the next draft after reload',async({page})=>{
   const posted=await fixtures(page);
   await newExpense(page);await quickAmount(page).fill('250000');
-  await expect.poll(()=>recoveryRecord(page)).toContain('Beach hotel');
+  // Wait for the corrected, fully parsed checkpoint to reach IndexedDB.
+  // A surviving earlier unresolved amount must not be treated as an
+  // acknowledgement of the later, different server expense.
+  await expect.poll(async()=>{
+    const raw=await recoveryRecord(page);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return [record.entry.title,record.entry.items[0].amount,record.amountDrafts];
+  }).toEqual(['Beach hotel',25000000,{}]);
   await failRecoveryTransaction(page,'discard');
   await save(page).click();await expect(name(page)).toHaveCount(0);
   expect(posted).toHaveLength(1);expect(await recoveryRecord(page)).toContain('Beach hotel');
