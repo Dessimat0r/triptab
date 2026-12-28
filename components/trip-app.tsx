@@ -4091,7 +4091,7 @@ export default function Home({ children }: { children: ReactNode }) {
           </p>}
           {profile && <OfflineCapture key={profile.id} accountId={profile.id} name={profile.displayName} ledger={ledger} showControls={view === "settings"} onReview={id => { setSelected(id); setView("expenses"); }} onSynced={async () => { await load({fresh:true}); }} />}
           <SharedPhoto trips={ledger.trips} selected={trip?.id} accountId={profile?.id} busy={loading || saving || uploading} onSelect={setSelected} onReceive={file => upload(file)} />
-          {!uploadOpen && !editing && inboxRecovery?.accountId === profile?.id && inboxRecovery?.tripId === trip?.id && <p className="saved-banner unsaved-entry" role="status">
+          {!uploadOpen && !editing && inboxRecovery && profile && trip && inboxRecovery.accountId === profile.id && inboxRecovery.tripId === trip.id && <p className="saved-banner unsaved-entry" role="status">
             <span>{uiText("A pending receipt upload is saved on this device.")}</span>
             <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
             <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
