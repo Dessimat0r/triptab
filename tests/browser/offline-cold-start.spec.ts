@@ -529,7 +529,7 @@ test('an open old bundle cannot overwrite or discard recovery after a same-origi
     expect(await latest(current)).toBe(protectedRecord);
 
     await current.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
-    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v16-session-resume');
+    await expect.poll(() => current.evaluate(() => caches.keys())).toContain('triptab-public-v17-session-startup');
     await expect.poll(() => current.evaluate(() => caches.keys())).not.toContain('triptab-public-v11-offline-guards');
     await proxy.setReachable(false);
     const cold = await context.newPage();
@@ -720,3 +720,62 @@ test('another tab changing the offline account conceals the open form without su
     expect(await queued(page)).toHaveLength(0);
   } finally { await preview.close(); }
 });
+
+for (const stage of ['before', 'after'] as const) {
+  test('cold capture hides private details when the session changes ' + stage + ' the capture read', async ({ page, baseURL }) => {
+    const preview = await disconnectablePreview(baseURL!);
+    try {
+      await openOfflineForm(page, preview);
+      await fillCapture(page, title, false);
+      const saved = () => page.evaluate(id => window.TripTabOffline!.operation<{ revision: string; draft: { title: string; amount: string } }>(
+        'settings', 'get', 'capture:' + id), accountId);
+      await expect.poll(saved).toMatchObject({ draft: { title, amount: '8.50' } });
+      const prior = await saved();
+
+      // Hold a genuine capture transaction or its completed response. This also
+      // exercises devices without broadcast invalidation; the final read must
+      // independently fence the old session.
+      await page.addInitScript(when => {
+        Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: undefined });
+        Object.defineProperty(window, 'TripTabOffline', {
+          configurable: true,
+          set(value: NonNullable<Window['TripTabOffline']> & { capture: (scope: unknown, draft?: unknown) => Promise<unknown> }) {
+            Object.defineProperty(window, 'TripTabOffline', { configurable: true, writable: true, value });
+            const read = value.capture.bind(value);
+            value.capture = async (scope, draft) => {
+              if (draft !== undefined) return read(scope, draft);
+              const hold = () => new Promise<void>(resolve => {
+                document.documentElement.dataset.captureHeld = 'yes';
+                window.addEventListener('release-capture-read', () => resolve(), { once: true });
+              });
+              if (when === 'before') await hold();
+              const result = await read(scope);
+              if (when === 'after') await hold();
+              return result;
+            };
+          },
+        });
+      }, stage);
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.captureHeld)).toBe('yes');
+      const form = page.locator('#offline-expense');
+      const status = page.locator('#capture-status');
+      await expect(form).toBeHidden();
+      // innerText excludes hidden form contents. A name is not displayable
+      // just because the earlier local read succeeded.
+      expect(await page.locator('body').innerText()).not.toContain('waiting to sync for Alice');
+      await page.evaluate(async () => {
+        await window.TripTabOffline!.operation('settings', 'put',
+          { key: 'active', accountId: 'other', session: 'new-session' });
+        window.dispatchEvent(new Event('release-capture-read'));
+      });
+      await expect(status).toContainText('Offline details changed');
+      await expect(form).toBeHidden();
+      expect(await page.locator('body').innerText()).not.toContain('Alice');
+      expect(await saved()).toEqual(prior);
+      expect(await queued(page)).toEqual([]);
+      expect(preview.posts).toEqual([]);
+    } finally { await preview.close(); }
+  });
+}

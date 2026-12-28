@@ -65,7 +65,7 @@
   };
   const notice = (value, reveal = false) => {
     lastNotice = t(value);
-    if (concealed) return;
+    if (!initialized || concealed) return;
     status.textContent = lastNotice;
     if (reveal) {
       // Leaving the input dismisses the on-screen keyboard. The status is
@@ -80,18 +80,20 @@
   // A restored document can still contain another account's names, inputs
   // and file selection. Conceal it before suspension and verify the current
   // opt-in session before displaying it again. Never republish on resume.
-  let ready = false, concealed = false, check = 0, lastNotice = status.textContent;
+  let initialized = false, ready = false, concealed = false, check = 0, lastNotice = status.textContent;
   function conceal() {
     check++;
     concealed = true;
     form.hidden = status.hidden = true;
   }
   function showForm() {
+    // Preparing a form is not permission to reveal it. The startup reads may
+    // have crossed a session change, even after the capture transaction ended.
     ready = true;
-    form.hidden = concealed;
   }
   async function verifySession() {
     if (document.hidden) return;
+    if (!initialized) { conceal(); return; }
     if (!scope) {
       concealed = status.hidden = false;
       status.textContent = lastNotice;
@@ -136,7 +138,7 @@
     return pendingWrite;
   }
   const markDirty = event => {
-    if (event.target === holiday || saving) return;
+    if (!initialized || !ready || concealed || event.target === holiday || saving) return;
     dirty = true;
     if (event.target === field('photo')) {
       recoveredPhoto = undefined;
@@ -332,10 +334,14 @@
       notice(
         'This browser cannot save offline. Reconnect to record the expense.',
       ),
-    );
+    )
+    .finally(() => {
+      initialized = true;
+      return verifySession();
+    });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (saving || concealed) return;
+    if (!initialized || !ready || saving || concealed) return;
     // Enter in a field or any other route to submit meets the same refusal.
     if (checkAmount()) { notice(limitMessage()); amountField.focus(); return; }
     saving = true;
