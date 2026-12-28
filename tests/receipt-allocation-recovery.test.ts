@@ -536,3 +536,28 @@ test('unfinished explicit exchange rate text is scoped and never substitutes a f
     assert.equal(receiptEdits(changed, start, raw, undefined, { ...intent, date: '2026-12-19' }).money, undefined);
   }
 });
+
+test('explicit typed place and device-hint removal recover without copying original coordinates',()=>{
+  const hint={latitude:12.3456,longitude:45.6789,accuracy:15,capturedAt:'2026-12-18T12:00:00.000Z'};
+  const original:ReceiptEditor={...receipt,location:{label:'Original private printed address',source:'receipt'},locationHint:hint};
+  const changed:ReceiptEditor={...original,location:{label:'  Typed cafe  ',source:'user'},locationHint:undefined,fieldSources:{location:'user'}};
+  const data=receiptEdits(changed,original,{},undefined,undefined,undefined,undefined,undefined,{label:'  Typed cafe  ',removeHint:true});
+  assert.deepEqual(data.place,{label:'  Typed cafe  ',removeHint:true});
+  assert.doesNotMatch(JSON.stringify(data),/Original private|latitude|longitude|accuracy|capturedAt|12\.3456/);
+  assert.equal(receiptEvidenceRecoveryComplete(changed,original,data),true);
+  const restored=applyAllocations(original,data,trip)!;
+  assert.deepEqual(restored.location,changed.location);
+  assert.equal(restored.locationHint,undefined);
+  assert.equal(restored.fieldSources?.location,'user');
+  const unrecorded=receiptEdits(changed,original);
+  assert.equal(unrecorded.place,undefined);
+  assert.equal(receiptEvidenceRecoveryComplete(changed,original,unrecorded),false);
+  const newHint={...changed,locationHint:{...hint,latitude:2}};
+  assert.equal(receiptEvidenceRecoveryComplete(newHint,original,receiptEdits(newHint,original,{},undefined,undefined,undefined,undefined,undefined,{label:'  Typed cafe  '})),false);
+  assert.equal(applyAllocations(original,{...data,place:{...data.place,latitude:1}},trip),null);
+  assert.equal(applyAllocations(original,{...data,place:{label:'',removeHint:true}},trip),null);
+  const cleared={...original,location:undefined,fieldSources:{location:'user' as const}};
+  const removal=receiptEdits(cleared,original,{},undefined,undefined,undefined,undefined,undefined,{label:null});
+  assert.deepEqual(removal.place,{label:null});
+  assert.equal(applyAllocations(original,removal,trip)?.location,undefined);
+});

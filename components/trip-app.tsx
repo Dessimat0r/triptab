@@ -2058,6 +2058,8 @@ export default function Home({ children }: { children: ReactNode }) {
     return processEditorReceipt(draft, service || undefined, questionId);
   }
   function setEditorPlace(place: ReceiptPlace) {
+    const active = activeReceiptEditor.current;
+    if (active) allocationRecovery.current?.recordPlaceEdit(active, place);
     setEditing(previous => {
       if (!previous) return previous;
       const locationChanged = !equalSavedValue(previous.location, place.location);

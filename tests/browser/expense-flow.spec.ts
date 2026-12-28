@@ -689,3 +689,29 @@ test('unsubmitted adjustment input resumes as a form and is never automatically 
   await expect(page.locator('.editor-footer button.primary')).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test('typed receipt location and explicit hint removal recover without duplicating device coordinates', async ({ page }) => {
+  const ledger = { ...trip, drafts: [{ ...trip.drafts[0],
+    location: { label: 'Synthetic original place', source: 'receipt' },
+    locationHint: { latitude: 12.3456, longitude: 45.6789, accuracy: 15, capturedAt: at },
+  }] };
+  await fixtures(page, undefined, ledger);
+  let posts = 0;
+  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/ledger') posts++; });
+  await openDraft(page);
+  const tools = page.locator('.expense-more-options');
+  const place = tools.getByRole('textbox', { name: /Receipt location/ });
+  if (!await place.isVisible()) await tools.locator('summary').first().click();
+  await expect(place).toHaveValue('Synthetic original place');
+  await place.fill('Typed synthetic cafe');
+  await tools.getByRole('button', { name: 'Remove device hint', exact: true }).click();
+  await expect.poll(() => readReceiptSlot(page)).toMatchObject({version:15,fields:{place:{label:'Typed synthetic cafe',removeHint:true}}});
+  expect(JSON.stringify(await readReceiptSlot(page))).not.toMatch(/Synthetic original place|latitude|longitude|accuracy|capturedAt|12\.3456|flow-photo/);
+  page.once('dialog', dialog => void dialog.accept());
+  await openDraft(page);
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Resume', exact: true }).click();
+  if (!await place.isVisible()) await tools.locator('summary').first().click();
+  await expect(place).toHaveValue('Typed synthetic cafe');
+  await expect(tools.getByRole('button', { name: 'Remove device hint', exact: true })).toHaveCount(0);
+  expect(posts).toBe(0);
+});
