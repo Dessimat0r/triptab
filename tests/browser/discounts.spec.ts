@@ -565,10 +565,14 @@ test('D3: changing a price to make an exact named coupon invalid blocks save wit
   const checklist = page.getByRole('group', { name: 'Before you can save' });
   const problem = checklist.getByRole('button', { name: 'A discount exceeds someone’s share. Choose a different split.' });
   await expect(problem).toBeVisible();
-  await expect(save(page)).toBeDisabled();
-  await problem.click();
+  // The accessible Save control remains clickable to announce and focus
+  // blocking errors; the submission handler must refuse the actual write.
+  await save(page).click();
+  await expect(page.locator('.expense-save-announcement')).toContainText('A discount exceeds someone’s share');
   await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
   expect(state.posts).toBe(0);
+  await problem.click();
+  await expect(discounts(page).getByRole('button', { name: 'Edit Alice voucher' })).toBeFocused();
   await tea.getByRole('textbox', { name: 'Item 1 total', exact: true }).fill('3.00');
   await expect(checklist).toHaveCount(0);
   await expect(save(page)).toBeEnabled();
