@@ -21,6 +21,14 @@ test('online upload checkpoint uses exact prepared bytes and stable attempt, nev
   const first=await startOnlineReceipt(scope,editor,trip,'stable-draft',prepared,current,{blank:false,note:{id:'typed-note',text:'Typed synthetic note',createdAt:'2026-12-28T00:00:00.000Z'}});
   assert.equal(first.status,'ready');if(first.status!=='ready')return;
   const value=first.value;
+  const stored = await receiptUploadSlot(value.scope, current);
+  assert.equal(stored.status, "current");
+  if (stored.status === "current") {
+    const image = (stored.value.draft?.entry as { photo: { type: string; bytes: ArrayBuffer } }).photo;
+    assert.equal(image.type, "image/png");
+    assert.ok(image.bytes instanceof ArrayBuffer);
+    assert.deepEqual([...new Uint8Array(image.bytes)], [1, 2, 3, 4]);
+  }
   assert.doesNotMatch(JSON.stringify(value.entry),/Synthetic private|Private purchase|"items"|"amount"/);
   assert.equal(await onlineReceiptBasis({...editor,fx:{source:'reference',rate:1,asOf:editor.date}}),value.entry.basisDigest);
   assert.notEqual(await onlineReceiptBasis({...editor,title:'Changed'}),value.entry.basisDigest);
