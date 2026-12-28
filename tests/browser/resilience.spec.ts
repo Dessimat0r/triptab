@@ -316,6 +316,9 @@ test('a saved expense resumes the same photo after a lost upload response withou
   await expect(resume).toBeEnabled();
   expect(attempts).toHaveLength(1);
   await page.reload();
+  // The upload chooser appears after its IndexedDB read and can shift the
+  // expense list. Wait for the persisted photo to be visible before tapping.
+  await expect(page.getByRole('region', { name: 'Pending editor receipt photos' })).toBeVisible();
   await open.click();
   await expect(resume).toBeEnabled();
   expect(attempts).toHaveLength(1);
@@ -346,7 +349,11 @@ test('a photo for a changed expense stays isolated until explicit discard', asyn
   expect(sends).toBe(1);
   state.replace({ ...state.trip, expenses: [{ ...state.trip.expenses[0], title: 'Someone else changed dinner' }] });
   await page.reload();
+  // The trace showed the async chooser arriving between pointer input and
+  // the click completing. Assert the real recovery state, not a timed sleep.
+  await expect(page.getByRole('region', { name: 'Pending editor receipt photos' })).toBeVisible();
   await page.locator('.expense-open', { hasText: 'Someone else changed dinner' }).click();
+  await expect(resume).toBeEnabled();
   await resume.click();
   await expect(page.locator('.editor')).toContainText('Restore its saved edits before resuming the pending photo.');
   await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Discard photo', exact: true }).click();
