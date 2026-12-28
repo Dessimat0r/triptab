@@ -6,7 +6,7 @@ import { getUiCatalog } from '../lib/ui-language';
 
 const core = [
   'trip-app', 'expense-item-row', 'adjustment-editor', 'receipt-scan-review',
-  'trip-details', 'auth-panel', 'payment-editor', 'receipt-upload-dialog', 'receipt-capture', 'receipt-location-fields', 'receipt-item-names', 'receipt-recovery-review',
+  'trip-details', 'auth-panel', 'payment-editor', 'receipt-upload-dialog', 'receipt-capture', 'receipt-location-fields', 'receipt-item-names', 'receipt-recovery-review', 'restoration-notice',
 ];
 const languages = ['es', 'fr', 'de'] as const;
 const human = (text: string) => /\p{L}/u.test(text);
@@ -102,4 +102,17 @@ test('direct trip editor errors and confirmation prompts have all three translat
   }
   visit(src);
   assert.deepEqual([...issues], [], 'Direct errors and confirmation branches must remain translated');
+});
+
+test('settlement consequence sentences are translated as complete messages',()=>{
+  const path='lib/settlement-impact.ts';
+  const src=ts.createSourceFile(path,readFileSync(new URL(`../${path}`,import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+  const missing:string[]=[];
+  function visit(node:ts.Node){
+    if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='text')
+      for(const key of literalBranches(node.arguments[0])) if(human(key)) for(const language of languages)
+        if(!Object.hasOwn(catalogue[language],key)||!catalogue[language][key].trim())missing.push(`${language}: ${key}`);
+    node.forEachChild(visit);
+  }
+  visit(src);assert.deepEqual(missing,[]);
 });

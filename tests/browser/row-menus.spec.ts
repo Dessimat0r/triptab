@@ -179,3 +179,29 @@ for (const [locale, actions, removeMenu, title, remove, cancel, messageStart, me
     expect(state.trips[0].payments).toEqual([{id:'menus-bill-paid',from:'sam',to:'gary',amount:620,date:'2026-11-06'}]);
   });
 }
+
+for(const [locale,actions,removeMenu,title,cancel,settledText,consequence] of [
+  ['es','Acciones para','Eliminar','¿Eliminar gasto?','Cancelar','Esta cuenta estaba liquidada.','Después de esta eliminación, Gary paga a Sam'],
+  ['fr','Actions pour','Supprimer','Supprimer la dépense ?','Annuler','Cette addition était réglée.','Après cette suppression, Gary paie'],
+  ['de','Aktionen für','Löschen','Ausgabe löschen?','Abbrechen','Diese Rechnung war beglichen.','Nach diesem Löschen gilt: Gary zahlt'],
+] as const){
+  test(`deleting a settled expense explains the balance consequence in ${locale} without committing it`,async({page})=>{
+    await page.addInitScript(value=>localStorage.setItem('triptab.ui-language',value),locale);
+    const state=await fixtures(page,[bill()]);
+    await page.goto('/expenses');
+    await row(page,'menus-bill-coffee').getByRole('button',{name:`${actions} Coffee`}).click();
+    await page.getByRole('menuitem',{name:removeMenu,exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:title});
+    await expect(dialog).toContainText(settledText);
+    await expect(dialog).toContainText(consequence);
+    await expect(dialog).toContainText(new Intl.NumberFormat(locale,{style:'currency',currency:'GBP'}).format(6.2));
+    await expect(dialog).toContainText('Sam');
+    await expect(dialog).toContainText('Coffee');
+    expect(state.posts).toHaveLength(0);
+    await dialog.getByRole('button',{name:cancel,exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.posts).toHaveLength(0);
+    expect(state.trips[0].expenses).toHaveLength(1);
+    expect(state.trips[0].payments[0].amount).toBe(620);
+  });
+}

@@ -1305,11 +1305,11 @@ export default function Home({ children }: { children: ReactNode }) {
   async function requestDeleteExpense(current: Trip, expense: Expense) {
     const total = previewTotal(expense, current);
     const impact = settlementImpact(current, { remove: expense.id });
-    const consequence = describeSettlementImpact(impact, { kind: isBill(current) ? "bill" : "holiday", name, money: amount => money(amount, current.currency), action: "deletion" });
+    const consequence = describeSettlementImpact(impact, { kind: isBill(current) ? "bill" : "holiday", name, money: amount => money(amount, current.currency), action: "deletion", translate: uiText });
     const me = current.members.find(member => member.userId === profile?.id)?.id;
     const othersPaid = expense.payer !== me;
     if ((consequence || othersPaid) && !await confirm({ title: "Delete expense?",
-      message: [`Delete “${expense.title}” (${money(total || 0, current.currency)})?`, consequence, othersPaid ? `${name(expense.payer)} paid for it and will be notified.` : "", "You can undo this, and History keeps its details."].filter(Boolean).join(" "),
+      message: [uiText("Delete “{title}” ({amount})?", {title:expense.title,amount:money(total || 0,current.currency)}), consequence, othersPaid ? uiText("{payer} paid for it and will be notified.",{payer:name(expense.payer)}) : "", uiText("You can undo this, and History keeps its details.")].filter(Boolean).join(" "),
       confirmLabel: "Delete expense", destructive: true })) return false;
     const mine = impact.changes.find(value => value.memberId === me);
     return deleteWithUndo(current, {
@@ -2721,9 +2721,9 @@ export default function Home({ children }: { children: ReactNode }) {
     // before saving. Payments are never rewritten.
     if (exists && trip.payments.length) {
       const impact = settlementImpact(trip, { replace: expense });
-      const consequence = describeSettlementImpact(impact, { kind: isBill(trip) ? "bill" : "holiday", name, money: amount => money(amount, trip.currency), action: "change" });
+      const consequence = describeSettlementImpact(impact, { kind: isBill(trip) ? "bill" : "holiday", name, money: amount => money(amount, trip.currency), action: "change", translate: uiText });
       if (impact.changes.length && consequence && !await confirm({ title: impact.wasSettled ? "Change a settled expense?" : "Change this expense?",
-        message: `${consequence} Recorded payments are not changed.`, confirmLabel: "Save change" })) return false;
+        message: `${consequence} ${uiText("Recorded payments are not changed.")}`, confirmLabel: "Save change" })) return false;
     }
     // F-09: a likely duplicate (same day, amount within 1%, matching name or
     // printed total) is shown before saving; it never blocks saving.
@@ -3132,9 +3132,9 @@ export default function Home({ children }: { children: ReactNode }) {
       // its deletion record. Opening the editor would add new provenance.
       try {
         const restored = { ...current, expenses: [expense, ...current.expenses] };
-        const transfers = settlements(restored).map(payment => `${name(payment.from)} pays ${name(payment.to)} ${money(payment.amount, current.currency)}`).join("; ");
-        if (!await confirm({ title: "Restore exact FX expense?", message: [expense.title, ...adjustments,
-          `After: ${transfers || "Settled"}`, "Recorded payments are not changed."].join("\n"), confirmLabel: "Restore expense" })) return;
+        const transfers = settlements(restored).map(payment => uiText("{from} pays {to} {amount}",{from:name(payment.from),to:name(payment.to),amount:money(payment.amount,current.currency)})).join("; ");
+        if (!await confirm({ title: "Restore exact FX expense?", message: [expense.title, ...adjustments.map(value=>uiText(value)),
+          uiText("After: {transfers}",{transfers:transfers||uiText("Settled")}), uiText("Recorded payments are not changed.")].join("\n"), confirmLabel: "Restore expense" })) return;
         if (canonicalJson(latestSnapshot.current.data.trips.find(value => value.id === current.id)) !== canonicalJson(current)) {
           setError("The bill changed. Review the restoration again."); return;
         }
@@ -3805,21 +3805,21 @@ export default function Home({ children }: { children: ReactNode }) {
       const changes = current.members.flatMap((member, index) => before[index] === after[index] ? [] :
         [`${member.name}: ${formatted(before[index])} → ${formatted(after[index])}`]);
       const transfers = (value: Trip) => settlements(value).map(payment =>
-        `${name(payment.from)} pays ${name(payment.to)} ${formatted(payment.amount)}`).join("; ") || "Settled";
+        uiText("{from} pays {to} {amount}", {from:name(payment.from),to:name(payment.to),amount:formatted(payment.amount)})).join("; ") || uiText("Settled");
       const previousTransfers = transfers(current), nextTransfers = transfers(next);
-      const basis = expense.bankAmount !== undefined ? "Recorded bank charge" :
-        `Saved rate: 1 ${expense.currency} = ${expense.fx!.rate} ${current.currency} (${expense.fx!.asOf})`;
+      const basis = expense.bankAmount !== undefined ? uiText("Recorded bank charge") :
+        uiText("Saved rate: 1 {fromCurrency} = {rate} {toCurrency} ({date})",{fromCurrency:expense.currency,rate:expense.fx!.rate,toCurrency:current.currency,date:expense.fx!.asOf});
       const message = [
         `${expense.title} · ${basis}`,
-        "Keep fractional shares until the final split in the settlement currency. Only this expense changes.",
-        `Total: ${formatted(expenseTotal(expense, current.currency))} → ${formatted(expenseTotal(replacement, current.currency))}`,
-        ...(changes.length ? changes : ["No individual shares change."]),
+        uiText("Keep fractional shares until the final split in the settlement currency. Only this expense changes."),
+        uiText("Total: {before} → {after}",{before:formatted(expenseTotal(expense,current.currency)),after:formatted(expenseTotal(replacement,current.currency))}),
+        ...(changes.length ? changes : [uiText("No individual shares change.")]),
         ...current.members.flatMap((m, i) => review.affected.includes(m.id)
-          ? [`${m.name} balance: ${formatted(review.previous.balances[i])} → ${formatted(review.proposed.balances[i])}`] : []),
-        ...(review.affected.length ? ["Each person whose balance changes must approve this review from their own account within 24 hours. The last approval applies it. Any change to this trip requires a new review."] : []),
-        `Before: ${previousTransfers}`,
-        `After: ${nextTransfers}`,
-        ...(current.payments.length ? ["Recorded payments are not changed. This can reopen a settled balance."] : []),
+          ? [uiText("{name} balance: {before} → {after}",{name:m.name,before:formatted(review.previous.balances[i]),after:formatted(review.proposed.balances[i])})] : []),
+        ...(review.affected.length ? [uiText("Each person whose balance changes must approve this review from their own account within 24 hours. The last approval applies it. Any change to this trip requires a new review.")] : []),
+        uiText("Before: {transfers}",{transfers:previousTransfers}),
+        uiText("After: {transfers}",{transfers:nextTransfers}),
+        ...(current.payments.length ? [uiText("Recorded payments are not changed. This can reopen a settled balance.")] : []),
       ].join("\n");
       if (!await confirm({ title: "Review FX rounding", message, confirmLabel: review.affected.length ? "Approve FX correction" : "Apply exact FX rounding", cancelLabel: "Keep as is" })) return;
       // Saving via the normal revision check is safe only without an automatic
