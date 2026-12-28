@@ -555,7 +555,12 @@ test('reauthentication as a different permitted account does not expose the firs
   await signIn.click();
   await expect(recordPayment(page)).toBeEnabled();
   await expect(editor(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Recover a payment draft', exact: true })).toHaveCount(0);
+  // The launcher is intentionally available for every authenticated account
+  // (including an empty recovery store). Verify the actual scoped chooser.
+  await page.getByRole('button', { name: 'Recover a payment draft', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Payment drafts on this device' });
+  await expect(picker).toContainText('No payment drafts found.');
+  await expect(picker.getByRole('button', { name: /^Reopen draft/ })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Synthetic private payment text');
   // The synthetic original account's checkpoint was neither shown nor purged.
   expect(await localPaymentSlot(page)).toEqual(checkpoint);
