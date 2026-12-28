@@ -459,6 +459,10 @@ The shared upload implementation from #209 supersedes the separate saved-expense
 
 The engineering matrix keeps the original 59 findings and 28 packages exactly once, separately from release acceptance. The automated reconciliation verifies both sets of IDs, each status count including unstarted/blocked, and implemented (V+I only) and verified (V only) percentages. The historical release matrix links to the current engineering matrix without retrospectively claiming that device or production gates passed. The original #203 exact CI 52309933336 passed on its older base; this integrated checker preserves the new matrix rather than superseding it with the historical counts.
 
+### OPUS-09 · cold startup session fence
+
+A deterministic synthetic probe against v16 exposed the earlier account name while the startup capture read was held, and reopened the old form when an already-completed read returned after a session change without broadcast invalidation. Cache v17 keeps identifying notices and the form hidden until preparation finishes and a fresh account/session check succeeds. The browser cases hold the actual local capture before and after its transaction, change the active session, and check that the old draft and queue remain intact. Physical-device acceptance and broader retention requirements remain outstanding.
+
 ### OPUS-09 · returning to suspended offline capture
 
 Cache v16 conceals the offline form and identifying status during suspension. The page checks the current IndexedDB account and opt-in session before showing them again. Cross-tab messages after active-session changes contain only a request to recheck storage. No message grants access, posts an expense or removes an unconfirmed draft.
