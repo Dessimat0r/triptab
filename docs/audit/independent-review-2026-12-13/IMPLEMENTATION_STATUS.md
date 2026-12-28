@@ -188,6 +188,10 @@ Draft [#149](https://github.com/Dessimat0r/triptab/pull/149) at `a9b692ef`, stac
 
 Draft [#149](https://github.com/Dessimat0r/triptab/pull/149) at `11619a88` supersedes the checkpoint-only state above. The previous head passed [exact CI](https://github.com/Dessimat0r/triptab/actions/runs/50460081949). The mounted chooser lists only timestamps, opens named entries only after fresh account/trip/revision and local generation checks, and always returns to Entry. The synthetic reload → chooser → raw `03,75` → Review → one confirmed £3.75 save cleared only the accepted checkpoint; failed or newer authorisation reads kept it. Production-style build, TypeScript, eight targeted unit and 21 Chromium tests passed. No merge/deploy, real accounts or money changes. [Exact-head CI](https://github.com/Dessimat0r/triptab/actions/runs/50471091834) passed all six jobs: regression, oracle, quality, production Chromium, production WebKit and verify. Independent review, History and wider recovery kinds remain open.
 
+### Fixed named correction rehearsal (3.3)
+
+The isolated review checks an accepted allocation against its original replay input, projects a single change and keeps recorded payments. A settled fixture remains untouched and shows a one-penny residual if recalculated. Tests cover both affected travellers, changed links, expiry and 100 independent foreign-currency vectors. There is no live approval, ledger or history write.
+
 ### Exact draft checks (19 Dec, 11:50 UK)
 
 - [#128](https://github.com/Dessimat0r/triptab/pull/128) at `26afe40c`: [exact-head workflow](https://github.com/Dessimat0r/triptab/actions/runs/50315586299) passed.
