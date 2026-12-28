@@ -377,6 +377,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
   let lineIntent: LineChange = { added: [], removed: [] };
   let revision: string | null = null;
   let owned = false, blocked = false;
+  let latestSupported = true, requested = 0;
   const alert = (status: ReceiptRecoveryStatus) => { if (mounted()) notify(status); };
   const fail = () => { blocked = true; alert('unavailable'); };
   const ready = (async () => {
@@ -449,7 +450,9 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       fxIntent = { receiptCurrency: entry.currency, settlementCurrency: trip.currency, rate: rate ?? null,
         date: entry.date, time: entry.time, timezone: entry.timezone };
     },
-    update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null) {
+    update(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null, requireExact = false) {
+      requested++;
+      latestSupported = false;
       if (adjustmentForm === null || adjustmentForm && !restoreAdjustmentForm(adjustmentForm, entry, trip.members, trip.currency)) { alert('unavailable'); return; }
       const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
       const basis = receiptLineBasis(initial, changes);
@@ -466,10 +469,33 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       if (manualChanged && !data.money?.fx && (entry.fx?.source === 'manual' || !data.purchase)) { alert('unavailable'); return; }
       if (entry.bankAmount !== (data.currencyChange ? undefined : initial.bankAmount) && !data.money?.bank) { alert('unavailable'); return; }
       if (!receiptTextRecoveryComplete(entry, initial, data) || !receiptEvidenceRecoveryComplete(entry, initial, data)) { alert('unavailable'); return; }
+      if (requireExact) {
+        const reconstructed = applyAllocations(initial, data, trip);
+        // Ordinary receipt recovery intentionally excludes unsupported
+        // provider text and previous consent. A photo upload depends on a
+        // reconstructible original, so refuse before overwriting that record.
+        if (!reconstructed || !sameReceiptRecoveryBasis(entry, reconstructed)) { alert('unavailable'); return; }
+      }
+      latestSupported = true;
       const value = canonicalJson(data);
       if (previous === value) return;
       previous = value;
       write(value === baseline ? null : data);
+    },
+    /** A dependent network operation may proceed only after the exact
+     * presently displayed recovery projection has reached durable storage.
+     * Unsupported edits and a competing/failed generation never qualify. */
+    async flush(entry: ReceiptEditor, raw: Record<string, string> = {}, adjustmentForm?: AdjustmentFormCheckpoint | null) {
+      this.update(entry, raw, adjustmentForm, true);
+      const generation = requested;
+      const context = await ready;
+      await queue;
+      if (!context || !current() || !mounted() || !latestSupported || blocked
+        || requested !== generation || (previous !== baseline && !owned)) return false;
+      const persisted = await receiptSlot(context.scope, current);
+      return persisted.status === 'current' && current() && mounted() && requested === generation
+        && latestSupported && !blocked && persisted.value.revision === revision
+        && !!persisted.value.draft === owned;
     },
     clear() { write(null); },
     async choose(fresh: Trip, discard: boolean, stillCurrent: () => boolean) {
