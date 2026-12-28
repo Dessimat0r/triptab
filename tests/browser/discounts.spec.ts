@@ -529,6 +529,8 @@ test('D5: a new expense has one discount entry path while a named discount is re
   await page.getByRole('button', { name: 'Tip, tax or discount', exact: true }).click();
   await expect(page.locator('#expense-discount-amount')).toHaveCount(0);
   await expect(page.locator('#expense-tip-amount')).toBeVisible();
+  const widths = await page.locator('#expense-adjustments').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' '));
+  expect(widths).toHaveLength(2);
   await discounts(page).getByRole('button', { name: 'Add discount', exact: true }).click();
   const form = discounts(page).locator('.adjustment-form');
   await form.getByRole('textbox', { name: 'Label (optional)' }).fill('Voucher');

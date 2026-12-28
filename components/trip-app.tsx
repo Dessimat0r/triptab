@@ -5347,7 +5347,7 @@ export default function Home({ children }: { children: ReactNode }) {
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
                       onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
                     {adjustmentsShown && <>
-                    <div className="adjustments" id="expense-adjustments">
+                    <div className={legacyDiscountShown ? "adjustments" : "adjustments adjustments--two"} id="expense-adjustments">
                       {(["tax", "tip", "discount"] as const).filter(k => k !== "discount" || legacyDiscountShown).map((k) => (
                         <label key={k}>
                           {k === "tax"
