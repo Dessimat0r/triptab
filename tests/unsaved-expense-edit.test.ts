@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySavedExpenseEdit, bindSavedExpenseDraftSession, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit } from '../lib/unsaved-entry';
+import { applySavedExpenseEdit, bindSavedExpenseDraftSession, captureAccountManualRecoveryCopies, clearAccountManualRecoveryCopies, captureAccountSavedExpenseEdits, clearAccountSavedExpenseEdits, clearRevertedSavedExpenseEdit, clearSavedExpenseEditIfCurrent, purgeUnavailableExpenseEdits, readSavedExpenseEdit, savedExpenseDraftSessionIsCurrent, savedExpenseEditDiffers, savedExpenseEdits, savedExpenseLogoutEpoch, writeSavedExpenseEdit, writePendingUnsavedEntry, readPendingUnsavedEntries, clearPendingUnsavedEntry } from '../lib/unsaved-entry';
 import { mergeExpenseEdits } from '../lib/expense-merge';
 import type { Expense, Trip } from '../lib/model';
 
@@ -167,4 +167,90 @@ test('an unreadable stored adjustment form blocks recovery rather than dropping 
   assert.equal(writeSavedExpenseEdit(storage,'owner','trip',base,base,2,new Date(),owned.generation,{},null),null);
   assert.equal(storage.getItem(key),malformed);
   assert.equal(clearSavedExpenseEditIfCurrent(storage,owned),true);
+});
+
+test('new manual tab checkpoint quota refusal preserves prior exact bytes and competing drafts',()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+  const {storage,entries}=store();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:storage});
+  try {
+    const owner={accountId:'owner',tripId:'trip',entryId:base.id,revision:null};
+    const first=writePendingUnsavedEntry(owner,mine,{'item:line':'999999999'},{editor:'first',version:1});
+    assert.equal(first.stored,true);assert(first.token);
+    const other=writePendingUnsavedEntry({...owner,entryId:'other-entry'},{...base,id:'other-entry'},{},{editor:'second',version:1});
+    assert.equal(other.stored,true);assert(other.token);
+    const before=Array.from(entries.entries());
+    const setItem=storage.setItem;
+    storage.setItem=()=>{throw new DOMException('Quota','QuotaExceededError')};
+    const refused=writePendingUnsavedEntry(owner,{...mine,title:'Later input'},{'item:line':'1600000'},{editor:'first',version:2},first.token);
+    assert.deepEqual(refused,{token:first.token,stored:false});
+    assert.deepEqual(Array.from(entries.entries()),before);
+    const recovered=readPendingUnsavedEntries<Expense>('owner','trip').entries;
+    assert.equal(recovered.length,2);
+    assert.equal(recovered.find(row=>row.token===first.token)?.entry.title,mine.title);
+    assert.equal(recovered.find(row=>row.token===first.token)?.amountDrafts?.['item:line'],'999999999');
+    storage.setItem=setItem;
+    assert.equal(clearPendingUnsavedEntry(owner,first.token),true);
+    assert.equal(readPendingUnsavedEntries<Expense>('owner','trip').entries[0].token,other.token);
+  } finally {
+    if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);
+    else Reflect.deleteProperty(globalThis,'sessionStorage');
+  }
+});
+
+test('explicit sign-out clears observed saved-edit bytes, not an edit replaced after confirmation',()=>{
+  const {storage}=store();
+  const existing=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:storage}});
+  try{
+    const before=writeSavedExpenseEdit(storage,'owner','trip',base,mine,1)!;
+    const otherBase={...base,id:'approved'};
+    assert.ok(writeSavedExpenseEdit(storage,'owner','trip',otherBase,{...mine,id:otherBase.id},1));
+    assert.ok(writeSavedExpenseEdit(storage,'other','trip',base,mine,1));
+    const confirmed=captureAccountSavedExpenseEdits('owner');
+    assert.ok(confirmed);assert.equal(confirmed.size,2);
+    assert.ok(writeSavedExpenseEdit(storage,'owner','trip',base,{...mine,title:'Newer draft'},2,new Date(),before.generation));
+    const beforeEpoch=savedExpenseLogoutEpoch(storage,'owner');
+    clearAccountSavedExpenseEdits('owner',confirmed);
+    assert.notEqual(savedExpenseLogoutEpoch(storage,'owner'),beforeEpoch);
+    assert.equal(readSavedExpenseEdit(storage,'owner','trip',base.id)?.changes.title,'Newer draft');
+    assert.equal(readSavedExpenseEdit(storage,'owner','trip',otherBase.id),null);
+    assert.ok(readSavedExpenseEdit(storage,'other','trip',base.id));
+  }finally{
+    if(existing)Object.defineProperty(globalThis,'window',existing);
+    else delete (globalThis as {window?: Window}).window;
+  }
+});
+
+test('manual sign-out removes only exact bound local and tab snapshots, never ambiguous or newer copies',()=>{
+  const {storage:local}=store(),{storage:tab}=store();
+  const existing=Object.getOwnPropertyDescriptor(globalThis,'window');
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:local,sessionStorage:tab}});
+  const raw=(accountId:string,tripId:string,title:string)=>JSON.stringify({accountId,tripId,savedAt:now.toISOString(),entry:{...base,title},generation:'g'});
+  const checkpoint=(accountId:string,tripId:string,title:string)=>JSON.stringify({token:'t',ownership:{accountId,tripId,entryId:base.id,revision:null},savedAt:now.toISOString(),entry:{...base,title}});
+  try{
+    local.setItem('triptab:unsaved-entry:v2:owner:approved',raw('owner','approved','Approved'));
+    local.setItem('triptab:unsaved-entry:v2:owner:changed',raw('owner','changed','Before'));
+    local.setItem('triptab:unsaved-entry:v2:owner-other:approved',raw('owner-other','approved','Other'));
+    local.setItem('triptab:unsaved-entry:v1:owner:unbound',JSON.stringify({entry:base,savedAt:now.toISOString()}));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:approved',checkpoint('owner','approved','Approved'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:changed',checkpoint('owner','changed','Before'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner-other:approved',checkpoint('owner-other','approved','Other'));
+    const captured=captureAccountManualRecoveryCopies('owner');assert.ok(captured);
+    assert.equal(captured.local.size,2);assert.equal(captured.tab.size,2);
+    local.setItem('triptab:unsaved-entry:v2:owner:changed',raw('owner','changed','Newer'));
+    tab.setItem('triptab:unsaved-entry:checkpoint:owner:changed',checkpoint('owner','changed','Newer'));
+    clearAccountManualRecoveryCopies('other',captured);
+    assert.ok(local.getItem('triptab:unsaved-entry:v2:owner:approved'));
+    clearAccountManualRecoveryCopies('owner',captured);
+    assert.equal(local.getItem('triptab:unsaved-entry:v2:owner:approved'),null);
+    assert.equal(tab.getItem('triptab:unsaved-entry:checkpoint:owner:approved'),null);
+    assert.match(local.getItem('triptab:unsaved-entry:v2:owner:changed')??'',/Newer/);
+    assert.match(tab.getItem('triptab:unsaved-entry:checkpoint:owner:changed')??'',/Newer/);
+    assert.ok(local.getItem('triptab:unsaved-entry:v1:owner:unbound'));
+    assert.ok(local.getItem('triptab:unsaved-entry:v2:owner-other:approved'));
+    assert.ok(tab.getItem('triptab:unsaved-entry:checkpoint:owner-other:approved'));
+  }finally{
+    if(existing)Object.defineProperty(globalThis,'window',existing);else delete (globalThis as {window?:Window}).window;
+  }
 });

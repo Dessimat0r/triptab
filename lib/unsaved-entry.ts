@@ -1,3 +1,4 @@
+import { boundedArray } from './bounded-validation';
 import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
 import { z } from 'zod';
 import { adjustmentSchema } from './adjustments';
@@ -143,26 +144,30 @@ export function subscribeToUnsavedEntries(onChange: () => void) {
 
 function generation(record: RecordValue<{ id: string }>) { return `generation:${record.generation}`; }
 
-export async function readUnsavedEntries<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string) {
+export async function readUnsavedEntries<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string, isCurrent = () => true) {
   const drafts: UnsavedEntry<T>[] = [];
   let vacancy: string | null = null;
   let available = !!storage;
   try {
+    if (!isCurrent()) return { drafts, vacancy, available: false };
     const scope = { accountId, tripId };
     const snapshot = await transact(storage, scope, (state, _, imported) => ({ state, imported }));
+    if (!isCurrent()) return { drafts, vacancy, available: false };
     let state = snapshot.state;
     // Pin a v2 draft before offering it for recovery. Another client may have
     // published or cleared the slot while we waited, so re-read under the lock.
     if (snapshot.imported && state.record && canMutateUnsavedEntries()) {
       const owner = { ...scope, entryId: state.record.entry.id, revision: generation(state.record) };
-      const result = await withDraftLock(owner, () => true, async () => {
+      const result = await withDraftLock(owner, isCurrent, async () => {
         const adopted = await transact(storage, scope, (current, put, imported) => {
+          if (!isCurrent()) return { current, wrote: false };
           if (imported && current.record) put(current);
           return { current, wrote: imported && !!current.record };
         }, true);
         state = adopted.current;
         return adopted.wrote ? 'committed' : 'changed';
       });
+      if (!isCurrent()) return { drafts, vacancy, available: false };
       if (result === 'unavailable') available = false;
     }
     const current = state.record as RecordValue<T> | null;
@@ -170,6 +175,7 @@ export async function readUnsavedEntries<T extends { id: string }>(storage: Stor
     if (current) drafts.push(recovered(current, accountId, tripId, generation(current)));
     try {
       const legacy = await readLegacyEntry<T>(storage, accountId, tripId);
+      if (!isCurrent()) return { drafts: [], vacancy: null, available: false };
       if (legacy && !state.dismissed.includes(legacy.ownership.revision!)) drafts.push(legacy);
     } catch { available = false; }
   } catch { available = false; }
@@ -283,7 +289,7 @@ export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEn
 }
 
 export function isUnsavedEntryStorageKey(key: string) {
-  return key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX);
+  return key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX) || key.startsWith('triptab:expense-edit-logout:v1:');
 }
 
 // This synchronous write can survive a reload while the shared write is
@@ -292,7 +298,8 @@ export function isUnsavedEntryStorageKey(key: string) {
 // already occupies it, only its own token may replace that snapshot.
 function checkpointKeys(accountId: string, tripId: string) {
   const base = checkpointKey(accountId, tripId);
-  return [base, ...Object.keys(sessionStorage).filter(key => key.startsWith(base + ':'))];
+  return [base, ...Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+    .filter((key): key is string => !!key && key.startsWith(base + ':'))];
 }
 
 function parseCheckpoint<T extends { id: string }>(raw: string) {
@@ -327,23 +334,21 @@ export function readPendingUnsavedEntries<T extends { id: string }>(accountId: s
 export function writePendingUnsavedEntry<T extends { id: string }>(owner: UnsavedEntryOwnership, entry: T, amountDrafts: AmountDrafts,
   publication: Publication, previousToken?: string, adjustmentForm?: AdjustmentFormCheckpoint | null) {
   if (adjustmentForm !== undefined && (!adjustmentForm || adjustmentForm.entryId !== entry.id || !adjustmentFormCheckpointSchema.safeParse(adjustmentForm).success)) return { token: previousToken, stored: false } as const;
-  let hadForm = false;
   try {
     const token = crypto.randomUUID();
     const base = checkpointKey(owner.accountId, owner.tripId);
     const existing = previousToken ? checkpointSlot(owner, previousToken) : undefined;
     const slot = existing ?? (sessionStorage.getItem(base) === null ? base : base + ':' + token);
-    if (existing) hadForm = parseCheckpoint(sessionStorage.getItem(existing) ?? "")?.adjustmentForm !== undefined;
     sessionStorage.setItem(slot, JSON.stringify({
       token, entry, ownership: { ...owner, unclaimed: undefined }, publication, savedAt: new Date().toISOString(), amountDrafts: cleanAmountDrafts(amountDrafts), ...(adjustmentForm ? { adjustmentForm } : {}),
     }));
     return { token, stored: true } as const;
   } catch {
-    // A failed write leaves the previous value intact, including on quota
-    // exhaustion. Try removing it and retain its token only for cleanup.
-    if (adjustmentForm || hadForm) return { token: previousToken, stored: false } as const;
-    const removed = !previousToken || clearPendingUnsavedEntry(owner, previousToken);
-    return { token: removed ? undefined : previousToken, stored: false } as const;
+    // Replacement refusal is not an explicit discard. Keep the exact
+    // earlier bytes, even without an adjustment form. All resumed manual
+    // editors already require a new amount review, so the prior amount can
+    // never be silently treated as the failed newer edit.
+    return { token: previousToken, stored: false } as const;
   }
 }
 
@@ -353,6 +358,28 @@ export function clearPendingUnsavedEntry(owner: UnsavedEntryOwnership, token: st
     if (key) sessionStorage.removeItem(key);
     return true;
   } catch { return false; }
+}
+
+/** A photo upload must not outlive the only copy of a new manual form.
+ * Force the existing recovery mechanism to publish even a blank editor,
+ * verify the exact shared generation, and never overwrite a competing draft.
+ * The synchronous checkpoint remains useful if publishing is interrupted,
+ * but it alone is not proof that a photo can safely be dispatched. */
+export async function persistManualPhotoBasis(storage: Storage|undefined, owner: UnsavedEntryOwnership,
+  entry: ReceiptEditor, publication: Publication, previousToken: string|undefined,
+  current:()=>boolean, onCheckpoint:(token:string|undefined)=>void) {
+  if (!current() || entry.receiptId || entry.receiptScan || entry.draftId || entry.expenseId || entry.sourceDraftId)
+    return false;
+  const pending=writePendingUnsavedEntry(owner,entry,{},publication,previousToken);
+  onCheckpoint(pending.token);
+  const result=await writeUnsavedEntry(storage,owner,entry,{isCurrent:current,rekey:owner.entryId!==entry.id,publication,checkpointToken:pending.token});
+  if(result!=='committed') return false;
+  if(pending.token && clearPendingUnsavedEntry(owner,pending.token) && current()) onCheckpoint(undefined);
+  if(!current())return false;
+  const shared=await readUnsavedEntries<ReceiptEditor>(storage,owner.accountId,owner.tripId);
+  return current() && shared.available && shared.drafts.some(value=>value.ownership.revision===owner.revision
+    && value.entry.id===entry.id && canonicalJson(value.entry)===canonicalJson(entry)
+    && !Object.keys(value.amountDrafts??{}).length && value.adjustmentForm===undefined);
 }
 
 // TT-07 (manual saved expense slice). Keep only the explicit editable values
@@ -385,7 +412,7 @@ const id = z.string().min(1).max(100);
 const amount = z.number().int().min(0).max(MAX_AMOUNT);
 const shares = z.record(id, z.number().finite().min(0).max(100)).optional();
 const itemEdit = z.object({
-  id, name: z.string().max(200), amount: amount.nullable(), members: z.array(id).max(50),
+  id, name: z.string().max(200), amount: amount.nullable(), members: boundedArray(id, 50),
   splitMode: z.enum(['default', 'custom']).optional(), percentages: shares,
   units: draftUnitsSchema.optional(),
   quantity: z.object({ total: z.number().finite().positive(), label: z.string().max(40).optional() }).optional(),
@@ -393,10 +420,10 @@ const itemEdit = z.object({
 const expenseEdit = z.object({
   id, title: z.string().max(200), date: z.string().max(10), time: z.string().max(5), timezone: z.string().max(100),
   currency: z.enum(CURRENCIES.map(value => value.code) as [Currency, ...Currency[]]).nullable(),
-  payer: id, items: z.array(itemEdit).max(200), tax: amount, tip: amount, discount: amount,
-  icon: expenseIconSchema.optional(), splitMembers: z.array(id).max(50).optional(),
+  payer: id, items: boundedArray(itemEdit, 200), tax: amount, tip: amount, discount: amount,
+  icon: expenseIconSchema.optional(), splitMembers: boundedArray(id, 50).optional(),
   percentages: shares, fx: z.object({ rate: z.number().finite().positive(), asOf: z.string().max(10), source: z.enum(['manual', 'reference']) }).optional(),
-  bankAmount: amount.optional(), adjustments: z.array(adjustmentSchema).max(40).optional(),
+  bankAmount: amount.optional(), adjustments: boundedArray(adjustmentSchema, 40).optional(),
 });
 type ExpenseEdit = z.infer<typeof expenseEdit>;
 const storedEdit = z.object({
@@ -551,12 +578,64 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
     } catch { try { storage?.removeItem(key); } catch { /* Corrupt keys or unavailable storage. */ } }
   }
 }
+type ManualSignOutCopies = Readonly<{ accountId: string; local: ReadonlyMap<string,string>; tab: ReadonlyMap<string,string> }>;
+/** Only retire local manual copies whose stored ownership can be checked.
+ * Historical unbound keys and another tab's sessionStorage are not guessed. */
+export function captureAccountManualRecoveryCopies(accountId: string): ManualSignOutCopies | null {
+  try {
+    const local=new Map<string,string>(), tab=new Map<string,string>();
+    const persistent=window.localStorage, temporary=window.sessionStorage;
+    for (let i=0;i<persistent.length;i++) {
+      const storedKey=persistent.key(i);
+      if (!storedKey || !(storedKey.startsWith(PREFIX+encodeURIComponent(accountId)+':') || storedKey.startsWith(LEGACY_PREFIX+accountId+':'))) continue;
+      const raw=persistent.getItem(storedKey), value=readRecord(raw);
+      if (raw!==null && value?.accountId===accountId && typeof value.tripId==='string'
+        && (storedKey===key(accountId,value.tripId) || storedKey===LEGACY_PREFIX+accountId+':'+value.tripId)) local.set(storedKey,raw);
+    }
+    for(let i=0;i<temporary.length;i++){
+      const storedKey=temporary.key(i);
+      if(!storedKey?.startsWith(CHECKPOINT_PREFIX+encodeURIComponent(accountId)+':'))continue;
+      const raw=temporary.getItem(storedKey);
+      const value=raw===null?null:parseCheckpoint(raw);
+      if(raw!==null && value?.ownership?.accountId===accountId && typeof value.ownership.tripId==='string'
+        && (storedKey===checkpointKey(accountId,value.ownership.tripId) || storedKey.startsWith(checkpointKey(accountId,value.ownership.tripId)+':'))) tab.set(storedKey,raw);
+    }
+    return {accountId,local,tab};
+  }catch{return null;}
+}
+export function clearAccountManualRecoveryCopies(accountId:string,approved:ManualSignOutCopies|null) {
+  if(!approved || approved.accountId!==accountId)return;
+  for(const [kind,copies] of [['localStorage',approved.local],['sessionStorage',approved.tab]] as const){
+    try{
+      const storage=window[kind];
+      for(const [storedKey,raw] of copies) if(storage.getItem(storedKey)===raw)storage.removeItem(storedKey);
+    }catch{/* Refused or changed storage remains isolated by its account. */}
+  }
+}
+
+/** Capture only this account's saved-expense draft bytes before confirmation.
+ * A refusal or concurrent replacement is not permission to delete a newer copy. */
+export function captureAccountSavedExpenseEdits(accountId: string): ReadonlyMap<string, string> | null {
+  try {
+    const storage = window.localStorage, prefix = accountPrefix(accountId);
+    const captured = new Map<string, string>();
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const value = storage.getItem(key);
+      if (value !== null) captured.set(key, value);
+    }
+    return captured;
+  } catch { return null; }
+}
 /** Called only on an explicit successful sign-out, not automatic session expiry. */
-export function clearAccountSavedExpenseEdits(accountId: string) {
+export function clearAccountSavedExpenseEdits(accountId: string, approved?: ReadonlyMap<string, string>) {
   try {
     const storage = window.localStorage;
     // Existing editors in other tabs were opened under the old epoch.
     try { storage.setItem(logoutEpochKey(accountId), crypto.randomUUID()); } catch { /* Still try to clear the drafts. */ }
-    for (const key of matchingStorageKeys(storage, accountPrefix(accountId))) storage.removeItem(key);
+    for (const key of matchingStorageKeys(storage, accountPrefix(accountId))) {
+      if (!approved || approved.has(key) && approved.get(key) === storage.getItem(key)) storage.removeItem(key);
+    }
   } catch { /* Browser storage may be unavailable. */ }
 }

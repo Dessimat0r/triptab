@@ -39,9 +39,17 @@ type Result = {status:'ready'|'available';value:OwnedOnlineReceipt} | {status:'s
 
 /** Only a digest of the authorised editor basis is stored. A reference rate
  * fetched while a form opens is not a user edit nor a reason to duplicate a photo. */
+export function clearPhotoReviewConsent(entry: ReceiptEditor):ReceiptEditor {
+  return entry.receiptScan ? {...entry,receiptScan:{...entry.receiptScan,acknowledgement:undefined,missingTotalAcknowledgement:undefined}} : entry;
+}
+export function onlineReceiptBasisValue(entry: ReceiptEditor) {
+  const {fx,...rest}=receiptEditableValue(clearPhotoReviewConsent(entry));
+  // Icon is an explicit editor choice. Prior consent is never reused for a
+  // different photo, and a background FX reference is not an entered edit.
+  return canonicalJson([entry.id,entry.draftId,entry.expenseId,entry.receiptId,rest,entry.icon,fx?.source==='manual'?fx:undefined]);
+}
 export function onlineReceiptBasis(entry: ReceiptEditor) {
-  const {fx,...rest}=receiptEditableValue(entry);
-  return sha256Hex(canonicalJson([entry.id,entry.draftId,entry.expenseId,entry.receiptId,rest,fx?.source==='manual'?fx:undefined]));
+  return sha256Hex(onlineReceiptBasisValue(entry));
 }
 /** Bind the operation to the exact authorised target at the moment the photo
  * is selected. An unrelated ledger write need not invalidate the upload, but

@@ -41,7 +41,7 @@ async function fixtures(page: Page, trip: Trip = baseTrip, saveGate?: Promise<vo
       server.trip = body.data.trips[0];
       return route.fulfill({ json: { data: body.data, revision: ++revision }, headers: { 'X-TripTab-Account': account } });
     }
-    if (path === '/api/receipt' && route.request().method() === 'POST') return route.fulfill({ json: { receiptId: 'receipt-1' } });
+    if (path === '/api/receipt' && route.request().method() === 'PUT') return route.fulfill({ json: { receiptId: '11111111-1111-4111-8111-111111111111' } });
     const json = path === '/api/ledger' ? { data: { trips: [server.trip] }, revision }
       : path === '/api/profile' ? { id: account, displayName: 'Ana', email: 'ana@example.invalid', authMethod: 'password' }
       : path === '/api/trip-language' ? { accountId: owner, tripId: baseTrip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } }
@@ -291,8 +291,8 @@ test('13. attaching a receipt to a manual expense with an unresolved amount does
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await quickAmount(page).fill(OVER);
   await expect(quickAmount(page)).toHaveAttribute('aria-invalid', 'true');
-  await attachReceipt(page);
-  await page.waitForTimeout(800);
+  await expect(page.locator('.editor input[type=file]').first()).toBeDisabled();
+  await expect(page.locator('.editor').getByText('Finish incomplete amounts or apply or cancel the adjustment before attaching a receipt photo.',{exact:true}).first()).toBeVisible();
   await expect(page.locator('.editor [aria-invalid="true"]').first()).toBeVisible();
   await expect(save(page)).toBeDisabled();
   await expect(page.locator('.editor .amount-limit-error').first()).toBeVisible();
@@ -715,11 +715,37 @@ test('a write finishing during a delayed save does not obstruct the next draft a
     await expect.poll(() => recoveryRecord(page)).toContain('Booked during pending recovery');
   } finally { respond(); }
   await expect(name(page)).toHaveCount(0);
+  expect(await recoveryRecord(page)).toBeNull();
   await page.reload();
   await page.getByRole('button', { name: 'Add expense', exact: true }).click();
   await name(page).fill('Next expense after reload');
   await quickAmount(page).fill('300000');
   await expect.poll(() => recoveryRecord(page)).toContain('Next expense after reload');
+});
+
+test('an interrupted confirmed cleanup releases its exact saved generation for the next draft after reload',async({page})=>{
+  const posted=await fixtures(page);
+  await newExpense(page);await quickAmount(page).fill('250000');
+  // Wait for the corrected, fully parsed checkpoint to reach IndexedDB.
+  // A surviving earlier unresolved amount must not be treated as an
+  // acknowledgement of the later, different server expense.
+  await expect.poll(async()=>{
+    const raw=await recoveryRecord(page);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return [record.entry.title,record.entry.items[0].amount,record.amountDrafts];
+  }).toEqual(['Beach hotel',25000000,{}]);
+  await failRecoveryTransaction(page,'discard');
+  await save(page).click();await expect(name(page)).toHaveCount(0);
+  expect(posted).toHaveLength(1);expect(await recoveryRecord(page)).toContain('Beach hotel');
+  // The native storage failure is gone after reopening. The next draft
+  // can claim the slot only after rereading the exact saved expense.
+  await page.reload();
+  await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  let freshReads=0;page.on('request',request=>{if(request.method()==='GET'&&new URL(request.url()).pathname==='/api/ledger')freshReads++;});
+  await name(page).fill('Next expense after failed cleanup');await quickAmount(page).fill('300000');
+  await expect.poll(()=>recoveryRecord(page)).toContain('Next expense after failed cleanup');
+  expect(freshReads).toBeGreaterThan(0);expect(posted).toHaveLength(1);
 });
 
 test('a queued recovery write cannot recreate the draft after a successful save', async ({ page }) => {
@@ -812,12 +838,12 @@ for (const refusal of ['genuine quota', 'injected write', 'injected write and re
       await expect(recoveryUnavailable(page)).toContainText('This tab could not store your latest changes');
       await expect(quickAmount(page)).toHaveValue('1600000');
       await expect(save(page)).toBeDisabled();
-      if (refusal === 'injected write and removal') expect(await checkpoint(page)).toContain('30000000');
-      else expect(await checkpoint(page)).toBeNull();
+      // Earlier recovery is deliberate, not silent data loss on quota refusal.
+      expect(await checkpoint(page)).toContain('30000000');
       await page.reload();
     } finally { await release(); }
     await resumeRecovery(page).click();
-    await expect(quickAmount(page)).toHaveValue(refusal === 'injected write and removal' ? '300000' : '250000');
+    await expect(quickAmount(page)).toHaveValue('300000');
     await expect(save(page)).toBeDisabled();
     await expect(page.getByText('Recovery may contain earlier amounts.', { exact: false })).toBeVisible();
     const total = page.getByLabel('Enter the total from your records', { exact: false });
@@ -1101,6 +1127,11 @@ test('failed receipt attachment cannot bypass recovered amount review', async ({
   await attachReceipt(page);
   await expect(page.locator('.editor').getByRole('alert').filter({ hasText: 'Receipt upload unavailable' })).toBeVisible();
   await expect(save(page)).toBeDisabled();
+  // The failed photo remains recoverable, so discard it explicitly before
+  // re-verifying the original financial form.
+  await page.getByRole('button',{name:'Discard photo',exact:true}).click();
+  await page.getByRole('dialog',{name:'Discard saved draft?'}).getByRole('button',{name:'Discard draft',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Discard photo',exact:true})).toHaveCount(0);
   await verifyRecovery(page);
   await expect(save(page)).toBeEnabled();
 });
@@ -1208,3 +1239,41 @@ for (const origin of ['new', 'existing'] as const) {
     expect([...posted]).toEqual([]);
   });
 }
+
+test('a successful sign-out in another tab fences queued and new manual recovery publications', async ({ page }) => {
+  const posted = await fixtures(page);
+  await newExpense(page);
+  await quickAmount(page).fill('250000');
+  await expect.poll(async()=>{
+    const raw=await recoveryRecord(page);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return [record.entry.title,record.entry.items[0].amount,record.amountDrafts];
+  }).toEqual(['Beach hotel',25000000,{}]);
+  expect(await recoveryRecord(page)).not.toBeNull();
+  const holder=await page.context().newPage();
+  await fixtures(holder);await holder.goto('/expenses');
+  const release=await holdRecoveryLock(holder);
+  await name(page).fill('Queued while another tab signs out');
+  await expect.poll(()=>pendingRecoveryWrites(holder)).toBe(1);
+  const logoutTab=await page.context().newPage();
+  await fixtures(logoutTab);
+  await logoutTab.route('**/api/auth',route=>route.fulfill({json:{authenticated:false},headers:{'X-TripTab-Account':owner}}));
+  await logoutTab.goto('/expenses');
+  await logoutTab.getByRole('button',{name:'Profile and app settings',exact:true}).click();
+  logoutTab.once('dialog',dialog=>dialog.accept());
+  await logoutTab.getByRole('dialog',{name:'Profile & app settings'}).getByRole('button',{name:'Sign out',exact:true}).click();
+  await expect(logoutTab).toHaveURL(/\/$/);
+  await expect.poll(()=>page.evaluate(account=>localStorage.getItem('triptab:expense-edit-logout:v1:'+encodeURIComponent(account)),owner)).toBeTruthy();
+  await release();
+  await holder.evaluate(key=>navigator.locks.request(key,()=>undefined),recoveryKey);
+  expect(await recoveryRecord(holder)).toBeNull();
+  const tabCopies=()=>page.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('triptab:unsaved-entry:checkpoint:')));
+  const beforeStaleEdit=await tabCopies();
+  await name(page).fill('New stale editor text after logout');
+  await quickAmount(page).fill(OVER);
+  await page.waitForTimeout(650);
+  expect(await recoveryRecord(holder)).toBeNull();
+  expect(await tabCopies()).toEqual(beforeStaleEdit);
+  expect(posted).toHaveLength(0);
+});

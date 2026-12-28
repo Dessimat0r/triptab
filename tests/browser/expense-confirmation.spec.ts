@@ -2,6 +2,7 @@ import { observeReceiptBytes, receiptRequestBytes } from './receipt-request-body
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { expenseShares, validateLedger, type Draft, type Trip } from '../../lib/model';
+import { getUiCatalog } from '../../lib/ui-language';
 import { receiptScanFingerprint } from '../../lib/receipt-scan';
 
 const photoId = (index:number) => `00000000-0000-4000-8000-${String(index).padStart(12,'0')}`;
@@ -612,6 +613,30 @@ test('another tab cannot discard or resume an inbox photo while the original upl
   await other.close();
 });
 
+for(const language of ['es','fr','de'] as const) test(`receipt capture and asynchronous reading states are translated in ${language}`,async({page})=>{
+  const holdPhoto=deferred(),holdScan=deferred();
+  const state=await fixtures(page,{language,holdUpload:()=>holdPhoto.promise,holdScan:holdScan.promise});
+  const t=(key:string)=>getUiCatalog(language)[key] || key;
+  await page.goto('/receipts');await expect(page.locator('html')).toHaveAttribute('lang',language);
+  await page.getByRole('button',{name:t('Add receipt'),exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:t('Add a receipt')});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(t('Choose image'),{exact:true})).toBeVisible();
+  await dialog.locator('summary').click();
+  await expect(dialog.getByPlaceholder(t('City or venue · otherwise read from receipt'))).toBeVisible();
+  await dialog.locator('input[type=file]').last().setInputFiles(photo);
+  await expect.poll(()=>state.uploads).toBe(1);
+  await expect(dialog.getByRole('button',{name:t('Cancel upload'),exact:true})).toBeVisible();
+  await expect(dialog.getByRole('status').filter({hasText:t('Uploading photo…')})).toBeVisible();
+  holdPhoto.resolve();
+  await expect.poll(()=>state.scans).toBe(1);
+  await expect(page.locator('.receipt-capture-status').filter({hasText:t('Reading receipt with AI…')}).first()).toBeVisible();
+  expect(state.posts).toBe(0);
+  holdScan.resolve();
+  await expect(page.locator('.editor')).toBeVisible();
+  await expect.poll(()=>state.trip.drafts[0]?.status).toBe('review');
+});
+
 test('explicit pending photo discard unlocks a new capture without reusing the discarded attempt',async({page})=>{
  const state=await fixtures(page,{loseUploadResponse:true});
  await page.goto('/receipts');await page.getByRole('button',{name:'Add receipt',exact:true}).click();
@@ -629,4 +654,105 @@ test('explicit pending photo discard unlocks a new capture without reusing the d
  await expect(next).toBeEnabled();await next.setInputFiles(photo);
  await expect(page.locator('.editor')).toBeVisible();
  expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(2);expect(state.draftPosts).toBe(1);
+});
+
+test('editor photo and its existing manual form survive reload with the same upload attempt',async({page})=>{
+  const holdScan=deferred(),state=await fixtures(page,{loseUploadResponse:true,holdScan:holdScan.promise});
+  await page.goto('/expenses');await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('Train coffee');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('3.75');
+  await page.locator('.editor input[type=file]').last().setInputFiles(photo);
+  // The recovery banner is published before dispatch; wait for the lost
+  // response and completion of the first attempt, not merely its visibility.
+  await expect.poll(()=>state.uploads).toBe(1);
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeEnabled();
+  expect(state.draftPosts).toBe(0);expect(state.posts).toBe(0);
+  page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  const open=page.getByRole('button',{name:'Open receipt form',exact:true});
+  await expect(open).toBeVisible();expect(state.uploads).toBe(1);
+  await open.click();await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('Train coffee');
+  await expect(page.getByRole('textbox',{name:'Amount',exact:true})).toHaveValue('3.75');
+  const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+  await expect(resume).toBeVisible();expect(state.uploads).toBe(1);
+  await resume.click();await expect.poll(()=>state.draftPosts).toBe(1);
+  await expect.poll(()=>state.scans).toBe(1);
+  expect(state.uploads).toBe(2);expect(state.uniqueUploads).toBe(1);expect(new Set(state.uploadKeys).size).toBe(1);
+  expect(state.trip.drafts[0].title).toBe('Train coffee');expect(state.trip.drafts[0].items[0].amount).toBe(375);expect(state.posts).toBe(0);
+  holdScan.resolve();
+  await expect.poll(()=>state.trip.drafts[0].status).toBe('review');
+});
+
+test('committed editor receipt draft after lost acknowledgement opens its canonical photo without another write',async({page})=>{
+  const state=await fixtures(page,{loseDraftResponse:true});
+  await page.goto('/expenses');await page.getByRole('button',{name:'Add expense',exact:true}).click();
+  await page.getByRole('textbox',{name:'Expense name',exact:true}).fill('Saved coffee');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('3.75');
+  await page.locator('.editor input[type=file]').last().setInputFiles(photo);
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeVisible();
+  await expect.poll(()=>state.draftPosts).toBe(1);
+  const saved=state.trip.drafts[0].id;
+  // Do not restore the ledger read until the first upload has finished all
+  // its acknowledgement checks. Otherwise the test may successfully
+  // confirm and clear the pending photo before the reload it is testing.
+  await expect(page.getByRole('button',{name:'Resume receipt upload',exact:true})).toBeEnabled();
+  state.restoreLedgerRead();page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  await page.getByRole('button',{name:'Open receipt form',exact:true}).click();
+  const resume=page.getByRole('button',{name:'Resume receipt upload',exact:true});
+  await expect(resume).toBeVisible();await resume.click();
+  await expect(resume).toHaveCount(0);
+  expect(state.trip.drafts.map(value=>value.id)).toEqual([saved]);
+  expect(state.uploads).toBe(1);expect(state.draftPosts).toBe(1);expect(state.posts).toBe(0);
+  await expect(page.getByRole('textbox',{name:'Expense name',exact:true})).toHaveValue('Saved coffee');
+});
+
+
+test('the first automatically filled scan keeps edits through a reload without submitting or rescanning', async ({page}) => {
+  const state=await fixtures(page);
+  await page.goto('/expenses');await scan(page);
+  const title=page.getByRole('textbox',{name:'Expense name',exact:true});
+  await expect(title).toHaveValue('Coffee and cake');
+  await expect(page.getByRole('textbox',{name:'Item 1 name',exact:true})).toHaveValue('Coffee');
+  await title.fill('My corrected café');
+  await page.getByRole('textbox',{name:'Amount',exact:true}).fill('43.50');
+  const id=state.trip.drafts[0].id;
+  await expect.poll(()=>page.evaluate(async id=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const op=indexedDB.open('triptab-manual-recovery',1);op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+    try{return await new Promise<unknown>((resolve,reject)=>{
+      const tx=db.transaction('drafts');const request=tx.objectStore('drafts').get('triptab:unsaved-entry:typed:v1:'+JSON.stringify(['owner','confirm-trip','receipt',id]));
+      request.onsuccess=()=>resolve(request.result?.draft?.entry?.fields);request.onerror=()=>reject(request.error);
+    });}finally{db.close();}
+  },id)).toMatchObject({text:{title:'My corrected café'},money:{items:[{id:'coffee',amount:4350}]}});
+  await page.goto('/receipts');
+  await page.getByRole('button',{name:'Review',exact:true}).click();
+  await expect(title).toHaveValue('Coffee and cake');
+  await page.locator('.saved-expense-recovery').filter({hasText:'Unsaved receipt names'}).getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(title).toHaveValue('My corrected café');
+  await expect(page.getByRole('textbox',{name:'Amount',exact:true})).toHaveValue('43.50');
+  await expect(save(page)).toBeDisabled(); // monetary recovery requires explicit fresh verification
+  expect(state.scans).toBe(1);expect(state.posts).toBe(0);
+});
+
+test('an expense name entered during the first scan is recovered against the saved proposal', async ({page}) => {
+  const hold = deferred(), state = await fixtures(page,{holdScan:hold.promise});
+  await page.goto('/expenses');await scan(page);
+  await expect.poll(()=>state.scans).toBe(1);
+  const title=page.getByRole('textbox',{name:'Expense name',exact:true});
+  await title.fill('Personally named after upload');
+  expect(state.trip.drafts[0].title).not.toBe('Personally named after upload');
+  hold.resolve();
+  await expect(page.getByRole('textbox',{name:'Item 1 name',exact:true})).toHaveValue('Coffee');
+  await expect(title).toHaveValue('Personally named after upload');
+  const id=state.trip.drafts[0].id;
+  await expect.poll(()=>page.evaluate(async id=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const op=indexedDB.open('triptab-manual-recovery',1);op.onsuccess=()=>resolve(op.result);op.onerror=()=>reject(op.error);});
+    try{return await new Promise<unknown>((resolve,reject)=>{
+      const tx=db.transaction('drafts');const request=tx.objectStore('drafts').get('triptab:unsaved-entry:typed:v1:'+JSON.stringify(['owner','confirm-trip','receipt',id]));
+      request.onsuccess=()=>resolve(request.result?.draft?.entry?.fields);request.onerror=()=>reject(request.error);
+    });}finally{db.close();}
+  },id)).toMatchObject({text:{title:'Personally named after upload'}});
+  await page.goto('/receipts');await page.getByRole('button',{name:'Review',exact:true}).click();
+  await expect(title).toHaveValue('Coffee and cake');
+  await page.locator('.saved-expense-recovery').getByRole('button',{name:'Resume',exact:true}).click();
+  await expect(title).toHaveValue('Personally named after upload');
+  expect(state.scans).toBe(1);expect(state.posts).toBe(0);
 });

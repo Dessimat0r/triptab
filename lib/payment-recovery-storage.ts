@@ -16,6 +16,78 @@ const slotNamespace = 'triptab:unsaved-entry:typed:v1:';
 const slotKey = ({ accountId, tripId, entryId }: Identity, kind = 'payment') =>
   slotNamespace + JSON.stringify([accountId, tripId, kind, entryId]);
 const epochKey = (accountId: string) => 'triptab:payment-draft-account-epoch:v1:' + JSON.stringify(accountId);
+const accountSlotRange = (accountId: string) => {
+  const start = slotNamespace + JSON.stringify([accountId]).slice(0, -1);
+  return IDBKeyRange.bound(start + ',', start + '-', false, true);
+};
+const manualSlotPrefix = (accountId: string) => 'triptab:unsaved-entry:v2:' + encodeURIComponent(accountId) + ':';
+const manualSlotRange = (accountId: string) => IDBKeyRange.bound(manualSlotPrefix(accountId), manualSlotPrefix(accountId) + '\uffff');
+function exactManualGeneration(accountId: string, key: IDBValidKey, value: unknown): string | null {
+  if (typeof key !== 'string' || !key.startsWith(manualSlotPrefix(accountId))) return null;
+  const slot = value as {record?: { accountId?: string; tripId?: string; generation?: string }} | undefined;
+  const row = slot?.record;
+  return row?.accountId === accountId && typeof row.tripId === 'string' && manualSlotPrefix(accountId) + encodeURIComponent(row.tripId) === key
+    && typeof row.generation === 'string' && row.generation ? row.generation : null;
+}
+type SignOutSnapshot = Readonly<{ epoch: Epoch; revisions: ReadonlyMap<string, string>; manualRevisions: ReadonlyMap<string, string> }>;
+/** Observe only exact slot generations before asking the person to sign out.
+ * Never copy recovery content or delete a draft changed while the logout is in flight. */
+export async function captureSignOutDrafts(accountId: string, isCurrent: () => boolean, signal?: AbortSignal): Promise<Result<SignOutSnapshot>> {
+  if (!accountId || !isCurrent() || signal?.aborted) return { status: 'stale' };
+  try {
+    const db = await openRecovery();
+    try {
+      if (signal?.aborted || !isCurrent()) return { status: 'stale' };
+      return await new Promise<Result<SignOutSnapshot>>(resolve => {
+        const tx = db.transaction(RECOVERY_STORE);
+        const store = tx.objectStore(RECOVERY_STORE);
+        const epoch = store.get(epochKey(accountId));
+        const revisions = new Map<string, string>(), manualRevisions = new Map<string, string>();
+        let value: Result<SignOutSnapshot> = { status: 'unavailable' };
+        let count = 0;
+        const abort = () => { try { tx.abort(); } catch { /* Finished. */ } };
+        signal?.addEventListener('abort', abort, { once: true });
+        tx.oncomplete = () => { signal?.removeEventListener('abort', abort); resolve(isCurrent() && !signal?.aborted ? value : { status: 'stale' }); };
+        tx.onabort = () => { signal?.removeEventListener('abort', abort); resolve({ status: 'unavailable' }); };
+        const request = store.openCursor(accountSlotRange(accountId));
+        request.onsuccess = () => {
+          try {
+            if (!isCurrent() || signal?.aborted) { abort(); return; }
+            const cursor = request.result;
+            if (!cursor) {
+              const manual = store.openCursor(manualSlotRange(accountId));
+              manual.onsuccess = () => {
+                try {
+                  if (!isCurrent() || signal?.aborted) { abort(); return; }
+                  const row = manual.result;
+                  if (!row) { value = { status: 'current', value: { epoch: readEpoch(epoch.result), revisions, manualRevisions } }; return; }
+                  if (++count > 1000) { abort(); return; }
+                  const generation = exactManualGeneration(accountId,row.key,row.value);
+                  if (generation) manualRevisions.set(String(row.key),generation);
+                  row.continue();
+                } catch { abort(); }
+              };
+              return;
+            }
+            // Refuse an unbounded snapshot; a failed inspection never authorises deletion.
+            if (++count > 1000 || typeof cursor.key !== 'string') { abort(); return; }
+            const key = JSON.parse(cursor.key.slice(slotNamespace.length));
+            const slot: Slot<unknown> = cursor.value;
+            if (!Array.isArray(key) || key.length !== 4 || key[0] !== accountId || typeof key[1] !== 'string'
+                || !['payment','receipt','receipt-upload'].includes(key[2]) || typeof key[3] !== 'string'
+                || slotKey({ accountId, tripId: key[1], entryId: key[3] }, key[2]) !== cursor.key
+                || typeof slot?.revision !== 'string' || !slot.revision
+                || (slot.draft && (slot.draft.ownership?.accountId !== accountId || slot.draft.ownership?.tripId !== key[1]
+                  || slot.draft.ownership?.entryId !== key[3] || slot.draft.ownership?.revision !== slot.revision))) { abort(); return; }
+            revisions.set(cursor.key, slot.revision);
+            cursor.continue();
+          } catch { abort(); }
+        };
+      });
+    } finally { db.close(); }
+  } catch { return { status: 'unavailable' }; }
+}
+
 
 function readEpoch(value: unknown): Epoch {
   if (value === undefined) return null;
@@ -49,7 +121,7 @@ export async function capturePaymentDraftEpoch(accountId: string, isCurrent: () 
  * that observed an unused slot before logout cannot republish after it.
  * Caller must await success, then obtain a fresh epoch on the next sign-in.
  */
-export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpoch: Epoch, signal?: AbortSignal): Promise<Result<void>> {
+export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpoch: Epoch, signal?: AbortSignal, approved?: ReadonlyMap<string, string>, approvedManual?: ReadonlyMap<string, string>): Promise<Result<void>> {
   if (!accountId || signal?.aborted) return { status: 'stale' };
   try {
     const db = await openRecovery();
@@ -67,10 +139,37 @@ export async function clearSignedOutPaymentDrafts(accountId: string, expectedEpo
         read.onsuccess = () => {
           try {
             if (readEpoch(read.result) !== expectedEpoch) return;
-            const accountTupleStart = slotNamespace + JSON.stringify([accountId]).slice(0, -1);
-            // The character after the full quoted account must be a comma.
-            // Its next code point gives an exclusive bound for the delimiter.
-            store.delete(IDBKeyRange.bound(accountTupleStart + ',', accountTupleStart + '-', false, true));
+            // The production sign-out path supplies the observed generations.
+            // An unapproved or changed record remains recoverable after a fresh
+            // sign-in, but old tabs cannot publish under the retired epoch.
+            if (approved) {
+              const cursor = store.openCursor(accountSlotRange(accountId));
+              cursor.onsuccess = () => {
+                try {
+                  const row = cursor.result;
+                  if (!row) return;
+                  if (typeof row.key === 'string' && approved.has(row.key) && approved.get(row.key) === row.value?.revision) row.delete();
+                  row.continue();
+                } catch { tx.abort(); }
+              };
+            } else store.delete(accountSlotRange(accountId));
+            if (approvedManual) {
+              const request = store.openCursor(manualSlotRange(accountId));
+              request.onsuccess = () => {
+                try {
+                  const row = request.result;
+                  if (!row) return;
+                  const generation = exactManualGeneration(accountId,row.key,row.value);
+                  if (generation && approvedManual.get(String(row.key)) === generation) {
+                    // Keep a vacant slot rather than deleting it: an older
+                    // localStorage migration copy cannot be imported again.
+                    const dismissed=[...new Set([...(Array.isArray(row.value.dismissed)?row.value.dismissed:[]),row.value.record?.migratedFrom].filter((key:unknown)=>typeof key==='string'&&/^legacy:[0-9a-f]{64}$/.test(key)))];
+                    row.update({record:null,vacancy:'vacant:'+crypto.randomUUID(),dismissed});
+                  }
+                  row.continue();
+                } catch { tx.abort(); }
+              };
+            }
             store.put('epoch:' + crypto.randomUUID(), epochKey(accountId));
             result = { status: 'current', value: undefined };
           } catch { tx.abort(); }

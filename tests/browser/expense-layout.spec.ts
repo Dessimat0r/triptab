@@ -646,3 +646,26 @@ test('collapsed item shortcuts allocate one person or copy the prior split witho
     [1250, ['layout-sam']], [2000, ['layout-sam']],
   ]);
 });
+
+for (const [locale, readingName, originalLabel, missingAction, translateAction, displayChoice, error] of [
+  ['es','Nombre del artículo 1 en inglés','Nombre del artículo 1','Traducir el nombre que falta al inglés','Traducir el nombre del artículo 2 al inglés','Mostrar primero para el artículo 1','No se ha podido traducir este nombre.'],
+  ['fr','Nom de l’article 1 en anglais','Nom de l’article 1','Traduire le nom manquant en anglais','Traduire le nom de l’article 2 en anglais','Afficher en premier pour l’article 1','Impossible de traduire ce nom.'],
+  ['de','Name von Posten 1 (Englisch)','Name von Posten 1','Fehlenden Namen ins Englisch übersetzen','Name von Posten 2 ins Englisch übersetzen','Bei Posten 1 zuerst anzeigen','Dieser Name konnte nicht übersetzt werden.'],
+] as const) {
+  test(`receipt language controls and translation failures are localised in ${locale}`, async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await page.addInitScript(value=>localStorage.setItem('triptab.ui-language',value),locale);
+    await fixtures(page);
+    await page.route('**/api/receipt/translate',route=>route.fulfill({status:503,json:{error:'Unable to translate this name.'}}));
+    await page.goto('/expenses?receiptDraft=layout-draft&receiptTrip=layout-trip');
+    await expect(page.getByRole('button',{name:missingAction,exact:true})).toBeVisible();
+    await page.locator('.item-edit > summary').nth(0).click();
+    await page.locator('.item-edit > summary').nth(1).click();
+    await expect(page.getByRole('textbox',{name:readingName,exact:true})).toHaveValue(translatedName);
+    await expect(page.getByRole('textbox',{name:originalLabel,exact:true})).toHaveValue(originalName);
+    await expect(page.getByRole('combobox',{name:displayChoice,exact:true})).toBeEnabled();
+    await page.getByRole('button',{name:translateAction,exact:true}).click();
+    await expect(page.getByRole('alert').filter({hasText:error})).toBeVisible();
+    await expect(page.getByRole('textbox',{name:readingName,exact:true})).toHaveValue(translatedName);
+  });
+}

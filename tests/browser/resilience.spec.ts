@@ -348,8 +348,8 @@ test('a photo for a changed expense stays isolated until explicit discard', asyn
   await page.reload();
   await page.locator('.expense-open', { hasText: 'Someone else changed dinner' }).click();
   await resume.click();
-  await expect(page.locator('.editor')).toContainText('Your pending photo is still on this device.');
-  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.locator('.editor')).toContainText('Restore its saved edits before resuming the pending photo.');
+  await page.locator('.saved-expense-recovery').getByRole('button', { name: 'Discard photo', exact: true }).click();
   await page.getByRole('dialog', { name: 'Discard saved draft?' }).getByRole('button', { name: 'Discard draft' }).click();
   await expect(resume).toHaveCount(0);
   expect(state.posts).toBe(0);
