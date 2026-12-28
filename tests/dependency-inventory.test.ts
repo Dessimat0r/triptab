@@ -49,3 +49,23 @@ test('React and RSC are locked together outside the affected 19.2 releases', () 
   assert((minor === 2 && patch >= 9) || (minor === 3 && patch >= 1) || minor > 3,
     'GHSA-xqc2-xf4c-x3h3 / GHSA-h3gv-c5rc-p453 require 19.2.9 or fixed later releases');
 });
+
+test('Next and Sharp lock entries are outside the reviewed affected versions', () => {
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+    packages: Record<string, { version?: string }>;
+  };
+  const next = lock.packages['node_modules/next'].version;
+  const sharp = lock.packages['node_modules/sharp'].version;
+  assert(next && sharp);
+  const nextVersion = /^16\.(\d+)\.(\d+)$/.exec(next);
+  const sharpVersion = /^0\.(\d+)\.(\d+)$/.exec(sharp);
+  assert(nextVersion && (Number(nextVersion[1]) > 4 || Number(nextVersion[1]) === 4 && Number(nextVersion[2]) >= 5),
+    'Review Next advisories before selecting a different major or version earlier than 16.4.5');
+  assert(sharpVersion && (Number(sharpVersion[1]) > 35 || Number(sharpVersion[1]) === 35 && Number(sharpVersion[2]) >= 5),
+    'Review Sharp advisories before selecting a different major or version earlier than 0.35.5');
+  assert.equal(lock.packages['node_modules/eslint-config-next'].version, next);
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (path.endsWith('/node_modules/next') || path === 'node_modules/next') assert.equal(entry.version, next);
+    if (path.endsWith('/node_modules/sharp') || path === 'node_modules/sharp') assert.equal(entry.version, sharp);
+  }
+});

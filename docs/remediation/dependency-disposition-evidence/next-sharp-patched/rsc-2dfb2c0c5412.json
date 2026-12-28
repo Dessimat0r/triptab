@@ -1,0 +1,22 @@
+{
+  "environment": "rsc",
+  "lockfileSha256": "5ebc9493b78e6763843a27f2f31c02352cdcaf1b6858d7da46d7dd8ed24d583b",
+  "chunks": 83,
+  "renderedPackages": [
+    "@vitejs/plugin-rsc",
+    "react",
+    "react-dom",
+    "react-server-dom-webpack",
+    "vinext",
+    "zod"
+  ],
+  "zeroLengthPackages": [],
+  "externalImports": [
+    "cloudflare:workers",
+    "node:async_hooks",
+    "node:fs",
+    "node:path"
+  ],
+  "unclassifiedDependencyModules": 0,
+  "unclassifiedExternalImports": 2
+}
