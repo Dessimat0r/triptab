@@ -50,7 +50,7 @@ const controllerSource = `return function createController(initial, boundary) {
   let commitLayout = true, view = '', help = false;
   const clipboard = [], requests = [];
   const navigator = {clipboard:{writeText:async value=>{if(clipboardFailure)throw Error('Blocked clipboard');clipboard.push(value)}}};
-  const inboxRun={current:null},inboxLastAttempt={current:null},setInboxRecoveryVersion=()=>{};
+  const inboxRun={current:null},inboxLastAttempt={current:null},setInboxRecoveryVersion=()=>{},setInboxRecovery=()=>{};
   const receiptSession={current:0}, receiptSessionScope={current:{accountId:'owner',tripId:trip.id}}, initialReceiptReview={current:null}, reviewedReceipt={current:null}, blankReceiptEditor={current:null};
   const editorDraftBinding={current:null}, shownReceiptReview={current:undefined};
   let reviewRequired = false;
@@ -1031,4 +1031,20 @@ test('a failed inbox draft save retains the acknowledged image and exact metadat
   assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1,'known uploaded ID must not send the photo again');
   assert.equal(editor.trip.drafts.length,1);
   assert.equal(editor.trip.drafts[0].conversation?.[0].text,'Exact original note');
+});
+
+test('retry does not create a fresh upload if another tab removed the prior pending attempt',async()=>{
+  const editor=controller({...blankTrip(),id:'inbox-cleared-elsewhere'});
+  editor.persistenceFailure();
+  editor.network(async()=>response({receiptId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'}));
+  assert.equal(await editor.upload(receiptFile(),{notes:'Original'}),false);
+  const identity={accountId:'owner',tripId:editor.trip.id,entryId:onlineReceipt.INBOX_UPLOAD_ENTRY};
+  const pending=await onlineReceipt.readOnlineReceipt(identity,()=>true);
+  assert.equal(pending.status,'available');if(pending.status!=='available')return;
+  assert.equal((await onlineReceipt.clearOnlineReceipt(pending.value,()=>true,{discard:true})).status,'current');
+  editor.persistenceRecovered();
+  assert.equal(await editor.upload(receiptFile(),{notes:'Original'},undefined,undefined,true),false);
+  assert.equal(editor.requests.filter(request=>request.url.startsWith('/api/receipt?')).length,1);
+  assert.equal(editor.trip.drafts.length,0);
+  assert.match(editor.error,/no longer on this device/);
 });
