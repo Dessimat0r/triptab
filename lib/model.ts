@@ -893,6 +893,26 @@ function receiptWeights(expense: AllocatedAmounts, members: { id: string }[]): b
   return fallback;
 }
 
+/** Isolated future-rule rehearsal: exact proportional weights for an already
+ * reconciled, fixed-price projection without named adjustments. No saved-rule
+ * reader or writer selects this helper. */
+export function candidateProportionalWeights(entry: Expense, members: { id: string }[]) {
+  if (entry.adjustments?.some(adjustment => adjustment.memberSplit)
+      || entry.items.some(item => item.amount === null)) {
+    throw new LedgerValidationError('Review this receipt and its adjustment splits.');
+  }
+  const adjusted = netAdjusted(entry);
+  if (total(adjusted) <= 0) throw new LedgerValidationError('Receipt total must be positive.');
+  if (adjusted.percentages !== undefined) {
+    const error = receiptSplitError(adjusted);
+    if (error || Object.keys(adjusted.percentages).some(id => !members.some(member => member.id === id))) {
+      throw new LedgerValidationError(error || 'Check receipt percentage assignments');
+    }
+    return members.map(member => BigInt(Math.round((adjusted.percentages![member.id] ?? 0) * 100)));
+  }
+  return receiptWeights(adjusted, members);
+}
+
 /** Item assignments and proportional adjustments are always calculated in receipt currency first. */
 export function shares(entry: AllocatedAmounts, members: { id: string }[]): number[] {
   if (entry.items.some(item => item.amount === null)) throw new LedgerValidationError('Enter every item amount before calculating shares');
