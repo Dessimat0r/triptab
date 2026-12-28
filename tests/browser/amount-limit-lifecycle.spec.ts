@@ -1239,3 +1239,41 @@ for (const origin of ['new', 'existing'] as const) {
     expect([...posted]).toEqual([]);
   });
 }
+
+test('a successful sign-out in another tab fences queued and new manual recovery publications', async ({ page }) => {
+  const posted = await fixtures(page);
+  await newExpense(page);
+  await quickAmount(page).fill('250000');
+  await expect.poll(async()=>{
+    const raw=await recoveryRecord(page);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return [record.entry.title,record.entry.items[0].amount,record.amountDrafts];
+  }).toEqual(['Beach hotel',25000000,{}]);
+  expect(await recoveryRecord(page)).not.toBeNull();
+  const holder=await page.context().newPage();
+  await fixtures(holder);await holder.goto('/expenses');
+  const release=await holdRecoveryLock(holder);
+  await name(page).fill('Queued while another tab signs out');
+  await expect.poll(()=>pendingRecoveryWrites(holder)).toBe(1);
+  const logoutTab=await page.context().newPage();
+  await fixtures(logoutTab);
+  await logoutTab.route('**/api/auth',route=>route.fulfill({json:{authenticated:false},headers:{'X-TripTab-Account':owner}}));
+  await logoutTab.goto('/expenses');
+  await logoutTab.getByRole('button',{name:'Profile and app settings',exact:true}).click();
+  logoutTab.once('dialog',dialog=>dialog.accept());
+  await logoutTab.getByRole('dialog',{name:'Profile & app settings'}).getByRole('button',{name:'Sign out',exact:true}).click();
+  await expect(logoutTab).toHaveURL(/\/$/);
+  await expect.poll(()=>page.evaluate(account=>localStorage.getItem('triptab:expense-edit-logout:v1:'+encodeURIComponent(account)),owner)).toBeTruthy();
+  await release();
+  await holder.evaluate(key=>navigator.locks.request(key,()=>undefined),recoveryKey);
+  expect(await recoveryRecord(holder)).toBeNull();
+  const tabCopies=()=>page.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('triptab:unsaved-entry:checkpoint:')));
+  const beforeStaleEdit=await tabCopies();
+  await name(page).fill('New stale editor text after logout');
+  await quickAmount(page).fill(OVER);
+  await page.waitForTimeout(650);
+  expect(await recoveryRecord(holder)).toBeNull();
+  expect(await tabCopies()).toEqual(beforeStaleEdit);
+  expect(posted).toHaveLength(0);
+});

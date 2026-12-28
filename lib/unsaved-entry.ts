@@ -144,26 +144,30 @@ export function subscribeToUnsavedEntries(onChange: () => void) {
 
 function generation(record: RecordValue<{ id: string }>) { return `generation:${record.generation}`; }
 
-export async function readUnsavedEntries<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string) {
+export async function readUnsavedEntries<T extends { id: string }>(storage: Storage | undefined, accountId: string, tripId: string, isCurrent = () => true) {
   const drafts: UnsavedEntry<T>[] = [];
   let vacancy: string | null = null;
   let available = !!storage;
   try {
+    if (!isCurrent()) return { drafts, vacancy, available: false };
     const scope = { accountId, tripId };
     const snapshot = await transact(storage, scope, (state, _, imported) => ({ state, imported }));
+    if (!isCurrent()) return { drafts, vacancy, available: false };
     let state = snapshot.state;
     // Pin a v2 draft before offering it for recovery. Another client may have
     // published or cleared the slot while we waited, so re-read under the lock.
     if (snapshot.imported && state.record && canMutateUnsavedEntries()) {
       const owner = { ...scope, entryId: state.record.entry.id, revision: generation(state.record) };
-      const result = await withDraftLock(owner, () => true, async () => {
+      const result = await withDraftLock(owner, isCurrent, async () => {
         const adopted = await transact(storage, scope, (current, put, imported) => {
+          if (!isCurrent()) return { current, wrote: false };
           if (imported && current.record) put(current);
           return { current, wrote: imported && !!current.record };
         }, true);
         state = adopted.current;
         return adopted.wrote ? 'committed' : 'changed';
       });
+      if (!isCurrent()) return { drafts, vacancy, available: false };
       if (result === 'unavailable') available = false;
     }
     const current = state.record as RecordValue<T> | null;
@@ -171,6 +175,7 @@ export async function readUnsavedEntries<T extends { id: string }>(storage: Stor
     if (current) drafts.push(recovered(current, accountId, tripId, generation(current)));
     try {
       const legacy = await readLegacyEntry<T>(storage, accountId, tripId);
+      if (!isCurrent()) return { drafts: [], vacancy: null, available: false };
       if (legacy && !state.dismissed.includes(legacy.ownership.revision!)) drafts.push(legacy);
     } catch { available = false; }
   } catch { available = false; }
@@ -284,7 +289,7 @@ export function clearUnsavedEntry(storage: Storage | undefined, owner: UnsavedEn
 }
 
 export function isUnsavedEntryStorageKey(key: string) {
-  return key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX);
+  return key.startsWith(PREFIX) || key.startsWith(LEGACY_PREFIX) || key.startsWith('triptab:expense-edit-logout:v1:');
 }
 
 // This synchronous write can survive a reload while the shared write is
@@ -573,6 +578,41 @@ export function purgeUnavailableExpenseEdits(storage: Storage | undefined, accou
     } catch { try { storage?.removeItem(key); } catch { /* Corrupt keys or unavailable storage. */ } }
   }
 }
+type ManualSignOutCopies = Readonly<{ accountId: string; local: ReadonlyMap<string,string>; tab: ReadonlyMap<string,string> }>;
+/** Only retire local manual copies whose stored ownership can be checked.
+ * Historical unbound keys and another tab's sessionStorage are not guessed. */
+export function captureAccountManualRecoveryCopies(accountId: string): ManualSignOutCopies | null {
+  try {
+    const local=new Map<string,string>(), tab=new Map<string,string>();
+    const persistent=window.localStorage, temporary=window.sessionStorage;
+    for (let i=0;i<persistent.length;i++) {
+      const storedKey=persistent.key(i);
+      if (!storedKey || !(storedKey.startsWith(PREFIX+encodeURIComponent(accountId)+':') || storedKey.startsWith(LEGACY_PREFIX+accountId+':'))) continue;
+      const raw=persistent.getItem(storedKey), value=readRecord(raw);
+      if (raw!==null && value?.accountId===accountId && typeof value.tripId==='string'
+        && (storedKey===key(accountId,value.tripId) || storedKey===LEGACY_PREFIX+accountId+':'+value.tripId)) local.set(storedKey,raw);
+    }
+    for(let i=0;i<temporary.length;i++){
+      const storedKey=temporary.key(i);
+      if(!storedKey?.startsWith(CHECKPOINT_PREFIX+encodeURIComponent(accountId)+':'))continue;
+      const raw=temporary.getItem(storedKey);
+      const value=raw===null?null:parseCheckpoint(raw);
+      if(raw!==null && value?.ownership?.accountId===accountId && typeof value.ownership.tripId==='string'
+        && (storedKey===checkpointKey(accountId,value.ownership.tripId) || storedKey.startsWith(checkpointKey(accountId,value.ownership.tripId)+':'))) tab.set(storedKey,raw);
+    }
+    return {accountId,local,tab};
+  }catch{return null;}
+}
+export function clearAccountManualRecoveryCopies(accountId:string,approved:ManualSignOutCopies|null) {
+  if(!approved || approved.accountId!==accountId)return;
+  for(const [kind,copies] of [['localStorage',approved.local],['sessionStorage',approved.tab]] as const){
+    try{
+      const storage=window[kind];
+      for(const [storedKey,raw] of copies) if(storage.getItem(storedKey)===raw)storage.removeItem(storedKey);
+    }catch{/* Refused or changed storage remains isolated by its account. */}
+  }
+}
+
 /** Capture only this account's saved-expense draft bytes before confirmation.
  * A refusal or concurrent replacement is not permission to delete a newer copy. */
 export function captureAccountSavedExpenseEdits(accountId: string): ReadonlyMap<string, string> | null {
