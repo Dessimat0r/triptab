@@ -213,7 +213,7 @@ function InheritedPaymentDetails({ info, choice, busy, onChoose }: {
   </fieldset>;
 }
 export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoined, onAuthenticate }: {
-  token: string; accountId?: string; revealAfterAuth?: boolean; onRevealed?: () => void; onJoined: (id: string) => void; onAuthenticate?: () => void;
+  token: string; accountId?: string; revealAfterAuth?: boolean; onRevealed?: () => void; onJoined: (id: string) => void; onAuthenticate?: (reportFailure: (message: string) => void) => Promise<void>;
 }) {
   const [info, setInfo] = useState<JoinInfo | null>(null),
     [error, setError] = useState(""),
@@ -226,6 +226,14 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
   const chosenPayment = info && paymentChoice?.snapshot === info.historySnapshot ? paymentChoice.value : null;
   const paymentReady = !info?.paymentDetails || !!chosenPayment;
   const joinScope = useRef(token), infoRequest = useRef<AbortController | null>(null), joinBusy = useRef(busy);
+  const [signingIn,setSigningIn]=useState(false), [signInError,setSignInError]=useState("");
+  const signInPending=useRef(false);
+  async function signIn(){
+    if(!onAuthenticate||signInPending.current)return;
+    signInPending.current=true;setSigningIn(true);setSignInError("");
+    try { await onAuthenticate(setSignInError); }
+    finally { signInPending.current=false;setSigningIn(false); }
+  }
   useLayoutEffect(() => { joinScope.current = token; joinBusy.current = busy; }, [token, busy]);
   const refreshInfo = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch("/api/invite?token=" + encodeURIComponent(token), { cache: "no-store", headers: financialFormatHeaders(), signal });
@@ -280,7 +288,8 @@ export function JoinTrip({ token, accountId, revealAfterAuth, onRevealed, onJoin
     <h2 ref={headingRef} tabIndex={-1}>{info ? uiText("Join {value0}", { value0: info.tripName }) : uiText("Your holiday invitation")}</h2>
     <p>{info ? uiText(info.kind === "bill" ? "You’ve been invited as {value0}. Your account will take over this person’s recorded history and share access to this bill." : "You’ve been invited as {value0}. Your account will take over this traveller’s recorded history and share access to this holiday.", { value0: info.memberName }) : uiText("Sign in to view your invitation and join the holiday.")}</p>
     {error && <p className="error" role="alert">{uiText(error)}</p>}
-    {auth ? onAuthenticate ? <button className="primary" type="button" onClick={onAuthenticate}>{uiText("Sign in to join")}</button>
+    {auth && signInError && <p className="error" role="alert">{uiText(signInError)}</p>}
+    {auth ? onAuthenticate ? <button className="primary" type="button" disabled={signingIn} aria-busy={signingIn} onClick={() => void signIn()}>{uiText(signingIn ? "Signing in…" : "Sign in to join")}</button>
       : <a className="primary" href={"/?account=login&invite=" + encodeURIComponent(token)}>{uiText("Sign in to join")}</a>
       : info?.alreadyMember ? <button className="primary" onClick={() => onJoined(info.tripId)}>{uiText(info?.kind === "bill" ? "Open bill" : "Open holiday")}</button>
       : info && history && <form onSubmit={async event => {

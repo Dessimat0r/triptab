@@ -563,6 +563,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const resumedExpense = useRef<{ accountId: string; tripId: string; expenseId: string } | null>(null);
   const pendingEditorFocus = useRef<{ editorId: string; target: string; focus: string } | null>(null);
   const expenseSubmitInFlight = useRef(false);
+  const existingSignInInFlight = useRef(false);
   const receiptSession = useRef(0);
   const editorPhotoRun = useRef(false);
   const inboxRun = useRef<{ signal?: AbortSignal; settled: Promise<void> } | null>(null);
@@ -999,7 +1000,9 @@ export default function Home({ children }: { children: ReactNode }) {
     void promise.finally(() => { if (profileReadInFlight.current?.promise === promise) profileReadInFlight.current = null; });
     return promise;
   }
-  async function openExistingChatGPTAccount() {
+  async function openExistingChatGPTAccount(reportFailure: (message: string) => void = setError) {
+    if (existingSignInInFlight.current) return;
+    existingSignInInFlight.current = true;
     try {
       const response = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "chatgpt_login" }) });
       if (!response.ok) throw Error("Unable to open your existing account. Try again.");
@@ -1010,8 +1013,8 @@ export default function Home({ children }: { children: ReactNode }) {
       const returnTo = invite ? "/?invite=" + encodeURIComponent(invite) : "/";
       window.open("/signin-with-chatgpt?return_to=" + encodeURIComponent(returnTo), "_top");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to open your existing account.");
-    }
+      reportFailure(cause instanceof Error ? cause.message : "Unable to open your existing account.");
+    } finally { existingSignInInFlight.current = false; }
   }
   /**
    * F-16: send only the trips this change touched, each with the revision it
@@ -4493,7 +4496,7 @@ export default function Home({ children }: { children: ReactNode }) {
               token={invite}
               revealAfterAuth={inviteHandoff?.token === invite && inviteHandoff.accountId === profile?.id}
               onRevealed={() => setInviteHandoff(null)}
-              onAuthenticate={requestAccount}
+              onAuthenticate={openExistingChatGPTAccount}
               onJoined={async (id) => {
                 setInvite("");
                 replaceEntryUrl("/expenses");
@@ -4558,7 +4561,7 @@ export default function Home({ children }: { children: ReactNode }) {
               <section className="auth-panel">
                 <h2>{uiText("Sign in to TripTab")}</h2>
                 <p>{uiText("Use the ChatGPT account you already use for this private Site.")}</p>
-                <button className="primary wide" onClick={openExistingChatGPTAccount}>{uiText("Sign in with ChatGPT")}</button>
+                <button className="primary wide" onClick={() => void openExistingChatGPTAccount()}>{uiText("Sign in with ChatGPT")}</button>
               </section>
             </div>
           ) : formatRefused ? null : !trip ? (
