@@ -485,7 +485,7 @@ export default function Home({ children }: { children: ReactNode }) {
     [inboxRecoveryVersion, setInboxRecoveryVersion] = useState(0),
     [editorPhotoVersion,setEditorPhotoVersion] = useState(0),
     [editorPhotoPending,setEditorPhotoPending] = useState<{accountId:string;tripId:string;entryId:string;revision:string;attempt:string}|null>(null),
-    [editorPhotoList,setEditorPhotoList] = useState<{accountId:string;tripId:string;drafts:{entryId:string;revision:string;savedAt:string}[];afterEntryId:string|null}|null>(null),
+    [editorPhotoList,setEditorPhotoList] = useState<{accountId:string;tripId:string;drafts:{entryId:string;revision:string;savedAt:string}[];afterEntryId:string|null;unavailable?:boolean}|null>(null),
     [inboxRecovery, setInboxRecovery] = useState<{accountId:string;tripId:string;revision:string;attempt:string}|null>(null),
     [captureNotes, setCaptureNotes] = useState(""),
     [receiptPending, setReceiptPending] = useState(false),
@@ -571,6 +571,7 @@ export default function Home({ children }: { children: ReactNode }) {
   const existingSignInInFlight = useRef(false);
   const receiptSession = useRef(0);
   const editorPhotoRun = useRef(false);
+  const editorPhotoListRequest = useRef(0);
   const inboxRun = useRef<{ signal?: AbortSignal; settled: Promise<void> } | null>(null);
   const inboxLastAttempt = useRef<{ accountId:string;tripId:string;attempt:string } | null>(null);
   const allocationRecovery = useRef<ReturnType<typeof receiptAllocationRecovery> | null>(null);
@@ -2612,9 +2613,17 @@ export default function Home({ children }: { children: ReactNode }) {
     if(auth||editing||!accountId||!tripId){setEditorPhotoList(null);return;}
     let live=true;
     const current=()=>live&&inboxScope(tripId,accountId)&&!activeReceiptEditor.current;
-    const read=()=>void listOnlineReceiptUploads({accountId,tripId},null,current).then(result=>{
-      if(current()&&result.status==="current")setEditorPhotoList({accountId,tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)});
-    });
+    const read=()=>{
+      const request=++editorPhotoListRequest.current;
+      void listOnlineReceiptUploads({accountId,tripId},null,current).then(result=>{
+        if(!current()||request!==editorPhotoListRequest.current)return;
+        // An unreadable or invalidated snapshot is not an empty list. Keep the
+        // records untouched and allow an explicit fresh read in this scope.
+        setEditorPhotoList(result.status==="current"
+          ? {accountId,tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)}
+          : {accountId,tripId,drafts:[],afterEntryId:null,unavailable:true});
+      });
+    };
     read();window.addEventListener("focus",read);
     return()=>{live=false;window.removeEventListener("focus",read);};
   },[auth,profile?.id,trip?.id,editing,editorPhotoVersion]);
@@ -2622,8 +2631,12 @@ export default function Home({ children }: { children: ReactNode }) {
     const list=editorPhotoList;
     if(!list?.afterEntryId||!inboxScope(list.tripId,list.accountId)||activeReceiptEditor.current)return;
     const current=()=>inboxScope(list.tripId,list.accountId)&&!activeReceiptEditor.current;
+    const request=++editorPhotoListRequest.current;
     const result=await listOnlineReceiptUploads({accountId:list.accountId,tripId:list.tripId},list.afterEntryId,current);
-    if(current()&&result.status==="current")setEditorPhotoList({...list,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)});
+    if(!current()||request!==editorPhotoListRequest.current)return;
+    setEditorPhotoList(result.status==="current"
+      ? {accountId:list.accountId,tripId:list.tripId,...result.value,drafts:result.value.drafts.filter(value=>value.entryId!==INBOX_UPLOAD_ENTRY)}
+      : {accountId:list.accountId,tripId:list.tripId,drafts:[],afterEntryId:null,unavailable:true});
   }
   async function openEditorPhotoRecovery(displayed:{accountId:string;tripId:string;entryId:string;revision:string},discard=false){
     const {accountId,tripId,entryId}=displayed;
@@ -4563,7 +4576,11 @@ export default function Home({ children }: { children: ReactNode }) {
             <button type="button" className="quiet" disabled={uploading || saving || offline} onClick={() => void chooseInboxRecovery(inboxRecovery)}>{uiText("Resume receipt upload")}</button>
             <button type="button" className="danger quiet" disabled={uploading || saving} onClick={() => void chooseInboxRecovery(inboxRecovery,true)}>{uiText("Discard")}</button>
           </p>}
-          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+          {!editing && editorPhotoList && editorPhotoList.accountId===profile?.id && editorPhotoList?.tripId===trip?.id && (editorPhotoList.unavailable||editorPhotoList.drafts.length>0||editorPhotoList.afterEntryId) && <section className="saved-expense-recovery" aria-label={uiText("Pending editor receipt photos")}>
+            {editorPhotoList.unavailable && <p className="saved-banner" role="status">
+              <span>{uiText("Could not check for pending receipt photos on this device. Check again before uploading another photo.")}</span>
+              <button type="button" className="quiet" onClick={()=>setEditorPhotoVersion(value=>value+1)}>{uiText("Retry")}</button>
+            </p>}
             {editorPhotoList.drafts.map(value=><p key={value.entryId} className="saved-banner" role="status">
               <span>{uiText("A pending editor receipt photo is saved on this device.")} {formatClockTime(new Date(value.savedAt))}</span>
               <button type="button" className="quiet" disabled={uploading||saving||offline} onClick={()=>void openEditorPhotoRecovery({...value,accountId:editorPhotoList.accountId,tripId:editorPhotoList.tripId})}>{uiText("Open receipt form")}</button>
