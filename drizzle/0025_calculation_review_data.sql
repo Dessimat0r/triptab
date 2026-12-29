@@ -1,0 +1,1 @@
+ALTER TABLE `calculation_approvals` ADD `review_data` text;

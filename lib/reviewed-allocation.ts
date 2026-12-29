@@ -19,7 +19,7 @@ export function reviewIntent(expense: Expense): ReviewedAllocation['intent'] | u
  * before a write. The digest sent by the editor identifies the preview it saw. */
 export async function prepareReviewedAllocation(expense: Expense, trip: Context, intent: ReviewedAllocation['intent'], receiptTotal?: number) {
   const checked = { ...expense, adjustmentAllocation: NATIVE_SETTLEMENT_RULE, reviewedAllocation: undefined };
-  if (intent !== reviewIntent(checked)) throw Error('Review the eligible splits and adjustments.');
+  if (intent !== (reviewIntent(checked) ?? 'exact-item-splits')) throw Error('Review the eligible splits and adjustments.');
   if (intent === 'confirmed-offers' && receiptTotal !== originalTotal(checked)) {
     throw Error('The confirmed offers must reconcile to the printed receipt total.');
   }

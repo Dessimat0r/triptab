@@ -59,7 +59,7 @@ import { adoptLegacyUnsavedEntry, applySavedExpenseEdit, bindSavedExpenseDraftSe
 import { clearReading, markReading, readingState } from "@/lib/reading-status";
 import ReceiptScanReview, { ReceiptReviewSummary, receiptMoney } from "@/components/receipt-scan-review";
 import { acknowledgeReceiptReview, carryReviewAcknowledgements, pendingReviewActions, receiptScanFingerprint, receiptScanSaveError, receiptWarningLabel, reconcileReceiptScan } from "@/lib/receipt-scan";
-import { correctionReview } from "@/lib/calculation-consent";
+import { correctionFields, correctionReview, withCorrection } from "@/lib/calculation-consent";
 import { manualFxReview } from "@/lib/expense-fx-review";
 import { assignUnassignedItems, EXPENSE_TARGETS, expenseItemTarget, expenseSaveBlockers, visibleExpenseBlockers, hasReceiptDiscussion, unassignedItemIds } from "@/lib/expense-readiness";
 import { MoreOptions, PurchaseDetails, QuickSplit, SaveChecklist, focusExpenseTarget } from "@/components/expense-quick-review";
@@ -1083,7 +1083,7 @@ export default function Home({ children }: { children: ReactNode }) {
     return false;
   }
 
-  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number; correction?: string; purpose?: "receipt" }, paymentWrite?: {
+  async function save(data: Ledger, reviewed?: { data: Ledger; revision: number; correction?: string; purpose?: "receipt" | "calculation" }, paymentWrite?: {
     accountId: string; tripId: string; currency: string; payment: Payment; isCurrent: () => boolean;
   }, onUnconfirmed?: () => void) {
     const accountId = activeProfile.current?.id;
@@ -1162,7 +1162,7 @@ export default function Home({ children }: { children: ReactNode }) {
         applySnapshot(fresh, freshResponse.headers.get("etag") || "", true);
         if (reviewed) throw Error(reviewed.purpose === "receipt"
           ? "The holiday changed. Your receipt upload is still on this device. Review it again before continuing."
-          : "The bill changed. Review FX rounding again before applying it.");
+          : "The trip changed. Review the calculation again before applying it.");
         const currentSnapshot = latestSnapshot.current;
         if (hasNewMatchingPayment(ledger, data, currentSnapshot.data)) throw Error("Another traveller just recorded a matching payment. Your details are still here; review the duplicate warning and confirm again only if a separate transfer occurred.");
         const rebased = rebaseLedger(ledger, data, currentSnapshot.data);
@@ -2820,11 +2820,17 @@ export default function Home({ children }: { children: ReactNode }) {
       }
       if (reviewedFinancialFormat) {
         const previous = trip.expenses.find(value => value.id === expense.id);
+        if (previous && reviewedInputs(previous, trip.currency) !== reviewedInputs(expense, adopted.trip.currency)) {
+          const candidate = { ...previous, ...correctionFields(expense) };
+          const printedTotal = expense.receiptScan?.printedTotal
+            ?? parseAmountText(reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : '')?.hundredths
+            ?? previous.reviewedAllocation?.receiptTotal;
+          const replacement = await prepareReviewedAllocation(candidate, trip, reviewIntent(candidate) ?? 'exact-item-splits', printedTotal);
+          const saved = await approveCalculation(trip, previous, replacement.expense, session);
+          if (saved && session === receiptSession.current) closeReceiptEditor('discard');
+          return saved;
+        }
         if (previous?.reviewedAllocation) {
-          if (reviewedInputs(previous, trip.currency) !== reviewedInputs(expense, adopted.trip.currency)) {
-            setError("Keep the accepted shares. Review this adjustment through a calculation correction.");
-            return false;
-          }
           expense = { ...expense, adjustmentAllocation: previous.adjustmentAllocation, reviewedAllocation: previous.reviewedAllocation };
         } else if (!previous) {
           const intent = reviewIntent(expense);
@@ -3881,47 +3887,69 @@ export default function Home({ children }: { children: ReactNode }) {
         : { label: "Leave bill", destructive: true, onSelect: () => void drawerAction(t, "leave") },
     ];
   };
-  async function reviewFxRounding(current: Trip, expense: Expense) {
-    if (!canReviewExactFx(expense, current.currency) || saving || loading) return;
+  async function approveCalculation(current: Trip, expense: Expense, replacement: Expense, editorSession?: number, expectedFingerprint?: string) {
+    const reviewAccount = activeProfile.current?.id;
+    if (saving || loading || !reviewAccount) return false;
     try {
-      const replacement = { ...expense, adjustmentAllocation: EXACT_FX_RULE };
-      const next = { ...current, expenses: current.expenses.map(value => value.id === expense.id ? replacement : value) };
+      const next = withCorrection(current, replacement);
       const tripRevision = tripRevisions.current.get(ledger)?.[current.id];
       if (tripRevision === undefined) throw Error("Refresh this trip before reviewing the calculation.");
       const review = await correctionReview(current, next, expense.id, tripRevision);
+      if (expectedFingerprint && review.fingerprint !== expectedFingerprint) throw Error("The proposed calculation changed. Refresh the trip and review it again.");
       const formatted = (value: number) => money(value, current.currency);
-      const before = expenseShares(expense, current.members, current.currency);
-      const after = expenseShares(replacement, current.members, current.currency);
-      const changes = current.members.flatMap((member, index) => before[index] === after[index] ? [] :
-        [`${member.name}: ${formatted(before[index])} → ${formatted(after[index])}`]);
+      const changes = current.members.flatMap((member, i) => review.previous.shares[i] === review.proposed.shares[i] ? [] :
+        [`${member.name}: ${formatted(review.previous.shares[i])} → ${formatted(review.proposed.shares[i])}`]);
       const transfers = (value: Trip) => settlements(value).map(payment =>
-        uiText("{from} pays {to} {amount}", {from:name(payment.from),to:name(payment.to),amount:formatted(payment.amount)})).join("; ") || uiText("Settled");
-      const previousTransfers = transfers(current), nextTransfers = transfers(next);
-      const basis = expense.bankAmount !== undefined ? uiText("Recorded bank charge") :
-        uiText("Saved rate: 1 {fromCurrency} = {rate} {toCurrency} ({date})",{fromCurrency:expense.currency,rate:expense.fx!.rate,toCurrency:current.currency,date:expense.fx!.asOf});
+        uiText("{from} pays {to} {amount}", { from: name(payment.from), to: name(payment.to), amount: formatted(payment.amount) })).join(", ") || uiText("Settled");
+      const fx = replacement.adjustmentAllocation === EXACT_FX_RULE;
       const message = [
-        `${expense.title} · ${basis}`,
-        uiText("Keep fractional shares until the final split in the settlement currency. Only this expense changes."),
-        uiText("Total: {before} → {after}",{before:formatted(expenseTotal(expense,current.currency)),after:formatted(expenseTotal(replacement,current.currency))}),
+        expense.title,
+        uiText("Total: {before} → {after}", { before: formatted(review.previous.total), after: formatted(review.proposed.total) }),
         ...(changes.length ? changes : [uiText("No individual shares change.")]),
         ...current.members.flatMap((m, i) => review.affected.includes(m.id)
-          ? [uiText("{name} balance: {before} → {after}",{name:m.name,before:formatted(review.previous.balances[i]),after:formatted(review.proposed.balances[i])})] : []),
-        ...(review.affected.length ? [uiText("Each person whose balance changes must approve this review from their own account within 24 hours. The last approval applies it. Any change to this trip requires a new review.")] : []),
-        uiText("Before: {transfers}",{transfers:previousTransfers}),
-        uiText("After: {transfers}",{transfers:nextTransfers}),
-        ...(current.payments.length ? [uiText("Recorded payments are not changed. This can reopen a settled balance.")] : []),
+          ? [uiText("{name} balance: {before} → {after}", { name: m.name, before: formatted(review.previous.balances[i]), after: formatted(review.proposed.balances[i]) })] : []),
+        ...(review.affected.length && !review.reopensSettlement ? [uiText("Each person whose balance changes must approve this review from their own account within 24 hours. The last approval applies it. Any change to this trip requires a new review.")] : []),
+        uiText("Before: {transfers}", { transfers: transfers(current) }),
+        uiText("After: {transfers}", { transfers: transfers(next) }),
+        ...(review.reopensSettlement ? [uiText("This correction would reopen a settled balance. The accepted shares are kept.")] : []),
       ].join("\n");
-      if (!await confirm({ title: "Review FX rounding", message, confirmLabel: review.affected.length ? "Approve FX correction" : "Apply exact FX rounding", cancelLabel: "Keep as is" })) return;
-      // Saving via the normal revision check is safe only without an automatic
-      // retry: a concurrent payment can change the reviewed effect entirely.
+      if (!await confirm({ title: fx ? "Review FX rounding" : "Review calculation", message,
+        confirmLabel: review.reopensSettlement ? "Keep as is" : review.affected.length ? (fx ? "Approve FX correction" : "Approve correction") : "Apply reviewed calculation",
+        cancelLabel: "Keep as is" }) || review.reopensSettlement) return false;
       const latest = latestSnapshot.current.data.trips.find(value => value.id === current.id);
-      if (!latest || canonicalJson(latest) !== canonicalJson(current)) {
-        setError("The bill changed. Review FX rounding again before applying it.");
+      if (!latest || activeProfile.current?.id !== reviewAccount || canonicalJson(latest) !== canonicalJson(current)
+        || (editorSession !== undefined && editorSession !== receiptSession.current)) {
+        setError("The trip changed. Review the calculation again before applying it.");
+        return false;
+      }
+      return await save({ trips: ledger.trips.map(value => value.id === current.id ? next : value) },
+        { data: ledger, revision, correction: review.fingerprint, purpose: "calculation" });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Review the receipt before applying the correction.");
+      return false;
+    }
+  }
+  async function openCalculationReview(current: Trip, expense: Expense) {
+    if (saving || loading || !profile) return;
+    try {
+      const params = new URLSearchParams({ tripId: current.id, expenseId: expense.id });
+      const response = await fetch(`/api/calculation-review?${params}`, { cache: "no-store", headers: financialFormatHeaders() });
+      if (activeProfile.current?.id !== profile.id) return;
+      if (refusedFinancialFormat(response)) { refuseFinancialFormat(); return; }
+      if (!response.ok || response.headers.get("X-TripTab-Account") !== profile.id) throw Error("Refresh the trip before reviewing the calculation.");
+      const proposal = await response.json() as { revision: number; fields: Partial<Expense>; fingerprint: string } | null;
+      if (!proposal) {
+        if (!expense.reviewedAllocation && expense.adjustments?.some(row => row.memberSplit)) {
+          const { expense: replacement } = await prepareReviewedAllocation(expense, current, 'exact-adjustments');
+          await approveCalculation(current, expense, replacement);
+        } else setError("No correction is awaiting approval for this expense. Edit the expense to propose one.");
         return;
       }
-      await save({ trips: ledger.trips.map(value => value.id === current.id ? next : value) }, { data: ledger, revision, correction: review.fingerprint });
+      if (proposal.revision !== tripRevisions.current.get(ledger)?.[current.id]) throw Error("The trip changed. Review the calculation again.");
+      const replacement = expenseSchema.parse({ ...expense, ...correctionFields(proposal.fields as Expense) });
+      await approveCalculation(current, expense, replacement, undefined, proposal.fingerprint);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Review the receipt before applying FX rounding.");
+      setError(error instanceof Error ? error.message : "Review the receipt before applying the correction.");
     }
   }
   const renderExpenseRow = (e: Expense) => {
@@ -3973,7 +4001,9 @@ export default function Home({ children }: { children: ReactNode }) {
                               </button>
                               <RowActionsMenu label={uiText("Actions for {value0}", { value0: e.title })} disabled={saving || loading} actions={[
                                 { label: "Edit", onSelect: () => { setPaste(""); openExpense(e); } },
-                                ...(canReviewExactFx(e, trip.currency) ? [{ label: "Review FX rounding", onSelect: () => void reviewFxRounding(trip, e) }] : []),
+                                ...(canReviewExactFx(e, trip.currency) ? [{ label: "Review FX rounding",
+                                  onSelect: () => void approveCalculation(trip, e, { ...e, adjustmentAllocation: EXACT_FX_RULE }) }] : []),
+                                ...(reviewedFinancialFormat ? [{ label: "Review calculation", onSelect: () => void openCalculationReview(trip, e) }] : []),
                                 { label: "Duplicate", onSelect: () => duplicateExpense(trip, e) },
                                 { label: "Delete", destructive: true, onSelect: () => void requestDeleteExpense(trip, e) },
                               ]} />

@@ -38,6 +38,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
   const bundled = await build({
     stdin: { resolveDir: project, sourcefile: 'receipt-operation-test-worker.ts', contents: `
       import * as ledger from './app/api/ledger/route.ts';
+      import * as calculationReview from './app/api/calculation-review/route.ts';
       import * as receipt from './app/api/receipt/route.ts';
       import * as process from './app/api/receipt/process/route.ts';
       import * as tripRoute from './app/api/trip/route.ts';
@@ -63,7 +64,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       import { hooks } from ${JSON.stringify(shim)};
       import { readLedger as storedLedger, writeLedger } from './lib/store.ts';
       ${hasBackground ? "import * as background from './lib/receipt-background.ts';" : 'const background = undefined;'}
-      const routes = { '/api/ledger': ledger, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/receipt/ai-settings': aiSettings, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
+      const routes = { '/api/ledger': ledger, '/api/calculation-review': calculationReview, '/api/receipt': receipt, '/api/receipt/process': process, '/api/trip': tripRoute, '/api/auth': authRoute, '/api/profile': profile, '/api/activity': activity, '/api/account-activity': accountActivity, '/api/export': exports, '/api/import': imports, '/api/offline-expenses': offline, '/api/receipt/ai-status': aiStatus, '/api/receipt/ai-settings': aiSettings, '/api/trip-language': tripLanguage, '/api/notifications': notifications, '/api/receipt/audit': receiptAudit, '/api/receipt/offer-rules': offerRules, '/mcp': mcp, '/api/invite': invite, '/api/receipt/translate': translate, '/api/account': accountRoute, '/api/remind': remind, '/api/notification-preferences': notificationPreferences };
       export default {
         async fetch(request, env, ctx) {
           const url = new URL(request.url);
