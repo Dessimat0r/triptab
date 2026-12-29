@@ -31,7 +31,7 @@ export default function ArchivedReceiptReview({ accountId, tripId, expenseId, on
   const money = (amount: number, currency: string) => formatMoney(amount, currency);
   let total: number | null = null;
   if (trip && expense) try { total = expenseTotal(expense, trip.currency); } catch { total = null; }
-  const net = expense ? applyAdjustments(expense.items, expense.adjustments).net : [];
+  const net = expense ? applyAdjustments(expense.items, expense.adjustments, expense.currency).net : [];
   const scan = expense?.receiptScan;
   return <ModalA11y className="overlay" onClose={onClose}>
     <section className="modal archived-receipt" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>

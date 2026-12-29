@@ -1,9 +1,12 @@
+import { currencyAmountLimit } from './currency-policy';
+import { LEGACY_AMOUNT_LIMIT } from './financial-limits';
+
 /**
  * The most one recorded amount may be, in hundredths (1,000,000 whole units).
  * The server, the ledger schema and the offline page enforce the same number;
  * tests/amount-limit-sources.test.ts fails if any copy drifts.
  */
-export const MAX_AMOUNT_HUNDREDTHS = 100000000;
+export const MAX_AMOUNT_HUNDREDTHS = LEGACY_AMOUNT_LIMIT;
 
 /**
  * Money typed as text, in exact hundredths. One "." or "," is the decimal
@@ -14,12 +17,12 @@ export const MAX_AMOUNT_HUNDREDTHS = 100000000;
  * the limit is also `null` here: use `amountTextProblem` to tell the person
  * which of the two it was instead of discarding what they typed.
  */
-export function parseAmountText(text: string): { text: string; hundredths: number | undefined } | null {
+export function parseAmountText(text: string, currency?: string | null): { text: string; hundredths: number | undefined } | null {
   const s = text.trim().replace(",", ".");
   if (!/^\d*(\.\d{0,2})?$/.test(s)) return null;
   if (!s || s === ".") return { text: s, hundredths: undefined };
   const n = Math.round(Number(s) * 100);
-  return Number.isSafeInteger(n) && n <= MAX_AMOUNT_HUNDREDTHS ? { text: s, hundredths: n } : null;
+  return Number.isSafeInteger(n) && n <= currencyAmountLimit(currency) ? { text: s, hundredths: n } : null;
 }
 
 /**
@@ -27,12 +30,12 @@ export function parseAmountText(text: string): { text: string; hundredths: numbe
  * maximum (compared exactly, so a 400-digit paste cannot overflow into a
  * smaller number), `format` for anything else unreadable, or null.
  */
-export function amountTextProblem(text: string): "limit" | "format" | null {
+export function amountTextProblem(text: string, currency?: string | null): "limit" | "format" | null {
   const s = text.trim().replace(",", ".");
   if (!/^\d*(\.\d{0,2})?$/.test(s)) return "format";
-  if (parseAmountText(text)) return null;
+  if (parseAmountText(text, currency)) return null;
   const [whole, fraction = ""] = s.split(".");
-  return BigInt(whole || "0") * BigInt(100) + BigInt(fraction.padEnd(2, "0") || "0") > BigInt(MAX_AMOUNT_HUNDREDTHS) ? "limit" : "format";
+  return BigInt(whole || "0") * BigInt(100) + BigInt(fraction.padEnd(2, "0") || "0") > BigInt(currencyAmountLimit(currency)) ? "limit" : "format";
 }
 
 /** Whole units the limit allows, as plain digits for messages. */

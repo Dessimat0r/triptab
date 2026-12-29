@@ -190,14 +190,14 @@ test('a ₫1,200,000 debt stays visible and requires separate confirmation for e
 });
 
 test.describe('offline capture', () => {
-  async function seedOffline(page: Page) {
+  async function seedOffline(page: Page, wider = false) {
     await page.goto('/offline');
-    await page.evaluate(async () => {
+    await page.evaluate(async (wide) => {
       const store = (globalThis as unknown as { TripTabOffline: { operation(store: string, method: string, value?: unknown): Promise<unknown> } }).TripTabOffline;
       await store.operation('settings', 'put', { key: 'active', accountId: 'limit-owner' });
-      await store.operation('contexts', 'put', { accountId: 'limit-owner', name: 'Ana', currencies: [{ code: 'VND', name: 'Vietnamese dong' }, { code: 'GBP', name: 'Pound sterling' }],
+      await store.operation('contexts', 'put', { accountId: 'limit-owner', name: 'Ana', currencies: [{ code: 'VND', name: 'Vietnamese dong', ...(wide ? { limit: 100_000_000_000 } : {}) }, { code: 'GBP', name: 'Pound sterling', ...(wide ? { limit: 100_000_000 } : {}) }],
         trips: [{ id: 'limit-trip', name: 'Da Nang', currency: 'VND', members: [{ id: 'ana', name: 'Ana', userId: 'limit-owner' }, { id: 'binh', name: 'Binh' }] }] });
-    });
+    }, wider);
     await page.reload();
     await expect(page.locator('#offline-expense')).toBeVisible();
   }
@@ -232,6 +232,27 @@ test.describe('offline capture', () => {
     await expect(page.locator('#capture-amount-error')).toContainText(MAX_TEXT);
     await expect(page.getByRole('button', { name: 'Save on this device' })).toBeDisabled();
     expect(await queued(page)).toBe(0);
+  });
+
+  test('a wider authorised context accepts VND but not the same amount in GBP after reload', async ({ page }) => {
+    await seedOffline(page, true);
+    await page.locator('#capture-title').fill('VND hotel');
+    const amount = page.locator('#capture-amount');
+    await amount.fill('1500000');
+    await expect(amount).toHaveAttribute('aria-invalid', 'false');
+    await page.locator('#capture-currency').selectOption('GBP');
+    await expect(amount).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByRole('button', { name: 'Save on this device' })).toBeDisabled();
+    await page.locator('#capture-currency').selectOption('VND');
+    await expect(amount).toHaveAttribute('aria-invalid', 'false');
+    await expect.poll(() => page.evaluate(async () => (await window.TripTabOffline!.operation<{ draft?: { amount: string } }>('settings', 'get', 'capture:limit-owner'))?.draft?.amount)).toBe('1500000');
+    await page.reload();
+    await expect(amount).toHaveValue('1500000');
+    await page.getByRole('button', { name: 'Save on this device' }).click();
+    await expect.poll(() => queued(page)).toBe(1);
+    const row = await page.evaluate(async () => (await window.TripTabOffline!.operation<{ expense: { currency: string; items: { amount: number }[] } }[]>('queue', 'getAll'))[0]);
+    expect(row.expense.currency).toBe('VND');
+    expect(row.expense.items[0].amount).toBe(150_000_000);
   });
 
   test('correcting to the exact limit queues exactly that amount', async ({ page }) => {

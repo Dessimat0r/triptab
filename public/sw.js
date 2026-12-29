@@ -1,5 +1,5 @@
 importScripts('/offline-store.js');
-const CACHE_NAME = 'triptab-public-v17-session-startup';
+const CACHE_NAME = 'triptab-public-v18-currency-limits';
 // The static-assets router redirects /offline.html to this canonical URL.
 const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [

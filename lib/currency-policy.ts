@@ -1,4 +1,5 @@
-import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
+import { LEGACY_AMOUNT_LIMIT, MAX_FINANCIAL_AMOUNT, WIDE_AMOUNT_LIMIT } from './financial-limits';
+import { wideFinancialFormat } from './financial-format';
 
 export const CURRENCIES = [
   { code: 'GBP', name: 'British pound' },
@@ -56,13 +57,12 @@ export const CURRENCIES = [
 
 export type Currency = typeof CURRENCIES[number]['code'];
 
-// All values remain hundredths. Wider limits are for compatibility rehearsals
-// only. No client or server request can select the proposed format.
+// All values remain hundredths. The expanded table is selected by build format.
 const nativeUnits = new Set(['ISK', 'JPY', 'KRW', 'VND', 'CLP']);
 const wider = new Set(['VND', 'IDR', 'KRW', 'COP', 'CLP', 'ARS']);
 const policies = new Map(CURRENCIES.map(({ code }) => {
   const quantum = nativeUnits.has(code) ? 100 : 1;
-  const limit = wider.has(code) ? 100_000_000_000 : MAX_AMOUNT_HUNDREDTHS;
+  const limit = wider.has(code) ? WIDE_AMOUNT_LIMIT : LEGACY_AMOUNT_LIMIT;
   return [code, Object.freeze({ quantum, decimals: quantum === 100 ? 0 : 2, entry: limit, payment: limit })];
 }));
 
@@ -87,4 +87,9 @@ export function checkCandidateAmount(currency: Currency, kind: 'entry' | 'paymen
     throw new Error('Amount is outside the proposed currency limits.');
   }
   return amount;
+}
+
+export function currencyAmountLimit(currency: string | null | undefined, kind: 'entry' | 'payment' = 'entry') {
+  if (!wideFinancialFormat) return LEGACY_AMOUNT_LIMIT;
+  return currency ? policies.get(currency as Currency)?.[kind] ?? LEGACY_AMOUNT_LIMIT : MAX_FINANCIAL_AMOUNT;
 }

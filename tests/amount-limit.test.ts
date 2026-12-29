@@ -9,25 +9,20 @@ import { MAX_AMOUNT, paymentSchema, settlements, type Trip } from '../lib/model'
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the amount limit is one number: every writer and the offline page carry the same value', async () => {
-  assert.equal(MAX_AMOUNT_HUNDREDTHS, 100000000);
+test('writers share the currency limits and the offline fallback stays compatible', async () => {
+  assert.equal(MAX_AMOUNT_HUNDREDTHS, 100_000_000);
   assert.equal(MAX_AMOUNT, MAX_AMOUNT_HUNDREDTHS);
-  const copies: [string, RegExp, number][] = [
-    ['lib/adjustments.ts', /const MAX_AMOUNT = (\d+);/, 1],
-    ['lib/offer-rules.ts', /const money = z\.number\(\)\.int\(\)\.min\(0\)\.max\((\d+)\)/, 1],
-    ['public/offline-capture.js', /const MAX_AMOUNT = (\d+);/, 1],
-    ['components/trip-details.tsx', /hundredths <= (\d+)/, 1],
+  const offline = await read('public/offline-capture.js');
+  assert.equal(Number(/const LEGACY_AMOUNT_LIMIT = (\d+);/.exec(offline)?.[1]), MAX_AMOUNT_HUNDREDTHS);
+  assert.match(offline, /context\?\.currencies\.find/);
+  const bindings: [string, RegExp][] = [
+    ['lib/adjustments.ts', /MAX_FINANCIAL_AMOUNT/],
+    ['lib/offer-rules.ts', /MAX_FINANCIAL_AMOUNT/],
+    ['components/offline-capture.tsx', /limit: currencyAmountLimit\(currency.code\)/],
+    ['components/trip-details.tsx', /hundredths <= currencyAmountLimit\(currency\)/],
+    ['app/mcp/route.ts', /maximum: MAX_FINANCIAL_AMOUNT/],
   ];
-  for (const [file, pattern, count] of copies) {
-    const found = [...(await read(file)).matchAll(new RegExp(pattern, 'g'))].map(match => Number(match[1]));
-    assert(found.length >= count, file);
-    assert(found.every(value => value === MAX_AMOUNT_HUNDREDTHS), `${file} drifted from the shared limit`);
-  }
-  // The printed-evidence editor now uses the shared parser directly. Its
-  // exact limit and raw-input behavior are exercised in receipt-scan-ui.test.ts.
-  const route = await read('app/mcp/route.ts');
-  for (const match of route.matchAll(/(?:maximum: |max\()(-?\d{9})\b/g)) assert.equal(Math.abs(Number(match[1])), MAX_AMOUNT_HUNDREDTHS, 'MCP route');
-  assert(!/amount > 100000000|n <= 100000000/.test(await read('components/trip-app.tsx')));
+  for (const [file, pattern] of bindings) assert.match(await read(file), pattern, file);
 });
 
 test('the limit is told apart from an unreadable amount, and compared exactly', () => {
@@ -91,7 +86,7 @@ test('a suggested transfer above the limit is reported in full and is the unredu
 
 test('payment entry refuses an amount above the limit before anything can be saved', async () => {
   const source = await read('components/payment-editor.tsx');
-  assert.match(source, /amountTextProblem\(value\) === "limit"\) throw new Error\(amountLimitMessage\(currency\)\)/);
+  assert.match(source, /amountTextProblem\(value, currency\) === "limit"\) throw new Error\(amountLimitMessage\(currency\)\)/);
   assert.match(source, /disabled=\{locked \|\| \(!review && amountOverLimit\)\}/);
   assert(!/maxLength=\{16\}/.test(source), 'a long paste is no longer cut to 16 characters');
 });

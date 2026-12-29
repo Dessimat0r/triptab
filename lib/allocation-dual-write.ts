@@ -1,3 +1,4 @@
+import { withoutAcceptedAllocation } from './accepted-allocation';
 import { readAllocationRevision, type AllocationRevision, type AllocationRevisionPointer } from './allocation-revision';
 import { canonicalJson, sha256Hex } from './data-utils';
 import { expenseShares, expenseTotal, financialValue, total, type Expense, type Trip } from './model';
@@ -23,8 +24,7 @@ function expenseVector(expense: Expense, trip: Trip) {
 const intent = (entry: Expense) => ({
   ...financialValue(entry), rule: entry.adjustmentAllocation ?? null, memberWeights: entry.memberWeights, reviewedAllocation: entry.reviewedAllocation,
 });
-function comparableIntent(entry: Expense) {
-  const inputs = intent(entry);
+function comparableIntent(inputs: ReturnType<typeof intent>) {
   return canonicalJson({
     ...inputs,
     items: inputs.items.map(item => ({ ...item, members: [...item.members].sort() })),
@@ -72,27 +72,44 @@ function matchesAcceptedAllocation(record: AllocationRevision, expense: Expense,
     && nonzeroShares(record.shares) === nonzeroShares(expenseVector(expense, trip));
 }
 
-async function requireAcceptedRevision(row: AllocationRevisionRow, expense: Expense, trip: Trip): Promise<void> {
+async function requireAcceptedRevision(row: AllocationRevisionRow, expense: Expense, trip: Trip, authoritative = false): Promise<AllocationRevision> {
   if (row.tripId !== trip.id || row.expenseId !== expense.id || row.content === null) {
     throw new Error('Existing allocation revision is unavailable.');
   }
   const { content, ...pointer } = row;
   const saved = await readAllocationRevision(pointer, content);
   if (saved.status !== 'recorded') throw new Error('Existing allocation revision is unavailable.');
-  if (!matchesAcceptedAllocation(saved.record, expense, trip)) throw new Error('Existing allocation revision differs from the accepted ledger.');
+  const matches = authoritative ? matchesRecordedInputs(saved.record, expense, trip) : matchesAcceptedAllocation(saved.record, expense, trip);
+  if (!matches) throw new Error('Existing allocation revision differs from the accepted ledger.');
+  return saved.record;
 }
 
-async function restoredRevision(expense: Expense, trip: Trip, tombstone: RemovalRow, evidence: RestoreEvidence, provenance: SaveProvenance) {
+function matchesRecordedInputs(record: AllocationRevision, expense: Expense, trip: Trip) {
+  const replay = JSON.parse(record.replay.inputJson) as ReturnType<typeof intent> & { fx?: Expense['fx'] };
+  const { fx: _quote, ...basis } = replay;
+  return record.payer === expense.payer && record.entryCurrency === expense.currency
+    && record.settlementCurrency === trip.currency && record.rule === (expense.adjustmentAllocation ?? null)
+    && comparableIntent(basis) === comparableIntent(intent(expense))
+    && record.shares.every(share => share.amount === 0 || trip.members.some(member => member.id === share.memberId));
+}
+
+function project(record: AllocationRevision): NonNullable<Expense['acceptedAllocation']> {
+  return { version: 1, currency: record.settlementCurrency, total: record.settlementTotal,
+    shares: record.shares.map(({ memberId, amount }) => ({ memberId, amount })) };
+}
+
+
+async function restoredRevision(expense: Expense, trip: Trip, tombstone: RemovalRow, evidence: RestoreEvidence, provenance: SaveProvenance, authoritative: boolean) {
   const { content, ...pointer } = evidence.original;
   if (tombstone.sha256 !== null || !Number.isSafeInteger(tombstone.revision + 1) || tombstone.revision < 2
     || pointer.tripId !== trip.id || pointer.expenseId !== expense.id || pointer.revision !== tombstone.revision - 1
-    || evidence.beforeImage.id !== expense.id || canonicalJson(evidence.beforeImage) !== canonicalJson(expense)) {
+    || evidence.beforeImage.id !== expense.id || canonicalJson(withoutAcceptedAllocation(evidence.beforeImage)) !== canonicalJson(withoutAcceptedAllocation(expense))) {
     throw new Error('Allocation entry requires a verified restoration.');
   }
   const saved = await readAllocationRevision(pointer, content);
   // While clients still recompute, refuse an Undo when they would see a
   // different liability. Record the proven vector verbatim for safe restores.
-  if (saved.status !== 'recorded' || !matchesAcceptedAllocation(saved.record, expense, trip)) {
+  if (saved.status !== 'recorded' || !(authoritative ? matchesRecordedInputs(saved.record, expense, trip) : matchesAcceptedAllocation(saved.record, expense, trip))) {
     throw new Error('Restoring the expense would change its accepted allocation.');
   }
   const revision = tombstone.revision + 1;
@@ -110,7 +127,7 @@ async function restoredRevision(expense: Expense, trip: Trip, tombstone: Removal
  * snapshots stay empty during a non-financial edit.
  */
 export async function planAllocationDualWrite(previous: Trip | null, next: Trip, latest: ReadonlyMap<string, AllocationRevisionRow>,
-  provenance: SaveProvenance, trustedRestores: ReadonlyMap<string, RestoreEvidence> = new Map()): Promise<AllocationRevisionRow[]> {
+  provenance: SaveProvenance, trustedRestores: ReadonlyMap<string, RestoreEvidence> = new Map(), authoritative = false): Promise<AllocationRevisionRow[]> {
   if (previous && previous.id !== next.id) throw new Error('Allocation trip identity changed.');
   const oldEntries = new Map(previous?.expenses.map(expense => [expense.id, expense]));
   const newIds = new Set(next.expenses.map(expense => expense.id));
@@ -125,15 +142,15 @@ export async function planAllocationDualWrite(previous: Trip | null, next: Trip,
     if (!old && recorded && recorded.content === null) {
       const evidence = trustedRestores.get(expense.id);
       if (!evidence) throw new Error('Allocation entry requires a verified restoration.');
-      rows.push(await restoredRevision(expense, next, recorded, evidence, provenance));
+      rows.push(await restoredRevision(expense, next, recorded, evidence, provenance, authoritative));
       continue;
     }
     if (recorded) {
       if (!old || !previous) throw new Error('Allocation entry requires a verified restoration.');
-      await requireAcceptedRevision(recorded, old, previous);
+      await requireAcceptedRevision(recorded, old, previous, authoritative);
     }
     const currentIntent = intent(expense);
-    if (old && previous?.currency === next.currency && comparableIntent(old) === comparableIntent(expense)) {
+    if (old && previous?.currency === next.currency && comparableIntent(intent(old)) === comparableIntent(currentIntent)) {
       if ((rosterChanged || JSON.stringify(intent(old)) !== JSON.stringify(currentIntent))
         && nonzeroShares(expenseVector(old, previous)) !== nonzeroShares(expenseVector(expense, next))) {
         throw new Error('Equivalent inputs would change an accepted allocation.');
@@ -145,7 +162,7 @@ export async function planAllocationDualWrite(previous: Trip | null, next: Trip,
   if (previous) for (const [id, old] of oldEntries) {
     const recorded = latest.get(id);
     if (newIds.has(id) || !recorded) continue;
-    await requireAcceptedRevision(recorded, old, previous);
+    await requireAcceptedRevision(recorded, old, previous, authoritative);
     rows.push({ tripId: next.id, expenseId: id, revision: recorded.revision + 1, content: null, sha256: null });
   }
   return rows;
@@ -186,7 +203,7 @@ export function allocationAppendsAfterTripCas(database: D1Database, rows: readon
 // The preimage is pinned by the ledger CAS. Only request IDs in this write,
 // including removals. Unrelated old tombstones must not grow the read forever.
 export async function allocationStatements(database: D1Database, previous: Trip | null, next: Trip,
-  history: Trip | undefined, provenance: SaveProvenance) {
+  history: Trip | undefined, provenance: SaveProvenance, authoritative = false) {
   const ids = new Set([...previous?.expenses ?? [], ...next.expenses].map(entry => entry.id));
   if (!ids.size) return [];
   const { results } = await database.prepare(`
@@ -207,12 +224,11 @@ export async function allocationStatements(database: D1Database, previous: Trip 
     `).bind(next.id, row.expenseId, row.revision - 1).first<RevisionRow>();
     if (original) restores.set(row.expenseId, { beforeImage, original });
   }
-  return allocationAppendsAfterTripCas(database, await planAllocationDualWrite(previous, next, latest, provenance, restores));
+  return allocationAppendsAfterTripCas(database, await planAllocationDualWrite(previous, next, latest, provenance, restores, authoritative));
 }
 
-// The browser and old offline bundles still receive the same format-5 projection.
-// Compare it against server-owned evidence before releasing it to any consumer.
-export async function verifyTripAllocations(database: D1Database, trip: Trip, revision: number, complete: boolean) {
+// Pin the trip row and active revisions to one storage snapshot.
+export async function verifyTripAllocations(database: D1Database, trip: Trip, revision: number, complete: boolean, authoritative = false) {
   const [current, events] = await database.batch([
     database.prepare('SELECT revision FROM trips WHERE id=?').bind(trip.id),
     database.prepare(`SELECT trip_id AS tripId, expense_id AS expenseId, revision, sha256, content
@@ -221,13 +237,21 @@ export async function verifyTripAllocations(database: D1Database, trip: Trip, re
       .bind(trip.id, JSON.stringify(trip.expenses.map(entry => entry.id))),
   ]);
   if ((current.results[0] as { revision: number } | undefined)?.revision !== revision) throw new Error('CONFLICT');
+  await verifyAllocationRows(trip, events.results as AllocationRevisionRow[], complete, authoritative);
+}
+
+export async function verifyAllocationRows(trip: Trip, rows: readonly AllocationRevisionRow[], complete: boolean, authoritative: boolean) {
+  const verified = new Map<string, AllocationRevision>();
   const remaining = new Map(trip.expenses.map(entry => [entry.id, entry]));
   if (remaining.size !== trip.expenses.length) throw new Error('Duplicate allocation identity.');
-  for (const row of events.results as AllocationRevisionRow[]) {
+  for (const row of rows) {
     const entry = remaining.get(row.expenseId);
     if (!entry) throw new Error('Unmatched allocation revision.');
-    await requireAcceptedRevision(row, entry, trip);
+    const record = await requireAcceptedRevision(row, entry, trip, authoritative);
+    if (authoritative) entry.acceptedAllocation = project(record);
+    verified.set(entry.id, record);
     remaining.delete(row.expenseId);
   }
   if (complete && remaining.size) throw new Error('Missing allocation revision.');
+  return verified;
 }

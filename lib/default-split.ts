@@ -73,7 +73,7 @@ export function updateDefaultParticipants(previous: Trip, next: Trip): Trip {
     try { unpaidBill = balances(previous).some(amount => amount !== 0); } catch { /* Uncalculable bills require explicit review. */ }
   }
   return { ...next, expenses: unpaidBill ? next.expenses.map(expense => {
-    if (expense.reviewedAllocation || !expense.items.some(item => item.splitMode === 'default')) return expense;
+    if (expense.acceptedAllocation || expense.reviewedAllocation || !expense.items.some(item => item.splitMode === 'default')) return expense;
     const participants = followParticipants(next, before, expense.splitMembers, knownPurchaseDate(expense));
     return participants.length ? defaultSplit({ ...expense, splitMembers: participants }, participants) : expense;
   }) : next.expenses, drafts: next.drafts.map(draft => {

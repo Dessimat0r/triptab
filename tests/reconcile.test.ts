@@ -36,10 +36,10 @@ function setup(t: { after(callback: () => void): void }, rows: [string, number, 
   return { input, output };
 }
 
-test('pinned baseline preserves stored ordering and current member results, without claiming prior acceptance', t => {
+test('pinned baseline preserves stored ordering and current member results, without claiming prior acceptance', async t => {
   const { input, output } = setup(t);
   const before = readFileSync(input);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.deepEqual(readFileSync(input), before);
   assert.equal(statSync(output).mode & 0o777, 0o600);
   const raw = readFileSync(output, 'utf8');
@@ -65,17 +65,17 @@ test('pinned baseline preserves stored ordering and current member results, with
   assert.equal(summary.sha256, trailer.sha256);
 });
 
-test('bad rows do not leave a complete-looking baseline and existing files are never overwritten', t => {
+test('bad rows do not leave a complete-looking baseline and existing files are never overwritten', async t => {
   const { input, output } = setup(t, [['trip', 6, JSON.stringify(trip)], ['zzz', 0, '{malformed']]);
-  assert.throws(() => captureReconciliationBaseline(input, output, metadata));
+  await assert.rejects(captureReconciliationBaseline(input, output, metadata));
   assert.equal(existsSync(output), false);
   writeFileSync(output, 'existing file');
-  assert.throws(() => captureReconciliationBaseline(input, output, metadata), { code: 'EEXIST' });
+  await assert.rejects(captureReconciliationBaseline(input, output, metadata), { code: 'EEXIST' });
   assert.equal(readFileSync(output, 'utf8'), 'existing file');
-  assert.throws(() => captureReconciliationBaseline(input, input, metadata), { code: 'EEXIST' });
+  await assert.rejects(captureReconciliationBaseline(input, input, metadata), { code: 'EEXIST' });
 });
 
-test('flags nonrecordable whole-unit per-person shares even when they cancel at trip level', t => {
+test('flags nonrecordable whole-unit per-person shares even when they cancel at trip level', async t => {
   const amounts = (id: string, amount: number, payer = 'a') => ({
     ...expense, id, payer, currency: 'JPY', percentages: undefined,
     items: [{ id: 'line', name: 'Item', amount, members: ['a', 'b'] }],
@@ -89,7 +89,7 @@ test('flags nonrecordable whole-unit per-person shares even when they cancel at 
   const { input, output } = setup(t, [
     ['trip', 6, JSON.stringify(trip)], ['yen-trip', 7, JSON.stringify(yenTrip)],
   ]);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.equal(summary.settlementPrecisionTrips, 1);
   assert.equal(summary.settlementPrecisionEntries, 2);
   assert.equal(summary.settlementPrecisionMemberTripPairs, 2);
@@ -108,7 +108,7 @@ test('flags nonrecordable whole-unit per-person shares even when they cancel at 
   ]);
 });
 
-test('precision diagnostics quantify affected person amounts without changing the ledger', t => {
+test('precision diagnostics quantify affected person amounts without changing the ledger', async t => {
   const recorded = {
     ...trip, currency: 'JPY', expenses: [{
       ...expense, currency: 'JPY', percentages: undefined,
@@ -118,7 +118,7 @@ test('precision diagnostics quantify affected person amounts without changing th
   };
   const { input, output } = setup(t, [[recorded.id, 3, JSON.stringify(recorded)]]);
   const before = readFileSync(input);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.deepEqual(readFileSync(input), before);
   const stored = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
   assert.deepEqual(stored.findings.diagnostics.find((row: { defect: string }) => row.defect === 'OPUS-02').distances, [50, 50]);
@@ -127,26 +127,26 @@ test('precision diagnostics quantify affected person amounts without changing th
     money: { JPY: { largest: 50, absoluteTotal: '130' } } });
 });
 
-test('the comparator reads captures emitted directly from two synthetic SQLite runs', t => {
+test('the comparator reads captures emitted directly from two synthetic SQLite runs', async t => {
   const payment = { id: 'settlement', from: 'a', to: 'b', amount: 50, date: '2026-12-18', note: 'keep this payment note private' };
   const saved = { ...trip, expenses: [expense], payments: [payment] };
   const { input, output } = setup(t, [['trip', 6, JSON.stringify(saved)]]);
-  captureReconciliationBaseline(input, output, metadata);
-  captureReconciliationBaseline(input, output + '.candidate', {...metadata,calculationCommit:'b'.repeat(40)});
+  await captureReconciliationBaseline(input, output, metadata);
+  await captureReconciliationBaseline(input, output + '.candidate', {...metadata,calculationCommit:'b'.repeat(40)});
   const result = compareReconciliationCaptures(output, output + '.candidate');
   assert.equal(result.match,true);
   assert.equal(result.comparableEntries,1);
   assert.doesNotMatch(readFileSync(output, 'utf8'), /keep this payment note/);
   const changed = setup(t, [['trip', 6, JSON.stringify({ ...saved, payments: [{ ...payment, amount: 49 }] })]]);
-  captureReconciliationBaseline(changed.input, changed.output, metadata);
+  await captureReconciliationBaseline(changed.input, changed.output, metadata);
   assert.equal(compareReconciliationCaptures(output, changed.output).differentTripInputs, 1);
 });
 
-test('includes only private per-member F2 distances and aggregate scope counts', t => {
+test('includes only private per-member F2 distances and aggregate scope counts', async t => {
   const fixture = loadClass('review-f2').find(f => f.id === 'review-f2/1001/1193')!;
   const saved = validateLedger({ trips: [fixture.trip] }).trips[0];
   const { input, output } = setup(t, [[saved.id, 0, JSON.stringify(saved)]]);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.deepEqual(summary.namedRounding, {
     'same-currency': { scored: 1, flagged: 1, unscored: 0 }, foreign: { scored: 0, flagged: 0, unscored: 0 },
   });
@@ -159,7 +159,7 @@ test('includes only private per-member F2 distances and aggregate scope counts',
     money: { GBP: { largest: 1, absoluteTotal: '2' } } });
 });
 
-test('synthetic baseline distinguishes equality candidates, known-date shares, and legacy receipt warnings', t => {
+test('synthetic baseline distinguishes equality candidates, known-date shares, and legacy receipt warnings', async t => {
   const curious = {
     ...expense, id: 'equal', percentages: { a: 33.34, b: 33.33, c: 33.33 },
     items: [{ id: 'line', name: 'Meal', amount: 60000, members: ['a', 'b', 'c'] }],
@@ -174,7 +174,7 @@ test('synthetic baseline distinguishes equality candidates, known-date shares, a
     { id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }, { id: 'c', name: 'Ceri, Jr', leftOn: '2026-12-10' },
   ], expenses: [curious, legacy] };
   const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.deepEqual(summary.diagnostics.F1, { trips: 1, entries: 2, memberTripPairs: 3, unscored: 0,
     money: { GBP: { largest: 4, absoluteTotal: '16' } } });
   assert.deepEqual(summary.diagnostics.F6, { trips: 1, entries: 1, memberTripPairs: 1, unscored: 1,
@@ -186,7 +186,7 @@ test('synthetic baseline distinguishes equality candidates, known-date shares, a
   assert.deepEqual(report.findings.delimiterMemberIds, ['c']);
 });
 
-test('a historical two-for-five offer reports the independent 51p displacement per buyer', t => {
+test('a historical two-for-five offer reports the independent 51p displacement per buyer', async t => {
   const offer = {
     ...expense, percentages: undefined, adjustmentAllocation: 'receipt-offers',
     items: [350, 300, 280, 250].map((amount, index) => ({
@@ -197,7 +197,7 @@ test('a historical two-for-five offer reports the independent 51p displacement p
   };
   const copy = { ...trip, expenses: [offer] };
   const { input, output } = setup(t, [[copy.id, 3, JSON.stringify(copy)]]);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.deepEqual(summary.diagnostics.D1, { trips: 1, entries: 1, memberTripPairs: 2, unscored: 0,
     money: { GBP: { largest: 51, absoluteTotal: '102' } } });
 });
@@ -208,7 +208,7 @@ test('allocation rehearsal resumes, pins the baseline and never writes the sourc
   const db = new DatabaseSync(input);
   db.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
   db.close();
-  captureReconciliationBaseline(input, output, metadata);
+  await captureReconciliationBaseline(input, output, metadata);
   const bytes = readFileSync(input);
   const absent = await verifyAllocations(input, output);
   assert.equal(absent.match, false);
@@ -261,7 +261,7 @@ test('isolated restore reproduces all scored review cases with zero changed shar
   assert.equal(rows.length, 1102);
   const { input, output } = setup(t, rows);
   const before = readFileSync(input);
-  const summary = captureReconciliationBaseline(input, output, metadata);
+  const summary = await captureReconciliationBaseline(input, output, metadata);
   assert.equal(summary.namedRounding['same-currency'].flagged, 36);
   assert.equal(summary.namedRounding.foreign.flagged, 191);
   const report = await rehearseRestore(input, output, 'audit-fixture', metadata.calculationCommit);
@@ -285,7 +285,7 @@ test('partial recording survives a restore, including exact payments, but tombst
     calculationCommit: metadata.calculationCommit, actorId: 'original', recordedAt: metadata.asOf, sourceTripRevision: 5,
   });
   db.prepare('INSERT INTO allocation_revision_events VALUES (?,?,?,?,?)').run(saved.id, original.expenseId, 1, original.sha256, original.content);
-  captureReconciliationBaseline(input, output, metadata);
+  await captureReconciliationBaseline(input, output, metadata);
   const before = readFileSync(input);
   const run = () => rehearseRestore(input, output, 'test-runner', metadata.calculationCommit);
   const report = await run();
@@ -317,11 +317,42 @@ test('restore rehearsal rejects incomplete allocation guards even with unchanged
         db.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
         db.exec(damage);
       } finally { db.close(); }
-      captureReconciliationBaseline(input, output, metadata);
+      await captureReconciliationBaseline(input, output, metadata);
       const before = readFileSync(input);
       await assert.rejects(rehearseRestore(input, output, 'test-runner', metadata.calculationCommit),
         /Restore failed allocation storage checks/);
       assert.deepEqual(readFileSync(input), before);
     });
   }
+});
+
+test('post-cutover restore evidence uses the paid historical vector after a late join', async t => {
+  const { rehearseRestore } = await import('../scripts/rehearse-restore');
+  const { newRevision } = await import('../lib/allocation-dual-write');
+  const { balances, expenseShares, validateLedger: validate } = await import('../lib/model');
+  const [original] = validate({ trips: [{ ...trip, members: [{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }],
+    expenses: [{ ...expense, id: 'e1', percentages: undefined, items: [{ id: 'line', name: 'Dinner', amount: 1001, members: ['a', 'b'] }] }],
+  }] }).trips;
+  const split = expenseShares(original.expenses[0], original.members, original.currency);
+  const joined = { ...original, allocationAuthority: 1, members: [...original.members, { id: 'c', name: 'Carol' }],
+    payments: [{ id: 'settled', date: expense.date, from: 'a', to: 'b', amount: split[0] }] };
+  assert.notDeepEqual(balances({ ...joined, allocationAuthority: 1 }), [0, 0, 0]);
+  const { input, output } = setup(t, [[joined.id, 6, JSON.stringify(joined)]]);
+  const record = await newRevision(original.expenses[0], original, 1, {
+    actorId: 'original', calculationCommit: metadata.calculationCommit, recordedAt: metadata.asOf, sourceTripRevision: 5,
+  });
+  const database = new DatabaseSync(input);
+  try {
+    database.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
+    database.prepare('INSERT INTO allocation_revision_events VALUES (?,?,?,?,?)').run(joined.id, record.expenseId, 1, record.sha256, record.content);
+  } finally { database.close(); }
+  const originalBytes = readFileSync(input);
+  await captureReconciliationBaseline(input, output, metadata);
+  const captured = JSON.parse(readFileSync(output, 'utf8').split('\n')[1]);
+  assert.deepEqual(captured.entries[0].current.shares.map((share: { amount: number }) => share.amount), [...split, 0]);
+  const result = await rehearseRestore(input, output, 'test-runner', metadata.calculationCommit);
+  assert.equal(result.match, true);
+  assert.equal(result.retained, 1);
+  assert.equal(result.reconstructed, 0);
+  assert.deepEqual(readFileSync(input), originalBytes);
 });

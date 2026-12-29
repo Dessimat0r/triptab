@@ -1,6 +1,7 @@
+import { MAX_FINANCIAL_AMOUNT } from './financial-limits';
 import { z } from 'zod';
 
-const money = z.number().int().min(0).max(100000000);
+const money = z.number().int().min(0).max(MAX_FINANCIAL_AMOUNT);
 const count = z.number().int().min(1).max(200);
 const percent = z.number().positive().max(100).refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8);
 

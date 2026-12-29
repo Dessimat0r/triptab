@@ -9,6 +9,7 @@ import { validCalendarDate } from "@/lib/dates";
 import { TripReceiptLanguage } from "@/components/receipt-language-select";
 import { receiptLanguageSchema } from "@/lib/receipt-languages";
 import { isBill, type Trip } from "@/lib/model";
+import { currencyAmountLimit } from "@/lib/currency-policy";
 import { amountTextProblem } from "@/lib/amount-text";
 import { amountLimitMessage } from "@/lib/amount-limit";
 
@@ -25,12 +26,12 @@ export type TripDetailsProps = {
 type Member = Trip["members"][number];
 
 /** Budget text in hundredths; undefined when empty and null when unreadable. */
-export function parseBudget(text: string): number | undefined | null {
+export function parseBudget(text: string, currency?: string): number | undefined | null {
   const value = text.trim().replace(",", ".");
   if (!value) return undefined;
   if (!/^\d+(\.\d{0,2})?$/.test(value)) return null;
   const hundredths = Math.round(Number(value) * 100);
-  return Number.isSafeInteger(hundredths) && hundredths > 0 && hundredths <= 100000000 ? hundredths : null;
+  return Number.isSafeInteger(hundredths) && hundredths > 0 && hundredths <= currencyAmountLimit(currency) ? hundredths : null;
 }
 
 const travellerNameMessage = "Enter a traveller name between 1 and 50 characters.";
@@ -129,7 +130,7 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
   const locked = busy || submitting;
   const values = { name: draft.name ?? trip.name, startDate: draft.startDate ?? trip.startDate ?? "", endDate: draft.endDate ?? trip.endDate ?? "", receiptLanguage: draft.receiptLanguage ?? trip.receiptLanguage ?? "auto",
     budget: draft.budget ?? (trip.budget ? (trip.budget / 100).toFixed(2) : "") };
-  const parsedBudget = parseBudget(values.budget);
+  const parsedBudget = parseBudget(values.budget, trip.currency);
   const changed = values.name.trim() !== trip.name || values.startDate !== (trip.startDate || "") || values.endDate !== (trip.endDate || "") || values.receiptLanguage !== (trip.receiptLanguage || "auto") || parsedBudget !== (trip.budget ?? undefined);
   function change(field: keyof typeof values, value: string) {
     setDraft(previous => ({ ...previous, [field]: value })); setError(""); setSaved(false);
@@ -156,7 +157,7 @@ function TripDetailsForm({ trip, showPeople = true, paging, accountId, busy, err
       if (values.receiptLanguage !== (trip.receiptLanguage || "auto")) next.receiptLanguage = receiptLanguageSchema.parse(values.receiptLanguage);
       if (values.startDate) next.startDate = values.startDate; else delete next.startDate;
       if (values.endDate) next.endDate = values.endDate; else delete next.endDate;
-      if (parsedBudget === null && amountTextProblem(values.budget) === "limit") { setError(amountLimitMessage(trip.currency)); return; }
+      if (parsedBudget === null && amountTextProblem(values.budget, trip.currency) === "limit") { setError(amountLimitMessage(trip.currency)); return; }
       if (parsedBudget === null) { setError("Enter the budget as an amount such as 1500 or 1500.00, or leave it empty."); return; }
       if (parsedBudget) next.budget = parsedBudget; else delete next.budget;
       setSubmitting(true);

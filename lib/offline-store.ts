@@ -16,7 +16,7 @@ export type OfflineContext = {
   accountId: string;
   name: string;
   trips: Pick<Trip, 'id' | 'name' | 'kind' | 'currency' | 'members'>[];
-  currencies: readonly { code: string; name: string }[];
+  currencies: readonly { code: string; name: string; limit?: number }[];
 };
 type CaptureApproval = { revision?: string; entries: OfflineExpense[]; photos: string[] };
 type Store = {

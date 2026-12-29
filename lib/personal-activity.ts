@@ -56,7 +56,7 @@ export function personalActivity(ledger: Ledger, accountId: string): ActivityEnt
       if (payment.from !== mine && payment.to !== mine) continue;
       const other = payment.from === mine ? payment.to : payment.from;
       entries.push({ ...base, type: 'payment', id: payment.id, title: payment.from === mine ? 'You paid' : 'You were paid', date: payment.date, time: payment.time,
-        amount: paymentError(payment, trip.members) ? null : payment.amount, paidByMe: payment.from === mine, people: [personKey(trip, other)], direction: 'none' });
+        amount: paymentError(payment, trip.members, trip.currency) ? null : payment.amount, paidByMe: payment.from === mine, people: [personKey(trip, other)], direction: 'none' });
     }
   }
   return entries.sort((a, b) => `${b.date} ${b.time ?? ''}`.localeCompare(`${a.date} ${a.time ?? ''}`));

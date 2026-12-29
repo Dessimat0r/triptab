@@ -1,3 +1,4 @@
+import { currencyAmountLimit } from './currency-policy';
 import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { CURRENCIES, draftSchema, draftItemSchema, itemSplitError, receiptSplitError, total, MAX_AMOUNT, MAX_UNITS, type Draft, type DraftItem, type Trip } from './model';
@@ -167,7 +168,7 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
       applyOfferProposals(trip, next, changes.offers.map(offer => ({ ...offer, split: null })), { scan: true, scannedItemIds, savedOffers: options.savedOffers });
     }
   }
-  if (total(next) < 0 || total(next) > MAX_AMOUNT) throw Error('The proposed receipt total is outside the supported range.');
+  if (total(next) < 0 || total(next) > currencyAmountLimit(next.currency)) throw Error('The proposed receipt total is outside the supported range.');
   if (!options.recognition && changes.metadata?.fx && changes.metadata.fx.source !== 'manual') throw Error('Only an explicitly supplied manual exchange rate can be changed in chat.');
   const percentageIssue = receiptSplitError(next);
   if (percentageIssue) throw Error(percentageIssue);

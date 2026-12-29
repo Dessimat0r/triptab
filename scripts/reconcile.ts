@@ -1,3 +1,4 @@
+import { verifyAllocationRows, type AllocationRevisionRow } from '../lib/allocation-dual-write';
 // Package 2.3a, baseline capture only. Run on an isolated, authorised copy.
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -33,15 +34,25 @@ export function replayInputs(expense: Expense) {
   const { id, payer, date, currency, fx, bankAmount, splitMembers, percentages, memberWeights, tax, tip, discount } = expense;
   return {
     id, payer, date, currency, fx, bankAmount, splitMembers, percentages, memberWeights, tax, tip, discount,
+    equalReceiptSplit: expense.equalReceiptSplit, reviewedAllocation: expense.reviewedAllocation,
     rule: expense.adjustmentAllocation ?? null,
     items: expense.items.map(({ id, amount, members, percentages, units, quantity }) =>
       ({ id, amount, members, percentages, units: units ? { total: units.total, allocations: units.allocations } : undefined, quantity: quantity?.total })),
-    adjustments: expense.adjustments?.map(({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation }) =>
-      ({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation })),
+    adjustments: expense.adjustments?.map(({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation, confirmedUses }) =>
+      ({ id, kind, amount, percent, rule, printedAmount, group, stacking, rewardOnly, memberSplit, scope, allocation, confirmedUses })),
   };
 }
 
-export function captureReconciliationBaseline(input: string, output: string, metadata: { asOf: string; calculationCommit: string }) {
+export async function readAuthoritativeAllocations(db: DatabaseSync, trip: Trip) {
+  if (!trip.allocationAuthority) return;
+  const rows = db.prepare(`SELECT trip_id AS tripId, expense_id AS expenseId, revision, sha256, content
+    FROM latest_allocation_revision WHERE trip_id=? AND
+    (content IS NOT NULL OR expense_id IN (SELECT value FROM json_each(?)))`)
+    .all(trip.id, JSON.stringify(trip.expenses.map(expense => expense.id))) as AllocationRevisionRow[];
+  return verifyAllocationRows(trip, rows, true, true);
+}
+
+export async function captureReconciliationBaseline(input: string, output: string, metadata: { asOf: string; calculationCommit: string }) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(metadata.asOf)
     || new Date(metadata.asOf).toISOString() !== metadata.asOf
     || !/^[a-f0-9]{40}$/.test(metadata.calculationCommit)) throw new Error('Invalid snapshot metadata.');
@@ -75,6 +86,7 @@ export function captureReconciliationBaseline(input: string, output: string, met
           || new Set(trip.expenses.map(expense => expense.id)).size !== trip.expenses.length) {
           throw new Error('Invalid trip identity or revision.');
         }
+        await readAuthoritativeAllocations(db, trip);
         const entries = trip.expenses.map(expense => {
           const current = currentAllocation(expense, trip);
           if (current === null) summary.currentResultUnavailable++;
@@ -167,7 +179,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const [, , input, output, asOf, calculationCommit] = process.argv;
     if (process.argv.length !== 6) throw new Error('Missing arguments.');
-    const summary = captureReconciliationBaseline(input, output, { asOf, calculationCommit });
+    const summary = await captureReconciliationBaseline(input, output, { asOf, calculationCommit });
     console.log(JSON.stringify(summary));
     if (summary.currentResultUnavailable) process.exitCode = 2;
   } catch {
