@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { rehearseEqualItems } from '../lib/equal-intent-candidate';
+import { prepareEqualReview, replayEqualReview, rehearseEqualItems } from '../lib/equal-intent-candidate';
 import { expenseSchema, type Expense, type Trip } from '../lib/model';
 
 const people = ['a', 'b', 'c'];
@@ -62,4 +62,29 @@ test('mixed-currency equal lines match independent sixths and exact half-up nati
     assert.equal(result.shares.get('extra'), 0);
     assert.deepEqual(await rehearseEqualItems(current, { ...entry, items: [...entry.items].reverse() }, result.intent), result);
   }
+});
+
+test('saved equal review binds money and attendance across retries and refuses posted history', async () => {
+  const { content, digest, ...expected } = await prepareEqualReview(trip, meal, choice);
+  const retry = structuredClone(trip);
+  retry.members.reverse();
+  const pending = replayEqualReview(retry, { ...meal, title: 'Renamed' }, content, digest);
+  retry.members[0].joinedOn = undefined;
+  assert.deepEqual(await pending, expected);
+  for (const changed of [retry, { ...trip, id: 'other' }, { ...trip, expenses: [meal] }])
+    await assert.rejects(replayEqualReview(changed, meal, content, digest));
+  for (const changed of [{ ...meal, date: '2026-12-02' }, { ...meal, tip: 100 }, { ...meal, payer: 'b' }])
+    await assert.rejects(replayEqualReview(trip, changed, content, digest), /changed/);
+  await assert.rejects(replayEqualReview(trip, meal, content + ' ', digest), /again/);
+});
+
+test('wide native totals survive review without admitting a wider format-5 expense', async () => {
+  const local: Trip = { ...trip, currency: 'VND' };
+  const entry: Expense = { ...meal, currency: 'VND', items: [{ ...meal.items[0], amount: 100_000_000_000 }] };
+  const saved = await prepareEqualReview(local, entry, choice);
+  const replay = await replayEqualReview(local, entry, saved.content, saved.digest);
+  assert.deepEqual([...replay.shares.values()].sort((a, b) => a - b), [33_333_333_300, 33_333_333_300, 33_333_333_400]);
+  assert.equal(expenseSchema.safeParse(entry).success, false);
+  for (const amount of [100_000_000_100, 99_999_999_999])
+    await assert.rejects(prepareEqualReview(local, { ...entry, items: [{ ...entry.items[0], amount }] }, choice));
 });
