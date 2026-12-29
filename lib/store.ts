@@ -991,6 +991,13 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   for (const trip of newTrips) {
     statements.push(db().prepare('INSERT INTO memberships (trip_id, user_id, member_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?)').bind(trip.id, id, ownerMembers.get(trip.id)!, marker));
   }
+  if (reviewedCorrections.length) {
+    const { tripId, entryId } = reviewedCorrections[0];
+    statements.push(db().prepare(`UPDATE calculation_approvals SET review_data = NULL
+      WHERE trip_id=? AND expense_id=? AND trip_revision<=? AND review_data IS NOT NULL
+      AND EXISTS (SELECT 1 FROM sync_state WHERE id=1 AND last_write=?)`)
+      .bind(tripId, entryId, existing.get(tripId)!.revision, marker));
+  }
   const restoreUntil = new Date(Date.now()+60_000).toISOString();
   for (const receipt of receiptRows.results.filter(row=>removedReceiptIds.includes(row.id))) {
     const snapshot={id:receipt.id,uploaderId:receipt.owner,state:'active',contentType:receipt.content_type,sizeBytes:receipt.size_bytes,sha256:receipt.sha256,createdAt:receipt.created_at};

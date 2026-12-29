@@ -5462,5 +5462,15 @@
   ["Use {value0}","Aplicación {value0}","Application {value0}","Anwendung {value0}"],
   ["This portion receives the discount","Esta porción recibe el descuento","Cette portion bénéficie de la remise","Diese Portion erhält den Rabatt"],
   ["Verified saving for use {value0} (optional)","Descuento verificado para la aplicación {value0} (opcional)","Remise vérifiée pour l’application {value0} (facultatif)","Geprüfter Rabatt für Anwendung {value0} (optional)"],
-  ["Check confirmed uses","Comprobar las aplicaciones confirmadas","Vérifier les applications confirmées","Bestätigte Anwendungen prüfen"]
+  ["Check confirmed uses","Comprobar las aplicaciones confirmadas","Vérifier les applications confirmées","Bestätigte Anwendungen prüfen"],
+  ["Review calculation","Revisar cálculo","Vérifier le calcul","Berechnung prüfen"],
+  ["Approve correction","Aprobar corrección","Approuver la correction","Korrektur genehmigen"],
+  ["Apply reviewed calculation","Aplicar el cálculo revisado","Appliquer le calcul vérifié","Geprüfte Berechnung anwenden"],
+  ["This correction would reopen a settled balance. The accepted shares are kept.","Esta corrección reabriría un saldo liquidado. Se conservan las cuotas aceptadas.","Cette correction rouvrirait un solde réglé. Les parts acceptées sont conservées.","Diese Korrektur würde einen ausgeglichenen Saldo wieder öffnen. Die bestätigten Anteile bleiben bestehen."],
+  ["The trip changed. Review the calculation again before applying it.","El viaje ha cambiado. Vuelve a revisar el cálculo antes de aplicarlo.","Le voyage a changé. Vérifiez à nouveau le calcul avant de l’appliquer.","Die Reise hat sich geändert. Prüfe die Berechnung erneut, bevor du sie anwendest."],
+  ["The trip changed. Review the calculation again.","El viaje ha cambiado. Vuelve a revisar el cálculo.","Le voyage a changé. Vérifiez à nouveau le calcul.","Die Reise hat sich geändert. Prüfe die Berechnung erneut."],
+  ["Refresh the trip before reviewing the calculation.","Actualiza el viaje antes de revisar el cálculo.","Actualisez le voyage avant de vérifier le calcul.","Aktualisiere die Reise, bevor du die Berechnung prüfst."],
+  ["The proposed calculation changed. Refresh the trip and review it again.","El cálculo propuesto ha cambiado. Actualiza el viaje y vuelve a revisarlo.","Le calcul proposé a changé. Actualisez le voyage et vérifiez-le à nouveau.","Die vorgeschlagene Berechnung hat sich geändert. Aktualisiere die Reise und prüfe sie erneut."],
+  ["No correction is awaiting approval for this expense. Edit the expense to propose one.","No hay ninguna corrección pendiente de aprobación para este gasto. Edita el gasto para proponer una.","Aucune correction n’attend d’approbation pour cette dépense. Modifiez la dépense pour en proposer une.","Für diese Ausgabe wartet keine Korrektur auf Genehmigung. Bearbeite die Ausgabe, um eine vorzuschlagen."],
+  ["Review the receipt before applying the correction.","Revisa el recibo antes de aplicar la corrección.","Vérifiez le reçu avant d’appliquer la correction.","Prüfe den Beleg, bevor du die Korrektur anwendest."]
 ]
