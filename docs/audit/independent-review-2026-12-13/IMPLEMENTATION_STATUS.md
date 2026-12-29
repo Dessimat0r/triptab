@@ -479,6 +479,10 @@ Extend the dormant per-use offer rehearsal to require explicit reward identities
 
 Combined isolated rehearsal: exact confirmed per-use line savings feed the earlier fixed named single-rounding candidate through an in-memory projection, requiring an independently confirmed receipt total and rejecting overlap, ambiguous scopes and stale evidence. Hand-calculated GBP and EUR/GBP shares and 90 independent percentage-based and 90 additional itemised integer conversion/allocation vectors passed, with item and traveller permutations and an uninvolved traveller; 15 focused candidate tests including the archived 1,102 named-adjustment cases, existing 600 and additional 240 offer vectors passed, with full TypeScript. No runtime rule selection or historical writes; editor persistence, stacking and activation remain gated.
 
+### D1 · isolated review replay
+
+The candidate serialises versioned per-portion evidence separately from the ledger. Replay verifies an independently retained digest and the current trip, expense, roster, rule, FX and sibling financial inputs before recomputing shares. Tests exchange equally priced rewards and move a named credit while holding totals fixed. No live editor, restore, historical reader or writer accepts this payload. Trusted storage and cross-client compatibility remain activation requirements.
+
 ### D1 · standalone allocation rehearsal — candidate
 
 The confirmed repeated-offer projection now also supports a receipt with no named credit. The dormant exact proportional helper preserves itemised or receipt-percentage intent, rounds only at the final settlement allocation, and leaves existing expense rules and the original named-only rehearsal unchanged. Independent assertions cover the three standalone D1 counterexamples in the audit and 90 native/foreign cases with a shared line, exact thirds, item/member permutations, and an uninvolved traveller. No runtime rule is selected; persisted offer evidence, stacking, compatibility, consent and production reconciliation remain outstanding. D1 is still partial.

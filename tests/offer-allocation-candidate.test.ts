@@ -1,3 +1,4 @@
+import { prepareOfferReview, replayOfferReview } from "../lib/offer-review-candidate";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -195,4 +196,43 @@ test('D1-only allocation uses exact shared item fractions and one final conversi
     compared++;
   }
   assert.equal(compared, 90);
+});
+
+test('replaying the reviewed groups preserves the named sibling and refuses stale or substituted evidence', async () => {
+  const trip = { id: 'trip', currency: 'GBP' as const, members: people.map(({ id }) => ({ id, name: 'private-' + id })) };
+  const context = { trip, expense: receipt };
+  const saved = await prepareOfferReview(context, 1650, confirmations);
+  assert.deepEqual(saved.shares, new Map([['a',775],['b',875]]));
+  assert.doesNotMatch(saved.content, /private-|Large|Dinner|Europe/);
+  const restored = await replayOfferReview({ trip: { ...trip, members: [...trip.members].reverse() },
+    expense: { ...receipt, title: 'Renamed' } }, saved.content, saved.digest);
+  assert.deepEqual(restored.shares, saved.shares);
+  assert.deepEqual(restored.evidence, confirmations);
+  const other = { ...receipt, adjustments: [receipt.adjustments![0], { ...receipt.adjustments![1],
+    memberSplit: { mode: 'exact' as const, amounts: { b: 100 } } }] };
+  // Same receipt total, different person credited. A total-only check would pass.
+  await assert.rejects(replayOfferReview({ trip, expense: other }, saved.content, saved.digest), /receipt changed/);
+  await assert.rejects(replayOfferReview({ trip: { ...trip, id: 'another' }, expense: receipt }, saved.content, saved.digest));
+  await assert.rejects(replayOfferReview(context, saved.content.replace('1650', '1651'), saved.digest));
+  await assert.rejects(prepareOfferReview(context, 1650, [{ ...confirmations[0], unexpected: 'value' }]));
+  await assert.rejects(prepareOfferReview(context, 1650, Array(21).fill(confirmations[0])));
+});
+
+test('equally priced rewards with the same savings remain bound to the confirmed portion across storage', async () => {
+  const trip = { id: 'trip', currency: 'GBP' as const, members: people.map(({ id }) => ({ id, name: id })) };
+  const expense = { ...receipt, percentages: undefined, adjustments: [receipt.adjustments![0]],
+    items: receipt.items.map(item => ({ ...item, amount: 500 })) };
+  const context = { trip, expense };
+  const confirm = (pick: number) => [{ adjustmentId: 'offer', prices: refs.map(ref => ({ ...ref, amount: 500 })),
+    groups: [0, 2].map(i => ({ portions: refs.slice(i, i + 2), rewardPortions: [refs[i + pick]] })) }];
+  const a = await prepareOfferReview(context, 1200, confirm(0));
+  const b = await prepareOfferReview(context, 1200, confirm(1));
+  // Four £5 lines, with two reduced to £1. The chosen pair determines who benefits.
+  assert.deepEqual(a.shares, new Map([['a',200],['b',1000]]));
+  assert.deepEqual(b.shares, new Map([['a',1000],['b',200]]));
+  assert.notEqual(a.digest, b.digest);
+  await assert.rejects(replayOfferReview(context, b.content, a.digest));
+  const recovered = await replayOfferReview(context, a.content, a.digest);
+  assert.deepEqual(recovered.evidence, confirm(0));
+  assert.deepEqual(recovered.shares, a.shares);
 });
