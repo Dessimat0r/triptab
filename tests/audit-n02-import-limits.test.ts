@@ -61,7 +61,18 @@ test('N02: concurrent holiday imports near the limit admit exactly the free slot
     await seed(f, 48, 0);
     const results = await Promise.all(['c1', 'c2', 'c3'].map(id => importTrip(f, id, 'holiday')));
     const statuses = results.map(r => r.status).sort();
-    assert.deepEqual(statuses, [200, 200, 400], JSON.stringify(await Promise.all(results.map(r => r.clone().text()))));
+    // Only read response bodies to diagnose an actual status mismatch. The
+    // Miniflare/Undici response stream may already be consumed; a diagnostic
+    // failure must not mask either the status assertion or the capacity check.
+    const expected = [200, 200, 400];
+    if (statuses.some((status, index) => status !== expected[index])) {
+      const details = await Promise.all(results.map(async r => ({
+        status: r.status,
+        body: await r.text().catch(() => '[response body unavailable]'),
+      })));
+      assert.deepEqual(statuses, expected, JSON.stringify(details));
+    }
+    assert.deepEqual(statuses, expected);
     assert.deepEqual(await open(f), { holidays: 50, bills: 0 });
   } finally { await f.dispose().catch(() => {}); }
 });
