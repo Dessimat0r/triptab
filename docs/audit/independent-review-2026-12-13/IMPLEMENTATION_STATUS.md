@@ -526,3 +526,17 @@ The owner confirmed on 27 December 2026: show the entire outstanding debt and su
 ### OPUS-09 · pending-photo discovery failure follow-up
 
 The device's interrupted editor photo chooser previously ignored unsuccessful list results (including an unavailable IndexedDB cursor or an invalidated account epoch). This could look identical to having no pending photo. The candidate reports an unavailable check for the exact account and holiday, returns no actionable stale page, and offers a fresh retry; no records are deleted. The newest scoped listing request wins over older focus and paging reads. A synthetic mobile-browser regression injects a failure specifically in the receipt-upload cursor after a failed upload and reload, proves that the warning appears with neither open nor discard offered, clears the fault, retries from the visible UI, and reopens the original form without a new post or upload. The old-client/physical-device gate and OPUS-09's partial status are unchanged.
+
+### 29 December 2026 · Integrated financial rehearsals
+
+* #231 passed six jobs in [52407525253](https://github.com/Dessimat0r/triptab/actions/runs/52407525253) on `692e9ac1277d660fb13327bbfab1f9b19a76c389`. Merge `f5c422cdd9cbf438b73cafbcacdddf7333dee99a` produced tree `3d55da8c32a64e13ff3a800e87a05840a0c77af5`.
+* #234 incorporated that main through a clean merge. Six jobs passed in [52412363810](https://github.com/Dessimat0r/triptab/actions/runs/52412363810) on `dab8a664a33c374fab4f2c767adb8b6dba797a69`. Merge `5a819f76466512eb9ef7586e31b9225368e93c1b` produced tree `457d0e8738deb2b5c02f484b25970bf4fd9fdf11`.
+* Follow-up local checks passed for equal review replay, native VND limits, candidate import isolation, allocation oracles, financial format refusal, comparison and offline capture. See the [replay procedure](../../remediation/next-allocation-contract.md). No new live reader or writer. Counts remain 52/59 implemented and 14 verified.
+
+### Remaining decisions and acceptance
+
+Engineering still needs a trusted place for review digests across editor recovery and export, confirmed evidence for overlapping and stacked promotions, and end-to-end versioned writers and readers for F1, F2 and D1. Preserve existing named credits and reject unsupported projections. Keep all 227 differences in the 1,102-case archive under the accepted contract. Corrections require agreement from every affected person.
+
+F4 depends on verified revision coverage before changing roster admission. OPUS-01 requires compatible wider storage and round trips before raising live limits. Keep 0023 and 0024 isolated. The 6,026 preserved traveller balances are isolated evidence only. Hosted reconciliation, approved retention, verified backup and rollback remain gates.
+
+OPUS-09 still needs checks for inaccessible old tabs and installed storage on physical devices. Exercise #233 and #237 with synthetic accounts, suspend and switch accounts during startup, resume, and verify no previous name, form or photo appears. Repeat with storage denied. Confirm #232 retains the occupied draft, #235 keeps an uncertain payment pending and #236 permits a fresh photo selection. Record device, OS, installed mode and observed results separately. C03 awaits a historical retention and redaction decision.
