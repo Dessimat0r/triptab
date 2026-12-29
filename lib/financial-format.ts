@@ -24,7 +24,15 @@
 // Format 5 adds opt-in exact-fx-v1. Format 4 rounds adjustment shares before FX.
 export const REVIEWED_FINANCIAL_FORMAT = 6;
 export const WIDE_FINANCIAL_FORMAT = 7;
-const configuredFormat = process.env.NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT;
+function buildFinancialFormat() {
+  try {
+    // Framework builds replace the expression with a public build constant.
+    return process.env.NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT;
+  } catch {
+    return undefined;
+  }
+}
+const configuredFormat = buildFinancialFormat();
 export const FINANCIAL_FORMAT: number = configuredFormat === '7' ? WIDE_FINANCIAL_FORMAT
   : configuredFormat === '6' ? REVIEWED_FINANCIAL_FORMAT : 5;
 export const reviewedFinancialFormat = FINANCIAL_FORMAT >= REVIEWED_FINANCIAL_FORMAT;
