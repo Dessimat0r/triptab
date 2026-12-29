@@ -27,7 +27,12 @@ const required = [
     'offline-cold-start.spec.ts',
     'an open old bundle cannot overwrite or discard recovery after a same-origin upgrade',
     'offline'
-  ]
+  ],
+  ...['current', 'previous', 'immediately preceding'].map(label => [
+    'cached-client.spec.ts',
+    `the ${label} format-5 client can read and edit metadata with an allocation sidecar present`,
+    'online',
+  ]),
 ];
 const passed = new Set();
 function visit(suites) {
@@ -52,7 +57,7 @@ visit(report.suites);
 for (const [path, title, project] of required) {
   const projectName = project === 'offline' ? `offline-${engine}` : engine;
   if (!passed.has(JSON.stringify([path, title, projectName]))) {
-    throw new Error(`Required previous-bundle case missing: ${projectName} / ${title}`);
+    throw new Error(`Required browser compatibility case missing: ${projectName} / ${title}`);
   }
 }
 if (engine === 'webkit' && !passed.has(JSON.stringify([

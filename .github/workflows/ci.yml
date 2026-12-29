@@ -81,6 +81,8 @@ jobs:
     env:
       TRIPTAB_PREVIOUS_URL: http://127.0.0.1:8898
       TRIPTAB_PREVIOUS_RECOVERY_URL: http://127.0.0.1:8897
+      TRIPTAB_ALLOCATION_PREVIOUS_URL: http://127.0.0.1:8881
+      TRIPTAB_ALLOCATION_EARLIER_URL: http://127.0.0.1:8882
     # Playwright's image already holds every browser and OS library for the
     # locked Playwright version, so no packages come from the Ubuntu mirror,
     # whose speed varies per runner. Keep the tag equal to the locked
@@ -151,6 +153,32 @@ jobs:
           cd "$RUNNER_TEMP/triptab-previous-recovery"
           npm run install:ci
           npm run build
+      # These adjacent format-5 builds are the allocation sidecar rehearsal pair.
+      - name: Check out the previous allocation client
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 102e756bae63a300e295203939cc149a050514ef
+          path: .allocation-previous
+          persist-credentials: false
+      - name: Check out the earlier allocation client
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 26ff67c9d1ef84752ed156793a9df6028321ecb1
+          path: .allocation-earlier
+          persist-credentials: false
+      - name: Build the allocation clients in isolation
+        shell: bash
+        run: |
+          for client in allocation-previous allocation-earlier; do
+            target="$RUNNER_TEMP/triptab-$client"
+            test ! -e "$target"
+            mv -- ".$client" "$target"
+            (
+              cd "$target"
+              npm run install:ci
+              npm run build
+            )
+          done
       - name: Build
         run: |
           inventory="$(mktemp -d)"
@@ -180,6 +208,24 @@ jobs:
           done
           cat "$RUNNER_TEMP/triptab-previous-recovery.log"
           exit 1
+      - name: Start the allocation clients locally
+        shell: bash
+        run: |
+          start_client() {
+            local client="$1" url="$2" log="$RUNNER_TEMP/triptab-$1.log"
+            (
+              cd "$RUNNER_TEMP/triptab-$client"
+              exec npm start -- --port "${url##*:}"
+            ) > "$log" 2>&1 &
+            for attempt in $(seq 1 60); do
+              if curl --fail --silent "$url/" > /dev/null; then return 0; fi
+              sleep 1
+            done
+            cat "$log"
+            return 1
+          }
+          start_client allocation-previous "$TRIPTAB_ALLOCATION_PREVIOUS_URL"
+          start_client allocation-earlier "$TRIPTAB_ALLOCATION_EARLIER_URL"
       - name: Check production browser layouts
         env:
           TRIPTAB_OFFER_VISUAL_AUDIT: '1'
