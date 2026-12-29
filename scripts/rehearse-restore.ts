@@ -1,5 +1,6 @@
 // SQLite only. Never accept a writable destination from the caller. The copy,
 // including the temporary writer interlock, is destroyed after verification.
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,57 @@ import { verifyAllocations } from './verify-allocations';
 function integrity(db: DatabaseSync) {
   if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok'
     || db.prepare('PRAGMA foreign_key_check').get()) throw Error('Restore failed integrity checks.');
+}
+
+function verifyAllocationStorage(db: DatabaseSync) {
+  const failure = 'Restore failed allocation storage checks.';
+  const tripId = randomUUID();
+  const expenseId = 'allocation-storage-probe';
+  const digest = '0'.repeat(64);
+  const content = JSON.stringify({ tripId, expenseId, revision: 1 });
+
+  function requireRefusal(write: () => unknown, message: string) {
+    try {
+      write();
+    } catch (error) {
+      if (error instanceof Error && error.message === message) return;
+      throw error;
+    }
+    throw Error(failure);
+  }
+
+  // Exercise the actual restored schema. Roll back even a successful probe.
+  db.exec('SAVEPOINT allocation_storage_probe');
+  try {
+    const insert = db.prepare(`INSERT INTO allocation_revision_events
+      (trip_id, expense_id, revision, sha256, content) VALUES (?, ?, ?, ?, ?)`);
+    const latest = db.prepare(`SELECT revision, sha256, content FROM latest_allocation_revision
+      WHERE trip_id = ? AND expense_id = ?`);
+    insert.run(tripId, expenseId, 1, digest, content);
+    const active = latest.all(tripId, expenseId);
+    if (active.length !== 1 || active[0].revision !== 1 || active[0].sha256 !== digest
+      || active[0].content !== content) throw Error(failure);
+
+    requireRefusal(() => insert.run(tripId, expenseId, 3, null, null), 'allocation revision conflict');
+    const update = db.prepare(`UPDATE allocation_revision_events SET sha256 = ?
+      WHERE trip_id = ? AND expense_id = ? AND revision = 1`);
+    const remove = db.prepare(`DELETE FROM allocation_revision_events
+      WHERE trip_id = ? AND expense_id = ? AND revision = 1`);
+    requireRefusal(() => update.run('1'.repeat(64), tripId, expenseId), 'allocation revision is immutable');
+    requireRefusal(() => remove.run(tripId, expenseId), 'allocation revision is immutable');
+
+    insert.run(tripId, expenseId, 2, null, null);
+    const removed = latest.all(tripId, expenseId);
+    if (removed.length !== 1 || removed[0].revision !== 2 || removed[0].sha256 !== null
+      || removed[0].content !== null) throw Error(failure);
+    const retained = db.prepare(`SELECT sha256, content FROM allocation_revision_events
+      WHERE trip_id = ? AND expense_id = ? AND revision = 1`).get(tripId, expenseId);
+    if (retained?.sha256 !== digest || retained.content !== content) throw Error(failure);
+  } catch (cause) {
+    throw Error(failure, { cause });
+  } finally {
+    db.exec('ROLLBACK TO allocation_storage_probe; RELEASE allocation_storage_probe');
+  }
 }
 
 export async function rehearseRestore(input: string, baseline: string, actorId: string, calculationCommit: string) {
@@ -30,6 +82,7 @@ export async function rehearseRestore(input: string, baseline: string, actorId: 
       if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='allocation_revision_events'").get()) {
         db.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
       }
+      verifyAllocationStorage(db);
       db.exec(readFileSync(new URL('./freeze-trips.sql', import.meta.url), 'utf8'));
       const before = await verifyAllocations(path, baseline);
       if (before.invalid || before.unavailable || before.unexpected || before.differentTotals || before.differentMemberShares
@@ -72,7 +125,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(result));
     if (!result.match) process.exitCode = 2;
   } catch {
-    console.error('Restore rehearsal incomplete. Check source integrity, build, baseline and allocation history.');
+    console.error('Restore rehearsal incomplete. Check source integrity, build, baseline, allocation storage and history.');
     process.exitCode = 1;
   }
 }
