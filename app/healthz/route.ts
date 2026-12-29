@@ -32,11 +32,12 @@ export async function GET() {
       CROSS JOIN receipt_ai_settings ai CROSS JOIN chatgpt_plan_connections pc
       CROSS JOIN chatgpt_plan_transactions pt INDEXED BY chatgpt_plan_transactions_user_idx LIMIT 0`).all();
     // 0022 is used for replay/cleanup; 0024 is used for affected-member
-    // correction consent. Both must be present before the live paths are ready.
+    // correction consent; 0025 adds its pending-payload retention boundary.
+    // All three must be present before the live paths are ready.
     // This is read-only schema compilation, not allocation recording or activation.
     await db().prepare(`SELECT a.owner, a.attempt_key, a.receipt_id, a.trip_id, a.content_type,
       a.size_bytes, a.sha256, a.expires_at,
-      c.trip_id, c.trip_revision, c.expense_id, c.proposal, c.member_id, c.account_id, c.approved_at
+      c.trip_id, c.trip_revision, c.expense_id, c.proposal, c.member_id, c.account_id, c.approved_at, c.review_data
       FROM receipt_upload_attempts a INDEXED BY receipt_upload_attempts_expiry_idx
       CROSS JOIN calculation_approvals c LIMIT 0`).all();
     const receiptHistoryIndexes = ['account_activity_events_id_idx', 'account_activity_events_user_sequence_idx',
@@ -47,7 +48,7 @@ export async function GET() {
       'receipt_history_links_entity_idx', 'receipt_history_links_expense_idx',
       'receipt_history_links_source_idx', 'receipt_history_links_receipt_idx',
       // R07 (0017): the background runner's scan of interrupted readings.
-      'receipt_operations_resume_idx'];
+      'receipt_operations_resume_idx', 'calculation_reviews_expiry_idx'];
     const indexes = await db().prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${receiptHistoryIndexes.map(() => '?').join(',')})`)
       .bind(...receiptHistoryIndexes).all<{ name: string }>();
     if (indexes.results.length !== receiptHistoryIndexes.length) throw Error('Missing receipt history migration');
@@ -57,7 +58,7 @@ export async function GET() {
       'current_receipt_links_insert', 'current_receipt_links_update', 'current_receipt_links_delete',
       'receipt_history_links_insert', 'receipt_history_links_no_update', 'receipt_history_links_no_delete', 'receipt_history_links_no_replace',
       // F-16 (0014): per-trip revisions must be maintained for every writer.
-      'trips_revision_update', 'memberships_revision_insert', 'memberships_revision_delete', 'memberships_revision_update'];
+      'trips_revision_update', 'memberships_revision_insert', 'memberships_revision_delete', 'memberships_revision_update', 'calculation_reviews_stale', 'calculation_reviews_delete'];
     const triggers = await db().prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (${receiptLinkTriggers.map(() => '?').join(',')})`)
       .bind(...receiptLinkTriggers).all<{ name: string }>();
     if (triggers.results.length !== receiptLinkTriggers.length) throw Error('Missing receipt link maintenance');

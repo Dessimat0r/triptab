@@ -21,7 +21,7 @@ function expenseVector(expense: Expense, trip: Trip) {
 }
 
 const intent = (entry: Expense) => ({
-  ...financialValue(entry), rule: entry.adjustmentAllocation ?? null, memberWeights: entry.memberWeights,
+  ...financialValue(entry), rule: entry.adjustmentAllocation ?? null, memberWeights: entry.memberWeights, reviewedAllocation: entry.reviewedAllocation,
 });
 function comparableIntent(entry: Expense) {
   const inputs = intent(entry);

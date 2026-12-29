@@ -1,3 +1,4 @@
+import { reviewedFinancialFormat } from './financial-format';
 import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, readFinancialCopyMetadata } from './financial-csv-copy';
 import { RequestError } from './request-body';
 import { parseWithIssueLimit } from './bounded-validation';
@@ -210,7 +211,7 @@ export function previewImport(text: string, filename: string,
       // The preview is a list to choose from, not an entire ledger to
       // restore. Apply financial invariants per trip; the server still
       // enforces the destination account’s open-list limits at import.
-      return validateLedger({ trips: [trip] }, { preserveCalculationRules: true }).trips[0];
+      return validateLedger({ trips: [trip] }, { preserveCalculationRules: true, allowReviewedAllocation: reviewedFinancialFormat }).trips[0];
     });
     return {
       trips,
@@ -497,7 +498,7 @@ export function previewImport(text: string, filename: string,
     drafts: [],
   };
   return {
-    trips: validateLedger({ trips: [trip] }, { preserveCalculationRules: true })
+    trips: validateLedger({ trips: [trip] }, { preserveCalculationRules: true, allowReviewedAllocation: reviewedFinancialFormat })
       .trips,
     confirmCsvTravellers: true,
     notes: [
@@ -537,6 +538,6 @@ export function prepareImportedTrip(value: unknown, memberId: string): Trip {
     )
   )
     throw new RequestError('Import a financial copy without receipt images or chats.');
-  return validateLedger({ trips: [trip] }, { preserveCalculationRules: true })
+  return validateLedger({ trips: [trip] }, { preserveCalculationRules: true, allowReviewedAllocation: reviewedFinancialFormat })
     .trips[0];
 }

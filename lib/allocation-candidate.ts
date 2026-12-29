@@ -1,4 +1,4 @@
-// Package 3.1 candidate only. No saved rule, API or client selects this path.
+// Exact remainder helpers shared by the rehearsals and the reviewed contract.
 import { sha256Hex } from './data-utils';
 import { allocateExact, candidateProportionalWeights, currencyQuantum, expenseTotal, namedEntitlements, total, type Currency, type Expense } from './model';
 import { adjustmentSchema } from './adjustments';
@@ -30,6 +30,10 @@ export async function namedCandidateShares(entry: Expense, members: { id: string
     && (a.scope.type === 'receipt' || (!a.memberSplit && a.allocation !== undefined)))) {
     throw Error('Outside the fixed adjustment contract.');
   }
+  return namedExactShares(entry, members, currency);
+}
+
+export async function namedExactShares(entry: Expense, members: { id: string }[], currency: Currency) {
   const quantum = currencyQuantum(currency);
   const amount = expenseTotal(entry, currency);
   const units = await allocateStableUnits(entry.id, amount / quantum, members.map(m => m.id), namedEntitlements(entry, members));

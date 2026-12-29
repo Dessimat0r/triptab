@@ -52,12 +52,12 @@ async function fixtures(page: Page, bill: Trip = foreignBill) {
   };
 }
 
-async function review(page: Page) {
+async function review(page: Page, settled = false) {
   await page.locator('[data-entry-id="foreign-lunch"]').getByRole('button', { name: 'Actions for Foreign lunch' }).click();
   await page.getByRole('menuitem', { name: 'Review FX rounding' }).click();
   const dialog = page.getByRole('dialog', { name: 'Review FX rounding' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Each person whose balance changes');
+  if (!settled) await expect(dialog).toContainText('Each person whose balance changes');
   return dialog;
 }
 
@@ -95,13 +95,13 @@ test('an intervening payment stops a stale FX proposal without a silent retry', 
   state.otherDeviceRecordsPayment();
   await dialog.getByRole('button', { name: 'Approve FX correction' }).click();
   await expect.poll(() => state.posts.length).toBe(1);
-  await expect(page.getByRole('alert')).toContainText('The bill changed. Review FX rounding again before applying it.');
+  await expect(page.getByRole('alert')).toContainText('The trip changed. Review the calculation again before applying it.');
   expect(state.posts).toHaveLength(1);
   expect(state.trips[0].expenses[0]).toEqual(entry);
   expect(state.trips[0].payments.map(payment => payment.id)).toEqual(['paid']);
 });
 
-test('a historical half-unit FX correction previews the change to a settled bill', async ({ page }) => {
+test('a historical half-unit FX correction previews but refuses reopening a settled bill', async ({ page }) => {
   const original: Expense = { ...entry, currency: 'GBP',
     fx: { rate: 140.04, asOf: '2026-12-01', source: 'manual' },
     adjustmentAllocation: 'native-minor-units', adjustments: undefined,
@@ -110,13 +110,15 @@ test('a historical half-unit FX correction previews the change to a settled bill
   const payment: Trip['payments'][number] = { id: 'paid', from: 'bob', to: 'alice', amount: 175000, date: '2026-12-01' };
   const state = await fixtures(page, { ...foreignBill, currency: 'JPY', expenses: [original], payments: [payment] });
   await page.goto('/expenses');
-  const dialog = await review(page);
+  const dialog = await review(page, true);
   await expect(dialog).toContainText(/reopen a settled balance/i);
   await expect(dialog).toContainText(/Before:\s*Settled/);
   await expect(dialog).toContainText(/After:\s*Bob pays Alice/);
   expect(expenseTotal(state.trips[0].expenses[0], 'JPY')).toBe(175000);
-  await dialog.getByRole('button', { name: 'Approve FX correction' }).click();
+  await expect(dialog.getByRole('button', { name: 'Approve FX correction' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Keep as is' }).first().click();
   await expect(dialog).not.toBeVisible();
-  expect(expenseTotal(state.trips[0].expenses[0], 'JPY')).toBe(175100);
+  expect(state.posts).toHaveLength(0);
+  expect(expenseTotal(state.trips[0].expenses[0], 'JPY')).toBe(175000);
   expect(state.trips[0].payments).toEqual([payment]);
 });

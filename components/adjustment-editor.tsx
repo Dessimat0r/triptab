@@ -13,6 +13,9 @@ import { formatMoney, formatMoneyInput } from "@/lib/money-format";
 import { reviewOfferGroups } from "@/lib/offer-review";
 import { previewAdjustment } from "@/lib/adjustment-preview";
 import { offerContainmentError, promotionSharing } from "@/lib/offer-containment";
+import { reviewedFinancialFormat } from '@/lib/financial-format';
+import type { ConfirmedUses } from '@/lib/confirmed-uses-schema';
+import { ConfirmedUseFields } from './confirmed-use-fields';
 import { EXPENSE_TARGETS } from "@/lib/expense-readiness";
 import type { ReceiptEditor } from "@/lib/receipt-processing";
 import type { Currency, Draft, Expense } from "@/lib/model";
@@ -225,9 +228,20 @@ function AdjustmentForm({ entry, members, settlementCurrency, recoverySettlement
   const splitTextProblem = itemSplit?.problem === "limit" || exactSplit?.problem === "limit" ? "limit"
     : itemSplit?.problem || exactSplit?.problem;
   const labelValue = label.trim().slice(0, 80);
+  const useItems = items.filter(item => chosen.includes(item.id!));
+  const purchasedCount = useItems.reduce((sum, item) => sum + (item.quantity?.total ?? 1), 0);
+  const uses = rule?.buy ? qualifyingCount / rule.buy : 0;
+  const confirmUses = reviewedFinancialFormat && scopeType === 'items' && !rule?.pairing && Number.isInteger(uses)
+    && uses >= 2 && qualifyingCount <= 200 && purchasedCount <= 1000 && useItems.every(item => (item.quantity?.total ?? 1) <= 200);
+  const useBasis = canonicalJson([rule, printedAmount, stacking, sharing, chosenPortions,
+    useItems.map(item => [item.id, item.amount, item.quantity?.total])]);
+  const [initialUseBasis] = useState(useBasis);
+  const [useReview, setUseReview] = useState<{ basis: string; evidence?: ConfirmedUses }>();
+  const confirmedUses = !confirmUses ? undefined : useReview ? (useReview.basis === useBasis ? useReview.evidence : undefined)
+    : useBasis === initialUseBasis ? draft.confirmedUses : undefined;
   const parsed = adjustmentSchema.safeParse({
     id: draft.editing ?? draft.id ?? newId(), kind, ...(labelValue ? { label: labelValue } : {}),
-    ...(rule ? { rule, printedAmount } : mode === "percent" ? { percent } : mode === "amount" ? { amount } : {}),
+    ...(rule ? { rule, printedAmount, confirmedUses } : mode === "percent" ? { percent } : mode === "amount" ? { amount } : {}),
     scope: scopeType === "receipt" ? { type: "receipt" } : { type: "items", itemIds: chosen, ...(Object.keys(chosenPortions).length ? { portions: chosenPortions } : {}) },
     group: scopeType === "items" && kind === "discount" ? group || nextOfferLetter(entry.adjustments ?? []) : undefined,
     stacking: stacking || undefined, rewardOnly: sharing === "cheapest" && !!rule?.cheapest || undefined, memberSplit,
@@ -262,7 +276,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, recoverySettlement
   const containment = candidate && list ? offerContainmentError({ items, adjustments: list, currency: entry.currency }, previous) : undefined;
   // A temporary portion count entered in the rule form would disappear
   // when changing to a fixed discount. Never offer a preview that loses it.
-  const review = !ruleUnchosen && candidate?.rule?.buy && list && !applied.errors.length
+  const review = !confirmUses && !ruleUnchosen && candidate?.rule?.buy && list && !applied.errors.length
     && items.every((item, index) => item.quantity?.total === entry.items[index].quantity?.total)
     ? reviewOfferGroups(entry, candidate) : undefined;
   function reviewFixed(byGroup: boolean) {
@@ -285,6 +299,7 @@ function AdjustmentForm({ entry, members, settlementCurrency, recoverySettlement
       ? uiText("This group has a manual split. Edit that split first or choose a different group.")
     : candidate && !list ? uiText("This adjustment is no longer available. Cancel and review the receipt.")
     : !candidate ? (scopeType === "items" && !chosen.length ? uiText("Choose the items it applies to") : parsed.error?.issues[0]?.message ?? "Check the offer")
+    : confirmUses && !confirmedUses ? uiText("Confirm the portions in each offer use.")
     : after?.errors[0] ?? containment ?? (memberSplit && !outcome && !entry.items.some(item => item.amount === null) ? "Check that the saving does not exceed anyone’s share." : null);
   const preview = !problem && outcome ? { total: outcome.total,
     changes: outcome.changes.map(value => ({ id: value.id, name: members.find(member => member.id === value.id)?.name ?? "", change: value.change })) } : null;
@@ -422,6 +437,8 @@ function AdjustmentForm({ entry, members, settlementCurrency, recoverySettlement
       <button type="button" className="quiet" onClick={() => reviewFixed(false)}>{uiText("Spread by item price")}</button>
       <button type="button" className="quiet" onClick={() => reviewFixed(true)}>{uiText("Use these groups")}</button>
     </div>}
+    {confirmUses && <ConfirmedUseFields key={useBasis} items={useItems} uses={uses} rewardOnly={sharing === 'cheapest'} initial={confirmedUses}
+      onConfirm={evidence => setUseReview({ basis: useBasis, evidence })} />}
     {before.errors.length > 0 && <p className="footnote">{uiText(before.errors[0])}</p>}
     <div className="action-row">
       <button type="button" className="primary" data-apply-adjustment disabled={!candidate || !!problem} onClick={() => list && !problem && onSave(list, items)}>{draft.editing ? uiText("Save changes") : uiText("Add")}</button>

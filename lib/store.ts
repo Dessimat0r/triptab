@@ -1,9 +1,10 @@
 import { sitePolicy } from './site-access';
 import { billReceiptCurrencyChange } from './bills';
+import { correctionFields, withCorrection } from './calculation-consent';
 import { canonicalJson as canonical } from './data-utils';
 import { env } from 'cloudflare:workers';
 import { ZodError } from 'zod';
-import { isBill, LedgerValidationError, parseLedgerStructure, decodeStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
+import { isBill, financialValue, LedgerValidationError, parseLedgerStructure, decodeStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
 import type { LedgerFreshness } from './ledger-freshness';
 import { activityNotification, notifyMembers } from './notifications';
 import { AuthError, resolveIdentity, readAuthContext, identityWriteAuthorization, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
@@ -19,7 +20,7 @@ import { hasPaymentDetails, paymentDetailsLeftByTraveller, payToProblem, type Pa
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
 import { RequestError } from './request-body';
-import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
+import { FINANCIAL_FORMAT, reviewedFinancialFormat, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
 import { validationIssues } from './bounded-validation';
 export { RequestError, readBoundedBody } from './request-body';
 
@@ -42,7 +43,8 @@ class FinancialBuildMismatch extends RequestError {
 // authorise a write just because the client also uses its older format.
 export function financialBuildError() {
   const required = (env as unknown as Record<string, unknown>).TRIPTAB_REQUIRED_FINANCIAL_FORMAT;
-  if (required === undefined || required === String(FINANCIAL_FORMAT)) return null;
+  if (required === String(FINANCIAL_FORMAT) || (required === undefined && !reviewedFinancialFormat)) return null;
+  if (required === undefined) return new RequestError('Financial services are paused.', 503);
   if (typeof required !== 'string' || !/^[1-9]\d{0,3}$/.test(required)) return new RequestError('Financial services are paused.', 503);
   return new FinancialBuildMismatch(required);
 }
@@ -842,8 +844,40 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // R05: a person's write takes control of a discount proposal they changed;
   // a reading's own write (processing) and assistant writes never do.
   const personWrite = (!options.source || options.source === 'web') && !options.operation;
+  const reviewedCorrections: { tripId: string; entryId: string }[] = [];
+  if (reviewedFinancialFormat) {
+    const { reviewedInputs, verifyReviewedAllocation } = await import('./reviewed-allocation');
+    for (const trip of ledger.trips) {
+      const previous = validationPrevious.find(value => value.id === trip.id);
+      for (const expense of trip.expenses) {
+        const old = previous?.expenses.find(value => value.id === expense.id);
+        if (!old?.reviewedAllocation && !expense.reviewedAllocation) {
+          if (old && previous && expense.adjustmentAllocation !== 'exact-fx-v1'
+            && canonical(financialValue(old)) !== canonical(financialValue(expense))) {
+            throw new RequestError('Review the financial change before changing the accepted allocation.', 412);
+          }
+          continue;
+        }
+        if (old && previous && old.reviewedAllocation && expense.reviewedAllocation
+          && reviewedInputs(old, previous.currency) === reviewedInputs(expense, trip.currency)
+          && canonical(old.reviewedAllocation) === canonical(expense.reviewedAllocation)) continue;
+        if (old && previous) {
+          const single = withCorrection(previous, { ...old, ...correctionFields(expense) });
+          if (!personWrite || !requestCommit || !options.correction || !expense.reviewedAllocation
+            || canonical(trip) !== canonical(single)) {
+            throw new RequestError('Review one saved calculation at a time. The accepted shares are kept.', 412);
+          }
+          reviewedCorrections.push({ tripId: trip.id, entryId: expense.id });
+        }
+        if (!personWrite && !options.preserveCalculationRules) throw new RequestError('Review the allocation in TripTab before saving.', 412);
+        if (!await verifyReviewedAllocation(expense, trip).catch(() => false)) {
+          throw new RequestError('The allocation changed. Review the current shares before saving.', 412);
+        }
+      }
+    }
+  }
   ledger = validateLedger(ledger, { previous: { trips: validationPrevious }, source: !options.source || options.source === 'web' ? 'web' : 'mcp',
-    preserveCalculationRules: options.preserveCalculationRules, claimEditedProposals: personWrite });
+    preserveCalculationRules: options.preserveCalculationRules, claimEditedProposals: personWrite, allowReviewedAllocation: reviewedFinancialFormat });
   checkLedgerSize(ledger);
   // Diff the final validated representation, so accepted normalization of new
   // fields and every explicit legacy repair have accurate history snapshots.
@@ -874,13 +908,21 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       && rules.has(entry.id) && rules.get(entry.id) !== entry.adjustmentAllocation)
       .map(entry => ({ previous, trip, entry }));
   });
+  if (reviewedCorrections.length) {
+    if (reviewedCorrections.length > 1 || changes.some(change => change.tripId !== reviewedCorrections[0].tripId)) {
+      throw new RequestError('Review one calculation at a time.');
+    }
+    const { tripId, entryId } = reviewedCorrections[0];
+    const trip = ledger.trips.find(value => value.id === tripId)!;
+    corrections.push({ previous: previousTrips.get(tripId)!, trip, entry: trip.expenses.find(value => value.id === entryId)! });
+  }
   if (corrections.length > 1) throw new RequestError('Review one calculation at a time.');
   let consent: { condition: string; bindings: (string | number)[] } | undefined;
   if (corrections.length) {
     const { previous, trip, entry } = corrections[0];
     const { approveCorrection } = await import('./calculation-approval-store');
     consent = await approveCorrection(db(), previous, trip, entry.id, existing.get(trip.id)!.revision,
-      linkedRows.results.filter(l => l.trip_id === trip.id), id, requestCommit, options.correction);
+      linkedRows.results.filter(l => l.trip_id === trip.id), id, requestCommit, options.correction, reviewedCorrections.length > 0);
   }
   const preimages = tripIds.map(tripId => ({ id: tripId, owner: existing.get(tripId)?.owner ?? null }));
   // Every production trip writer (ledger save and invitation acceptance) advances

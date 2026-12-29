@@ -138,7 +138,7 @@ test('F-16: readiness requires migration 0014 (trip revision column and its main
     ['TRIGGER', 'memberships_revision_delete'], ['TRIGGER', 'memberships_revision_update']]) await context.test(name, async () => {
     sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
     for (const file of (await readdir(new URL('../drizzle/', import.meta.url))).filter(file => file.endsWith('.sql')).sort()) sqlite.exec(await readFile(new URL('../drizzle/' + file, import.meta.url), 'utf8'));
-    sqlite.exec(kind === 'COLUMN' ? 'DROP TRIGGER trips_revision_update; DROP TRIGGER memberships_revision_insert; DROP TRIGGER memberships_revision_delete; DROP TRIGGER memberships_revision_update; ALTER TABLE trips DROP COLUMN revision' : `DROP TRIGGER ${name}`);
+    sqlite.exec(kind === 'COLUMN' ? 'DROP TRIGGER trips_revision_update; DROP TRIGGER memberships_revision_insert; DROP TRIGGER memberships_revision_delete; DROP TRIGGER memberships_revision_update; DROP TRIGGER calculation_reviews_stale; ALTER TABLE trips DROP COLUMN revision' : `DROP TRIGGER ${name}`);
     const response = await GET(); assert.equal(response.status, 503); assert.deepEqual(await response.json(), { status: 'unavailable' });
   });
 });
@@ -188,8 +188,8 @@ test('0020: readiness requires upload fencing, a cursor row and R2 list capabili
   }
 });
 
-test('0022 and 0024: receipt replay and affected-traveller approval storage must be ready', async context => {
-  for (const [limit, missing] of [[21, 'receipt replay'], [23, 'calculation consent']] as const) {
+test('0022, 0024 and 0025: receipt replay and affected-traveller approval storage must be ready', async context => {
+  for (const [limit, missing] of [[21, 'receipt replay'], [23, 'calculation consent'], [24, 'calculation review retention']] as const) {
     await context.test(missing, async () => {
       sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
       for (const name of (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql') && Number(name.slice(0, 4)) <= limit).sort()) {
@@ -202,9 +202,10 @@ test('0022 and 0024: receipt replay and affected-traveller approval storage must
   }
 });
 
-test('0022 and 0024: readiness detects incomplete required storage even if later migrations exist', async context => {
+test('0022, 0024 and 0025: readiness detects incomplete required storage even if later migrations exist', async context => {
   for (const change of ['DROP INDEX receipt_upload_attempts_expiry_idx', 'DROP TABLE receipt_upload_attempts', 'DROP TABLE calculation_approvals',
-    'ALTER TABLE calculation_approvals DROP COLUMN approved_at']) await context.test(change, async () => {
+    'DROP INDEX calculation_reviews_expiry_idx; ALTER TABLE calculation_approvals DROP COLUMN approved_at',
+    'DROP INDEX calculation_reviews_expiry_idx', 'DROP TRIGGER calculation_reviews_stale', 'DROP TRIGGER calculation_reviews_delete']) await context.test(change, async () => {
     sqlite = new DatabaseSync(':memory:'); receiptBinding = true;
     for (const name of (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql')).sort()) {
       sqlite.exec(await readFile(new URL('../drizzle/' + name, import.meta.url), 'utf8'));

@@ -1,5 +1,6 @@
 import { currencyQuantum, expenseSchema, expenseShares, shares, EXACT_FX_RULE, prepareCalculationRules, type Expense, type Draft, itemSplitError, receiptSplitError, total, type ReceiptMessage, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
+import { reviewedFinancialFormat } from './financial-format';
 import { offerContainmentError } from './offer-containment';
 import { acknowledgeReceiptReview, carryReviewAcknowledgements, RECEIPT_ADJUSTMENT_REVIEW_ERROR, RECEIPT_DIFFERENCE_ERROR, reconcileReceiptScan, receiptScanSaveError } from './receipt-scan';
 
@@ -121,7 +122,8 @@ export function expenseSaveBlockers(entry: ReceiptEditor, trip: Pick<Trip, 'curr
     else if (scanError) add('scan', scanError, scanError === RECEIPT_DIFFERENCE_ERROR ? EXPENSE_TARGETS.difference : EXPENSE_TARGETS.review);
   }
   if (!blockers.length && !expenseSchema.safeParse(entry).success) add('values', 'Complete the purchase details and valid amounts before saving', EXPENSE_TARGETS.details);
-  if (!blockers.length && trip.members && entry.adjustments?.some(value => value.memberSplit)) {
+  if (!blockers.length && trip.members && entry.adjustments?.some(value => value.memberSplit)
+    && !(reviewedFinancialFormat && (!state.previous || !('id' in state.previous) || 'status' in state.previous))) {
     try {
       const previous = state.previous && 'id' in state.previous ? state.previous as Expense | Draft : undefined;
       const proposed = prepareCalculationRules({ ...entry, status: 'review' as const }, trip.members, trip.currency, { previous });

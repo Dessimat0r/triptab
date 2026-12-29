@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   // production route. These checks use native IndexedDB in both engines.
   const entry = fileURLToPath(new URL('./fixtures/payment-draft-test-entry.tsx', import.meta.url));
   const built = await build({
-    configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' }, define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' }, define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'process.env.NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT': JSON.stringify('5') },
     resolve: { alias: { '@': fileURLToPath(new URL('../../', import.meta.url)) } },
     build: { write: false, minify: false, lib: { entry, name: 'PaymentDraftHarnessBundle', formats: ['iife'] } },
   });

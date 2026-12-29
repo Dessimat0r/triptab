@@ -68,6 +68,10 @@ const worker = {
         const { flushNotificationDigests } = await import('../lib/notifications');
         await flushNotificationDigests(bindings.DB, controller.scheduledTime);
         const result = await maintainSystemReceipts(bindings.DB, bindings.RECEIPTS, { now: controller.scheduledTime });
+        const { expireCalculationReviews } = await import('../lib/calculation-review-retention');
+        // Retention failure still fails Cron, but must not suppress unrelated
+        // bill/photo purges or resumption; retry the proposal cleanup next time.
+        const reviewsExpired = await expireCalculationReviews(bindings.DB, controller.scheduledTime).then(() => true, () => false);
         // F-14: bills deleted more than 30 days ago are removed for good; their
         // photos join the purge queue handled on the next line.
         const { purgeExpiredDeletedBills } = await import('../lib/trip-lifecycle');
@@ -76,7 +80,7 @@ const worker = {
         // R07: also resume interrupted readings here, so they still finish if
         // only this trigger is active on the host.
         const resumed = await resumeReceiptOperations(env, controller.scheduledTime).then(() => true, () => false);
-        if (!reconciled || result.failed || purged.failed || !resumed) throw new Error('Receipt cleanup needs a retry.');
+        if (!reconciled || !reviewsExpired || result.failed || purged.failed || !resumed) throw new Error('Receipt cleanup needs a retry.');
       } catch {
         // Database/provider exceptions can contain resource IDs or image keys.
         // Report failure to the scheduler without forwarding those values.

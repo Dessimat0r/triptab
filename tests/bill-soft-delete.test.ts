@@ -107,3 +107,60 @@ test('holidays are still deleted at once (typing the name), as before', async ()
   assert.equal(result.restorable, false);
   assert.equal(database.sqlite.prepare("SELECT 1 FROM trips WHERE id='lisbon'").get(), undefined);
 });
+
+const pending = (database: Awaited<ReturnType<typeof storage>>, id: string) => {
+  const revision = database.sqlite.prepare('SELECT revision FROM trips WHERE id=?').get(id)!.revision;
+  database.sqlite.prepare(`INSERT INTO calculation_approvals(trip_id,trip_revision,expense_id,proposal,member_id,account_id,approved_at,review_data)
+    VALUES(?,?,'meal','synthetic-token','d-gary','gary',?,?)`).run(id, revision, new Date().toISOString(), '{"items":[{"name":"private synthetic proposal"}]}');
+};
+const approvals = (database: Awaited<ReturnType<typeof storage>>, id: string) => database.sqlite.prepare('SELECT review_data FROM calculation_approvals WHERE trip_id=?').all(id);
+
+test('personal archive preserves current review; deletion/restore changes revision, erases only the stale review data and retains bill history', async () => {
+  const database = await seeded();
+  pending(database, 'dinner');
+  const before = stored(database)!.data;
+  await setTripArchived(database.asD1(), gary, 'dinner', true);
+  assert.equal(typeof approvals(database, 'dinner')[0].review_data, 'string');
+  await setTripArchived(database.asD1(), gary, 'dinner', false);
+  assert.equal(typeof approvals(database, 'dinner')[0].review_data, 'string');
+  await deleteTrip(database.asD1(), gary, 'dinner', 'Dinner');
+  assert.deepEqual(approvals(database, 'dinner').map(row => row.review_data), [null]);
+  await restoreDeletedBill(database.asD1(), gary, 'dinner');
+  assert.deepEqual(JSON.parse(stored(database)!.data), JSON.parse(before));
+  assert.deepEqual(approvals(database, 'dinner').map(row => row.review_data), [null]);
+});
+
+test('direct and expired permanent bill deletion erase approval rows in the deletion transaction; unrelated rows remain', async () => {
+  for (const expired of [false, true]) {
+    const database = await seeded();
+    database.sqlite.prepare('INSERT INTO trips(id,owner,data) VALUES(?,?,?)').run('other', 'gary', JSON.stringify({ ...dinner, id: 'other' }));
+    pending(database, 'other');
+    pending(database, 'dinner');
+    await deleteTrip(database.asD1(), gary, 'dinner', 'Dinner');
+    if (expired) {
+      const deletedAt = Date.parse(JSON.parse(stored(database)!.data).deletion.at);
+      await purgeExpiredDeletedBills(database.asD1(), { now: deletedAt + 31 * DAY });
+    } else {
+      await purgeDeletedBill(database.asD1(), gary, 'dinner');
+    }
+    assert.equal(stored(database), undefined);
+    assert.deepEqual(approvals(database, 'dinner'), []);
+    assert.equal(typeof approvals(database, 'other')[0].review_data, 'string');
+  }
+});
+
+test('permanent trip deletion removes approvals; failed delete rolls back privacy cleanup', async () => {
+  const database = await seeded();
+  const holiday = { ...dinner, id: 'lisbon', kind: undefined, name: 'Lisbon', expenses: [] };
+  database.sqlite.prepare('INSERT INTO trips(id,owner,data) VALUES(?,?,?)').run(holiday.id, 'gary', JSON.stringify(holiday));
+  pending(database, 'lisbon');
+  // Abort after the DELETE and its cleanup trigger; the whole transaction must roll back.
+  database.sqlite.exec("BEGIN; DELETE FROM trips WHERE id = 'lisbon'");
+  assert.deepEqual(approvals(database, 'lisbon'), []);
+  database.sqlite.exec('ROLLBACK');
+  assert.equal(typeof approvals(database, 'lisbon')[0].review_data, 'string');
+  await assert.rejects(deleteTrip(database.asD1(), mallory, 'lisbon', 'Lisbon'), /owner/);
+  assert.equal(typeof approvals(database, 'lisbon')[0].review_data, 'string');
+  await deleteTrip(database.asD1(), gary, 'lisbon', 'Lisbon');
+  assert.deepEqual(approvals(database, 'lisbon'), []);
+});

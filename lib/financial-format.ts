@@ -22,7 +22,9 @@
  * when refused (fail closed).
  */
 // Format 5 adds opt-in exact-fx-v1. Format 4 rounds adjustment shares before FX.
-export const FINANCIAL_FORMAT = 5;
+export const REVIEWED_FINANCIAL_FORMAT = 6;
+export const FINANCIAL_FORMAT: number = process.env.NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT === '6' ? REVIEWED_FINANCIAL_FORMAT : 5;
+export const reviewedFinancialFormat = FINANCIAL_FORMAT === REVIEWED_FINANCIAL_FORMAT;
 export const FINANCIAL_FORMAT_HEADER = 'X-TripTab-Financial-Format';
 export const FINANCIAL_FORMAT_REQUIRED_HEADER = 'X-TripTab-Financial-Format-Required';
 export const FINANCIAL_FORMAT_STATUS = 426;
