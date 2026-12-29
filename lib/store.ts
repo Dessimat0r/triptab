@@ -19,7 +19,7 @@ import { hasPaymentDetails, paymentDetailsLeftByTraveller, payToProblem, type Pa
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
 import { RequestError } from './request-body';
-import { FINANCIAL_FORMAT, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
+import { FINANCIAL_FORMAT, reviewedFinancialFormat, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
 import { validationIssues } from './bounded-validation';
 export { RequestError, readBoundedBody } from './request-body';
 
@@ -42,7 +42,8 @@ class FinancialBuildMismatch extends RequestError {
 // authorise a write just because the client also uses its older format.
 export function financialBuildError() {
   const required = (env as unknown as Record<string, unknown>).TRIPTAB_REQUIRED_FINANCIAL_FORMAT;
-  if (required === undefined || required === String(FINANCIAL_FORMAT)) return null;
+  if (required === String(FINANCIAL_FORMAT) || (required === undefined && !reviewedFinancialFormat)) return null;
+  if (required === undefined) return new RequestError('Financial services are paused.', 503);
   if (typeof required !== 'string' || !/^[1-9]\d{0,3}$/.test(required)) return new RequestError('Financial services are paused.', 503);
   return new FinancialBuildMismatch(required);
 }
@@ -842,8 +843,26 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // R05: a person's write takes control of a discount proposal they changed;
   // a reading's own write (processing) and assistant writes never do.
   const personWrite = (!options.source || options.source === 'web') && !options.operation;
+  if (reviewedFinancialFormat) {
+    const { reviewedInputs, verifyReviewedAllocation } = await import('./reviewed-allocation');
+    for (const trip of ledger.trips) {
+      const previous = validationPrevious.find(value => value.id === trip.id);
+      for (const expense of trip.expenses) {
+        const old = previous?.expenses.find(value => value.id === expense.id);
+        if (!old?.reviewedAllocation && !expense.reviewedAllocation) continue;
+        if (old && previous && old.reviewedAllocation && expense.reviewedAllocation
+          && reviewedInputs(old, previous.currency) === reviewedInputs(expense, trip.currency)
+          && canonical(old.reviewedAllocation) === canonical(expense.reviewedAllocation)) continue;
+        if (old) throw new RequestError('Keep the accepted shares. Review this adjustment through a calculation correction.', 412);
+        if (!personWrite && !options.preserveCalculationRules) throw new RequestError('Review the allocation in TripTab before saving.', 412);
+        if (!await verifyReviewedAllocation(expense, trip).catch(() => false)) {
+          throw new RequestError('The allocation changed. Review the current shares before saving.', 412);
+        }
+      }
+    }
+  }
   ledger = validateLedger(ledger, { previous: { trips: validationPrevious }, source: !options.source || options.source === 'web' ? 'web' : 'mcp',
-    preserveCalculationRules: options.preserveCalculationRules, claimEditedProposals: personWrite });
+    preserveCalculationRules: options.preserveCalculationRules, claimEditedProposals: personWrite, allowReviewedAllocation: reviewedFinancialFormat });
   checkLedgerSize(ledger);
   // Diff the final validated representation, so accepted normalization of new
   // fields and every explicit legacy repair have accurate history snapshots.

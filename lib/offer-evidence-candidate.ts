@@ -1,7 +1,7 @@
-// Isolated rehearsal only. No format-5 reader or writer imports this module.
+// Explicit evidence for the per-use calculation.
 import { adjustmentSchema, type Adjustment } from './adjustments';
 import { currencyPolicy, type Currency } from './currency-policy';
-import { allocateExact } from './model';
+import { allocateExact } from './exact-allocation';
 import { offerSaving } from './offer-rules';
 
 type Line = { id: string; amount: number; quantity?: { total: number } };
@@ -165,6 +165,7 @@ export function previewConfirmedPortionUses(lines: readonly Line[], input: Adjus
   return {
     total: preview.total,
     allocation: Object.fromEntries(parts),
+    portionSavings: flattened.map(({ id }) => ({ ...ref(id), amount: preview.allocation[id] })),
     uses: preview.uses.map(use => ({ portions: use.items.map(ref), calculated: use.calculated, saving: use.saving,
       ...(use.rewardItems ? { rewardPortions: use.rewardItems.map(ref) } : {}) })),
   };

@@ -31,7 +31,7 @@ type Hooks = { pauseNextCommit: boolean; atCommit: boolean; proceed: boolean; fa
   providerChecks?: number; pauseProviderAdmission?: number; atProviderAdmission?: boolean; releaseProviderAdmission?: boolean;
   provider: { calls: number; holdNext: number; held: number; release: boolean; output: unknown; fail?: number }; detached: number };
 
-export async function createReceiptOperationWorker(options: { kind?: 'bill'; bindings?: Record<string, string> } = {}) {
+export async function createReceiptOperationWorker(options: { kind?: 'bill'; bindings?: Record<string, string>; financialFormat?: number } = {}) {
   const project = fileURLToPath(new URL('../../', import.meta.url));
   const shim = fileURLToPath(new URL('./workers-shim.ts', import.meta.url));
   const hasBackground = await access(new URL('../../lib/receipt-background.ts', import.meta.url)).then(() => true, () => false);
@@ -99,6 +99,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       };`,
     },
     tsconfig: project + 'tsconfig.json', bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
+    define: { 'process.env.NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT': JSON.stringify(String(options.financialFormat ?? FINANCIAL_FORMAT)) },
     plugins: [{ name: 'workers-shim', setup(builder) {
       if (!Object.hasOwn(options.bindings ?? {}, 'TRIPTAB_PRIVATE_ACCOUNTS')) {
         builder.onResolve({ filter: /\/site-access$/ }, () => ({ path: project + 'tests/helpers/fixture-accounts.ts' }));
@@ -143,7 +144,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
       const headers = new Headers(init.headers);
       if (options.bindings?.TRIPTAB_PRIVATE_ACCOUNTS) headers.set('oai-authenticated-user-id', owner.id);
       headers.set('cookie', `tt_session=${sessionToken}`);
-      headers.set(FINANCIAL_FORMAT_HEADER, String(FINANCIAL_FORMAT));
+      if (!headers.has(FINANCIAL_FORMAT_HEADER)) headers.set(FINANCIAL_FORMAT_HEADER, String(options.financialFormat ?? FINANCIAL_FORMAT));
       if (!['GET', 'HEAD'].includes(init.method ?? 'GET')) {
         headers.set('origin', origin); headers.set('sec-fetch-site', 'same-origin');
         if (!headers.has('content-type')) headers.set('content-type', 'application/json');
@@ -203,7 +204,7 @@ export async function createReceiptOperationWorker(options: { kind?: 'bill'; bin
         headers.set('oai-authenticated-user-id', identity.provider.id);
         if (identity.provider.email) headers.set('oai-authenticated-user-email', identity.provider.email);
       }
-      headers.set(FINANCIAL_FORMAT_HEADER, String(FINANCIAL_FORMAT));
+      if (!headers.has(FINANCIAL_FORMAT_HEADER)) headers.set(FINANCIAL_FORMAT_HEADER, String(options.financialFormat ?? FINANCIAL_FORMAT));
       if (!['GET', 'HEAD'].includes(init.method ?? 'GET')) {
         headers.set('origin', origin); headers.set('sec-fetch-site', 'same-origin');
         if (!headers.has('content-type')) headers.set('content-type', 'application/json');

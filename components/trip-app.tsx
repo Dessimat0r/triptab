@@ -160,7 +160,8 @@ import {
 } from "@/lib/model";
 import { formatMoney as money, formatMoneyAverage, formatMoneyInput } from "@/lib/money-format";
 import { readActiveTrip, rememberActiveTrip } from "@/lib/active-trip";
-import { FINANCIAL_FORMAT_REFUSAL, financialFormatHeaders, refusedFinancialFormat } from "@/lib/financial-format";
+import { prepareReviewedAllocation, reviewedInputs, reviewIntent } from "@/lib/reviewed-allocation";
+import { FINANCIAL_FORMAT_REFUSAL, financialFormatHeaders, refusedFinancialFormat, reviewedFinancialFormat } from "@/lib/financial-format";
 const uid = () => crypto.randomUUID();
 const today = (timezone?: string) => localDate(new Date(), timezone);
 const expenseDate = formatCalendarDate;
@@ -2704,6 +2705,7 @@ export default function Home({ children }: { children: ReactNode }) {
       setError("Clipboard is unavailable. Use the instructions in this panel.");
     }
   }
+  const [reviewedReceiptTotal, setReviewedReceiptTotal] = useState<{ entryId: string; value: string }>();
   async function submitExpense(e: React.FormEvent, adjustmentPending?: AdjustmentDraft["kind"]) {
     e.preventDefault();
     if (receiptHistoryOpen) return;
@@ -2791,6 +2793,7 @@ export default function Home({ children }: { children: ReactNode }) {
       id: latestDraft.id,
       expenseId: expense.id,
       status: "waiting",
+      adjustmentAllocation: expense.reviewedAllocation ? CURRENT_CALCULATION_RULE : expense.adjustmentAllocation,
     } : null;
     const committedDraft = savedExpenseWrite.current;
     const manualRecovery = editorBaseline.current?.recovery;
@@ -2813,6 +2816,31 @@ export default function Home({ children }: { children: ReactNode }) {
         if(queued.status==="available"){
           setEditorPhotoPending({...identity,revision:queued.value.revision,attempt:queued.value.entry.attempt});
           setError("Resume or discard the pending receipt photo before saving the expense.");return false;
+        }
+      }
+      if (reviewedFinancialFormat) {
+        const previous = trip.expenses.find(value => value.id === expense.id);
+        if (previous?.reviewedAllocation) {
+          if (reviewedInputs(previous, trip.currency) !== reviewedInputs(expense, adopted.trip.currency)) {
+            setError("Keep the accepted shares. Review this adjustment through a calculation correction.");
+            return false;
+          }
+          expense = { ...expense, adjustmentAllocation: previous.adjustmentAllocation, reviewedAllocation: previous.reviewedAllocation };
+        } else if (!previous) {
+          const intent = reviewIntent(expense);
+          if (intent) {
+            const context = adopted.trip;
+            const receiptTotalText = reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : '';
+            const printedTotal = reviewed.receiptScan?.printedTotal ?? parseAmountText(receiptTotalText)?.hundredths;
+            const { expense: reviewedEntry, absent } = await prepareReviewedAllocation(expense, context, intent, printedTotal);
+            const vector = expenseShares(reviewedEntry, context.members, context.currency);
+            const accepted = await confirm({ title: "Review allocation", message: [
+              ...context.members.flatMap((member, index) => vector[index] ? [`${member.name} · ${money(vector[index], context.currency)}`] : []),
+              ...absent.map(member => uiText("{name} was outside the dates recorded for this trip.", { name: member.name })),
+            ].join("\n"), confirmLabel: "Save reviewed expense", cancelLabel: "Keep editing" });
+            if (!accepted || session !== receiptSession.current || activeReceiptEditor.current !== editing || !editorIsCurrent()) return false;
+            expense = reviewedEntry;
+          }
         }
       }
       if (
@@ -2845,6 +2873,9 @@ export default function Home({ children }: { children: ReactNode }) {
         }
         return true;
       }
+      return false;
+    } catch (error) {
+      if (session === receiptSession.current) setError(error instanceof Error ? error.message : "Review the allocation before saving.");
       return false;
     } finally { expenseSubmitInFlight.current = false; }
   }
@@ -5403,6 +5434,10 @@ export default function Home({ children }: { children: ReactNode }) {
                     {(!quickMode || adjustmentsShown || editing.receiptId || editing.receiptScan || !!editing.adjustments?.length || adjustmentDraft) && <AdjustmentEditor entry={editing} members={trip.members} settlementCurrency={(billEditorTrip ?? trip).currency} recoverySettlementCurrency={trip.currency} previous={previousTripEntry(billEditorTrip ?? trip, editing.id)}
                       highlightedGroup={highlightedOffer?.entry === editing.id ? highlightedOffer.letter : undefined}
                       onChange={next => { allocationRecovery.current?.recordAdjustmentChange(editing, next); setEditing(next); }} draft={adjustmentDraft} onDraftStatus={setAdjustmentDraftStatus} onDraft={openAdjustment} />}
+                    {reviewedFinancialFormat && editing.adjustments?.some(row => row.confirmedUses) && editing.receiptScan?.printedTotal == null &&
+                      <label>{uiText("Printed receipt total")}<input inputMode="decimal" maxLength={14}
+                        value={reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : ""}
+                        onChange={event => setReviewedReceiptTotal({ entryId: editing.id, value: event.target.value })} /></label>}
                     {adjustmentsShown && <>
                     <div className={legacyDiscountShown ? "adjustments" : "adjustments adjustments--two"} id="expense-adjustments">
                       {(["tax", "tip", "discount"] as const).filter(k => k !== "discount" || legacyDiscountShown).map((k) => (

@@ -1,3 +1,6 @@
+import { confirmedUsesSchema } from './confirmed-uses-schema';
+import { previewConfirmedPortionUses } from './offer-evidence-candidate';
+import { CURRENCIES, type Currency } from './currency-policy';
 import { boundedArray, boundedRecord } from './bounded-validation';
 import { z } from 'zod';
 import { canonicalJson } from './data-utils';
@@ -42,6 +45,7 @@ const adjustmentFields = z.object({
   group: z.string().regex(/^[A-T]$/).optional(),
   stacking: z.boolean().optional(),
   rewardOnly: z.boolean().optional(),
+  confirmedUses: confirmedUsesSchema.optional(),
   memberSplit: z.discriminatedUnion('mode', [
     z.object({ mode: z.literal('equal'), memberIds: boundedArray(id, 50, 1) }).strict(),
     z.object({ mode: z.literal('exact'), amounts: exactMemberAmounts }).strict(),
@@ -84,6 +88,9 @@ function validateAdjustment(value: z.infer<typeof adjustmentFields>, context: z.
   }
   if (value.memberSplit?.mode === 'equal' && new Set(value.memberSplit.memberIds).size !== value.memberSplit.memberIds.length || value.memberSplit?.mode === 'exact' && !Object.keys(value.memberSplit.amounts).length) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['memberSplit'], message: 'Choose who shares this adjustment once each' });
+  }
+  if (value.confirmedUses && (!value.rule?.buy || value.rule.pairing || value.allocation || value.memberSplit || value.scope.type !== 'items')) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['confirmedUses'], message: 'Confirm uses for a custom item offer.' });
   }
   if (value.rewardOnly && !value.rule?.cheapest) context.addIssue({ code: z.ZodIssueCode.custom, path: ['rewardOnly'], message: 'Choose an offer that discounts the cheapest portions' });
 }
@@ -250,6 +257,7 @@ function calculateAdjustments(items: readonly Line[], adjustments: readonly Adju
   const usedPortions = new Map<number, Set<number> | 'all'>();
   const enhancedLines = new Set<number>();
   const unitPrices = new Map<number, number[]>();
+  const confirmedUnitPrices = new Set<number>();
   for (const adjustment of adjustments.filter(value => value.scope.type === 'items')) {
     if (adjustment.scope.type !== 'items') continue;
     const scope = adjustment.scope;
@@ -272,7 +280,60 @@ function calculateAdjustments(items: readonly Line[], adjustments: readonly Adju
         errors.push(`The parts of ${label(adjustment)} must add up to its amount`); continue;
       }
     }
-    if (adjustment.rule || scope.portions) {
+    if (adjustment.confirmedUses) {
+      const known = CURRENCIES.some(value => value.code === currency);
+      if (!known) { errors.push('Choose a currency to review the offer.'); continue; }
+      const { prices, groups } = adjustment.confirmedUses;
+      try {
+        const positions = new Map(scope.itemIds.map((id, position) => [id, indexes[position]]));
+        const preview = previewConfirmedPortionUses([...indexes].sort((a, b) => a - b).map(index => ({ id: items[index].id!, amount: net[index]!, quantity: items[index].quantity })),
+          { ...adjustment, stacking: undefined, confirmedUses: undefined }, currency as Currency, prices, groups);
+        if (preview.total <= 0) throw Error('Confirm an offer with a positive saving.');
+        for (const group of groups) for (const { itemId, unit } of group.portions) {
+          const index = positions.get(itemId)!;
+          const prior = usedPortions.get(index);
+          if (!adjustment.stacking && (prior === 'all' || prior?.has(unit)
+            || prior?.size && !confirmedUnitPrices.has(index) && (items[index].quantity?.total ?? 1) > 1)) {
+            throw Error('Confirm that the offers stack, or choose portions that are still available.');
+          }
+          selectedUnits.set(index, [...(selectedUnits.get(index) ?? []), unit]);
+        }
+        const reviewedPrices = new Map<number, number[]>();
+        for (const { itemId, unit, amount } of prices) {
+          const index = positions.get(itemId)!;
+          const row = reviewedPrices.get(index) ?? [];
+          row[unit] = amount;
+          reviewedPrices.set(index, row);
+        }
+        for (const [index, row] of reviewedPrices) {
+          const prior = unitPrices.get(index);
+          // An earlier inferred split cannot certify the actual identity or
+          // remaining price of a purchased unit. Explicit net prices can.
+          // If earlier reviewed units exist, enforce their exact carry-forward.
+          if (confirmedUnitPrices.has(index) && prior?.some((value, unit) => value !== row[unit])) {
+            throw Error('Review the remaining portion prices after the earlier offer.');
+          }
+        }
+        for (const [index, row] of reviewedPrices) {
+          unitPrices.set(index, row);
+          confirmedUnitPrices.add(index);
+        }
+        exactRewards = new Map();
+        for (const { itemId, unit, amount } of preview.portionSavings) {
+          const index = positions.get(itemId)!;
+          const row = exactRewards.get(index) ?? new Map<number, number>();
+          row.set(unit, amount);
+          exactRewards.set(index, row);
+        }
+        expected = preview.total;
+        uses = preview.uses.length;
+        perUse = true;
+        parts = scope.itemIds.map(id => preview.allocation[id]);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : 'Review this offer again.');
+        continue;
+      }
+    } else if (adjustment.rule || scope.portions) {
       const priorErrors = errors.length;
       const portions: { line: number; price: number; unit: number }[] = [];
       for (const index of indexes) {
@@ -283,6 +344,9 @@ function calculateAdjustments(items: readonly Line[], adjustments: readonly Adju
         const selections = explicit ?? (adjustment.rule?.buy ? count : 1);
         const previous = adjustment.kind === 'discount' && !adjustment.stacking ? usedPortions.get(index) : undefined;
         const realUnits = explicit !== undefined || Boolean(adjustment.rule?.buy);
+        if (confirmedUnitPrices.has(index) && (count > 1 || adjustment.rule) && !candidate) {
+          errors.push('Confirm the portions and prices for every offer on this item.'); continue;
+        }
         if (explicit !== undefined && (!Number.isSafeInteger(purchased) || explicit > purchased || explicit > count) || realUnits && count > 200) {
           errors.push('Choose a valid number of qualifying portions'); continue;
         }

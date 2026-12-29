@@ -1,3 +1,5 @@
+import { allocateExact } from './exact-allocation';
+export { allocateExact } from './exact-allocation';
 import { CURRENCIES, currencyQuantum, currencyPolicy, checkCandidateAmount, type Currency } from './currency-policy';
 export { CURRENCIES, currencyQuantum, type Currency };
 import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
@@ -5,6 +7,7 @@ import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
+import { REVIEWED_ALLOCATION_RULE, reviewedAllocationSchema } from './reviewed-allocation-schema';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
 import { receiptLocationSchema, receiptLocationHintSchema } from './receipt-location';
@@ -246,7 +249,7 @@ const expenseItemSchema = rawItemSchema.extend({
 // 'scoped-adjustments': as 'native-minor-units', plus separate discount and
 // charge records (F-02). Only entries that have adjustments use it, so every
 // other entry, and every earlier one, keeps its rule and result.
-const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers', 'native-settlement-v2', 'exact-fx-v1']);
+const calculationRuleSchema = z.enum(['selected-participants', 'receipt-total', 'rotating-remainder', 'native-minor-units', 'scoped-adjustments', 'receipt-offers', 'native-settlement-v2', 'exact-fx-v1', REVIEWED_ALLOCATION_RULE]);
 export type CalculationRule = z.infer<typeof calculationRuleSchema>;
 /** Rule stamped on every new or changed entry. Earlier entries keep the rule they were saved with. */
 export const CURRENT_CALCULATION_RULE: CalculationRule = 'native-minor-units';
@@ -278,6 +281,7 @@ export type { Adjustment };
 const MAX_MEMBER_WEIGHT = 20;
 const memberWeightsSchema = z.record(id, z.number().int().min(2).max(MAX_MEMBER_WEIGHT));
 const expenseBaseSchema = z.object({
+  reviewedAllocation: reviewedAllocationSchema.optional(),
   location: receiptLocationSchema.optional(), locationHint: receiptLocationHintSchema.optional(),
   id, title: z.string().min(1).max(200), date: dateSchema,
   icon: expenseIconSchema.optional(),
@@ -505,6 +509,7 @@ export function prepareCalculationRules<Entry extends Expense | Draft>(
   options: { previous?: Expense | Draft; preserveCalculationRules?: boolean } = {},
 ): Entry {
   const previous = options.previous;
+  if (!('status' in entry) && entry.reviewedAllocation && entry.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) return entry;
   if (previous?.id === entry.id && sameStoredValue(financialValue(entry), financialValue(previous))) {
     if (previous.adjustmentAllocation === undefined) delete entry.adjustmentAllocation;
     else if (!(entry.adjustmentAllocation === EXACT_FX_RULE && !('status' in previous) && canReviewExactFx(previous, settlementCurrency))) {
@@ -549,7 +554,7 @@ function checkRosterAllocation(previous: Expense, prior: Trip, expense: Expense,
  * reading's discount proposal they changed becomes theirs (R05). Processing
  * writes, imports and MCP never set it.
  */
-export function validateLedger(data: unknown, options: { previous?: Ledger; source?: 'web' | 'mcp'; preserveCalculationRules?: boolean; claimEditedProposals?: boolean } = {}): Ledger {
+export function validateLedger(data: unknown, options: { previous?: Ledger; source?: 'web' | 'mcp'; preserveCalculationRules?: boolean; claimEditedProposals?: boolean; allowReviewedAllocation?: boolean } = {}): Ledger {
   // `previous` is a server-side compatibility boundary, never request input.
   // New records and every changed record still use the strict schemas/rules.
   const previous = options.previous && parseLedgerStructure(options.previous);
@@ -618,6 +623,17 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       for (const entry of trip.drafts) if (sameStoredValue(entry, prior.drafts.find(old => old.id === entry.id))) unchanged.add(entry);
     }
     for (const expense of [...trip.expenses, ...trip.drafts]) {
+      if (expense.adjustments?.some(row => row.confirmedUses) && (!options.allowReviewedAllocation
+        || (!('status' in expense) && expense.reviewedAllocation?.intent !== 'confirmed-offers'))) {
+        throw new LedgerValidationError('Review the confirmed offers before saving.');
+      }
+      if (!('status' in expense) && (expense.reviewedAllocation || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE)) {
+        if (!options.allowReviewedAllocation || !expense.reviewedAllocation || expense.adjustmentAllocation !== REVIEWED_ALLOCATION_RULE) {
+          throw new LedgerValidationError('This entry needs the reviewed allocation format.');
+        }
+      } else if (expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) {
+        throw new LedgerValidationError('A draft cannot carry posted shares.');
+      }
       if (!unchanged.has(expense)) {
         if ('status' in expense) draftSchema.parse(expense);
         else expenseSchema.parse(expense);
@@ -664,6 +680,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         }
         if (expense.adjustments?.length && expense.adjustmentAllocation !== NATIVE_SETTLEMENT_RULE
           && expense.adjustmentAllocation !== EXACT_FX_RULE
+          && expense.adjustmentAllocation !== REVIEWED_ALLOCATION_RULE
           && expense.adjustmentAllocation !== ruleForAdjustments(expense.adjustments)) {
           throw new LedgerValidationError('Discount records need the current calculation rule. Refresh TripTab and try again.');
         }
@@ -712,7 +729,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
       }
       expenseTotal(expense, trip.currency);
-      if (expense.adjustmentAllocation === EXACT_FX_RULE) expenseShares(expense, trip.members, trip.currency);
+      if (expense.adjustmentAllocation === EXACT_FX_RULE || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) expenseShares(expense, trip.members, trip.currency);
       else if (expense.adjustments?.some(adjustment => adjustment.memberSplit)) shares(expense, trip.members);
     }
     for (const payment of trip.payments) {
@@ -749,18 +766,6 @@ export function allocate(amount: number, weights: number[]): number[] {
   const order = raw.map((value, index) => ({ index, remainder: value - output[index] }))
     .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
   for (let index = 0; index < remaining; index++) output[order[index % order.length].index]++;
-  return output;
-}
-
-export function allocateExact(amount: number, weights: bigint[], tieOrder: number[] = weights.map((_, index) => index)): number[] {
-  const denominator = weights.reduce((value, weight) => value + weight, BigInt(0));
-  if (!denominator) return weights.map(() => 0);
-  const numerators = weights.map(weight => BigInt(amount) * weight);
-  const output = numerators.map(value => Number(value / denominator));
-  const remaining = amount - output.reduce((a, b) => a + b, 0);
-  const order = numerators.map((value, index) => ({ index, remainder: value % denominator }))
-    .sort((a, b) => a.remainder === b.remainder ? tieOrder[a.index] - tieOrder[b.index] : a.remainder > b.remainder ? -1 : 1);
-  for (let index = 0; index < remaining; index++) output[order[index].index]++;
   return output;
 }
 
@@ -967,7 +972,12 @@ export function convertAmount(original: number, rate: number, quantum = 1): numb
 }
 
 export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): number {
-  return checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
+  const amount = checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
+  if (expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE && (!('reviewedAllocation' in expense)
+    || expense.reviewedAllocation?.currency !== baseCurrency || expense.reviewedAllocation?.total !== amount)) {
+    throw new LedgerValidationError('The reviewed allocation is unavailable.');
+  }
+  return amount;
 }
 
 /** Read-only rehearsal on a structurally validated entry. No writer calls this. */
@@ -1000,11 +1010,12 @@ function checkedExpenseTotal(expense: Expense | Draft, baseCurrency: Currency, l
     }
   }
   const quantum = currencyQuantum(baseCurrency);
-  const exactSettlement = expense.adjustmentAllocation === NATIVE_SETTLEMENT_RULE || expense.adjustmentAllocation === EXACT_FX_RULE;
+  const exactSettlement = expense.adjustmentAllocation === NATIVE_SETTLEMENT_RULE || expense.adjustmentAllocation === EXACT_FX_RULE
+    || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE;
   let converted = expense.bankAmount !== undefined ? expense.bankAmount
     : expense.currency === baseCurrency ? original
       : expense.fx ? convertAmount(original, expense.fx.rate, exactSettlement ? quantum : 1) : undefined;
-  if (nativeMinorRule(expense.adjustmentAllocation)) {
+  if (nativeMinorRule(expense.adjustmentAllocation) || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) {
     if (original % currencyQuantum(expense.currency)) throw new LedgerValidationError(`${expense.currency} receipt totals must be whole currency units`);
     if (expense.bankAmount!==undefined && expense.bankAmount%quantum) throw new LedgerValidationError(`${baseCurrency} bank charges must be whole currency units`);
     // Preserve how legacy records rounded the converted amount.
@@ -1080,6 +1091,20 @@ function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCu
 }
 
 export function expenseShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency): number[] {
+  if (entry.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) {
+    const reviewed = 'reviewedAllocation' in entry ? entry.reviewedAllocation : undefined;
+    const amount = expenseTotal(entry, baseCurrency);
+    const ids = new Set(members.map(member => member.id));
+    const byMember = new Map(reviewed?.shares.map(share => [share.memberId, share.amount]));
+    const quantum = currencyQuantum(baseCurrency);
+    if (!reviewed || byMember.size !== reviewed.shares.length || ids.size !== members.length
+      || reviewed.shares.some(share => !ids.has(share.memberId) || !Number.isSafeInteger(share.amount)
+        || share.amount < 0 || share.amount % quantum || share.amount > amount)
+      || reviewed.shares.reduce((sum, share) => sum + share.amount, 0) !== amount) {
+      throw new LedgerValidationError('The reviewed allocation is unavailable.');
+    }
+    return members.map(member => byMember.get(member.id) ?? 0);
+  }
   if (entry.adjustmentAllocation === EXACT_FX_RULE && entry.adjustments?.some(value => value.memberSplit)) {
     return exactFxShares(entry, members, baseCurrency);
   }
