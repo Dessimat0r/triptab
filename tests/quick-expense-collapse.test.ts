@@ -81,3 +81,11 @@ test('only a hand-entered single line can collapse', () => {
   assert(!isManualSingleLine({ ...plain, draftId: 'draft' }));
   assert(!isManualSingleLine({ ...plain, items: [plain.items[0], { ...plain.items[0], id: 'other' }] }));
 });
+
+test('collapse removes exact whole-receipt intent without changing the original', () => {
+  const exact: ReceiptEditor = { ...entry, equalReceiptSplit: true };
+  const collapsed = collapseToQuick(exact);
+  assert(!Object.hasOwn(collapsed, 'equalReceiptSplit'));
+  assert.equal(exact.equalReceiptSplit, true);
+  assert(quickEligible(collapsed));
+});

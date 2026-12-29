@@ -3688,7 +3688,27 @@ export default function Home({ children }: { children: ReactNode }) {
     && !(billEditorDraft && hasPendingReceiptQuestions(mergeReceiptConversation(billEditorDraft.conversation, editing.conversation)));
   const billEditorTrip = useMemo(() => billEditorAdopts && trip && editing?.currency ? { ...trip, currency: editing.currency } : trip, [billEditorAdopts, trip, editing?.currency]);
   const billEditorExpense = useMemo(() => billEditorAdopts && editing ? { ...editing, fx: undefined, bankAmount: undefined } : editing, [billEditorAdopts, editing]);
-  const editorShares = useMemo(() => billEditorExpense && billEditorTrip ? previewShares(billEditorExpense, billEditorTrip) : null, [billEditorExpense, billEditorTrip]);
+  const [equalPreview, setEqualPreview] = useState<{ entry: ReceiptEditor; trip: Trip; shares: number[] } | null>(null);
+  useEffect(() => {
+    if (!reviewedFinancialFormat || !billEditorExpense?.equalReceiptSplit || !billEditorTrip) return;
+    const entry = billEditorExpense, current = billEditorTrip;
+    const parsed = expenseSchema.safeParse(entry);
+    if (!parsed.success) return;
+    let active = true;
+    const intent = reviewIntent(parsed.data);
+    if (!intent) return;
+    const receiptTotal = entry.receiptScan?.printedTotal ?? parseAmountText(reviewedReceiptTotal?.entryId === entry.id ? reviewedReceiptTotal.value : '')?.hundredths;
+    void prepareReviewedAllocation(parsed.data, current, intent, receiptTotal).then(({ expense }) => {
+      if (active) setEqualPreview({ entry, trip: current, shares: expenseShares(expense, current.members, current.currency) });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [billEditorExpense, billEditorTrip, reviewedReceiptTotal]);
+  const editorShares = useMemo(() => {
+    if (!billEditorExpense || !billEditorTrip) return null;
+    if (reviewedFinancialFormat && billEditorExpense.equalReceiptSplit)
+      return equalPreview?.entry === billEditorExpense && equalPreview.trip === billEditorTrip ? equalPreview.shares : null;
+    return previewShares(billEditorExpense, billEditorTrip);
+  }, [billEditorExpense, billEditorTrip, equalPreview]);
   const editorTotal = useMemo(() => billEditorExpense && billEditorTrip ? previewTotal(billEditorExpense, billEditorTrip, false) : null, [billEditorExpense, billEditorTrip]);
   const editorOriginalTotal = useMemo(() => editing ? receiptEditorTotal(editing) : 0, [editing]);
   const editorScan = useMemo(() => editing?.receiptScan ? reconcileReceiptScan(editing) : undefined, [editing]);
@@ -5284,13 +5304,13 @@ export default function Home({ children }: { children: ReactNode }) {
                       <h3 id="expense-step-split" className="expense-step-title" tabIndex={-1}><span className="expense-step-number" aria-hidden="true">2</span>{uiText("Split")}</h3>
                       {!quickMode && (editing.items.length > 1 || editing.percentages !== undefined) && <details className="bill-split-options"><summary>{uiText("Split options")}</summary><div className="split-modes split-scope-modes" role="group" aria-label={uiText("Split method")}>
                         <button type="button" aria-pressed={editing.percentages === undefined} className={editing.percentages === undefined ? "chosen" : ""}
-                          onClick={() => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: undefined }))}>{uiText("By item")}</button>
+                          onClick={() => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: undefined, equalReceiptSplit: undefined }))}>{uiText("By item")}</button>
                         <button type="button" aria-pressed={editing.percentages !== undefined} className={editing.percentages !== undefined ? "chosen" : ""}
                           onClick={() => setEditing(prev => {
                             if (!prev || prev.percentages !== undefined) return prev;
                             // Only travellers present on the purchase date; nobody when none were, so the editor asks.
                             const ids = wholeBillParticipantIds(trip, knownPurchaseDate(prev));
-                            return carryReviewAcknowledgements(prev, { ...prev, percentages: ids.length ? equalPercentages(ids) : {} });
+                            return carryReviewAcknowledgements(prev, { ...prev, percentages: ids.length ? equalPercentages(ids) : {}, equalReceiptSplit: reviewedFinancialFormat ? true : undefined });
                           })}>{uiText("Whole bill")}</button>
                       </div></details>}
                     </div>
@@ -5302,7 +5322,7 @@ export default function Home({ children }: { children: ReactNode }) {
                     {!quickMode && <button type="button" className="textbutton" disabled={saving || uploading || receiptProcessing || !(editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing))).length} onClick={async () => {
                       const ids = editing.splitMembers ?? defaultParticipantIds(trip, knownPurchaseDate(editing));
                       if (editing.items.some(item => item.splitMode !== 'default') && !await confirm({ title: 'Split all equally?', message: 'Replace customised item shares with equal shares between the selected people? Prices, quantities and discounts stay the same.', confirmLabel: 'Split all equally' })) return;
-                      setEditing(previous => previous && carryReviewAcknowledgements(previous, { ...previous, percentages: undefined, items: previous.items.map(item => equalItem(item, ids)) }));
+                      setEditing(previous => previous && carryReviewAcknowledgements(previous, { ...previous, percentages: undefined, equalReceiptSplit: undefined, items: previous.items.map(item => equalItem(item, ids)) }));
                     }}>{uiText("Split all equally")}</button>}
                     {!quickMode && editorShareSummary}
                     <QuickSplit key={`${trip.id}:${editing.id}`} tripId={trip.id} unassigned={unassignedItemIds(editing).length} members={trip.members} autoFocus
@@ -5330,7 +5350,7 @@ export default function Home({ children }: { children: ReactNode }) {
                           return <p className="footnote" data-named-credits>{uiText("{value0} affect only the people named: {value1}. Whole-bill percentages set the shares before these named adjustments are applied. The final shares can therefore differ from the percentages.", { value0: uiText(namedAdjustmentHeading(named)), value1: list })}</p>;
                         })()}
                         {!Object.keys(editing.percentages).length && <p className="footnote" role="status">{knownPurchaseDate(editing) && !wholeBillParticipantIds(trip, knownPurchaseDate(editing)).length ? uiText("Nobody was on the trip on {value0}. Choose who shared this bill.", { value0: formatCalendarDate(knownPurchaseDate(editing)!) }) : uiText("Choose who shared this bill.")}</p>}
-                        <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids) }))} />
+                        <ShareSplit members={trip.members} selected={Object.keys(editing.percentages)} percentages={editing.percentages} scope="receipt" alwaysPercent explicitReceiptEqual={reviewedFinancialFormat ? !!editing.equalReceiptSplit : undefined} date={knownPurchaseDate(editing)} legend="Whole bill shared by" onChange={(ids, percentages, _units, mode) => setEditing(prev => prev && carryReviewAcknowledgements(prev, { ...prev, percentages: percentages || equalPercentages(ids), equalReceiptSplit: reviewedFinancialFormat && mode === "equal" ? true : undefined }))} />
                       </div>}
                       {editing.percentages === undefined && editing.items.length > 1 && trip.members.length > 1 &&
                         <ItemSplitRange key={`${trip.id}:${editing.id}`} items={editing.items} members={trip.members} disabled={saving || uploading || receiptProcessing}

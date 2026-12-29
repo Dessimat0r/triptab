@@ -21,9 +21,9 @@ export type InitialReceiptReview = {
 // to them alone must stop an automatic fill and lose a late-proposal race.
 // No records and an empty list are the same work.
 export function receiptEditableValue(entry: ReceiptEditor) {
-  const { title, date, time, timezone, currency, payer, items, tax, tip, discount, percentages, splitMembers, fx, bankAmount, receiptScan, fieldSources, receiptLanguage, detectedLanguage, location, locationHint } = entry;
+  const { title, date, time, timezone, currency, payer, items, tax, tip, discount, percentages, equalReceiptSplit, splitMembers, fx, bankAmount, receiptScan, fieldSources, receiptLanguage, detectedLanguage, location, locationHint } = entry;
   const adjustments = entry.adjustments?.length ? entry.adjustments : undefined;
-  return { title, date, time, timezone, currency, payer, items, tax, tip, discount, adjustments, percentages, splitMembers, fx, bankAmount, receiptScan, fieldSources, receiptLanguage, detectedLanguage, location, locationHint };
+  return { title, date, time, timezone, currency, payer, items, tax, tip, discount, adjustments, percentages, equalReceiptSplit, splitMembers, fx, bankAmount, receiptScan, fieldSources, receiptLanguage, detectedLanguage, location, locationHint };
 }
 
 export function isBlankReceipt(entry: ReceiptEditor) {
@@ -82,7 +82,7 @@ export function mayFillInitialReceipt(initial: InitialReceiptReview | null, acco
 }
 
 export function receiptProposalEditor(editor: ReceiptEditor, draft: Draft, trip?: Pick<Trip, 'members'>): ReceiptEditor {
-  const next = { ...editor, ...draft, id: editor.id, draftId: draft.id, expenseId: draft.expenseId,
+  const next = { ...editor, ...draft, equalReceiptSplit: draft.equalReceiptSplit, id: editor.id, draftId: draft.id, expenseId: draft.expenseId,
     icon: editor.icon, suggestedIcon: draft.suggestedIcon, receiptLanguage: editor.receiptLanguage, languageViewId: editor.languageViewId || editor.expenseId || editor.id,
     date: draft.date || editor.date, time: draft.time || editor.time, timezone: draft.timezone || editor.timezone };
   // A proposal may replace defaults, but user-confirmed purchase details stay

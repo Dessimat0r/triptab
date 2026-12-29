@@ -96,7 +96,7 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
     issues.push('Clarify who is speaking before assigning personal cost shares.'); changes.items = [];
   }
   if (!options.recognition) {
-    for (const field of changes.clear) { Object.assign(next, { [field]: undefined }); if (field === 'location') next.fieldSources = { ...next.fieldSources, location: 'ai' }; }
+    for (const field of changes.clear) { Object.assign(next, { [field]: undefined }); if (field === 'percentages') delete next.equalReceiptSplit; if (field === 'location') next.fieldSources = { ...next.fieldSources, location: 'ai' }; }
     if (changes.metadata) {
       const { location, percentages, ...metadata } = changes.metadata;
       for (const [field, value] of Object.entries(metadata)) if (value !== null) {
@@ -104,7 +104,7 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
         if (['title','currency','date','time','timezone','payer','tax','tip','discount'].includes(field)) next.fieldSources = { ...next.fieldSources, [field]: 'ai' };
       }
       if (location !== null) { next.location = { label: location, source: 'chat' }; next.fieldSources = { ...next.fieldSources, location: 'ai' }; }
-      if (percentages !== null) next.percentages = mapShares(percentages, trip);
+      if (percentages !== null) { next.percentages = mapShares(percentages, trip); delete next.equalReceiptSplit; }
       if (next.currency !== draft.currency) { if (changes.metadata.fx === null) next.fx = undefined; if (changes.metadata.bankAmount === null) next.bankAmount = undefined; }
     }
     if (next.payer && !trip.members.some(member => member.id === next.payer)) throw Error('Choose a current traveller as the payer.');

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expenseShares, type Expense } from '../lib/model';
+import { expenseShares, validateLedger, type Expense } from '../lib/model';
 import { prepareReviewedAllocation } from '../lib/reviewed-allocation';
+import { allocations, applyAllocations } from '../lib/receipt-allocation-recovery';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 
 const receipt: Expense = {
@@ -60,4 +61,45 @@ test('explicit stacking uses the previously confirmed remainder of each portion'
   assert.deepEqual(expenseShares(expense, trip.members, 'GBP'), [1600, 100]);
   await assert.rejects(prepareReviewedAllocation({ ...entry, adjustments: [offer, { ...second, stacking: false }] }, trip, 'confirmed-offers', 1700));
   await assert.rejects(prepareReviewedAllocation({ ...entry, adjustments: [offer, { ...second, confirmedUses: offer.confirmedUses }] }, trip, 'confirmed-offers', 1700));
+});
+
+test('explicit whole-bill equality survives a format-6 write instead of calculating 33.34/33.33/33.33 percentages', async () => {
+  const fixture = await createReceiptOperationWorker({ financialFormat: 6, bindings: { TRIPTAB_REQUIRED_FINANCIAL_FORMAT: '6' } });
+  try {
+    const initial = await fixture.readLedger();
+    const trip = { ...initial.data.trips[0], members: [...initial.data.trips[0].members, { id: 'cara', name: 'Cara' }] };
+    await fixture.saveLedger({ trips: [trip] }, initial.revision);
+    const current = await fixture.readLedger();
+    const currentTrip = current.data.trips[0];
+    const entry: Expense = {
+      ...receipt, id: 'whole-bill', items: [{ ...receipt.items[0], amount: 30000 }, { ...receipt.items[1], amount: 30000 }],
+      percentages: { alice: 33.34, bob: 33.33, cara: 33.33 }, equalReceiptSplit: true,
+    };
+    const recovered = applyAllocations({ ...entry, equalReceiptSplit: undefined }, JSON.parse(JSON.stringify(allocations(entry))), currentTrip);
+    assert.equal(recovered?.equalReceiptSplit, true, 'interrupted editor keeps explicit equality');
+    const exact = await prepareReviewedAllocation(entry, currentTrip, 'equal-receipt');
+    assert.throws(() => validateLedger({ trips: [{ ...currentTrip, expenses: [exact.expense] }] }), /review the equal whole-bill/i);
+    assert.deepEqual(expenseShares(exact.expense, currentTrip.members, 'GBP'), [20000, 20000, 20000]);
+    const custom = await prepareReviewedAllocation({ ...entry, equalReceiptSplit: undefined }, currentTrip, 'exact-item-splits');
+    assert.deepEqual(expenseShares(custom.expense, currentTrip.members, 'GBP'), [20004, 19998, 19998]);
+    await assert.rejects(prepareReviewedAllocation({ ...entry, percentages: { alice: 40, bob: 30, cara: 30 } }, currentTrip, 'equal-receipt'));
+    const submit = (expense: Expense) => fixture.request('/api/ledger', { method: 'POST',
+      body: JSON.stringify({ data: { trips: [{ ...currentTrip, expenses: [expense] }] }, revision: current.revision }) });
+    assert.equal((await submit(entry)).ok, false, 'equal intent without a reviewed vector must not post');
+    const posted = await submit(exact.expense);
+    assert.equal(posted.status, 200, await posted.text());
+    const saved = (await fixture.readLedger()).data.trips[0];
+    assert.equal(saved.expenses[0].equalReceiptSplit, true);
+    assert.deepEqual(expenseShares(saved.expenses[0], saved.members, 'GBP'), [20000, 20000, 20000]);
+    const exported = await fixture.request('/api/export?scope=trip&tripId=' + saved.id);
+    assert.equal(exported.status, 200);
+    const document = await exported.json() as { data: { trips: typeof saved[] } };
+    assert.equal(document.data.trips[0].expenses[0].equalReceiptSplit, true);
+    assert.deepEqual(expenseShares(document.data.trips[0].expenses[0], saved.members, 'GBP'), [20000, 20000, 20000]);
+
+    const named: Expense = { ...entry, adjustments: [{ id: 'named-credit', kind: 'discount', scope: { type: 'receipt' },
+      amount: 300, memberSplit: { mode: 'equal', memberIds: ['alice'] } }] };
+    const adjusted = await prepareReviewedAllocation(named, currentTrip, 'exact-adjustments');
+    assert.deepEqual(expenseShares(adjusted.expense, currentTrip.members, 'GBP'), [19700, 20000, 20000]);
+  } finally { await fixture.worker.dispose(); }
 });

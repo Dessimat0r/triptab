@@ -51,7 +51,7 @@ export function hasItemSplitDetail(entry: ReceiptEditor) {
 export function collapseToQuick(entry: ReceiptEditor): ReceiptEditor {
   const [item] = entry.items;
   const title = entry.title || item.name;
-  return withQuickName({
+  const collapsed: ReceiptEditor = {
     ...entry,
     title,
     percentages: undefined,
@@ -62,5 +62,7 @@ export function collapseToQuick(entry: ReceiptEditor): ReceiptEditor {
       translations: undefined,
       scanSource: undefined,
     }],
-  }, title);
+  };
+  delete collapsed.equalReceiptSplit;
+  return withQuickName(collapsed, title);
 }

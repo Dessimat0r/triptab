@@ -422,7 +422,7 @@ const expenseEdit = z.object({
   currency: z.enum(CURRENCIES.map(value => value.code) as [Currency, ...Currency[]]).nullable(),
   payer: id, items: boundedArray(itemEdit, 200), tax: amount, tip: amount, discount: amount,
   icon: expenseIconSchema.optional(), splitMembers: boundedArray(id, 50).optional(),
-  percentages: shares, fx: z.object({ rate: z.number().finite().positive(), asOf: z.string().max(10), source: z.enum(['manual', 'reference']) }).optional(),
+  percentages: shares, equalReceiptSplit: z.literal(true).optional(), fx: z.object({ rate: z.number().finite().positive(), asOf: z.string().max(10), source: z.enum(['manual', 'reference']) }).optional(),
   bankAmount: amount.optional(), adjustments: boundedArray(adjustmentSchema, 40).optional(),
 });
 type ExpenseEdit = z.infer<typeof expenseEdit>;

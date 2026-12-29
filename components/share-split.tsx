@@ -116,7 +116,7 @@ const methodSummary: Record<SplitMode, string> = { equal: "Split equally", custo
  * beneath them. Nothing reports an error while nobody is chosen yet; the
  * line, the bulk share and the Save checklist already say so once each.
  */
-export default function ShareSplit({ id, members, selected, percentages, units, quantity, scope, alwaysPercent = false, legend, keepOne = false, methods, showMethods = true, date, onChange }: {
+export default function ShareSplit({ id, members, selected, percentages, units, quantity, scope, alwaysPercent = false, explicitReceiptEqual, legend, keepOne = false, methods, showMethods = true, date, onChange }: {
   id?: string;
   members: Trip["members"];
   selected: string[];
@@ -125,6 +125,8 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
   quantity?: Item["quantity"];
   scope: string;
   alwaysPercent?: boolean;
+  /** Format 6 stores explicit whole-receipt equality. Never infer it from rounded percentages. */
+  explicitReceiptEqual?: boolean;
   /** A visible heading. Without one the chips are labelled by `scope` for assistive technology. */
   legend?: string;
   /** The single-amount form always keeps someone on the purchase. */
@@ -135,17 +137,18 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
   showMethods?: boolean;
   /** The purchase date, when reliable. Travellers absent on it are marked; they stay selectable. */
   date?: string;
-  onChange: (selected: string[], percentages?: Record<string, number>, units?: Item["units"]) => void;
+  onChange: (selected: string[], percentages?: Record<string, number>, units?: Item["units"], mode?: SplitMode) => void;
 }) {
   const [mode, setMode] = useState<SplitMode>(() => {
     if (units && !alwaysPercent) return "units";
+    if (explicitReceiptEqual !== undefined) return explicitReceiptEqual ? "equal" : "custom";
     if (!percentages) return "equal";
     const equal = equalPercentages(selected);
     return selected.every(id => percentages[id] === equal[id]) ? "equal" : "custom";
   });
   // Incoming AI/manual review updates can introduce or remove a saved unit map.
   // Explicit mode buttons clear that map through onChange below.
-  const activeMode: SplitMode = units && !alwaysPercent ? "units" : mode === "units" ? percentages ? "custom" : "equal" : mode;
+  const activeMode: SplitMode = explicitReceiptEqual !== undefined ? explicitReceiptEqual ? "equal" : "custom" : units && !alwaysPercent ? "units" : mode === "units" ? percentages ? "custom" : "equal" : mode;
   // Opened once for a split that already uses percentages or quantities; after
   // that the person decides, and a correction jump opens it when needed.
   const [initiallyOpen] = useState(() => activeMode !== "equal");
@@ -164,11 +167,11 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
     // With nothing chosen, a whole-bill split starts from those present on its date, never from everyone.
     const ids = selected.length ? selected : next === "units" ? [] : members.filter(member => memberPresent(member, date)).map(member => member.id);
     if (next === "equal") {
-      onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined);
+      onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined, "equal");
     } else if (next === "units") {
       onChange(ids, undefined, units || (ids.length ? equalUnits(ids, quantity?.total ?? 1, quantity?.label) : { total: quantity?.total ?? 1, allocations: {}, ...(quantity?.label ? { label: quantity.label } : {}) }));
     } else {
-      onChange(ids, percentages || equalPercentages(ids), undefined);
+      onChange(ids, percentages || equalPercentages(ids), undefined, "custom");
     }
   }
   function toggle(id: string) {
@@ -179,9 +182,9 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
       onChange(ids, undefined, { ...units, total: unitTotal, allocations: Object.fromEntries(ids.map(member => [member, units?.allocations[member] ?? 0])) });
     } else if (activeMode === "custom") {
       const next = Object.fromEntries(ids.map(member => [member, percentages?.[member] ?? 0]));
-      onChange(ids, next, undefined);
+      onChange(ids, next, undefined, "custom");
     } else {
-      onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined);
+      onChange(ids, alwaysPercent ? equalPercentages(ids) : undefined, undefined, "equal");
     }
   }
   const modes: SplitMode[] = alwaysPercent ? ["equal", "custom"] : ["equal", "custom", "units"];
@@ -210,7 +213,7 @@ export default function ShareSplit({ id, members, selected, percentages, units, 
           const member = members.find(person => person.id === id);
           return <label className="percentage-row" key={id}>
             <span>{member?.name || uiText("Unknown traveller")}</span>
-            <PercentageInput label={uiText("{value0} percentage for {value1}", { value0: member?.name || id, value1: scope })} describedBy={statusId} invalid={!!error} value={percentages?.[id] ?? 0} onChange={value => onChange(selected, { ...percentages, [id]: value }, undefined)} />
+            <PercentageInput label={uiText("{value0} percentage for {value1}", { value0: member?.name || id, value1: scope })} describedBy={statusId} invalid={!!error} value={percentages?.[id] ?? 0} onChange={value => onChange(selected, { ...percentages, [id]: value }, undefined, "custom")} />
           </label>;
         })}
       </div>}

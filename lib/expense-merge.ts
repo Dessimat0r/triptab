@@ -41,7 +41,7 @@ const SPECIAL_KEYS = new Set(['items', 'conversation', 'fieldSources', 'receiptS
 const GROUPS: { key: string; label: string; fields: string[] }[] = [
   { key: 'when', label: 'Date and time', fields: ['date', 'time', 'timezone'] },
   { key: 'currency', label: 'Currency and conversion', fields: ['currency', 'fx', 'bankAmount'] },
-  { key: 'split-mode', label: 'Bill participants and split', fields: ['percentages', 'splitMembers'] },
+  { key: 'split-mode', label: 'Bill participants and split', fields: ['percentages', 'equalReceiptSplit', 'splitMembers'] },
 ];
 const LABELS: Record<string, string> = {
   title: 'Name', payer: 'Paid by', tax: 'Added tax', tip: 'Tip / service', discount: 'Discount',
@@ -237,14 +237,15 @@ export function mergeExpenseEdits<T extends object>(base: object, mine: T, their
 
   // A whole-receipt percentage split replaces item allocations. Switching
   // split mode while the other person re-allocated lines cannot be combined.
-  const modeChangedBy = !same(b.percentages, m.percentages) ? 'mine' : !same(b.percentages, t.percentages) ? 'theirs' : null;
+  const modeValue = (entry: Value) => [entry.percentages, entry.equalReceiptSplit];
+  const modeChangedBy = !same(modeValue(b), modeValue(m)) ? 'mine' : !same(modeValue(b), modeValue(t)) ? 'theirs' : null;
   if (modeChangedBy && !conflicts.some(conflict => conflict.key === 'split-mode') && !choices['split-mode']) {
     const otherItems = modeChangedBy === 'mine' ? t.items : m.items;
     const reallocated = ((otherItems as Item[]) ?? []).some(item => {
       const old = ((b.items as Item[]) ?? []).find(value => value.id === item.id);
       return old && !same(itemFinancial(old), itemFinancial(item));
     });
-    if (reallocated && !same(m.percentages, t.percentages)) {
+    if (reallocated && !same(modeValue(m), modeValue(t))) {
       conflicts.push({ key: 'split-mode', label: 'Whole-receipt percentages', mine: m.percentages ?? null, theirs: t.percentages ?? null });
     }
   }

@@ -127,6 +127,7 @@ export type ScannableReceipt = {
   }[];
   tax: number; tip: number; discount: number;
   percentages?: Record<string, number>;
+  equalReceiptSplit?: true;
   adjustments?: Adjustment[];
   fieldSources?: FieldSources;
   receiptScan?: ReceiptScan;
@@ -363,7 +364,7 @@ export function receiptScanFingerprint(entry: ScannableReceipt): string {
   const financialSources = Object.fromEntries(Object.entries(entry.fieldSources || {})
     .filter(([field]) => ['currency', 'tax', 'tip', 'discount'].includes(field)));
   return `scan-v1:${sha256(canonical({ currency: entry.currency, items: entry.items.map(item=>Object.fromEntries(Object.entries(item).filter(([key])=>key!=="translations"&&key!=="nameLanguage"))),
-    tax: entry.tax, tip: entry.tip, discount: entry.discount, percentages: entry.percentages,
+    tax: entry.tax, tip: entry.tip, discount: entry.discount, percentages: entry.percentages, ...(entry.equalReceiptSplit ? { equalReceiptSplit: true } : {}),
     ...(entry.adjustments?.length ? { adjustments: entry.adjustments } : {}),
     fieldSources: Object.keys(financialSources).length ? financialSources : undefined,
     receiptScan: scan && { version: scan.version, printedCurrency: scan.printedCurrency, printedSubtotal: scan.printedSubtotal,
