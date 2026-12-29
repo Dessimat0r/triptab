@@ -656,6 +656,9 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       for (const entry of trip.drafts) if (sameStoredValue(entry, prior.drafts.find(old => old.id === entry.id))) unchanged.add(entry);
     }
     for (const expense of [...trip.expenses, ...trip.drafts]) {
+      if (wideFinancialFormat && expense.bankAmount !== undefined && expense.bankAmount > currencyAmountLimit(trip.currency)) {
+        throw new LedgerValidationError('The actual bank charge exceeds this currency’s limit.');
+      }
       if (expense.equalReceiptSplit && (!options.allowReviewedAllocation || !expense.percentages
         || (!('status' in expense) && (!expense.reviewedAllocation || expense.adjustmentAllocation !== REVIEWED_ALLOCATION_RULE)))) {
         throw new LedgerValidationError('Review the equal whole-bill allocation before saving.');

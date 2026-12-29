@@ -40,6 +40,18 @@ test('wider native and foreign amounts round trip through the writer, payment, o
       accountId: fixture.owner.id, tripId: source.id, expense: meal('Oversized GBP', 'GBP', 100_000_001),
     }) });
     assert.equal(rejected.status, 400);
+    // A draft can carry a bank charge before posting. Its limit belongs to
+    // the holiday settlement currency, not the receipt's wider source currency.
+    const beforeDraft = await fixture.readLedger();
+    const proposed = structuredClone(beforeDraft.data);
+    const gbp = proposed.trips.find(trip => trip.id === source.id)!;
+    gbp.drafts.push({ ...entry, id: 'bank-draft', status: 'review', bankAmount: 100_000_001 });
+    const deniedDraft = await fixture.request('/api/ledger', { method: 'POST', body: JSON.stringify({ data: proposed, revision: beforeDraft.revision }) });
+    assert.equal(deniedDraft.status, 400);
+    assert.match(await deniedDraft.text(), /actual bank charge exceeds this currency/);
+    const afterDraft = await fixture.readLedger();
+    assert.equal(afterDraft.revision, beforeDraft.revision);
+    assert(!afterDraft.data.trips.find(trip => trip.id === source.id)?.drafts.some(draft => draft.id === 'bank-draft'));
     const exported = await fixture.request(`/api/export?scope=trip&tripId=${vnd.id}`);
     assert.equal(exported.status, 200);
     const document = await exported.json() as { data: { trips: Trip[] } };
