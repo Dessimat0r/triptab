@@ -37,7 +37,7 @@ The internal D1 reader obtains the latest event and its digest in one query. A t
 
 An isolated browser fixture stores a real sidecar for the BOGOF receipt with 375 and 75 hundredths assigned to the two member IDs. It verifies the exact £3.75 settlement, a metadata-only save through the standard ledger route, unchanged sidecar record, and the same per-member amounts through the export and MCP routes. Native D1 coverage also exercises invitation preview and acceptance, and idempotent offline sync with an existing revision.
 
-Run the browser fixture against the current bundle and two pinned local format-5 builds. The rehearsal used main `102e756` and its first parent `26ff67c`. The separate format-4 client in CI still exercises the established HTTP 426 fence. The current format-5 case runs by default in CI. Set both local URLs to rerun all three cases.
+Chromium and WebKit CI run the browser fixture against the current bundle and two pinned format-5 builds, main `102e756` and its first parent `26ff67c`. The browser acceptance verifier requires a passing result for each of the three cases on each engine. The separate format-4 client exercises the established HTTP 426 fence. To reproduce all three sidecar cases locally, serve the pinned builds on the ports below and provide both URLs.
 
 ```sh
 TRIPTAB_ALLOCATION_PREVIOUS_URL=http://127.0.0.1:8881 \

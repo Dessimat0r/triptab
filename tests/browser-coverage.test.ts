@@ -11,29 +11,29 @@ const candidate = (projectName: string, status = 'passed') => ({
   projectName, expectedStatus: status, status: status === 'passed' ? 'expected' : 'skipped',
   results: [{ status }],
 });
+const sidecarCases = ['current', 'previous', 'immediately preceding'].map(label => [
+  'cached-client.spec.ts',
+  `the ${label} format-5 client can read and edit metadata with an allocation sidecar present`,
+]);
 const required = [
   [
     'cached-client.spec.ts',
     'control: without the boundary the previous bundle settles the BOGOF receipt at gross prices (£6.75, not £3.75)',
-    'online'
   ],
   [
     'cached-client.spec.ts',
     'the previous bundle shows no amounts or suggestions from the new server, and cannot record a payment',
-    'online'
   ],
   [
     'cached-client.spec.ts',
     'a previous bundle opened before the release keeps only its pre-release amounts, labelled, and its payment is refused',
-    'online'
   ],
   [
     'offline-cold-start.spec.ts',
     'an open old bundle cannot overwrite or discard recovery after a same-origin upgrade',
-    'offline'
   ]
 ];
-function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omitRequired = false) {
+function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omitTitles: string[] = []) {
   const directory = mkdtempSync(join(tmpdir(), 'triptab-browser-gate-'));
   try {
     const report = join(directory, 'report.json');
@@ -44,9 +44,8 @@ function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omit
         if (spec.tests[0].projectName === 'mobile-webkit') return {
           ...spec, file: 'tests/browser/mobile-webkit.spec.ts', title: 'iPhone touch navigation opens and closes the expense editor',
         };
-        if (omitRequired) return spec;
-        const named = required[i < 3 ? i : i === 398 ? 3 : -1];
-        return named ? { ...spec, file: 'tests/browser/' + named[0], title: named[1] } : spec;
+        const named = i < 3 ? required[i] : i === 398 ? required[3] : sidecarCases[i - 3];
+        return named && !omitTitles.includes(named[1]) ? { ...spec, file: 'tests/browser/' + named[0], title: named[1] } : spec;
       }) }] }],
     }));
     return spawnSync(process.execPath, [verifier, report, engine], { encoding: 'utf8' });
@@ -86,13 +85,23 @@ test('browser gate rejects missing coverage even when the other project passes',
 });
 
 test('browser gate rejects a full suite missing the named previous-bundle cases', () => {
-  const result = check(matrix('chromium'), 'chromium', true);
+  const result = check(matrix('chromium'), 'chromium', required.map(([, title]) => title));
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Required previous-bundle case missing/);
+  assert.match(result.stderr, /Required browser compatibility case missing/);
 });
 
 test('desktop and offline WebKit results cannot substitute for the touch run', () => {
   const result = check(matrix('webkit').slice(0, 404), 'webkit');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Required iPhone WebKit emulation case missing/);
+});
+
+test('browser gate requires each format-5 sidecar case on both desktop engines', () => {
+  for (const engine of ['chromium', 'webkit']) {
+    for (const [, title] of sidecarCases) {
+      const result = check(matrix(engine), engine, [title]);
+      assert.notEqual(result.status, 0);
+      assert.ok(result.stderr.includes(`Required browser compatibility case missing: ${engine} / ${title}`), result.stderr);
+    }
+  }
 });
