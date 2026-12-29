@@ -40,21 +40,21 @@ function PrintedAmount({ field, label, value, currency, held, onDraft, onChange 
     if (held !== undefined) return;
     let active = true;
     Promise.resolve().then(() => {
-      if (active) setText(previous => (!previous && (value === null || value === undefined)) || parseAmountText(previous)?.hundredths === value ? previous : value === null || value === undefined ? "" : formatMoneyInput(value, currency));
+      if (active) setText(previous => (!previous && (value === null || value === undefined)) || parseAmountText(previous, currency)?.hundredths === value ? previous : value === null || value === undefined ? "" : formatMoneyInput(value, currency));
     });
     return () => { active = false; };
   }, [value, currency, held]);
   // The earlier numeric evidence remains intact until a complete correction.
   // Raw unfinished text belongs to the editor and its recovery checkpoint.
   const shown = held ?? text;
-  const overLimit = amountTextProblem(shown) === "limit";
+  const overLimit = amountTextProblem(shown, currency) === "limit";
   const unresolved = held !== undefined;
   const id = `expense-${field}-amount`;
   return <label>{label}<input id={id} aria-label={label} inputMode="decimal" placeholder={uiText("Not readable yet")} value={shown}
     aria-invalid={unresolved || undefined} aria-describedby={unresolved ? id + "-error" : undefined} className={unresolved ? "amount-invalid" : undefined} onChange={event => {
       const next = event.target.value;
-      const parsed = parseAmountText(next);
-      if (!parsed && amountTextProblem(next) !== "limit") return;
+      const parsed = parseAmountText(next, currency);
+      if (!parsed && amountTextProblem(next, currency) !== "limit") return;
       setText(next);
       if (!parsed || (parsed.hundredths === undefined && parsed.text)) {
         onDraft(field, next);

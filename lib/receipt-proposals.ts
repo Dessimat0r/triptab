@@ -1,6 +1,7 @@
+import { currencyAmountLimit, monetarySchemaLimit } from './currency-policy';
 import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
-import { CURRENCIES, draftSchema, draftItemSchema, itemSplitError, receiptSplitError, total, MAX_AMOUNT, MAX_UNITS, type Draft, type DraftItem, type Trip } from './model';
+import { CURRENCIES, draftSchema, draftItemSchema, itemSplitError, receiptSplitError, total, MAX_UNITS, type Draft, type DraftItem, type Trip } from './model';
 import { reconcileReceiptScan } from './receipt-scan';
 import { receiptAliasSchema } from './receipt-context';
 import { receiptLanguageSchema } from './receipt-languages';
@@ -30,7 +31,7 @@ export function nextSuggestedIcon(value: z.infer<typeof receiptExpenseIconSchema
 }
 
 const id = z.string().min(1).max(100), text = z.string().trim().min(1).max(200);
-const money = z.number().int().min(0).max(MAX_AMOUNT);
+const money = z.number().int().min(0).max(monetarySchemaLimit);
 const shares = boundedArray(z.object({ memberId: id, value: z.number().finite().min(0).max(100) }).strict(), 50);
 const counts = boundedArray(z.object({ memberId: id, value: z.number().finite().min(0).max(MAX_UNITS) }).strict(), 50);
 export const receiptChangesSchema = z.object({
@@ -167,7 +168,7 @@ export function applyReceiptChanges(trip: Trip, draft: Draft, input: ReceiptChan
       applyOfferProposals(trip, next, changes.offers.map(offer => ({ ...offer, split: null })), { scan: true, scannedItemIds, savedOffers: options.savedOffers });
     }
   }
-  if (total(next) < 0 || total(next) > MAX_AMOUNT) throw Error('The proposed receipt total is outside the supported range.');
+  if (total(next) < 0 || total(next) > currencyAmountLimit(next.currency)) throw Error('The proposed receipt total is outside the supported range.');
   if (!options.recognition && changes.metadata?.fx && changes.metadata.fx.source !== 'manual') throw Error('Only an explicitly supplied manual exchange rate can be changed in chat.');
   const percentageIssue = receiptSplitError(next);
   if (percentageIssue) throw Error(percentageIssue);

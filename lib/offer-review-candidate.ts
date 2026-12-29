@@ -1,3 +1,4 @@
+import { monetarySchemaLimit } from './currency-policy';
 // Dormant editor rehearsal. Keep the expected digest with trusted review
 // state, never in a request alongside the draft being checked.
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { canonicalJson, sha256Hex } from './data-utils';
 import { financialValue, type Expense, type Trip } from './model';
 
 const id = z.string().min(1).max(100);
-const money = z.number().int().nonnegative().max(100_000_000);
+const money = z.number().int().nonnegative().max(monetarySchemaLimit);
 const portion = z.object({ itemId: id, unit: z.number().int().min(0).max(199) }).strict();
 const group = z.object({
   portions: boundedArray(portion, 200, 1),

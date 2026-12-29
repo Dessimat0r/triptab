@@ -1,3 +1,4 @@
+import { currencyAmountLimit } from './currency-policy';
 import { reviewedFinancialFormat } from './financial-format';
 import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, readFinancialCopyMetadata } from './financial-csv-copy';
 import { RequestError } from './request-body';
@@ -22,12 +23,12 @@ const supported = (value: string): Currency => {
     throw Error(`Unsupported currency: ${currency}`);
   return currency as Currency;
 };
-const hundredths = (value: string) => {
+const hundredths = (value: string, currency?: Currency) => {
   if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))
     throw Error(`Enter a positive amount with up to two decimals: ${value}`);
   const [whole, fraction = ''] = value.trim().split('.');
   const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-  if (!Number.isSafeInteger(amount) || amount > 100_000_000)
+  if (!Number.isSafeInteger(amount) || amount > currencyAmountLimit(currency))
     throw Error('An imported amount exceeds the expense limit.');
   return amount;
 };
@@ -363,6 +364,7 @@ export function previewImport(text: string, filename: string,
     const requireRecordableAmount = (value: number, label: string) => {
       if (!Number.isSafeInteger(value))
         throw Error(`Row ${index + 1}: ${label} is not a valid amount.`);
+      if (Math.abs(value) > currencyAmountLimit(code)) throw Error(`Row ${index + 1}: ${label} exceeds the currency limits.`);
       if (value % quantum)
         throw Error(`Row ${index + 1}: ${label} must use whole ${code} units.`);
       return value;
@@ -412,7 +414,7 @@ export function previewImport(text: string, filename: string,
         `Row ${index + 1} needs review in the source holiday before importing.`,
       );
     let parsedAmount: number;
-    try { parsedAmount = triptab ? settlementAmount() : hundredths(get(row, 'cost', 'amount')); }
+    try { parsedAmount = triptab ? settlementAmount() : hundredths(get(row, 'cost', 'amount'), code); }
     catch (error) {
       if (triptab || !(error instanceof Error)) throw error;
       throw Error(`Row ${index + 1}: ${error.message}`);
@@ -440,7 +442,7 @@ export function previewImport(text: string, filename: string,
           id: member(column.name),
           value:
             (value.startsWith('-') ? -1 : 1) *
-            hundredths(value.replace(/^-/, '')),
+            hundredths(value.replace(/^-/, ''), code),
         };
       });
       const payers = net.filter((value) => value.value > 0);

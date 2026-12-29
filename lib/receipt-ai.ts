@@ -1,10 +1,11 @@
+import { currencyAmountLimit, monetarySchemaLimit } from './currency-policy';
 import { boundedArray } from './bounded-validation';
 import { sha256Hex } from './data-utils';
 import { languageSchema, RECEIPT_LANGUAGES, mergeScannedNames, receiptLanguageHint, type ReceiptLanguage } from './receipt-languages';
 import { DEFAULT_RECEIPT_MODEL } from './receipt-ai-config';
 import { z } from 'zod';
 import { personControlled, adjustmentSchema, applyAdjustments, type Adjustment } from './adjustments';
-import { CURRENCIES, CURRENT_CALCULATION_RULE, MAX_AMOUNT, MAX_UNITS, draftSchema, receiptQuantitySchema, total, type Currency, type Draft, type Trip } from './model';
+import { CURRENCIES, CURRENT_CALCULATION_RULE, MAX_UNITS, draftSchema, receiptQuantitySchema, total, type Currency, type Draft, type Trip } from './model';
 import { blankReceiptItem, mayRecognizeUnknownProvenance, mergeReceiptSourceLines, reconcileReceiptScan, type ReceiptScanWarning } from './receipt-scan';
 import { receiptChangesSchema, receiptChangesJsonSchema, applyReceiptChanges, receiptExpenseIconSchema, receiptExpenseIconJsonSchema, nextSuggestedIcon } from './receipt-proposals';
 import { billParticipantIds, defaultParticipantIds, knownPurchaseDate } from './default-split';
@@ -19,7 +20,7 @@ export class ReceiptAIError extends Error {
 }
 
 const currencies = CURRENCIES.map(value => value.code) as [Currency, ...Currency[]];
-const amount = z.number().int().min(0).max(MAX_AMOUNT);
+const amount = z.number().int().min(0).max(monetarySchemaLimit);
 const transcriptionQuantitySchema = z.object({
   total: receiptQuantitySchema.shape.total,
   label: receiptQuantitySchema.shape.label.unwrap().nullable(),
@@ -40,14 +41,14 @@ const transcriptionWarningSchema = z.object({
 }).strict();
 const transcriptionSourceLineSchema = transcriptionSourceSchema.extend({
   kind: z.enum(['item', 'tax-summary', 'adjustment', 'subtotal', 'total', 'other']),
-  amount: z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT).nullable(),
+  amount: z.number().int().min(-monetarySchemaLimit).max(monetarySchemaLimit).nullable(),
   mappedTo: z.enum(['discount', 'tax', 'tip', 'included', 'adjustment', 'unmapped']).nullable(),
 }).strict();
 /** A promotion or charge read from the receipt (F-10). Item scope names transcribed lines by index. */
 const transcriptionAdjustmentSchema = z.object({
   kind: z.enum(['discount', 'charge']),
   label: z.string().trim().min(1).max(80).nullable(),
-  amount: z.number().int().positive().max(MAX_AMOUNT).nullable(),
+  amount: z.number().int().positive().max(monetarySchemaLimit).nullable(),
   percent: z.number().positive().max(100).nullable(),
   scope: z.enum(['receipt', 'items']),
   itemIndexes: boundedArray(z.number().int().min(0).max(199), 200),
@@ -85,7 +86,7 @@ export const receiptTranscriptionSchema = z.object({
 }).strict();
 export type ReceiptTranscription = z.infer<typeof receiptTranscriptionSchema>;
 
-const money = { type: 'integer', minimum: 0, maximum: MAX_AMOUNT };
+const money = { type: 'integer', minimum: 0, maximum: monetarySchemaLimit };
 // Keep provider schemas within its documented strict-output subset. Length and
 // format bounds remain enforced by receiptTranscriptionSchema on every result.
 const nullableText = () => ({ type: ['string', 'null'] });
@@ -129,7 +130,7 @@ const transcriptionJsonSchema = {
     sourceLines: { type: 'array', maxItems: 200, items: {
       type: 'object', additionalProperties: false,
       properties: { ...sourceProperties, kind: { type: 'string', enum: ['item', 'tax-summary', 'adjustment', 'subtotal', 'total', 'other'] },
-        amount: { type: ['integer', 'null'], minimum: -MAX_AMOUNT, maximum: MAX_AMOUNT },
+        amount: { type: ['integer', 'null'], minimum: -monetarySchemaLimit, maximum: monetarySchemaLimit },
         mappedTo: { type: ['string', 'null'], enum: ['discount', 'tax', 'tip', 'included', 'adjustment', 'unmapped', null] } },
       required: ['lineIndex', 'observedText', 'confidence', 'kind', 'amount', 'mappedTo'],
     } },
@@ -630,7 +631,7 @@ export function applyReceiptTranscription(_trip: Trip, draft: Draft, transcripti
       sourceLines,
     },
   });
-  if (total(proposal) < 0 || total(proposal) > MAX_AMOUNT) throw new ReceiptAIError('The extracted receipt total is invalid. Check the image or enter its items manually.', 422);
+  if (total(proposal) < 0 || total(proposal) > currencyAmountLimit(proposal.currency)) throw new ReceiptAIError('The extracted receipt total is invalid. Check the image or enter its items manually.', 422);
   const changeIssues: string[] = [];
   if (value.changes) {
     const { offers, ...otherChanges } = value.changes;

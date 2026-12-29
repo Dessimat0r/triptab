@@ -5,6 +5,8 @@ import 'fake-indexeddb/auto';
 import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from '../lib/amount-text';
 import { paymentCapacityNotice, amountLimitMessage, maxAmountText, settlementPlan, settlementPlanText } from '../lib/amount-limit';
 import { expenseSaveBlockers } from '../lib/expense-readiness';
+import { adjustmentSchema } from '../lib/adjustments';
+import { offerRuleSchema } from '../lib/offer-rules';
 import { MAX_AMOUNT, paymentSchema, settlements, type Trip } from '../lib/model';
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -13,15 +15,17 @@ test('the amount limit is one number: every writer and the offline page carry th
   assert.equal(MAX_AMOUNT_HUNDREDTHS, 100000000);
   assert.equal(MAX_AMOUNT, MAX_AMOUNT_HUNDREDTHS);
   const copies: [string, RegExp, number][] = [
-    ['lib/adjustments.ts', /const MAX_AMOUNT = (\d+);/, 1],
-    ['lib/offer-rules.ts', /const money = z\.number\(\)\.int\(\)\.min\(0\)\.max\((\d+)\)/, 1],
-    ['public/offline-capture.js', /const MAX_AMOUNT = (\d+);/, 1],
-    ['components/trip-details.tsx', /hundredths <= (\d+)/, 1],
+      ['public/offline-capture.js', /const MAX_AMOUNT = (\d+);/, 1],
   ];
   for (const [file, pattern, count] of copies) {
     const found = [...(await read(file)).matchAll(new RegExp(pattern, 'g'))].map(match => Number(match[1]));
     assert(found.length >= count, file);
     assert(found.every(value => value === MAX_AMOUNT_HUNDREDTHS), `${file} drifted from the shared limit`);
+  }
+  // The shared, format-aware schemas are exercised at the actual legacy boundary.
+  for (const amount of [MAX_AMOUNT, MAX_AMOUNT + 1]) {
+    assert.equal(adjustmentSchema.safeParse({id:'discount',kind:'discount',amount,scope:{type:'receipt'}}).success, amount === MAX_AMOUNT);
+    assert.equal(offerRuleSchema.safeParse({version:1,benefit:'amount',value:amount}).success, amount === MAX_AMOUNT);
   }
   // The printed-evidence editor now uses the shared parser directly. Its
   // exact limit and raw-input behavior are exercised in receipt-scan-ui.test.ts.
@@ -91,7 +95,7 @@ test('a suggested transfer above the limit is reported in full and is the unredu
 
 test('payment entry refuses an amount above the limit before anything can be saved', async () => {
   const source = await read('components/payment-editor.tsx');
-  assert.match(source, /amountTextProblem\(value\) === "limit"\) throw new Error\(amountLimitMessage\(currency\)\)/);
+  assert.match(source, /amountTextProblem\(value, currency, "payment"\) === "limit"\) throw new Error\(amountLimitMessage\(currency\)\)/);
   assert.match(source, /disabled=\{locked \|\| \(!review && amountOverLimit\)\}/);
   assert(!/maxLength=\{16\}/.test(source), 'a long paste is no longer cut to 16 characters');
 });

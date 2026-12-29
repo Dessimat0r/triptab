@@ -7,17 +7,17 @@ import type { DraftItem } from '@/lib/model';
 import { t } from '@/lib/ui-language';
 
 type Row = { price: string; use: string; reward: boolean };
-export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm }: {
-  items: DraftItem[]; uses: number; rewardOnly?: boolean; initial?: ConfirmedUses;
+export function ConfirmedUseFields({ items, uses, currency, rewardOnly, initial, onConfirm }: {
+  items: DraftItem[]; uses: number; currency?: string | null; rewardOnly?: boolean; initial?: ConfirmedUses;
   onConfirm: (value: ConfirmedUses | undefined) => void;
 }) {
   const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(initial?.prices.map(price => {
     const index = initial.groups.findIndex(group => group.portions.some(p => p.itemId === price.itemId && p.unit === price.unit));
-    return [JSON.stringify([price.itemId, price.unit]), { price: formatMoneyInput(price.amount),
+    return [JSON.stringify([price.itemId, price.unit]), { price: formatMoneyInput(price.amount, currency),
       use: index < 0 ? '' : String(index + 1), reward: initial.groups[index]?.rewardPortions?.some(p => p.itemId === price.itemId && p.unit === price.unit) ?? false }];
   }) ?? []));
   const [savings, setSavings] = useState<Record<number, string>>(() => Object.fromEntries(initial?.groups.flatMap((group, index) =>
-    group.saving === undefined ? [] : [[index, formatMoneyInput(group.saving)]]) ?? []));
+    group.saving === undefined ? [] : [[index, formatMoneyInput(group.saving, currency)]]) ?? []));
   const [error, setError] = useState('');
   const groups = Array.from({ length: uses }, (_, index) => index);
   const portions = items.flatMap(item => Array.from({ length: item.quantity?.total ?? 1 }, (_, unit) => ({ item, unit, key: JSON.stringify([item.id, unit]) })));
@@ -30,7 +30,7 @@ export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm
     const evidence: ConfirmedUses = { version: 1, prices: [], groups: groups.map(() => ({ portions: [] })) };
     for (const { item, unit, key } of portions) {
       const row = rows[key] ?? empty;
-      const amount = parseAmountText(row.price)?.hundredths;
+      const amount = parseAmountText(row.price, currency)?.hundredths;
       if (amount === undefined) { setError('Enter the price for each purchased portion.'); return; }
       const ref = { itemId: item.id!, unit };
       evidence.prices.push({ ...ref, amount });
@@ -40,7 +40,7 @@ export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm
       if (rewardOnly && row.reward) (group.rewardPortions ??= []).push(ref);
     }
     for (const index of groups) if (savings[index]?.trim()) {
-      const saving = parseAmountText(savings[index])?.hundredths;
+      const saving = parseAmountText(savings[index], currency)?.hundredths;
       if (saving === undefined) { setError('Enter a valid amount for the saving.'); return; }
       evidence.groups[index].saving = saving;
     }

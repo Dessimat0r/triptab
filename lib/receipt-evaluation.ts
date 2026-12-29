@@ -1,13 +1,14 @@
+import { monetarySchemaLimit } from './currency-policy';
 import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
 import { reconcileReceiptScan, RECEIPT_SCAN_WARNING_CODES } from './receipt-scan';
 
-const money = z.number().int().min(0).max(100_000_000);
+const money = z.number().int().min(0).max(monetarySchemaLimit);
 const adjustmentsSchema = z.object({ tax: money, tip: money, discount: money }).strict();
 /** A discount or charge record, with item scope named by printed line index (F-10). */
 const scopedAdjustmentSchema = z.object({
   kind: z.enum(['discount', 'charge']),
-  amount: z.number().int().positive().max(100_000_000).optional(),
+  amount: z.number().int().positive().max(monetarySchemaLimit).optional(),
   percent: z.number().positive().max(100).optional(),
   scope: z.enum(['receipt', 'items']),
   itemLineIndexes: boundedArray(z.number().int().min(0).max(1000), 200),

@@ -1,8 +1,9 @@
+import { monetarySchemaLimit } from './currency-policy';
 import { z } from 'zod';
 import { boundedArray } from './bounded-validation';
 
 const id = z.string().min(1).max(100);
-const money = z.number().int().nonnegative().max(100_000_000);
+const money = z.number().int().nonnegative().max(monetarySchemaLimit);
 const portion = z.object({ itemId: id, unit: z.number().int().min(0).max(199) }).strict();
 const group = z.object({
   portions: boundedArray(portion, 200, 1),

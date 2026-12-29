@@ -1,3 +1,4 @@
+import { monetarySchemaLimit } from './currency-policy';
 import { boundedArray, boundedRecord } from './bounded-validation';
 import { openRecovery, RECOVERY_STORE } from './browser-draft-db';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import { adjustmentSchema } from './adjustments';
 import { equalSavedValue } from './client-ledger';
 import { canonicalJson, sha256Hex } from './data-utils';
 import { expenseIconSchema } from './expense-icons';
-import { CURRENCIES, MAX_AMOUNT, draftUnitsSchema, type Currency, type Expense, type Trip } from './model';
+import { CURRENCIES, draftUnitsSchema, type Currency, type Expense, type Trip } from './model';
 import type { ReceiptEditor } from './receipt-processing';
 import { adjustmentFormCheckpointSchema, type AdjustmentFormCheckpoint } from './adjustment-form-recovery';
 
@@ -409,7 +410,7 @@ const tripPrefix = (accountId: string, tripId: string) => accountPrefix(accountI
 const editKey = (accountId: string, tripId: string, expenseId: string) => tripPrefix(accountId, tripId) + part(expenseId);
 
 const id = z.string().min(1).max(100);
-const amount = z.number().int().min(0).max(MAX_AMOUNT);
+const amount = z.number().int().min(0).max(monetarySchemaLimit);
 const shares = boundedRecord(z.record(id, z.number().finite().min(0).max(100)), 50, 'Too many percentage entries.').optional();
 const itemEdit = z.object({
   id, name: z.string().max(200), amount: amount.nullable(), members: boundedArray(id, 50),

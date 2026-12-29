@@ -1,3 +1,4 @@
+import { monetarySchemaLimit } from '@/lib/currency-policy';
 import { decodeJsonBody, readBoundedBody, RequestError } from '@/lib/request-body';
 import { boundedArray, parseWithIssueLimit, validationIssueMessage } from '@/lib/bounded-validation';
 import { sitePolicy } from '@/lib/site-access';
@@ -24,7 +25,7 @@ export const dynamic = 'force-dynamic';
 
 const currencies = CURRENCIES.map(currency => currency.code) as [Currency, ...Currency[]];
 const identifier = { type: 'string', minLength: 1, maxLength: 100 };
-const money = { type: 'integer', minimum: 0, maximum: 100000000 };
+const money = { type: 'integer', minimum: 0, maximum: monetarySchemaLimit };
 const memoryJsonSchema = {
   type: 'object',
   properties: {
@@ -237,7 +238,7 @@ publishedDraft.properties = {
   adjustments: { type: 'array', maxItems: 20, description: 'Proposed promotion or charge records read from the receipt (BOGOF, multibuy, coupons, loyalty, percentage savings, service charges). They replace earlier assistant-proposed records; a person\u2019s own records are kept. Item scope uses stable item IDs of the qualifying lines only when the receipt makes them clear; otherwise omit the record and keep the line as unmapped sourceLines evidence. Refunds, returns and deposits are never records. Amounts are positive integer hundredths; never also put the saving in discount.',
     items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'scope'], properties: {
       id: identifier, kind: { type: 'string', enum: ['discount', 'charge'] }, label: { type: 'string', maxLength: 80 },
-      amount: { type: 'integer', minimum: 1, maximum: 100000000 }, percent: { type: 'number', exclusiveMinimum: 0, maximum: 100 },
+      amount: { type: 'integer', minimum: 1, maximum: monetarySchemaLimit }, percent: { type: 'number', exclusiveMinimum: 0, maximum: 100 },
       scope: { type: 'object', additionalProperties: false, required: ['type'], properties: { type: { type: 'string', enum: ['receipt', 'items'] }, itemIds: { type: 'array', maxItems: 200, items: identifier } } },
       sourceLineIndex: { type: 'integer', minimum: 0, maximum: 999 },
     } } },
@@ -252,7 +253,7 @@ publishedDraft.properties = {
         type: 'array', maxItems: 1000, items: { type: 'object', properties: {
           ...(publishedItem.properties as Record<string, ToolSchema>).scanSource.properties as Record<string, ToolSchema>,
           kind: { type: 'string', enum: ['item', 'tax-summary', 'adjustment', 'subtotal', 'total', 'other'] },
-          amount: { anyOf: [{ type: 'integer', minimum: -100000000, maximum: 100000000 }, { type: 'null' }] },
+          amount: { anyOf: [{ type: 'integer', minimum: -monetarySchemaLimit, maximum: monetarySchemaLimit }, { type: 'null' }] },
           mappedTo: { type: 'string', enum: ['discount', 'tax', 'tip', 'included', 'adjustment', 'unmapped'] },
         }, additionalProperties: false },
       },
@@ -332,16 +333,16 @@ const metadataInput = z.object({
   timezone: draftSchema.shape.timezone,
   bankAmount: draftSchema.shape.bankAmount.unwrap().nullable().optional(),
   fx: draftSchema.shape.fx.unwrap().nullable().optional(),
-  tax: z.number().int().min(0).max(100000000).optional(),
-  tip: z.number().int().min(0).max(100000000).optional(),
-  discount: z.number().int().min(0).max(100000000).optional(),
+  tax: z.number().int().min(0).max(monetarySchemaLimit).optional(),
+  tip: z.number().int().min(0).max(monetarySchemaLimit).optional(),
+  discount: z.number().int().min(0).max(monetarySchemaLimit).optional(),
 }).strict();
 const itemPatchSchema = z.object({
   id: idSchema,
   name: z.string().max(200).optional(),
   nameLanguage: languageSchema.optional(),
   translations: itemTranslationsSchema.optional(),
-  amount: z.number().int().min(0).max(100000000).nullable().optional(),
+  amount: z.number().int().min(0).max(monetarySchemaLimit).nullable().optional(),
   quantity: receiptQuantitySchema.optional(),
   members: boundedArray(idSchema, 50).optional(),
   percentages: participantPercentages.optional(),
@@ -352,8 +353,8 @@ const itemPatchSchema = z.object({
 });
 const scanEvidenceInput = z.object({
   version: z.literal(1),
-  printedSubtotal: z.number().int().min(0).max(100000000).nullable().optional(),
-  printedTotal: z.number().int().min(0).max(100000000).nullable().optional(),
+  printedSubtotal: z.number().int().min(0).max(monetarySchemaLimit).nullable().optional(),
+  printedTotal: z.number().int().min(0).max(monetarySchemaLimit).nullable().optional(),
   printedCurrency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
   sourceLines: boundedArray(sourceLineSchema, 1000).optional(),
   warnings: boundedArray(receiptScanWarningSchema.omit({ resolved: true }).strict(), 1000).optional(),

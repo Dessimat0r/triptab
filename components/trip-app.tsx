@@ -37,7 +37,8 @@ import ReceiptUploadDialog, { type ReceiptUploadContext } from "@/components/rec
 import ReceiptLocationFields, { type ReceiptPlace } from "@/components/receipt-location-fields";
 import ReceiptPhotoViewer from "@/components/receipt-photo-viewer";
 import ExpenseIconPicker from "@/components/expense-icon";
-import { amountTextProblem, MAX_AMOUNT_HUNDREDTHS, parseAmountText } from "@/lib/amount-text";
+import { currencyAmountLimit } from "@/lib/currency-policy";
+import { amountTextProblem, parseAmountText } from "@/lib/amount-text";
 import { amountLimitMessage, amountUnfinishedMessage, paymentCapacityNotice, settlementPlan, settlementPlanText } from "@/lib/amount-limit";
 import { parseExchangeRateText } from "@/lib/exchange-rate-text";
 import { applyAdjustments } from "@/lib/adjustments";
@@ -310,7 +311,7 @@ function Amount({
   const generated = useId();
   const fieldId = id ?? `amount-${generated}`;
   // Over the limit: the text stays exactly as typed and the field says why.
-  const overLimit = amountTextProblem(v) === "limit";
+  const overLimit = amountTextProblem(v, currency) === "limit";
   const limitMessage = overLimit ? amountLimitMessage(currency ?? "") : unresolved ? amountUnfinishedMessage() : "";
   const seen = useRef(value);
   useEffect(() => {
@@ -323,7 +324,7 @@ function Amount({
     let active = true;
     Promise.resolve().then(() => {
       if (active) set(previous => {
-        const parsed = parseAmountText(previous);
+        const parsed = parseAmountText(previous, currency);
         const next = (previous === "" && (value === null || (!nullable && value === 0))) || (parsed?.hundredths !== undefined && parsed.hundredths === value) ? previous : shown(value);
         if (next !== previous && draftKey) drafts?.set(draftKey, null);
         return next;
@@ -345,11 +346,11 @@ function Amount({
       autoComplete="off"
       value={v}
       // A shown zero (a new receipt line) is replaced by typing, not appended to.
-      onFocus={(e) => { const input = e.currentTarget; if (parseAmountText(input.value)?.hundredths === 0) requestAnimationFrame(() => { if (document.activeElement === input) input.select(); }); }}
+      onFocus={(e) => { const input = e.currentTarget; if (parseAmountText(input.value, currency)?.hundredths === 0) requestAnimationFrame(() => { if (document.activeElement === input) input.select(); }); }}
       onChange={(e) => {
-        const parsed = parseAmountText(e.target.value);
+        const parsed = parseAmountText(e.target.value, currency);
         if (!parsed) {
-          if (amountTextProblem(e.target.value) === "limit") {
+          if (amountTextProblem(e.target.value, currency) === "limit") {
             // Keep every digit typed or pasted. The stored amount is not
             // touched, and Save is refused while the text is over the limit.
             e.target.setCustomValidity?.("");
@@ -375,8 +376,8 @@ function Amount({
       onBlur={(e) => {
         e?.target?.setCustomValidity?.("");
         // Leaving the field never swaps an over-limit entry for another amount.
-        if (amountTextProblem(v) === "limit") return;
-        const parsed = parseAmountText(v);
+        if (amountTextProblem(v, currency) === "limit") return;
+        const parsed = parseAmountText(v, currency);
         if (unresolved && parsed?.hundredths === undefined && v !== "") return;
         if (!parsed || parsed.hundredths === undefined) {
           if (nullable) { if (value !== null) onChange(null); set(""); }
@@ -2823,7 +2824,7 @@ export default function Home({ children }: { children: ReactNode }) {
         if (previous && reviewedInputs(previous, trip.currency) !== reviewedInputs(expense, adopted.trip.currency)) {
           const candidate = { ...previous, ...correctionFields(expense) };
           const printedTotal = expense.receiptScan?.printedTotal
-            ?? parseAmountText(reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : '')?.hundredths
+            ?? parseAmountText(reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : '', expense.currency)?.hundredths
             ?? previous.reviewedAllocation?.receiptTotal;
           const replacement = await prepareReviewedAllocation(candidate, trip, reviewIntent(candidate) ?? 'exact-item-splits', printedTotal);
           const saved = await approveCalculation(trip, previous, replacement.expense, session);
@@ -2837,7 +2838,7 @@ export default function Home({ children }: { children: ReactNode }) {
           if (intent) {
             const context = adopted.trip;
             const receiptTotalText = reviewedReceiptTotal?.entryId === editing.id ? reviewedReceiptTotal.value : '';
-            const printedTotal = reviewed.receiptScan?.printedTotal ?? parseAmountText(receiptTotalText)?.hundredths;
+            const printedTotal = reviewed.receiptScan?.printedTotal ?? parseAmountText(receiptTotalText, expense.currency)?.hundredths;
             const { expense: reviewedEntry, absent } = await prepareReviewedAllocation(expense, context, intent, printedTotal);
             const vector = expenseShares(reviewedEntry, context.members, context.currency);
             const accepted = await confirm({ title: "Review allocation", message: [
@@ -3089,7 +3090,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const original = existing && current.payments.find(value => value.id === existing.id);
     if (existing && !original) { setError("This payment was removed. The current balances have been refreshed."); return; }
     if (!existing && current.payments.length >= MAX_TRIP_PAYMENTS) {
-      setError(paymentCapacityNotice(current.payments.length, []));
+      setError(paymentCapacityNotice(current.payments.length, [], current.currency));
       return;
     }
     let updatedSuggestion;
@@ -3130,7 +3131,7 @@ export default function Home({ children }: { children: ReactNode }) {
     if (current && !paymentEditor.original) { setError("This payment is already recorded. Your details are still here; close this form and review its current version from Balances."); return false; }
     if (paymentEditor.original && !current) { setError("This payment was removed. Your entered details are still here; record it as a new payment if needed."); return false; }
     if (!paymentEditor.original && trip.payments.length >= MAX_TRIP_PAYMENTS) {
-      setError(paymentCapacityNotice(trip.payments.length, []));
+      setError(paymentCapacityNotice(trip.payments.length, [], trip.currency));
       return false;
     }
     if (paymentEditor.original && !equalSavedValue(paymentEditor.original, current)) {
@@ -3697,7 +3698,7 @@ export default function Home({ children }: { children: ReactNode }) {
     let active = true;
     const intent = reviewIntent(parsed.data);
     if (!intent) return;
-    const receiptTotal = entry.receiptScan?.printedTotal ?? parseAmountText(reviewedReceiptTotal?.entryId === entry.id ? reviewedReceiptTotal.value : '')?.hundredths;
+    const receiptTotal = entry.receiptScan?.printedTotal ?? parseAmountText(reviewedReceiptTotal?.entryId === entry.id ? reviewedReceiptTotal.value : '', entry.currency)?.hundredths;
     void prepareReviewedAllocation(parsed.data, current, intent, receiptTotal).then(({ expense }) => {
       if (active) setEqualPreview({ entry, trip: current, shares: expenseShares(expense, current.members, current.currency) });
     }).catch(() => {});
@@ -3717,7 +3718,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const itemId = key.startsWith("item:") ? key.slice(5) : "";
     const first = !!editing && editing.items[0]?.id === itemId;
     const printed = key === "printedSubtotal" || key === "printedTotal";
-    return { message: amountTextProblem(text) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : printed ? editing?.receiptScan?.printedCurrency || editing?.currency || "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
+    return { message: amountTextProblem(text, key === "bank" ? trip?.currency : printed ? editing?.receiptScan?.printedCurrency || editing?.currency : editing?.currency) === "limit" ? amountLimitMessage(key === "bank" ? trip?.currency ?? "" : printed ? editing?.receiptScan?.printedCurrency || editing?.currency || "" : editing?.currency ?? "") : amountUnfinishedMessage(), text,
       target: printed ? EXPENSE_TARGETS.review : itemId ? (first && quickMode ? EXPENSE_TARGETS.amount : expenseItemTarget(itemId)) : `expense-${key}-amount`,
       focus: printed ? `#expense-${key}-amount` : itemId && !(first && quickMode) ? ".moneyinput input" : undefined };
   }), [amountDrafts, editing, trip?.currency, quickMode]);
@@ -4122,7 +4123,7 @@ export default function Home({ children }: { children: ReactNode }) {
   }
   const renderSection = (section: TripSection) => {
     if (!trip) return null;
-    const capacityNotice = paymentCapacityNotice(trip.payments.length, due);
+    const capacityNotice = paymentCapacityNotice(trip.payments.length, due, trip.currency);
     const paymentsFull = trip.payments.length >= MAX_TRIP_PAYMENTS;
     if (isBill(trip) && section !== "history") return <BillView trip={trip} paymentReady={paymentScopeReady} busy={saving || loading || uploading} calculationError={calculationError} due={due} onStatement={setStatement} onPayment={(suggestion, opener) => void openPayment(suggestion, undefined, opener)} onArchive={archiveBill} onPhotoChange={file => changeBillPhoto(trip.id, file)}
       receipts={<>
@@ -4200,11 +4201,11 @@ export default function Home({ children }: { children: ReactNode }) {
                               <button
                                 className="quiet"
                                 disabled={saving || loading || paymentsFull || !paymentScopeReady || d.amount % currencyQuantum(trip.currency) !== 0}
-                                aria-describedby={!paymentsFull && d.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${i}` : undefined}
+                                aria-describedby={!paymentsFull && d.amount > currencyAmountLimit(trip.currency, 'payment') ? `settlement-limit-${i}` : undefined}
                                 onClick={event => void openPayment(d, undefined, event.currentTarget)}
                               >
-                                <Check size={16} />{d.amount > MAX_AMOUNT_HUNDREDTHS ? uiText("Record next payment") : uiText(" Record paid")}</button>
-                              {!paymentsFull && d.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementPlanText(d.amount, trip.currency, trip.payments.length)}</p>}
+                                <Check size={16} />{d.amount > currencyAmountLimit(trip.currency, 'payment') ? uiText("Record next payment") : uiText(" Record paid")}</button>
+                              {!paymentsFull && d.amount > currencyAmountLimit(trip.currency, 'payment') && <p id={`settlement-limit-${i}`} className="settlement-limit" role="note">{settlementPlanText(d.amount, trip.currency, trip.payments.length)}</p>}
                               {!capacityNotice && d.amount % currencyQuantum(trip.currency) === 0 && <SettlementReminder trip={trip} transfer={d} accountId={profile?.id} />}
                               {!paymentsFull && d.amount % currencyQuantum(trip.currency) === 0 && payees.get(d.to) && <SettlementPayActions payee={payees.get(d.to)!} amount={settlementPlan(d.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
                             </div>

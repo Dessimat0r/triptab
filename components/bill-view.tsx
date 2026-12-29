@@ -2,7 +2,7 @@
 import { useMemo, useRef, useSyncExternalStore, useState, type ReactNode } from 'react';
 import { MAX_TRIP_PAYMENTS, travellerFinancialPreview, type Trip } from '@/lib/model';
 import { formatMoney as money } from '@/lib/money-format';
-import { MAX_AMOUNT_HUNDREDTHS } from '@/lib/amount-text';
+import { currencyAmountLimit } from '@/lib/currency-policy';
 import { paymentCapacityNotice, settlementPlan, settlementPlanText } from '@/lib/amount-limit';
 import { t as uiText } from '@/lib/ui-language';
 import { billSummaryText } from './trip-summary';
@@ -21,7 +21,7 @@ export default function BillView({ trip, receipts, payments, calculationError, d
   const [status, setStatus] = useState(''), [fallback, setFallback] = useState('');
   const gallery = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null);
   const name = (id: string) => trip.members.find(member => member.id === id)!.name;
-  const capacityNotice = paymentCapacityNotice(trip.payments.length, due);
+  const capacityNotice = paymentCapacityNotice(trip.payments.length, due, trip.currency);
   const paymentsFull = trip.payments.length >= MAX_TRIP_PAYMENTS;
   const failed = calculationError || previews.find(preview => !preview.available)?.message;
   async function share(copy: boolean) {
@@ -69,8 +69,8 @@ export default function BillView({ trip, receipts, payments, calculationError, d
         </button>;
       })}</div>}
       {!failed && <><div className="sectionheading"><h2>{uiText('Settle up')}</h2><button type="button" className="quiet" disabled={busy || !paymentReady || paymentsFull || trip.members.length < 2} onClick={event => onPayment(undefined, event.currentTarget)}>{uiText('Record payment')}</button></div>{capacityNotice && <p className="footnote" role="status">{capacityNotice}</p>}<div className="panel bill-settlements">{due.length ? due.map(transfer => <div className="settlement" key={`${transfer.from}:${transfer.to}`}>
-        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy || paymentsFull || !paymentReady || !settlementPlan(transfer.amount, trip.currency)} aria-describedby={!paymentsFull && transfer.amount > MAX_AMOUNT_HUNDREDTHS ? `settlement-limit-${transfer.from}-${transfer.to}` : undefined} onClick={event => onPayment(transfer, event.currentTarget)}>{transfer.amount > MAX_AMOUNT_HUNDREDTHS ? uiText('Record next payment') : uiText('Mark paid')}</button>
-        {!paymentsFull && transfer.amount > MAX_AMOUNT_HUNDREDTHS && <p id={`settlement-limit-${transfer.from}-${transfer.to}`} className="settlement-limit" role="note">{settlementPlanText(transfer.amount, trip.currency, trip.payments.length)}</p>}
+        <div><strong>{name(transfer.from)}</strong><span>{uiText(' pays ')}{name(transfer.to)}</span></div><b>{money(transfer.amount, trip.currency)}</b><button type="button" className="quiet" disabled={busy || paymentsFull || !paymentReady || !settlementPlan(transfer.amount, trip.currency)} aria-describedby={!paymentsFull && transfer.amount > currencyAmountLimit(trip.currency, 'payment') ? `settlement-limit-${transfer.from}-${transfer.to}` : undefined} onClick={event => onPayment(transfer, event.currentTarget)}>{transfer.amount > currencyAmountLimit(trip.currency, 'payment') ? uiText('Record next payment') : uiText('Mark paid')}</button>
+        {!paymentsFull && transfer.amount > currencyAmountLimit(trip.currency, 'payment') && <p id={`settlement-limit-${transfer.from}-${transfer.to}`} className="settlement-limit" role="note">{settlementPlanText(transfer.amount, trip.currency, trip.payments.length)}</p>}
         {!paymentsFull && settlementPlan(transfer.amount, trip.currency) && <SettlementPayActions payee={trip.members.find(member => member.id === transfer.to)!} amount={!paymentsFull && settlementPlan(transfer.amount, trip.currency)!.next} currency={trip.currency} reference={`TripTab: ${trip.name}`} members={trip.members} />}
       </div>) : !trip.expenses.length && !trip.payments.length ? <div className="empty"><h3>{uiText('Add a receipt to see who owes what.')}</h3></div> : <div className="empty"><h3>{uiText('Everyone’s settled')}</h3>{trip.expenses.length > 0 && <button type="button" className="quiet" disabled={busy || trip.drafts.length > 0} onClick={() => void onArchive()}>{uiText('Archive bill')}</button>}</div>}</div></>}
       {!failed && trip.expenses.length > 0 && <div className="bill-share-actions"><button type="button" className="quiet" onClick={() => void share(true)}>{uiText('Copy summary')}</button>{canShare && <button type="button" className="quiet" onClick={() => void share(false)}>{uiText('Share')}</button>}</div>}

@@ -1,7 +1,8 @@
+import { monetarySchemaLimit } from './currency-policy';
 import { onlineReceiptBasisValue } from './online-receipt-upload';
 import { z } from 'zod';
 import { canonicalJson, sha256Hex } from './data-utils';
-import { draftSchema, draftUnitsSchema, MAX_AMOUNT, CURRENCIES, type Currency, type Trip } from './model';
+import { draftSchema, draftUnitsSchema, CURRENCIES, type Currency, type Trip } from './model';
 import { receiptEditableValue, receiptProposalEditor, userReceiptField, type ReceiptEditor } from './receipt-processing';
 import { amountTextProblem, parseAmountText } from './amount-text';
 import { parseExchangeRateText } from './exchange-rate-text';
@@ -32,7 +33,7 @@ const purchase = draftSchema.pick({ date: true, time: true, timezone: true }).st
 });
 const purchaseFields = editableFields.extend({ purchase: purchase.optional() }).strict();
 const moneyKeys = ['tax', 'tip', 'discount'] as const;
-const moneyValue = z.number().int().min(0).max(MAX_AMOUNT);
+const moneyValue = z.number().int().min(0).max(monetarySchemaLimit);
 const moneyFields = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
   items: boundedArray(z.object({ id, amount: moneyValue.nullable() }).strict(), 200).optional(),

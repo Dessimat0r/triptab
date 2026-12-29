@@ -1,10 +1,11 @@
 import { allocateExact } from './exact-allocation';
 export { allocateExact } from './exact-allocation';
-import { CURRENCIES, currencyQuantum, currencyPolicy, checkCandidateAmount, type Currency } from './currency-policy';
+import { CURRENCIES, currencyQuantum, currencyPolicy, checkCandidateAmount, currencyAmountLimit, monetarySchemaLimit, type Currency } from './currency-policy';
 export { CURRENCIES, currencyQuantum, type Currency };
 import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
 import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
+import { reviewedFinancialFormat } from './financial-format';
 import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { REVIEWED_ALLOCATION_RULE, reviewedAllocationSchema } from './reviewed-allocation-schema';
@@ -36,7 +37,7 @@ const id = z.string().min(1).max(100);
 const accountId = accountIdSchema;
 // Amounts stored in hundredths of a major currency unit for consistent receipt entry.
 export const MAX_AMOUNT = MAX_AMOUNT_HUNDREDTHS;
-const cents = z.number().int().min(0).max(MAX_AMOUNT);
+const cents = z.number().int().min(0).max(monetarySchemaLimit);
 const bankAmountSchema = cents.positive('The actual bank charge must be greater than zero');
 const dateSchema = z.string().refine(validCalendarDate, 'Enter a valid calendar date');
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time as HH:mm');
@@ -405,15 +406,61 @@ const storedTripSchema = tripSchema.extend({
 const storedLedgerSchema = z.object({ trips: boundedArray(storedTripSchema, MAX_LEDGER_TRIPS) });
 
 export function parseStoredTrip(data: unknown): Trip {
-  return storedTripSchema.parse(data);
+  const trip = storedTripSchema.parse(data);
+  checkTripAmountBounds(trip);
+  return trip;
 }
 
 export function decodeStoredTrip(data: string): Trip {
-  return decodeStoredRecord(storedTripSchema, data);
+  const trip = decodeStoredRecord(storedTripSchema, data);
+  checkTripAmountBounds(trip);
+  return trip;
 }
 
 export function parseLedgerStructure(data: unknown): Ledger {
-  return parseWithIssueLimit(storedLedgerSchema, data);
+  const ledger = parseWithIssueLimit(storedLedgerSchema, data);
+  ledger.trips.forEach(checkTripAmountBounds);
+  return ledger;
+}
+
+/** Receipt evidence carries source-currency amounts, while bank charges,
+ * payments, budget and accepted allocation shares use settlement currency.
+ * Shape limits alone cannot establish which currency applies. */
+function checkEntryAmountBounds(entry: Expense | Draft, base: Currency) {
+  if (!reviewedFinancialFormat) return;
+  const check = (value: number | null | undefined, limit: number) => {
+    if (value != null && (!Number.isSafeInteger(value) || Math.abs(value) > limit)) {
+      throw new LedgerValidationError('Amount is outside the currency limits.');
+    }
+  };
+  const sourceLimit = currencyAmountLimit(entry.currency);
+  const baseLimit = currencyAmountLimit(base);
+  for (const value of [entry.tax, entry.tip, entry.discount, ...entry.items.map(item => item.amount)]) check(value, sourceLimit);
+  for (const row of entry.adjustments ?? []) {
+    for (const value of [row.amount, row.printedAmount, row.rule?.cap,
+      row.rule?.benefit !== 'percent' ? row.rule?.value : undefined,
+      ...Object.values(row.allocation ?? {}), ...Object.values(row.memberSplit?.mode === 'exact' ? row.memberSplit.amounts : {}),
+      ...(row.confirmedUses?.prices.map(price => price.amount) ?? []),
+      ...(row.confirmedUses?.groups.map(group => group.saving) ?? [])]) check(value, sourceLimit);
+  }
+  check(entry.bankAmount, baseLimit);
+  if (entry.receiptScan) {
+    const scan = entry.receiptScan;
+    const printedLimit = currencyAmountLimit(scan.printedCurrency || entry.currency);
+    for (const value of [scan.printedSubtotal, scan.printedTotal, ...(scan.sourceLines ?? []).map(row => row.amount)]) check(value, printedLimit);
+  }
+  if (!('status' in entry) && entry.reviewedAllocation) {
+    check(entry.reviewedAllocation.receiptTotal, sourceLimit);
+    check(entry.reviewedAllocation.total, baseLimit);
+    for (const share of entry.reviewedAllocation.shares) check(share.amount, baseLimit);
+  }
+}
+
+function checkTripAmountBounds(trip: Trip) {
+  if (!reviewedFinancialFormat) return;
+  if (trip.budget !== undefined && trip.budget > currencyAmountLimit(trip.currency)) throw new LedgerValidationError('Budget is outside the currency limits.');
+  for (const payment of trip.payments) if (payment.amount > currencyAmountLimit(trip.currency, 'payment')) throw new LedgerValidationError('Payment is outside the currency limits.');
+  for (const entry of [...trip.expenses, ...trip.drafts]) checkEntryAmountBounds(entry, trip.currency);
 }
 
 function sameStoredValue(left: unknown, right: unknown): boolean {
@@ -567,6 +614,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
   if (openBills > MAX_OPEN_BILLS) throw new LedgerValidationError(`You have ${MAX_OPEN_BILLS} open bills, the most TripTab keeps in your list. Remove a settled bill from your list (bill options → Remove from my list) before starting another.`);
   if (openHolidays > MAX_OPEN_HOLIDAYS) throw new LedgerValidationError(`You have ${MAX_OPEN_HOLIDAYS} open holidays, the most TripTab keeps in your list. Archive one you have finished before adding another.`);
   for (const trip of ledger.trips) {
+    checkTripAmountBounds(trip);
     const prior = previous?.trips.find(value => value.id === trip.id);
     if (!isBill(trip) && trip.billPhotoId) throw new LedgerValidationError('Only bills can have a bill photo.');
     if (isBill(trip) && (!prior || !sameStoredValue(trip, prior))) {
@@ -991,7 +1039,8 @@ export function convertAmount(original: number, rate: number, quantum = 1): numb
 }
 
 export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): number {
-  const amount = checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
+  checkEntryAmountBounds(expense, baseCurrency);
+  const amount = checkedExpenseTotal(expense, baseCurrency, currencyAmountLimit(baseCurrency));
   if (expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE && (!('reviewedAllocation' in expense)
     || expense.reviewedAllocation?.currency !== baseCurrency || expense.reviewedAllocation?.total !== amount)) {
     throw new LedgerValidationError('The reviewed allocation is unavailable.');
@@ -1019,6 +1068,7 @@ function checkedExpenseTotal(expense: Expense | Draft, baseCurrency: Currency, l
     throw new LedgerValidationError('Confirm the receipt currency and every item amount before calculating its cost');
   }
   const original = total(expense);
+  if (reviewedFinancialFormat && original > currencyAmountLimit(expense.currency)) throw new LedgerValidationError('Receipt total is outside the currency limits.');
   if (original <= 0) throw new LedgerValidationError('Receipt total must be greater than zero');
   if (expense.bankAmount !== undefined) {
     if (expense.currency === baseCurrency) {
@@ -1154,8 +1204,8 @@ export function expenseShares(entry: Expense | Draft, members: { id: string }[],
  * settles a trip uses this one rule, so an invalid payment makes the trip's
  * balances unavailable instead of being counted in one view and not another.
  */
-export function paymentError(payment: Payment, members: readonly { id: string }[]): string | null {
-  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > MAX_AMOUNT
+export function paymentError(payment: Payment, members: readonly { id: string }[], currency?: Currency): string | null {
+  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > currencyAmountLimit(currency, 'payment')
     || payment.from === payment.to || !members.some(member => member.id === payment.from)
     || !members.some(member => member.id === payment.to)) return 'Review an invalid recorded payment';
   return null;
@@ -1171,7 +1221,7 @@ export function balances(trip: Trip): number[] {
     result[payerIndex] = addAmount(result[payerIndex], expenseTotal(expense, trip.currency));
   }
   for (const payment of trip.payments) {
-    const invalid = paymentError(payment, trip.members);
+    const invalid = paymentError(payment, trip.members, trip.currency);
     if (invalid) throw new LedgerValidationError(invalid);
     const fromIndex = trip.members.findIndex(member => member.id === payment.from);
     const toIndex = trip.members.findIndex(member => member.id === payment.to);
@@ -1221,7 +1271,7 @@ export function travellerFinancialPreview(trip: Trip, memberId: string): Travell
       if (expense.payer === memberId) paidUpfront = addAmount(paidUpfront, expenseTotal(expense, trip.currency));
     }
     for (const payment of trip.payments) {
-      const invalid = paymentError(payment, trip.members);
+      const invalid = paymentError(payment, trip.members, trip.currency);
       if (invalid) throw new Error(invalid);
       if (payment.from === memberId) paymentsSent = addAmount(paymentsSent, payment.amount);
       if (payment.to === memberId) paymentsReceived = addAmount(paymentsReceived, payment.amount);
