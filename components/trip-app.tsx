@@ -3911,7 +3911,7 @@ export default function Home({ children }: { children: ReactNode }) {
     const reviewAccount = activeProfile.current?.id;
     if (saving || loading || !reviewAccount) return false;
     try {
-      const next = withCorrection(current, replacement);
+      const next = withCorrection(current, { ...replacement, acceptedAllocation: undefined });
       const tripRevision = tripRevisions.current.get(ledger)?.[current.id];
       if (tripRevision === undefined) throw Error("Refresh this trip before reviewing the calculation.");
       const review = await correctionReview(current, next, expense.id, tripRevision);

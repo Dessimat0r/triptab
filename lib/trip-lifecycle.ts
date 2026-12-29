@@ -100,13 +100,14 @@ export async function listArchivedTrips(database: D1Database, user: string): Pro
  * (owned or joined) and has archived for itself. Account links come from
  * memberships, as in the ledger; emails are never included.
  */
-export async function listArchivedTripData(database: D1Database, user: string, limit = 200): Promise<Trip[]> {
+export async function listArchivedTripData(database: D1Database, user: string, limit = 200,
+  verify?: (trip: Trip, revision: number) => Promise<void>): Promise<Trip[]> {
   const [trips, links] = await database.batch([
-    database.prepare(`SELECT t.id, t.owner, t.data FROM trips t WHERE t.id IN (${ARCHIVED_TRIP_IDS}) ORDER BY t.id LIMIT ?`).bind(user, user, user, limit),
+    database.prepare(`SELECT t.id, t.owner, t.data, t.revision FROM trips t WHERE t.id IN (${ARCHIVED_TRIP_IDS}) ORDER BY t.id LIMIT ?`).bind(user, user, user, limit),
     database.prepare(`SELECT m.trip_id, m.user_id, m.member_id FROM memberships m WHERE m.trip_id IN (${ARCHIVED_TRIP_IDS})`).bind(user, user, user),
   ]);
   const linked = new Map((links.results as { trip_id: string; user_id: string; member_id: string }[]).map(row => [`${row.trip_id}\u0000${row.member_id}`, row.user_id]));
-  return (trips.results as { id: string; owner: string; data: string }[]).map(row => {
+  return Promise.all((trips.results as { id: string; owner: string; data: string; revision: number }[]).map(async row => {
     const trip = { ...JSON.parse(row.data), ownerId: row.owner } as Trip;
     trip.members = trip.members.map(member => {
       const next = { ...member };
@@ -116,8 +117,9 @@ export async function listArchivedTripData(database: D1Database, user: string, l
       return next;
     });
     for (const entry of [...trip.expenses, ...trip.drafts]) delete (entry as { conversation?: unknown }).conversation;
+    await verify?.(trip, row.revision);
     return trip;
-  });
+  }));
 }
 
 /** Personal: other travellers keep seeing the holiday and notifications continue. */

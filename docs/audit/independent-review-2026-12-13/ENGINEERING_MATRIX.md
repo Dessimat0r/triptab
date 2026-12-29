@@ -14,7 +14,7 @@ Latest integrated triage from the tracker, exact-head CI and plan. The previous 
 | 1.8 | I | I OPUS-06, C01, OPUS-07 | Invitation and destination binding, pending hosted checks |
 | 1.9 | I | V OPUS-05, C04, I C05 | Request bounds and storage errors; #189 patched critical RSC; Next/Sharp #191 merged; Vite/cross-spawn/source-map-js/fast-uri #192 and compatible transitive #195 merged; additional collection bounds #194 merged; Zod 4.6.6 and complete current-lock runtime disposition merged in #224 (six checks 52315274953); dev-only pinned tooling and hosted acceptance separate |
 | 2.1 | V | - | Independent oracle and archived vectors |
-| 2.2 | P | P F4, V F3 | Recording off, legacy tie order preserved |
+| 2.2 | P | P F4, V F3 | Isolated authoritative reading preserves recorded shares after roster changes. Private coverage, backup and rollback are required before cutover |
 | 2.3 | P | - | Synthetic rehearsal only, hosted reconciliation pending |
 | 2.4 | P | - | Isolated currency limits |
 | 3.1 | P | P F1, F2 | The format-6 editor and checked ledger writes store the approved membership, named adjustments and exact final shares. Historical corrections and wider writer compatibility remain open |

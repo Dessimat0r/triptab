@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
 import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
+import { acceptedAllocationSchema } from './accepted-allocation';
 import { REVIEWED_ALLOCATION_RULE, reviewedAllocationSchema } from './reviewed-allocation-schema';
 import { validCalendarDate } from './dates';
 import { receiptMemorySchema } from './receipt-context';
@@ -282,6 +283,7 @@ const MAX_MEMBER_WEIGHT = 20;
 const memberWeightsSchema = z.record(id, z.number().int().min(2).max(MAX_MEMBER_WEIGHT));
 const expenseBaseSchema = z.object({
   reviewedAllocation: reviewedAllocationSchema.optional(),
+  acceptedAllocation: acceptedAllocationSchema.optional(),
   location: receiptLocationSchema.optional(), locationHint: receiptLocationHintSchema.optional(),
   id, title: z.string().min(1).max(200), date: dateSchema,
   icon: expenseIconSchema.optional(),
@@ -368,6 +370,7 @@ const memberSchema = z.object({ id, name: z.string().trim().min(1).max(50), user
 export const MAX_TRIP_PAYMENTS = 1000;
 export const tripSchema = z.object({
   kind: z.enum(['holiday', 'bill']).optional(),
+  allocationAuthority: z.literal(1).optional(),
   id, ownerId: accountId.optional(), name: z.string().min(1).max(100), currency: currencySchema,
   receiptLanguage:receiptLanguageSchema.optional(),
   // A bill-only photo is independent of receipt drafts, scans and money.
@@ -735,7 +738,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
       }
       expenseTotal(expense, trip.currency);
-      if (expense.adjustmentAllocation === EXACT_FX_RULE || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) expenseShares(expense, trip.members, trip.currency);
+      if (expense.acceptedAllocation || expense.adjustmentAllocation === EXACT_FX_RULE || expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) expenseShares(expense, trip.members, trip.currency);
       else if (expense.adjustments?.some(adjustment => adjustment.memberSplit)) shares(expense, trip.members);
     }
     for (const payment of trip.payments) {
@@ -991,6 +994,13 @@ export function convertAmount(original: number, rate: number, quantum = 1): numb
 }
 
 export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): number {
+  const accepted = 'acceptedAllocation' in expense ? expense.acceptedAllocation : undefined;
+  if (accepted) {
+    if (accepted.currency !== baseCurrency || !Number.isSafeInteger(accepted.total) || accepted.total <= 0) {
+      throw new LedgerValidationError('The accepted allocation is unavailable.');
+    }
+    return accepted.total;
+  }
   const amount = checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
   if (expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE && (!('reviewedAllocation' in expense)
     || expense.reviewedAllocation?.currency !== baseCurrency || expense.reviewedAllocation?.total !== amount)) {
@@ -1110,17 +1120,19 @@ function exactFxShares(entry: Expense | Draft, members: { id: string }[], baseCu
 }
 
 export function expenseShares(entry: Expense | Draft, members: { id: string }[], baseCurrency: Currency): number[] {
-  if (entry.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) {
+  const accepted = 'acceptedAllocation' in entry ? entry.acceptedAllocation : undefined;
+  if (accepted || entry.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) {
     const reviewed = 'reviewedAllocation' in entry ? entry.reviewedAllocation : undefined;
+    const vector = accepted ?? reviewed;
     const amount = expenseTotal(entry, baseCurrency);
     const ids = new Set(members.map(member => member.id));
-    const byMember = new Map(reviewed?.shares.map(share => [share.memberId, share.amount]));
+    const byMember = new Map(vector?.shares.map(share => [share.memberId, share.amount]));
     const quantum = currencyQuantum(baseCurrency);
-    if (!reviewed || byMember.size !== reviewed.shares.length || ids.size !== members.length
-      || reviewed.shares.some(share => !ids.has(share.memberId) || !Number.isSafeInteger(share.amount)
-        || share.amount < 0 || share.amount % quantum || share.amount > amount)
-      || reviewed.shares.reduce((sum, share) => sum + share.amount, 0) !== amount) {
-      throw new LedgerValidationError('The reviewed allocation is unavailable.');
+    if (!vector || byMember.size !== vector.shares.length || ids.size !== members.length
+      || vector.shares.some(share => !ids.has(share.memberId) && share.amount !== 0
+        || !Number.isSafeInteger(share.amount) || (!accepted && (share.amount < 0 || share.amount % quantum || share.amount > amount)))
+      || vector.shares.reduce((sum, share) => sum + BigInt(share.amount), BigInt(0)) !== BigInt(amount)) {
+      throw new LedgerValidationError('The accepted allocation is unavailable.');
     }
     return members.map(member => byMember.get(member.id) ?? 0);
   }

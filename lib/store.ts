@@ -1,3 +1,4 @@
+import { withoutAcceptedAllocation, withoutAcceptedAllocations } from './accepted-allocation';
 import { sitePolicy } from './site-access';
 import { billReceiptCurrencyChange } from './bills';
 import { correctionFields, withCorrection } from './calculation-consent';
@@ -304,16 +305,17 @@ function visibleStoredTrip(row: StoredTrip, links?: ReadonlyMap<string, Membersh
 
 export function allocationReadMode() {
   const mode = (env as unknown as Record<string, unknown>).TRIPTAB_ALLOCATION_READ_CHECK;
-  if (mode !== undefined && mode !== 'recorded' && mode !== 'complete') throw new Error('Invalid allocation read configuration.');
+  if (mode !== undefined && mode !== 'recorded' && mode !== 'complete' && !(mode === 'authoritative' && reviewedFinancialFormat)) throw new Error('Invalid allocation read configuration.');
   return mode;
 }
 
 export async function checkAllocationRead(trip: Trip, revision: number) {
   const mode = allocationReadMode();
+  if (trip.allocationAuthority && mode !== 'authoritative') throw new RequestError('This holiday requires its recorded shares.', 503);
   if (!mode) return;
   const { verifyTripAllocations } = await import('./allocation-dual-write');
   try {
-    await verifyTripAllocations(db(), trip, revision, mode === 'complete');
+    await verifyTripAllocations(db(), trip, revision, mode !== 'recorded', mode === 'authoritative');
   } catch (error) {
     if (error instanceof Error && error.message === 'CONFLICT') throw error;
     throw new RequestError('The saved shares could not be verified. This holiday needs review.', 503);
@@ -350,9 +352,7 @@ export async function readLedgerSnapshot(id: string, options: { includeFreshness
   // F-16: each trip's own revision, so a client can save one trip without
   // conflicting with other people's changes to other trips.
   const revisions = Object.fromEntries(rows.map(row => [row.id, Number(row.tripRevision) || 0]));
-  if (allocationReadMode()) {
-    for (const [index, trip] of trips.entries()) await checkAllocationRead(trip, rows[index].tripRevision);
-  }
+  for (const [index, trip] of trips.entries()) await checkAllocationRead(trip, rows[index].tripRevision);
   const result = { data: { trips }, revision, revisions };
   return options.includeFreshness === false ? result : { ...result,
     freshness: { versions: rows.map(row => ({ id: row.id, latest: row.latest, dataVersion: row.dataVersion })), links } };
@@ -374,12 +374,16 @@ export async function readReceiptAuditTrips(user: string, options: { after?: str
   const limit = options.limit ?? 25;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50 || [options.after, options.tripId].some(value => value !== undefined && (!value || value.length > 100))) throw new RequestError('Choose a valid receipt audit page.');
   if (options.tripId && !await tripAccess(user, options.tripId)) throw new RequestError('Receipt audit not found.', 404);
-  const result = await db().prepare(`SELECT t.id, t.data FROM trips t WHERE t.id > ?
+  const result = await db().prepare(`SELECT t.id, t.data, t.revision FROM trips t WHERE t.id > ?
     AND (t.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = t.id AND m.user_id = ?))
     AND (? IS NULL OR t.id = ?) ORDER BY t.id LIMIT ?`)
-    .bind(options.after ?? '', user, user, options.tripId ?? null, options.tripId ?? null, limit + 1).all<{ id: string; data: string }>();
+    .bind(options.after ?? '', user, user, options.tripId ?? null, options.tripId ?? null, limit + 1).all<{ id: string; data: string; revision: number }>();
   const rows = result.results.slice(0, limit);
-  return { trips: rows.map(row => decodeStoredTrip(row.data)),
+  return { trips: await Promise.all(rows.map(async row => {
+    const trip = decodeStoredTrip(row.data);
+    await checkAllocationRead(trip, row.revision);
+    return trip;
+  })),
     nextCursor: result.results.length > limit ? rows.at(-1)!.id : null };
 }
 
@@ -676,6 +680,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // checks, with trusted stored snapshots allowing unchanged legacy entries to
   // remain available until their owner explicitly repairs them.
   let ledger = parseLedgerStructure(data);
+  const authoritative = allocationReadMode() === 'authoritative';
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw new RequestError('Send a valid ledger revision.');
   checkLedgerSize(ledger);
   const scoped = options.tripSnapshot;
@@ -732,10 +737,13 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       // The receipt worker captured readLedger's visible raw representation.
       // Its snapshot must be compared in that same representation, before Zod
       // trims legacy text or audit validation repairs stale account metadata.
-      if (scoped && canonical(visibleStoredTrip(stored, new Map(links.map(link => [link.member_id, link])))) !== canonical(scoped)) {
+      if (scoped && canonical(visibleStoredTrip(stored, new Map(links.map(link => [link.member_id, link])))) !== canonical(withoutAcceptedAllocations(scoped))) {
         throw new Error('CONFLICT');
       }
-      const previous = decodeStoredTrip(stored.data);
+      const previous = withoutAcceptedAllocations(decodeStoredTrip(stored.data));
+      if (authoritative || previous.allocationAuthority) await checkAllocationRead(previous, stored.revision);
+      if (previous.allocationAuthority) trip.allocationAuthority = previous.allocationAuthority;
+      else delete trip.allocationAuthority;
       if ((trip.kind ?? 'holiday') !== (previous.kind ?? 'holiday')) throw new RequestError('A bill can’t become a holiday, or the reverse.');
       if (trip.currency !== previous.currency && !(isBill(previous) && !previous.expenses.length && !previous.payments.length && !previous.drafts.length) && !billReceiptCurrencyChange(previous, trip)) throw new RequestError('A saved trip’s settlement currency cannot be changed.');
       if (links.some(link => !trip.members.some(member => member.id === link.member_id))) throw new RequestError('An account-linked traveller cannot be removed.');
@@ -773,6 +781,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
     } else {
       if (scoped) throw new Error('CONFLICT');
       if (deletedTripIds.has(trip.id)) throw new RequestError(`“${trip.name}” was deleted. Refresh to continue.`, 409);
+      delete trip.allocationAuthority;
       trip.ownerId = id;
       for (const member of trip.members) { delete member.userId; delete member.email; }
       const chosen = options.ownerMemberIds?.[trip.id];
@@ -837,13 +846,33 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
         const incoming=missing.find(entry=>entry.id===row.entity_id);
         const original=clearAssistantAuthors(JSON.parse(row.before_data));
         if (kind!=='payments' && (!incoming || !('receiptId' in incoming) || !incoming.receiptId)) delete original.receiptId;
-        if (incoming && canonical(incoming)===canonical(original)) (prior[kind] as (Expense|Draft|Payment)[]).push(original);
+        const before = kind === 'expenses' ? withoutAcceptedAllocation(original) : original;
+        const proposed = kind === 'expenses' && incoming ? withoutAcceptedAllocation(incoming as Expense) : incoming;
+        if (proposed && canonical(proposed) === canonical(before)) (prior[kind] as (Expense|Draft|Payment)[]).push(original);
       }
     }
   }
   // R05: a person's write takes control of a discount proposal they changed;
   // a reading's own write (processing) and assistant writes never do.
   const personWrite = (!options.source || options.source === 'web') && !options.operation;
+  for (const trip of ledger.trips) {
+    const prior = validationPrevious.find(value => value.id === trip.id);
+    for (const expense of trip.expenses) {
+      const imported = options.preserveCalculationRules && !prior && expense.acceptedAllocation;
+      if (imported) {
+        if (!authoritative) throw new RequestError('Import accepted shares using the authoritative allocation reader.');
+        continue;
+      }
+      delete expense.acceptedAllocation;
+      if (!authoritative || !prior) continue;
+      const old = prior.expenses.find(value => value.id === expense.id);
+      if (old?.acceptedAllocation && canonical(financialValue(old)) === canonical(financialValue(expense))
+        && (expense.adjustmentAllocation !== 'exact-fx-v1' || old.adjustmentAllocation === 'exact-fx-v1')
+        && canonical(old.reviewedAllocation) === canonical(expense.reviewedAllocation)) {
+        expense.acceptedAllocation = old.acceptedAllocation;
+      }
+    }
+  }
   const reviewedCorrections: { tripId: string; entryId: string }[] = [];
   if (reviewedFinancialFormat) {
     const { reviewedInputs, verifyReviewedAllocation } = await import('./reviewed-allocation');
@@ -864,7 +893,7 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
         if (old && previous) {
           const single = withCorrection(previous, { ...old, ...correctionFields(expense) });
           if (!personWrite || !requestCommit || !options.correction || !expense.reviewedAllocation
-            || canonical(trip) !== canonical(single)) {
+            || canonical(withoutAcceptedAllocations(trip)) !== canonical(withoutAcceptedAllocations(single))) {
             throw new RequestError('Review one saved calculation at a time. The accepted shares are kept.', 412);
           }
           reviewedCorrections.push({ tripId: trip.id, entryId: expense.id });
@@ -883,7 +912,9 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   // fields and every explicit legacy repair have accurate history snapshots.
   for (const trip of ledger.trips) {
     const previous = previousTrips.get(trip.id);
-    changes.push(...tripChanges(previous, trip));
+    const tripDiff = tripChanges(previous, trip);
+    if (authoritative && tripDiff.length) trip.allocationAuthority = 1;
+    changes.push(...tripDiff);
     if (!previous) newTrips.push(trip);
     else if (changes.some(change => change.tripId === trip.id)) changedTrips.push(trip);
   }
@@ -972,20 +1003,20 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
   const calculationCommit = (env as unknown as Record<string, unknown>).TRIPTAB_ALLOCATION_RECORDING_COMMIT;
   if (allocationReadMode()) {
     if (!calculationCommit) throw new RequestError('Allocation recording is required to save changes.', 503);
-    for (const prior of previousTrips.values()) await checkAllocationRead(prior, existing.get(prior.id)!.revision);
+    if (!authoritative) for (const prior of previousTrips.values()) await checkAllocationRead(prior, existing.get(prior.id)!.revision);
   }
   if (calculationCommit !== undefined && (typeof calculationCommit !== 'string' || !/^[a-f0-9]{40}$/.test(calculationCommit))) {
     throw new Error('Invalid allocation recording configuration.');
   }
   for (const trip of ledger.trips) {
-    statements.push(db().prepare('INSERT INTO trips (id, owner, data) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data WHERE trips.data <> excluded.data AND EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) AND (trips.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = trips.id AND m.user_id = ?))').bind(trip.id, trip.ownerId!, JSON.stringify(trip), marker, marker, id, id));
+    statements.push(db().prepare('INSERT INTO trips (id, owner, data) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data WHERE trips.data <> excluded.data AND EXISTS (SELECT 1 FROM sync_state WHERE id = 1 AND last_write = ?) AND (trips.owner = ? OR EXISTS (SELECT 1 FROM memberships m WHERE m.trip_id = trips.id AND m.user_id = ?))').bind(trip.id, trip.ownerId!, JSON.stringify(withoutAcceptedAllocations(trip)), marker, marker, id, id));
     if (calculationCommit) {
       const { allocationStatements } = await import('./allocation-dual-write');
       // Must immediately follow this exact trip upsert: changes() gates the first append.
       statements.push(...await allocationStatements(db(), previousTrips.get(trip.id) ?? null, trip,
         validationPrevious.find(value => value.id === trip.id), {
           actorId: id, recordedAt: stampedAt, calculationCommit, sourceTripRevision: existing.get(trip.id)?.revision ?? 0,
-        }));
+        }, authoritative));
     }
   }
   for (const trip of newTrips) {
