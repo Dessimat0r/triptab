@@ -7,8 +7,8 @@ import type { DraftItem } from '@/lib/model';
 import { t } from '@/lib/ui-language';
 
 type Row = { price: string; use: string; reward: boolean };
-export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm }: {
-  items: DraftItem[]; uses: number; rewardOnly?: boolean; initial?: ConfirmedUses;
+export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm, currency }: {
+  items: DraftItem[]; uses: number; rewardOnly?: boolean; initial?: ConfirmedUses; currency?: string | null;
   onConfirm: (value: ConfirmedUses | undefined) => void;
 }) {
   const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(initial?.prices.map(price => {
@@ -30,7 +30,7 @@ export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm
     const evidence: ConfirmedUses = { version: 1, prices: [], groups: groups.map(() => ({ portions: [] })) };
     for (const { item, unit, key } of portions) {
       const row = rows[key] ?? empty;
-      const amount = parseAmountText(row.price)?.hundredths;
+      const amount = parseAmountText(row.price, currency)?.hundredths;
       if (amount === undefined) { setError('Enter the price for each purchased portion.'); return; }
       const ref = { itemId: item.id!, unit };
       evidence.prices.push({ ...ref, amount });
@@ -40,7 +40,7 @@ export function ConfirmedUseFields({ items, uses, rewardOnly, initial, onConfirm
       if (rewardOnly && row.reward) (group.rewardPortions ??= []).push(ref);
     }
     for (const index of groups) if (savings[index]?.trim()) {
-      const saving = parseAmountText(savings[index])?.hundredths;
+      const saving = parseAmountText(savings[index], currency)?.hundredths;
       if (saving === undefined) { setError('Enter a valid amount for the saving.'); return; }
       evidence.groups[index].saving = saving;
     }

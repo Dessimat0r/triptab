@@ -12,7 +12,11 @@
   let context, shared, trip;
   let dirty = false, retrying = false, saving = false;
   // Same limit as lib/amount-text.ts, in hundredths: 1,000,000 whole units.
-  const MAX_AMOUNT = 100000000;
+  const LEGACY_AMOUNT_LIMIT = 100000000;
+  const limitFor = code => {
+    const limit = context?.currencies.find(value => value.code === code)?.limit;
+    return Number.isSafeInteger(limit) && limit >= LEGACY_AMOUNT_LIMIT && limit <= 100000000000 ? limit : LEGACY_AMOUNT_LIMIT;
+  };
   const amountField = document.getElementById('capture-amount'),
     amountError = document.getElementById('capture-amount-error'),
     submitButton = form.querySelector('button');
@@ -20,15 +24,15 @@
   function amountOverLimit(text) {
     const match = /^(\d*)(?:\.(\d{0,2}))?$/.exec(text.trim().replace(',', '.'));
     if (!match || !(match[1] || match[2])) return false;
-    return BigInt(match[1] || '0') * BigInt(100) + BigInt((match[2] || '').padEnd(2, '0') || '0') > BigInt(MAX_AMOUNT);
+    return BigInt(match[1] || '0') * BigInt(100) + BigInt((match[2] || '').padEnd(2, '0') || '0') > BigInt(limitFor(currency.value || trip?.currency));
   }
   function limitMessage() {
     const code = currency.value || (trip && trip.currency) || 'GBP';
     const whole = quantum(code) > 1;
     let max;
     try {
-      max = new Intl.NumberFormat(globalThis.TripTabUi.locale, { style: 'currency', currency: code, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(MAX_AMOUNT / 100);
-    } catch { max = `${(MAX_AMOUNT / 100).toLocaleString('en-GB')} ${code}`; }
+      max = new Intl.NumberFormat(globalThis.TripTabUi.locale, { style: 'currency', currency: code, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(limitFor(code) / 100);
+    } catch { max = `${(limitFor(code) / 100).toLocaleString('en-GB')} ${code}`; }
     return t('Too large to record. The most TripTab can record in one amount is {max}. Your entry has not been changed.', { max });
   }
   // The typed text is never altered. The field says why, and saving is off
@@ -55,7 +59,7 @@
     const denominator = (scale > 0 ? power : BigInt(1)) * unit;
     const result = Number((numerator / denominator
       + (numerator % denominator * BigInt(2) >= denominator ? BigInt(1) : BigInt(0))) * unit);
-    return Number.isSafeInteger(result) && result > 0 && result <= 100000000 ? result : null;
+    return Number.isSafeInteger(result) && result > 0 && result <= limitFor(currencyCode) ? result : null;
   }
   const option = (select, value, label) => {
     const item = document.createElement('option');
@@ -360,7 +364,7 @@
       if (
         !Number.isSafeInteger(amount) ||
         amount <= 0 ||
-        amount > 100000000 ||
+        amount > limitFor(currency.value) ||
         !members.length
       )
         throw Error('Enter a positive amount and choose who shares it.');

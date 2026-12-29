@@ -1,10 +1,11 @@
 import { allocateExact } from './exact-allocation';
 export { allocateExact } from './exact-allocation';
-import { CURRENCIES, currencyQuantum, currencyPolicy, checkCandidateAmount, type Currency } from './currency-policy';
+import { CURRENCIES, currencyQuantum, currencyPolicy, currencyAmountLimit, checkCandidateAmount, type Currency } from './currency-policy';
 export { CURRENCIES, currencyQuantum, type Currency };
 import { boundedArray, boundedRecord, decodeStoredRecord, parseWithIssueLimit } from './bounded-validation';
 import { z } from 'zod';
-import { MAX_AMOUNT_HUNDREDTHS } from './amount-text';
+import { LEGACY_AMOUNT_LIMIT, MAX_FINANCIAL_AMOUNT } from './financial-limits';
+import { wideFinancialFormat } from './financial-format';
 import { offerContainmentError } from './offer-containment';
 import { adjustmentsSchema, postedAdjustmentsSchema, applyAdjustments, claimEditedProposals, enhancedAdjustment, type Adjustment } from './adjustments';
 import { acceptedAllocationSchema } from './accepted-allocation';
@@ -36,7 +37,7 @@ const currencySchema = z.enum(CURRENCIES.map(currency => currency.code) as [Curr
 const id = z.string().min(1).max(100);
 const accountId = accountIdSchema;
 // Amounts stored in hundredths of a major currency unit for consistent receipt entry.
-export const MAX_AMOUNT = MAX_AMOUNT_HUNDREDTHS;
+export const MAX_AMOUNT = MAX_FINANCIAL_AMOUNT;
 const cents = z.number().int().min(0).max(MAX_AMOUNT);
 const bankAmountSchema = cents.positive('The actual bank charge must be greater than zero');
 const dateSchema = z.string().refine(validCalendarDate, 'Enter a valid calendar date');
@@ -324,9 +325,30 @@ function adjustmentValidation(expense: Pick<Draft, 'items' | 'adjustments' | 'cu
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['adjustments'], message });
   }
 }
+function currencyAmountsValidation(expense: Pick<Draft, 'currency' | 'items' | 'tax' | 'tip' | 'discount' | 'adjustments' | 'receiptScan'>, context: z.RefinementCtx) {
+  if (!wideFinancialFormat || !expense.currency) return;
+  const limit = currencyAmountLimit(expense.currency);
+  const values = [expense.tax, expense.tip, expense.discount, ...expense.items.map(item => item.amount ?? 0)];
+  for (const row of expense.adjustments ?? []) {
+    values.push(row.amount ?? 0, row.printedAmount ?? 0, row.rule?.cap ?? 0,
+      row.rule && row.rule.benefit !== 'percent' ? row.rule.value : 0, ...Object.values(row.allocation ?? {}),
+      ...Object.values(row.memberSplit?.mode === 'exact' ? row.memberSplit.amounts : {}),
+      ...(row.confirmedUses?.prices.map(price => price.amount) ?? []),
+      ...(row.confirmedUses?.groups.map(group => group.saving ?? 0) ?? []));
+  }
+  if (values.some(value => value > limit) || total(expense) > limit) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['items'], message: 'Receipt amounts exceed this currency’s limit.' });
+  }
+  const scan = expense.receiptScan;
+  const scanLimit = currencyAmountLimit(scan?.printedCurrency ?? expense.currency);
+  if (scan && [scan.printedSubtotal, scan.printedTotal, ...(scan.sourceLines ?? []).map(line => line.amount)]
+    .some(value => Math.abs(value ?? 0) > scanLimit)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['receiptScan'], message: 'Printed amounts exceed this currency’s limit.' });
+  }
+}
 export const expenseSchema = expenseBaseSchema.extend({
   adjustments: postedAdjustmentsSchema.optional(),
-}).superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation);
+}).superRefine(expenseItemAllocationValidation).superRefine(adjustmentValidation).superRefine(currencyAmountsValidation);
 export const draftSchema = z.object({
   location: receiptLocationSchema.optional(), locationHint: receiptLocationHintSchema.optional(),
   id, title: z.string().max(200), receiptId: id.optional(), expenseId: id.optional(),
@@ -514,6 +536,9 @@ export function prepareCalculationRules<Entry extends Expense | Draft>(
   options: { previous?: Expense | Draft; preserveCalculationRules?: boolean } = {},
 ): Entry {
   const previous = options.previous;
+  if (!('status' in entry) && entry.acceptedAllocation && previous && !sameStoredValue(financialValue(entry), financialValue(previous))) {
+    delete entry.acceptedAllocation;
+  }
   if (!('status' in entry) && entry.reviewedAllocation && entry.adjustmentAllocation === REVIEWED_ALLOCATION_RULE) return entry;
   if (previous?.id === entry.id && sameStoredValue(financialValue(entry), financialValue(previous))) {
     if (previous.adjustmentAllocation === undefined) delete entry.adjustmentAllocation;
@@ -610,6 +635,9 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       const earlier = new Map([...prior.expenses, ...prior.drafts].flatMap(entry => entry.adjustments ?? []).map(adjustment => [adjustment.id, adjustment]));
       for (const entry of [...trip.expenses, ...trip.drafts]) if (entry.adjustments?.length) entry.adjustments = claimEditedProposals(entry.adjustments, earlier);
     }
+    if (wideFinancialFormat && trip.budget && trip.budget > currencyAmountLimit(trip.currency)) {
+      throw new LedgerValidationError('The budget exceeds this currency’s limit.');
+    }
     if (prior?.currency === trip.currency) {
       for (const entry of trip.expenses) {
         const saved = prior.expenses.find(old => old.id === entry.id);
@@ -644,7 +672,7 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
         throw new LedgerValidationError('A draft cannot carry posted shares.');
       }
       if (!unchanged.has(expense)) {
-        if ('status' in expense) draftSchema.parse(expense);
+        if ('status' in expense) draftSchema.superRefine(currencyAmountsValidation).parse(expense);
         else expenseSchema.parse(expense);
         // Keep the old absence on untouched historical records. An explicitly
         // saved new/modified record adopts the current calculation rule and
@@ -742,6 +770,9 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       else if (expense.adjustments?.some(adjustment => adjustment.memberSplit)) shares(expense, trip.members);
     }
     for (const payment of trip.payments) {
+      if (wideFinancialFormat && payment.amount > currencyAmountLimit(trip.currency, 'payment')) {
+        throw new LedgerValidationError('The payment exceeds this currency’s limit.');
+      }
       if (!options.preserveCalculationRules && !sameStoredValue(payment,prior?.payments.find(old=>old.id===payment.id)) && payment.amount%currencyQuantum(trip.currency)) throw new LedgerValidationError(`${trip.currency} payments must be whole currency units`);
       if (!memberIds.has(payment.from) || !memberIds.has(payment.to)
         || payment.from === payment.to || !payment.amount) throw new LedgerValidationError('Invalid payment');
@@ -1001,7 +1032,7 @@ export function expenseTotal(expense: Expense | Draft, baseCurrency: Currency): 
     }
     return accepted.total;
   }
-  const amount = checkedExpenseTotal(expense, baseCurrency, MAX_AMOUNT);
+  const amount = checkedExpenseTotal(expense, baseCurrency, currencyAmountLimit(baseCurrency));
   if (expense.adjustmentAllocation === REVIEWED_ALLOCATION_RULE && (!('reviewedAllocation' in expense)
     || expense.reviewedAllocation?.currency !== baseCurrency || expense.reviewedAllocation?.total !== amount)) {
     throw new LedgerValidationError('The reviewed allocation is unavailable.');
@@ -1052,7 +1083,7 @@ function checkedExpenseTotal(expense: Expense | Draft, baseCurrency: Currency, l
   }
   if (converted === undefined) throw new LedgerValidationError('Add an exchange rate or the actual bank charge for this currency');
   if (!Number.isSafeInteger(converted) || converted > limit) throw new LedgerValidationError(
-    limit === MAX_AMOUNT ? 'Converted amount is out of range (maximum 1,000,000 settlement currency units)' : 'Converted amount is out of range');
+    limit === LEGACY_AMOUNT_LIMIT ? 'Converted amount is out of range (maximum 1,000,000 settlement currency units)' : 'Converted amount is out of range');
   if (converted <= 0) throw new LedgerValidationError('Converted receipt total must be greater than zero');
   return converted;
 }
@@ -1166,8 +1197,8 @@ export function expenseShares(entry: Expense | Draft, members: { id: string }[],
  * settles a trip uses this one rule, so an invalid payment makes the trip's
  * balances unavailable instead of being counted in one view and not another.
  */
-export function paymentError(payment: Payment, members: readonly { id: string }[]): string | null {
-  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > MAX_AMOUNT
+export function paymentError(payment: Payment, members: readonly { id: string }[], currency?: Currency): string | null {
+  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > currencyAmountLimit(currency, 'payment')
     || payment.from === payment.to || !members.some(member => member.id === payment.from)
     || !members.some(member => member.id === payment.to)) return 'Review an invalid recorded payment';
   return null;
@@ -1183,7 +1214,7 @@ export function balances(trip: Trip): number[] {
     result[payerIndex] = addAmount(result[payerIndex], expenseTotal(expense, trip.currency));
   }
   for (const payment of trip.payments) {
-    const invalid = paymentError(payment, trip.members);
+    const invalid = paymentError(payment, trip.members, trip.currency);
     if (invalid) throw new LedgerValidationError(invalid);
     const fromIndex = trip.members.findIndex(member => member.id === payment.from);
     const toIndex = trip.members.findIndex(member => member.id === payment.to);
@@ -1233,7 +1264,7 @@ export function travellerFinancialPreview(trip: Trip, memberId: string): Travell
       if (expense.payer === memberId) paidUpfront = addAmount(paidUpfront, expenseTotal(expense, trip.currency));
     }
     for (const payment of trip.payments) {
-      const invalid = paymentError(payment, trip.members);
+      const invalid = paymentError(payment, trip.members, trip.currency);
       if (invalid) throw new Error(invalid);
       if (payment.from === memberId) paymentsSent = addAmount(paymentsSent, payment.amount);
       if (payment.to === memberId) paymentsReceived = addAmount(paymentsReceived, payment.amount);

@@ -1,3 +1,4 @@
+import { MAX_FINANCIAL_AMOUNT } from './financial-limits';
 import { RequestError } from './request-body';
 import { boundedArray } from './bounded-validation';
 import { z } from 'zod';
@@ -8,7 +9,7 @@ import { offerContainmentError } from './offer-containment';
 import type { Draft, Trip } from './model';
 
 const text = z.string().trim().min(1).max(100);
-const minor = z.number().int().min(0).max(100000000);
+const minor = z.number().int().min(0).max(MAX_FINANCIAL_AMOUNT);
 const count = z.number().int().min(1).max(200);
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
 const object = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });

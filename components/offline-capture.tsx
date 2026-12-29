@@ -2,6 +2,7 @@
 import { t as uiText } from '@/lib/ui-language';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { currencyAmountLimit } from '@/lib/currency-policy';
 import { CURRENCIES, type Ledger } from '@/lib/model';
 import {
   offlineStore,
@@ -95,7 +96,7 @@ export default function OfflineCapture({
               }),
             ),
           })),
-          currencies: CURRENCIES,
+          currencies: CURRENCIES.map(currency => ({ ...currency, limit: currencyAmountLimit(currency.code) })),
         } satisfies OfflineContext),
       )
       .catch(() =>
@@ -346,7 +347,7 @@ export default function OfflineCapture({
                     }),
                   ),
                 })),
-                currencies: CURRENCIES,
+                currencies: CURRENCIES.map(currency => ({ ...currency, limit: currencyAmountLimit(currency.code) })),
               });
               await store.operation('settings', 'put', {
                 key: 'active',

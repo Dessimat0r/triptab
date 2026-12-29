@@ -36,7 +36,7 @@ export type PaymentEditorProps = {
 };
 
 function amountInMinorUnits(value: string, currency: string): number {
-  if (amountTextProblem(value) === "limit") throw new Error(amountLimitMessage(currency));
+  if (amountTextProblem(value, currency) === "limit") throw new Error(amountLimitMessage(currency));
   const normalized = value.trim().replace(",", ".");
   if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalized)) {
     throw new Error("Enter a positive amount with at most two decimal places.");
@@ -93,7 +93,7 @@ export default function PaymentEditor({ trip, initial, busy, checkingSave, error
   const [discarding, setDiscarding] = useState(false);
   const locked = busy || submitting || discarding;
   // The typed text stays as typed; Review is refused while it is above the limit.
-  const amountOverLimit = amountTextProblem(amount) === "limit";
+  const amountOverLimit = amountTextProblem(amount, trip.currency) === "limit";
   const existing = trip.payments.some(payment => payment.id === paymentId);
   const name = (memberId: string) => trip.members.find(member => member.id === memberId)?.name || "Traveller";
   const money = (value: number) => formatMoney(value, trip.currency);

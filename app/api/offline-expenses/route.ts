@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic';
 const comparison = (value: unknown) => {
   const expense = { ...(value as Record<string, unknown>) };
   delete expense.receiptId;
+  delete expense.acceptedAllocation;
   delete expense.adjustmentAllocation;
   return canonicalJson(expense);
 };

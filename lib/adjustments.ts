@@ -1,3 +1,4 @@
+import { MAX_FINANCIAL_AMOUNT } from './financial-limits';
 import { confirmedUsesSchema } from './confirmed-uses-schema';
 import { previewConfirmedPortionUses } from './offer-evidence-candidate';
 import { CURRENCIES, type Currency } from './currency-policy';
@@ -23,7 +24,7 @@ import { offerRuleSchema, offerSaving } from './offer-rules';
  *    each person's net items.
  */
 
-const MAX_AMOUNT = 100000000;
+const MAX_AMOUNT = MAX_FINANCIAL_AMOUNT;
 const id = z.string().min(1).max(100);
 const amounts = z.record(id, z.number().int().min(0).max(MAX_AMOUNT));
 const maxScopedItems = 200;

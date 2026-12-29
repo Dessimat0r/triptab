@@ -99,9 +99,10 @@ export function receiptProposalEditor(editor: ReceiptEditor, draft: Draft, trip?
   return ids ? defaultSplit(next, ids, true) : next;
 }
 
-export function receiptEditorTotal(entry: Pick<ReceiptEditor, 'items' | 'tax' | 'tip' | 'discount'> & { adjustments?: Adjustment[] }): number | null {
+export function receiptEditorTotal(entry: Pick<ReceiptEditor, 'items' | 'tax' | 'tip' | 'discount'> & { adjustments?: Adjustment[]; currency?: ReceiptEditor['currency'] }): number | null {
   if (entry.items.some(item => item.amount === null || !Number.isSafeInteger(item.amount))) return null;
-  const adjusted = applyAdjustments(entry.items, entry.adjustments);
+  const adjusted = applyAdjustments(entry.items, entry.adjustments, entry.currency);
+  if (adjusted.errors.length && entry.adjustments?.some(row => row.confirmedUses)) return null;
   const amount = adjusted.net.reduce<number>((sum, value) => sum + value!, 0) + adjusted.receiptDelta + entry.tax + entry.tip - entry.discount;
   return Number.isSafeInteger(amount) ? amount : null;
 }

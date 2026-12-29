@@ -1,3 +1,4 @@
+import { LEGACY_AMOUNT_LIMIT, MAX_FINANCIAL_AMOUNT } from './financial-limits';
 import { reviewedFinancialFormat } from './financial-format';
 import { FINANCIAL_COPY_COLUMN, decodeFinancialCopyCell, readFinancialCopyMetadata } from './financial-csv-copy';
 import { RequestError } from './request-body';
@@ -27,7 +28,7 @@ const hundredths = (value: string) => {
     throw Error(`Enter a positive amount with up to two decimals: ${value}`);
   const [whole, fraction = ''] = value.trim().split('.');
   const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-  if (!Number.isSafeInteger(amount) || amount > 100_000_000)
+  if (!Number.isSafeInteger(amount) || amount > MAX_FINANCIAL_AMOUNT)
     throw Error('An imported amount exceeds the expense limit.');
   return amount;
 };
@@ -120,7 +121,9 @@ function exactExpense(
     tax: 0,
     tip: 0,
     discount: 0,
-    items: [
+    items: amount > LEGACY_AMOUNT_LIMIT ? selected.map(id => ({
+      id: newId(), name: title, amount: allocations[id], members: [id],
+    })) : [
       {
         id: newId(),
         name: title,

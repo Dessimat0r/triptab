@@ -1,9 +1,10 @@
+import { MAX_FINANCIAL_AMOUNT } from './financial-limits';
 import { boundedArray } from './bounded-validation';
 import { canonicalJson as canonical } from './data-utils';
 import { z } from 'zod';
 import { applyAdjustments, enhancedAdjustment, type Adjustment } from './adjustments';
 
-const amount = z.number().int().min(0).max(100000000);
+const amount = z.number().int().min(0).max(MAX_FINANCIAL_AMOUNT);
 const identifier = z.string().min(1).max(100);
 const confidence = z.enum(['high', 'medium', 'low']);
 const source = z.enum(['default', 'receipt', 'ai', 'user']);
@@ -14,7 +15,7 @@ export const scanSourceSchema = z.object({
 }).strict();
 export const sourceLineSchema = scanSourceSchema.extend({
   kind: z.enum(['item', 'tax-summary', 'adjustment', 'subtotal', 'total', 'other']).optional(),
-  amount: z.number().int().min(-100000000).max(100000000).nullable().optional(),
+  amount: z.number().int().min(-MAX_FINANCIAL_AMOUNT).max(MAX_FINANCIAL_AMOUNT).nullable().optional(),
   mappedTo: z.enum(['discount', 'tax', 'tip', 'included', 'adjustment', 'unmapped']).optional(),
 }).strict();
 export const itemFieldSourcesSchema = z.object({
@@ -36,7 +37,7 @@ export const receiptScanWarningSchema = z.object({
   itemId: identifier.optional(), itemIds: boundedArray(identifier, 200).optional(),
   lineIndex: z.number().int().min(0).max(1000).optional(),
   observedText: z.string().max(1000).optional(),
-  difference: z.number().int().min(-200000000).max(20200000000).optional(),
+  difference: z.number().int().min(-200000000).max(202 * MAX_FINANCIAL_AMOUNT).optional(),
   // Only an authenticated browser review may add this marker; it never cures
   // missing financial values or missing independent printed-total evidence.
   resolved: z.literal(true).optional(),
@@ -47,7 +48,7 @@ export const receiptScanSchema = z.object({
   printedCurrency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
   printedSubtotal: amount.nullable().optional(), printedTotal: amount.nullable().optional(),
   calculatedSubtotal: z.number().int().min(0).max(20000000000).optional(),
-  calculatedTotal: z.number().int().min(-100000000).max(20200000000).optional(),
+  calculatedTotal: z.number().int().min(-MAX_FINANCIAL_AMOUNT).max(202 * MAX_FINANCIAL_AMOUNT).optional(),
   status: z.enum(['matched', 'needs-review', 'incomplete']),
   warnings: boundedArray(receiptScanWarningSchema, 1000),
   sourceLines: boundedArray(sourceLineSchema, 1000).optional(),
@@ -145,7 +146,7 @@ export function receiptAmountBreakdown(entry: ScannableReceipt) {
   let calculatedSubtotal = 0;
   for (const item of entry.items) {
     if (item.amount === null) continue;
-    if (!Number.isSafeInteger(item.amount) || item.amount < 0 || item.amount > 100000000) {
+    if (!Number.isSafeInteger(item.amount) || item.amount < 0 || item.amount > MAX_FINANCIAL_AMOUNT) {
       throw new Error('Receipt amounts must be non-negative integer hundredths');
     }
     calculatedSubtotal += item.amount;
@@ -153,7 +154,7 @@ export function receiptAmountBreakdown(entry: ScannableReceipt) {
   const adjusted = applyAdjustments(entry.items, entry.adjustments, entry.currency);
   const adjustedItems = adjusted.net.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   const calculatedTotal = adjustedItems + adjusted.receiptDelta + entry.tax + entry.tip - entry.discount;
-  if (![entry.tax, entry.tip, entry.discount].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 100000000)
+  if (![entry.tax, entry.tip, entry.discount].every(value => Number.isSafeInteger(value) && value >= 0 && value <= MAX_FINANCIAL_AMOUNT)
     || ![calculatedSubtotal, calculatedTotal].every(Number.isSafeInteger)) {
     throw new Error('Receipt amounts must be integer hundredths');
   }

@@ -21,7 +21,7 @@ import { hasPaymentDetails, paymentDetailsLeftByTraveller, payToProblem, type Pa
 import { holdsOperation, isOperationFence, operationAuthorized, operationCommitSql, type OperationFence } from './receipt-operations';
 
 import { RequestError } from './request-body';
-import { FINANCIAL_FORMAT, reviewedFinancialFormat, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
+import { FINANCIAL_FORMAT, reviewedFinancialFormat, wideFinancialFormat, FINANCIAL_FORMAT_REFUSAL, FINANCIAL_FORMAT_REQUIRED_HEADER, FINANCIAL_FORMAT_STATUS } from './financial-format';
 import { validationIssues } from './bounded-validation';
 export { RequestError, readBoundedBody } from './request-body';
 
@@ -43,7 +43,13 @@ class FinancialBuildMismatch extends RequestError {
 // Independent of any declaration in the request. A stale worker must not
 // authorise a write just because the client also uses its older format.
 export function financialBuildError() {
-  const required = (env as unknown as Record<string, unknown>).TRIPTAB_REQUIRED_FINANCIAL_FORMAT;
+  const settings = env as unknown as Record<string, unknown>;
+  const required = settings.TRIPTAB_REQUIRED_FINANCIAL_FORMAT;
+  if (wideFinancialFormat && (settings.TRIPTAB_ALLOCATION_READ_CHECK !== 'authoritative'
+    || typeof settings.TRIPTAB_ALLOCATION_RECORDING_COMMIT !== 'string'
+    || !/^[a-f0-9]{40}$/.test(settings.TRIPTAB_ALLOCATION_RECORDING_COMMIT))) {
+    return new RequestError('Financial services are paused.', 503);
+  }
   if (required === String(FINANCIAL_FORMAT) || (required === undefined && !reviewedFinancialFormat)) return null;
   if (required === undefined) return new RequestError('Financial services are paused.', 503);
   if (typeof required !== 'string' || !/^[1-9]\d{0,3}$/.test(required)) return new RequestError('Financial services are paused.', 503);

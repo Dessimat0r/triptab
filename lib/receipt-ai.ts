@@ -1,3 +1,4 @@
+import { currencyAmountLimit } from './currency-policy';
 import { boundedArray } from './bounded-validation';
 import { sha256Hex } from './data-utils';
 import { languageSchema, RECEIPT_LANGUAGES, mergeScannedNames, receiptLanguageHint, type ReceiptLanguage } from './receipt-languages';
@@ -630,7 +631,7 @@ export function applyReceiptTranscription(_trip: Trip, draft: Draft, transcripti
       sourceLines,
     },
   });
-  if (total(proposal) < 0 || total(proposal) > MAX_AMOUNT) throw new ReceiptAIError('The extracted receipt total is invalid. Check the image or enter its items manually.', 422);
+  if (total(proposal) < 0 || total(proposal) > currencyAmountLimit(proposal.currency)) throw new ReceiptAIError('The extracted receipt total is invalid. Check the image or enter its items manually.', 422);
   const changeIssues: string[] = [];
   if (value.changes) {
     const { offers, ...otherChanges } = value.changes;

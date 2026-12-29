@@ -183,14 +183,16 @@ export function allocations(entry: ReceiptEditor) {
  * opening value. Do not duplicate scanned OCR or translation evidence, nor
  * capture a name whose original language or translation set changed.
  */
-function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>) {
+function unfinishedAmounts(entry: ReceiptEditor, values: Record<string, string>, settlementCurrency?: Currency) {
   return Object.fromEntries(Object.entries(cleanAmountDrafts(values)).filter(([key, text]) => {
     if (key === 'fx') return !!entry.currency && entry.bankAmount === undefined && parseExchangeRateText(text) === undefined;
     const known = key.startsWith('item:') ? entry.items.some(item => key === 'item:' + item.id)
       : key === 'bank' ? entry.bankAmount !== undefined
       : key === 'printedSubtotal' || key === 'printedTotal' ? !!entry.receiptScan : moneyKeys.some(value => key === value);
-    const parsed = parseAmountText(text);
-    return known && (amountTextProblem(text) === 'limit' || !!parsed?.text && parsed.hundredths === undefined);
+    const currency = key === 'bank' ? settlementCurrency
+      : key === 'printedSubtotal' || key === 'printedTotal' ? entry.receiptScan?.printedCurrency ?? entry.currency : entry.currency;
+    const parsed = parseAmountText(text, currency);
+    return known && (amountTextProblem(text, currency) === 'limit' || !!parsed?.text && parsed.hundredths === undefined);
   }));
 }
 
@@ -211,7 +213,7 @@ function matchingLineIds(entry: ReceiptEditor, basis: ReceiptEditor) {
   return entry.items.length === basis.items.length && entry.items.every((item, index) => item.id === basis.items[index].id);
 }
 
-export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency, lineIntent?: LineChange, adjustmentIntent?: AdjustmentIntents, placeIntent?: PlaceIntent) {
+export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: Record<string, string> = {}, bankIntent?: BankIntent, fxIntent?: FxIntent, currencyIntent?: Currency, lineIntent?: LineChange, adjustmentIntent?: AdjustmentIntents, placeIntent?: PlaceIntent, settlementCurrency?: Currency) {
   const lineBasis = lineIntent && receiptLineBasis(initial, lineIntent);
   const lineChange = lineBasis && matchingLineIds(entry, lineBasis) ? lineIntent : undefined;
   if (lineChange && lineBasis) initial = lineBasis;
@@ -293,7 +295,7 @@ export function receiptEdits(entry: ReceiptEditor, initial: ReceiptEditor, raw: 
   const fx = fxMatches && (canonicalJson(entry.fx) !== canonicalJson(currencyChange ? undefined : initial.fx) || Object.hasOwn(raw, 'fx'))
     ? { date: fxIntent.date, time: fxIntent.time, timezone: fxIntent.timezone,
         settlementCurrency: fxIntent.settlementCurrency, rate: fxIntent.rate } : undefined;
-  const unfinished = unfinishedAmounts(entry, raw);
+  const unfinished = unfinishedAmounts(entry, raw, settlementCurrency);
   if (bankChanged && !bank) delete unfinished.bank;
   if (!fx || fx.rate !== null) delete unfinished.fx;
   const money = (entry.currency === initial.currency || !!currencyChange) && (items.length || Object.keys(charges).length || Object.keys(unfinished).length || bank || fx)
@@ -395,7 +397,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
   const withBank = bank ? { ...entry, bankAmount: bank.amount ?? undefined } : entry;
   if (money && (money.currency !== entry.currency || amounts.size !== (money.items?.length ?? 0) ||
       [...amounts.keys()].some(key => !entry.items.some(item => item.id === key)) ||
-      canonicalJson(unfinishedAmounts(withBank, money.unfinished ?? {})) !== canonicalJson(money.unfinished ?? {}))) return null;
+      canonicalJson(unfinishedAmounts(withBank, money.unfinished ?? {}, trip.currency)) !== canonicalJson(money.unfinished ?? {}))) return null;
   // Match the live controls. A rate for the old purchase instant cannot
   // authorise the new one. Restore the checkpoint's dated allocations too.
   let updated = withBank;
@@ -650,7 +652,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       const changes = lineIntent.added.length || lineIntent.removed.length ? lineIntent : undefined;
       const basis = receiptLineBasis(initial, changes);
       if (!basis || !matchingLineIds(entry, basis) || entry.currency !== (currencyIntent ?? initial.currency)) { alert('unavailable'); return; }
-      const data = { ...receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents, placeIntent), ...(adjustmentForm ? { adjustmentForm } : {}) };
+      const data = { ...receiptEdits(entry, initial, raw, bankIntent, fxIntent, currencyIntent, changes, appliedAdjustmentIntents, placeIntent, trip.currency), ...(adjustmentForm ? { adjustmentForm } : {}) };
       if (Object.hasOwn(raw, 'fx') && !Object.hasOwn(data.money?.unfinished ?? {}, 'fx')) { alert('unavailable'); return; }
       if (changes && !data.lineChange) { alert('unavailable'); return; }
       if (currencyIntent && !data.currencyChange) { alert('unavailable'); return; }
@@ -759,7 +761,7 @@ export function receiptAllocationRecovery(accountId: string, trip: Trip, initial
       bankIntent = recoveredMoney?.bank ? { ...recoveredMoney.bank, receiptCurrency: restored.currency } : undefined;
       fxIntent = recoveredMoney?.fx ? { ...recoveredMoney.fx, receiptCurrency: restored.currency } : undefined;
       if (recoveredFields.adjustments) recordAdjustmentIntents(appliedAdjustmentIntents, receiptLineBasis(initial, recoveredFields.lineChange)!, restored);
-      previous = canonicalJson({ ...receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange, appliedAdjustmentIntents, placeIntent), ...(recoveredFields.adjustmentForm ? { adjustmentForm: recoveredFields.adjustmentForm } : {}) });
+      previous = canonicalJson({ ...receiptEdits(restored, initial, raw, bankIntent, fxIntent, currencyIntent, recoveredFields.lineChange, appliedAdjustmentIntents, placeIntent, trip.currency), ...(recoveredFields.adjustmentForm ? { adjustmentForm: recoveredFields.adjustmentForm } : {}) });
       owned = true;
       manualChoice=undefined;
       blocked = false;

@@ -1,3 +1,4 @@
+import { MAX_FINANCIAL_AMOUNT } from './financial-limits';
 // Explicit evidence for the per-use calculation.
 import { adjustmentSchema, type Adjustment } from './adjustments';
 import { currencyPolicy, type Currency } from './currency-policy';
@@ -21,7 +22,7 @@ export function previewConfirmedUses(lines: readonly Line[], offer: Adjustment, 
     || (rule.currency && rule.currency !== currency) || groups.length < 2 || groups.length > (rule.limit ?? 200)
     || lines.length > 200 || groups.length * rule.buy !== scope.itemIds.length) throw Error('Unsupported offer evidence.');
   const native = (amount: number) => {
-    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 100_000_000 || amount % quantum) {
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > MAX_FINANCIAL_AMOUNT || amount % quantum) {
       throw Error('Expected whole receipt units.');
     }
     return amount / quantum;
@@ -103,7 +104,7 @@ export function previewConfirmedPortionUses(lines: readonly Line[], input: Adjus
   const positions = new Map(lines.map((line, position) => [line.id, { line, position }]));
   if (positions.size !== lines.length || scoped.size !== offer.scope.itemIds.length) throw Error('Duplicate receipt line.');
   const key = (ref: PortionRef) => JSON.stringify([ref.itemId, ref.unit]);
-  const validAmount = (amount: number) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100_000_000 && amount % quantum === 0;
+  const validAmount = (amount: number) => Number.isSafeInteger(amount) && amount >= 0 && amount <= MAX_FINANCIAL_AMOUNT && amount % quantum === 0;
   const evidence = new Map<string, PortionPrice & { position: number; id: string }>();
   const totals = new Map<string, { count: number; amount: number }>();
   let expectedSelected = 0;

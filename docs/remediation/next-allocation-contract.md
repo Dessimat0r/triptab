@@ -42,3 +42,7 @@ Pending calculation review fields are temporary proposals, not allocation histor
 ### Explicit whole-receipt equality (F1)
 
 The format-6 editor records `equalReceiptSplit: true` only when the traveller explicitly selects Whole bill / Equally. The existing percentage map represents the selected immutable IDs for display compatibility, not proportional weights: each selected ID has exact weight one. Custom percentages, including equal-looking historical maps, retain their original meaning. The marker travels with the allocation through editor recovery, consent, saved records and JSON export; the format-6 ledger refuses marker-only writes without a reviewed allocation. The final vector uses the existing stable remainder rule, including when a named credit applies after the equal base. Format 5 remains unchanged. Activation and historical corrections remain subject to the existing release safeguards.
+
+### Authoritative shares and wider amounts
+
+Format 7 adds the currency-specific amount table to editor and offline capture, imports, payments and receipt proposals. It requires an explicit matching server binding and authoritative allocation recording. Format-5 and format-6 requests receive HTTP 426 from a format-7 worker. Existing format-5 remains the default. Prepare and compare a verified private restore with [the reconciliation runbook](reconciliation-baseline.md) before using either mode outside disposable data.
