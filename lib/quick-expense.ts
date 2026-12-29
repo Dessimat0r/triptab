@@ -54,7 +54,7 @@ export function collapseToQuick(entry: ReceiptEditor): ReceiptEditor {
   return withQuickName({
     ...entry,
     title,
-    percentages: undefined,
+    percentages: undefined, equalReceiptSplit: undefined,
     items: [{
       ...item,
       amount: item.amount ?? 0,

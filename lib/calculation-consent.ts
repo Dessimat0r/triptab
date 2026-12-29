@@ -30,9 +30,9 @@ export async function correctionReview(before: Trip, after: Trip, entryId: strin
 /** The historical entry keeps its identity, image, conversations and notes. */
 export function correctionFields(entry: Expense) {
   const { currency, payer, fx, bankAmount, tax, tip, discount, items, adjustments,
-    percentages, memberWeights, adjustmentAllocation, reviewedAllocation } = entry;
+    percentages, equalReceiptSplit, memberWeights, adjustmentAllocation, reviewedAllocation } = entry;
   return { currency, payer, fx, bankAmount, tax, tip, discount, items, adjustments,
-    percentages, memberWeights, adjustmentAllocation, reviewedAllocation };
+    percentages, equalReceiptSplit, memberWeights, adjustmentAllocation, reviewedAllocation };
 }
 
 export function withCorrection(trip: Trip, replacement: Expense): Trip {

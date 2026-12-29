@@ -16,7 +16,7 @@ import { adjustmentFormCheckpointSchema, restoreAdjustmentForm, type AdjustmentF
 const id = z.string().min(1).max(100);
 const percentages = boundedRecord(z.record(id, z.number().finite().min(0).max(100)), 50, 'Too many percentage entries.').optional();
 const fields = z.object({
-  payer: id, percentages, splitMembers: boundedArray(id, 50).optional(),
+  payer: id, percentages, equalReceiptSplit: z.literal(true).optional(), splitMembers: boundedArray(id, 50).optional(),
   items: boundedArray(z.object({ id, members: boundedArray(id, 50), percentages,
     splitMode: z.enum(['default', 'custom']).optional(), units: draftUnitsSchema.optional() }).strict(), 200),
 }).strict();
@@ -173,8 +173,8 @@ const checkpoint = z.discriminatedUnion('version', [
 // Keep only editable sharing details. Never persist OCR, messages, the image,
 // a confirmation or unchanged financial values of the scanned lines.
 export function allocations(entry: ReceiptEditor) {
-  const { payer, percentages, splitMembers } = entry;
-  return { payer, percentages, splitMembers, items: entry.items.map(({ id, members, percentages, splitMode, units }) =>
+  const { payer, percentages, equalReceiptSplit, splitMembers } = entry;
+  return { payer, percentages, equalReceiptSplit, splitMembers, items: entry.items.map(({ id, members, percentages, splitMode, units }) =>
     ({ id, members, percentages, splitMode, units })) };
 }
 
@@ -354,7 +354,7 @@ export function receiptEvidenceRecoveryComplete(entry: ReceiptEditor, initial: R
 export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Trip): ReceiptEditor | null {
   const parsed = pairFields.safeParse(input);
   if (!parsed.success) return null;
-  const { items, payer, splitMembers, percentages, text, money, translated, pairs, currencyChange, lineChange, printed, adjustments } = parsed.data;
+  const { items, payer, splitMembers, percentages, equalReceiptSplit, text, money, translated, pairs, currencyChange, lineChange, printed, adjustments } = parsed.data;
   const originalItemIds = entry.items.map(item => item.id);
   const lineBasis = receiptLineBasis(entry, lineChange);
   if (!lineBasis) return null;
@@ -435,7 +435,7 @@ export function applyAllocations(entry: ReceiptEditor, input: unknown, trip: Tri
   // An earlier confirmation must never authorise recovered financial edits.
   if ((money || currencyChange || lineChange || printed || adjustments || parsed.data.adjustmentForm) && updated.receiptScan) updated = { ...updated, receiptScan: { ...updated.receiptScan,
     acknowledgement: undefined, missingTotalAcknowledgement: undefined } };
-  const restoredEntry = { ...updated, payer, splitMembers, percentages,
+  const restoredEntry = { ...updated, payer, splitMembers, percentages, equalReceiptSplit,
     ...(text?.title !== undefined ? { title: text.title, fieldSources: { ...updated.fieldSources, title: 'user' as const } } : {}),
     items: entry.items.map((item, i) => {
       let restored: ReceiptEditor['items'][number] = {

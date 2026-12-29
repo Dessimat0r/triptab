@@ -295,6 +295,7 @@ const expenseBaseSchema = z.object({
   payer: id, items: boundedArray(expenseItemSchema, 200, 1),
   splitMembers: boundedArray(id, 50, 1).optional(),
   percentages: percentagesSchema.optional(),
+  equalReceiptSplit: z.literal(true).optional(),
   adjustmentAllocation: calculationRuleSchema.optional(),
   memberWeights: memberWeightsSchema.optional(),
   source: z.enum(['manual', 'ai']).optional(),
@@ -335,6 +336,7 @@ export const draftSchema = z.object({
   date: dateSchema.optional(), time: timeSchema.optional(), timezone: timezoneSchema.optional(),
   fx: fxSchema.optional(), bankAmount: bankAmountSchema.optional(),
   percentages: percentagesSchema.optional(),
+  equalReceiptSplit: z.literal(true).optional(),
   adjustmentAllocation: calculationRuleSchema.optional(),
   memberWeights: memberWeightsSchema.optional(),
   source: z.enum(['manual', 'ai']).optional(),
@@ -478,7 +480,7 @@ export function receiptSplitError(expense: Pick<Expense, 'percentages'>): string
 }
 
 export function financialValue(entry:Expense|Draft) {
-  return {currency:entry.currency,payer:entry.payer,bankAmount:entry.bankAmount,rate:entry.fx?.rate,percentages:entry.percentages,
+  return {currency:entry.currency,payer:entry.payer,bankAmount:entry.bankAmount,rate:entry.fx?.rate,percentages:entry.percentages,equalReceiptSplit:entry.equalReceiptSplit,
     tax:entry.tax,tip:entry.tip,discount:entry.discount,adjustments:entry.adjustments?.length ? entry.adjustments.map(adjustment => {
       // Wording and receipt provenance do not affect allocation (the strict
       // schema still validates source-line uniqueness before this comparison).
@@ -623,6 +625,10 @@ export function validateLedger(data: unknown, options: { previous?: Ledger; sour
       for (const entry of trip.drafts) if (sameStoredValue(entry, prior.drafts.find(old => old.id === entry.id))) unchanged.add(entry);
     }
     for (const expense of [...trip.expenses, ...trip.drafts]) {
+      if (expense.equalReceiptSplit && (!options.allowReviewedAllocation || !expense.percentages
+        || (!('status' in expense) && (!expense.reviewedAllocation || expense.adjustmentAllocation !== REVIEWED_ALLOCATION_RULE)))) {
+        throw new LedgerValidationError('Review the equal whole-bill allocation before saving.');
+      }
       if (expense.adjustments?.some(row => row.confirmedUses) && (!options.allowReviewedAllocation
         || (!('status' in expense) && expense.reviewedAllocation?.intent !== 'confirmed-offers'))) {
         throw new LedgerValidationError('Review the confirmed offers before saving.');
@@ -901,6 +907,19 @@ function receiptWeights(expense: AllocatedAmounts, members: { id: string }[]): b
 /** Isolated future-rule rehearsal: exact proportional weights for an already
  * reconciled, fixed-price projection without named adjustments. No saved-rule
  * reader or writer selects this helper. */
+function reviewedReceiptWeights(entry: Pick<Expense, 'percentages' | 'equalReceiptSplit'>, members: { id: string }[]) {
+  const percentages = entry.percentages!;
+  if (!entry.equalReceiptSplit) return members.map(member => BigInt(Math.round((percentages[member.id] ?? 0) * 100)));
+  // Percentages are only the existing display representation of the explicitly selected members.
+  // An arbitrary custom share map cannot be relabelled equal.
+  const selected = Object.keys(percentages);
+  const low = Math.floor(10000 / selected.length), high = Math.ceil(10000 / selected.length);
+  if (!selected.length || selected.some(id => ![low, high].includes(Math.round(percentages[id] * 100)))) {
+    throw new LedgerValidationError('Review the equal whole-bill allocation before saving.');
+  }
+  return members.map(member => selected.includes(member.id) ? BigInt(1) : BigInt(0));
+}
+
 export function candidateProportionalWeights(entry: Expense, members: { id: string }[]) {
   if (entry.adjustments?.some(adjustment => adjustment.memberSplit)
       || entry.items.some(item => item.amount === null)) {
@@ -913,7 +932,7 @@ export function candidateProportionalWeights(entry: Expense, members: { id: stri
     if (error || Object.keys(adjusted.percentages).some(id => !members.some(member => member.id === id))) {
       throw new LedgerValidationError(error || 'Check receipt percentage assignments');
     }
-    return members.map(member => BigInt(Math.round((adjusted.percentages![member.id] ?? 0) * 100)));
+    return reviewedReceiptWeights(adjusted, members);
   }
   return receiptWeights(adjusted, members);
 }
@@ -1047,7 +1066,7 @@ export function namedEntitlements(entry: Expense | Draft, members: { id: string 
     }
   }
   const weights = base.percentages !== undefined
-    ? members.map(member => BigInt(Math.round((base.percentages![member.id] ?? 0) * 100)))
+    ? reviewedReceiptWeights(base, members)
     : receiptWeights(base, members);
   let denominator = weights.reduce((sum, weight) => sum + weight, BigInt(0)) || BigInt(1);
   let parts = weights.map(weight => weight * BigInt(original));
