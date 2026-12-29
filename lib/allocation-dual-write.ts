@@ -227,8 +227,7 @@ export async function allocationStatements(database: D1Database, previous: Trip 
   return allocationAppendsAfterTripCas(database, await planAllocationDualWrite(previous, next, latest, provenance, restores, authoritative));
 }
 
-// The browser and old offline bundles still receive the same format-5 projection.
-// Compare it against server-owned evidence before releasing it to any consumer.
+// Pin the trip row and active revisions to one storage snapshot.
 export async function verifyTripAllocations(database: D1Database, trip: Trip, revision: number, complete: boolean, authoritative = false) {
   const [current, events] = await database.batch([
     database.prepare('SELECT revision FROM trips WHERE id=?').bind(trip.id),
@@ -238,14 +237,21 @@ export async function verifyTripAllocations(database: D1Database, trip: Trip, re
       .bind(trip.id, JSON.stringify(trip.expenses.map(entry => entry.id))),
   ]);
   if ((current.results[0] as { revision: number } | undefined)?.revision !== revision) throw new Error('CONFLICT');
+  await verifyAllocationRows(trip, events.results as AllocationRevisionRow[], complete, authoritative);
+}
+
+export async function verifyAllocationRows(trip: Trip, rows: readonly AllocationRevisionRow[], complete: boolean, authoritative: boolean) {
+  const verified = new Map<string, AllocationRevision>();
   const remaining = new Map(trip.expenses.map(entry => [entry.id, entry]));
   if (remaining.size !== trip.expenses.length) throw new Error('Duplicate allocation identity.');
-  for (const row of events.results as AllocationRevisionRow[]) {
+  for (const row of rows) {
     const entry = remaining.get(row.expenseId);
     if (!entry) throw new Error('Unmatched allocation revision.');
     const record = await requireAcceptedRevision(row, entry, trip, authoritative);
     if (authoritative) entry.acceptedAllocation = project(record);
+    verified.set(entry.id, record);
     remaining.delete(row.expenseId);
   }
   if (complete && remaining.size) throw new Error('Missing allocation revision.');
+  return verified;
 }

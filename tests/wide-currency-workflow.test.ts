@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { expenseShares, type Expense, type Trip } from '../lib/model';
 import { createReceiptOperationWorker } from './helpers/receipt-operation-worker';
 
@@ -43,9 +44,14 @@ test('wider native and foreign amounts round trip through the writer, payment, o
     assert.equal(exported.status, 200);
     const document = await exported.json() as { data: { trips: Trip[] } };
     const copy = { ...document.data.trips[0], id: 'vnd-copy', drafts: [] };
-    const imported = await fixture.request('/api/import', { method: 'POST', body: JSON.stringify({
-      accountId: fixture.owner.id, memberId: 'alice', trip: copy,
+    const importCopy = (trip: Trip) => fixture.request('/api/import', { method: 'POST', body: JSON.stringify({
+      accountId: fixture.owner.id, memberId: 'alice', trip,
     }) });
+    const forged = structuredClone(copy);
+    forged.expenses[1].acceptedAllocation!.total = 100_000_000_100;
+    forged.expenses[1].acceptedAllocation!.shares.find(share => share.memberId === 'bob')!.amount = 100_000_000_100;
+    assert.equal((await importCopy(forged)).status, 400);
+    const imported = await importCopy(copy);
     assert.equal(imported.status, 200, await imported.text());
     const reread = await fixture.readLedger();
     const copied = reread.data.trips.find(trip => trip.id === copy.id)!;
@@ -55,6 +61,18 @@ test('wider native and foreign amounts round trip through the writer, payment, o
       [[0, 150_000_000], [0, 522_000_000]]);
     assert.deepEqual(copied.payments, accepted.payments);
     assert.equal(reread.data.trips.find(trip => trip.id === source.id)?.expenses.find(expense => expense.id === entry.id)?.acceptedAllocation?.total, 10_000);
+    const csvExport = await fixture.request(`/api/export?scope=trip&format=csv&tripId=${vnd.id}`);
+    assert.equal(csvExport.status, 200);
+    // The browser's CSV preview is compiled for the same format as its writer.
+    const csvPreview = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import { readFileSync } from 'node:fs';
+      import { previewImport } from './lib/import-ledger.ts';
+      import { balances, expenseShares } from './lib/model.ts';
+      const [trip] = previewImport(readFileSync(0, 'utf8'), 'holiday.csv').trips;
+      console.log(JSON.stringify({ shares: trip.expenses.map(entry => expenseShares(entry, trip.members, trip.currency)), net: balances(trip) }));
+    `], { input: await csvExport.text(), encoding: 'utf8', env: { ...process.env, NEXT_PUBLIC_TRIPTAB_FINANCIAL_FORMAT: '7' } });
+    assert.equal(csvPreview.status, 0, csvPreview.stderr);
+    assert.deepEqual(JSON.parse(csvPreview.stdout), { shares: [[0, 150_000_000], [0, 522_000_000]], net: [552_000_000, -552_000_000] });
     const obsolete = await fixture.request('/api/ledger', { headers: { 'X-TripTab-Financial-Format': '6' } });
     assert.equal(obsolete.status, 426);
   } finally { await fixture.worker.dispose(); }

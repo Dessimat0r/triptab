@@ -4,7 +4,7 @@ import { closeSync, openSync, readFileSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { readCapture } from './compare-reconciliation';
-import { replayInputs } from './reconcile';
+import { readAuthoritativeAllocations, replayInputs } from './reconcile';
 import { newRevision } from '../lib/allocation-dual-write';
 import { verifyBalances } from './verify-balances';
 import { readAllocationRevision, type AllocationRevision } from '../lib/allocation-revision';
@@ -51,6 +51,8 @@ export async function verifyAllocations(input: string, baseline: string, rehears
       const row = lookup.get(id);
       if (!row || row.revision !== snapshot.revision) throw Error('Trip revision changed.');
       const trip = parseStoredTrip(JSON.parse(String(row.data)));
+      if (trip.allocationAuthority && rehearsal) throw Error('Authoritative shares require their original sidecar history.');
+      const pinned = await readAuthoritativeAllocations(source, trip);
       const roster = trip.members.map(({ id, weight, joinedOn, leftOn, retired }) => ({ id, weight, joinedOn, leftOn, retired }));
       const payments = trip.payments.map(({ id, from, to, amount, date }) => ({ id, from, to, amount, date }));
       if (trip.id !== id || trip.currency !== snapshot.currency || JSON.stringify(roster) !== JSON.stringify(snapshot.roster)
@@ -79,7 +81,8 @@ export async function verifyAllocations(input: string, baseline: string, rehears
           'SELECT revision, sha256, content FROM latest_allocation_revision WHERE trip_id=? AND expense_id=?'
         ).get(id, expense.id));
         if (!active || active.content === null) { result.missing++; continue; }
-        const read = await readAllocationRevision({ tripId: id, expenseId: expense.id,
+        const existing = pinned?.get(expense.id);
+        const read = existing ? { status: 'recorded' as const, record: existing } : await readAllocationRevision({ tripId: id, expenseId: expense.id,
           revision: Number(active.revision), sha256: String(active.sha256) }, String(active.content));
         if (read.status !== 'recorded') { result.invalid++; continue; }
         const record = read.record;

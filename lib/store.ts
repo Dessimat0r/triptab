@@ -1,3 +1,4 @@
+import { currencyAmountLimit } from './currency-policy';
 import { withoutAcceptedAllocation, withoutAcceptedAllocations } from './accepted-allocation';
 import { sitePolicy } from './site-access';
 import { billReceiptCurrencyChange } from './bills';
@@ -5,7 +6,7 @@ import { correctionFields, withCorrection } from './calculation-consent';
 import { canonicalJson as canonical } from './data-utils';
 import { env } from 'cloudflare:workers';
 import { ZodError } from 'zod';
-import { isBill, financialValue, LedgerValidationError, parseLedgerStructure, decodeStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
+import { isBill, financialValue, LedgerValidationError, total, parseLedgerStructure, decodeStoredTrip, validateLedger, type Ledger, type Expense, type Draft, type Payment, type ReceiptMessage, type Trip } from './model';
 import type { LedgerFreshness } from './ledger-freshness';
 import { activityNotification, notifyMembers } from './notifications';
 import { AuthError, resolveIdentity, readAuthContext, identityWriteAuthorization, requestWriteAuthorizationSql, requestWriteAuthorized, type RequestWriteAuthorization } from './auth';
@@ -867,6 +868,11 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
       const imported = options.preserveCalculationRules && !prior && expense.acceptedAllocation;
       if (imported) {
         if (!authoritative) throw new RequestError('Import accepted shares using the authoritative allocation reader.');
+        const limit = currencyAmountLimit(trip.currency);
+        if (imported.total > limit || imported.shares.some(share => Math.abs(share.amount) > limit)
+          || (expense.currency === trip.currency && imported.total !== total(expense))) {
+          throw new RequestError('The imported shares do not match a supported settlement amount.');
+        }
         continue;
       }
       delete expense.acceptedAllocation;
