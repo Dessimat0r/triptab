@@ -308,4 +308,5 @@ export const calculationApprovals = sqliteTable('calculation_approvals', {
   memberId: text('member_id').notNull(), accountId: text('account_id').notNull(),
   approvedAt: text('approved_at').notNull(),
   reviewData: text('review_data'),
-}, table => [primaryKey({ columns: [table.tripId, table.tripRevision, table.expenseId, table.proposal, table.memberId, table.accountId] })]);
+}, table => [primaryKey({ columns: [table.tripId, table.tripRevision, table.expenseId, table.proposal, table.memberId, table.accountId] }),
+  index('calculation_reviews_expiry_idx').on(table.approvedAt).where(sql`review_data IS NOT NULL`)]);

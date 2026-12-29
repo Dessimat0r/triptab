@@ -747,7 +747,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "calculation_reviews_expiry_idx": {
+          "name": "calculation_reviews_expiry_idx",
+          "columns": [
+            "approved_at"
+          ],
+          "isUnique": false,
+          "where": "review_data IS NOT NULL"
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "calculation_approvals_trip_id_trip_revision_expense_id_proposal_member_id_account_id_pk": {

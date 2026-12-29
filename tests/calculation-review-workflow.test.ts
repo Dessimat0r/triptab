@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { expireCalculationReviews } from '../lib/calculation-review-retention';
 import { correctionReview, withCorrection } from '../lib/calculation-consent';
 import type { Expense, Ledger, Trip } from '../lib/model';
 import { prepareReviewedAllocation } from '../lib/reviewed-allocation';
@@ -27,13 +28,13 @@ test('two linked travellers approve the same saved calculation correction and se
         .bind(createHash('sha256').update(token).digest('hex'), new Date(Date.now() + 600000).toISOString(), now),
       database.prepare("INSERT INTO memberships(trip_id,user_id,member_id) VALUES(?,'guest','bob')").bind(fixture.tripId),
     ]);
-    const snapshot = await get();
+    let snapshot = await get();
     const trip = snapshot.data.trips[0];
     const replacement = async (current: Trip, entry: Expense) => (await prepareReviewedAllocation({
       ...entry, items: [{ ...entry.items[0], amount: 1000 }],
     }, current, 'equal-items')).expense;
-    const next = withCorrection(trip, await replacement(trip, trip.expenses[0]));
-    const proof = await correctionReview(trip, next, meal.id, snapshot.revisions[trip.id]);
+    let next = withCorrection(trip, await replacement(trip, trip.expenses[0]));
+    let proof = await correctionReview(trip, next, meal.id, snapshot.revisions[trip.id]);
     assert.deepEqual(proof.affected, ['alice', 'bob']);
     const requestAs = (path: string, account = fixture.owner.id, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => account === fixture.owner.id
       ? fixture.request(path, init) : fixture.worker.dispatchFetch(fixture.origin + path, { ...init, headers: {
@@ -53,8 +54,35 @@ test('two linked travellers approve the same saved calculation correction and se
     const pendingReview = await pending.json() as { fingerprint: string; fields: { reviewedAllocation: unknown } };
     assert.equal(pendingReview.fingerprint, proof.fingerprint);
     assert.deepEqual(pendingReview.fields.reviewedAllocation, next.expenses[0].reviewedAllocation);
+    const pendingCount = async () => (await database.prepare(`SELECT COUNT(*) n FROM calculation_approvals
+      WHERE trip_id=? AND review_data IS NOT NULL`).bind(trip.id).first<{ n: number }>())!.n;
+    assert.equal(await pendingCount(), 1);
+    // First approval becomes unavailable after the exact 24h boundary. The
+    // scheduled cleanup's SQL removes the bytes, not just the read result.
+    await database.prepare("UPDATE calculation_approvals SET approved_at='2000-01-01T00:00:00.000Z' WHERE trip_id=?").bind(trip.id).run();
+    assert.equal(await (await requestAs(`/api/calculation-review?tripId=${trip.id}&expenseId=${meal.id}`, 'guest')).json(), null);
+    assert.equal(await expireCalculationReviews(database), 1);
+    assert.equal(await pendingCount(), 0);
+    assert.equal((await vote(snapshot, next, proof.fingerprint)).status, 412);
+    assert.equal(await pendingCount(), 1, 'a fresh vote repopulates the cleared proposal, not its old timestamp');
+    assert.equal((await (await requestAs(`/api/calculation-review?tripId=${trip.id}&expenseId=${meal.id}`, 'guest')).json() as { fingerprint: string }).fingerprint, proof.fingerprint);
+    // A legitimate unrelated change invalidates the entire previous revision
+    // in its ledger transaction and must not reuse its earlier vote.
+    const oldFingerprint = proof.fingerprint;
+    await fixture.saveLedger({ trips: [{ ...trip, name: 'Renamed trip' }] }, snapshot.revision);
+    assert.equal(await pendingCount(), 0);
+    snapshot = await get();
+    const renamed = snapshot.data.trips[0];
+    next = withCorrection(renamed, await replacement(renamed, renamed.expenses[0]));
+    proof = await correctionReview(renamed, next, meal.id, snapshot.revisions[trip.id]);
+    assert.notEqual(proof.fingerprint, oldFingerprint);
+    assert.equal((await vote(snapshot, next, oldFingerprint, 'guest')).status, 412);
+    assert.equal((await vote(snapshot, next, proof.fingerprint)).status, 412);
+    assert.equal(await pendingCount(), 1);
     const approved = await vote(snapshot, next, proof.fingerprint, 'guest');
     assert.equal(approved.status, 200, await approved.text());
+    assert.equal(await pendingCount(), 0, 'successful final ledger mutation clears every pending payload');
+    assert.equal((await database.prepare('SELECT COUNT(*) n FROM calculation_approvals WHERE trip_id=? AND proposal=?').bind(trip.id, proof.fingerprint).first<{ n: number }>())!.n, 2);
     const current = await get();
     assert.deepEqual(current.data.trips[0].payments, trip.payments);
     assert.equal(current.data.trips[0].expenses[0].items[0].amount, 1000);
@@ -72,5 +100,49 @@ test('two linked travellers approve the same saved calculation correction and se
     assert.equal(refused.status, 412);
     assert.match(await refused.text(), /reopen a settled balance/);
     assert.deepEqual((await get()).data, afterPayment.data);
+  } finally { await fixture.worker.dispose(); }
+});
+
+
+test('actual trip route keeps recoverable bill data, removes approval rows on permanent deletion and rejects stale expense payloads', async () => {
+  const fixture = await createReceiptOperationWorker({ kind: 'bill', financialFormat: 6, bindings: { TRIPTAB_REQUIRED_FINANCIAL_FORMAT: '6' } });
+  const get = async () => await fixture.readLedger() as Snapshot;
+  try {
+    const initial = await get();
+    const old = initial.data.trips[0];
+    await fixture.saveLedger({ trips: [{ ...old, expenses: [meal] }] }, initial.revision);
+    const current = await get();
+    const trip = current.data.trips[0];
+    const db = fixture.database;
+    // Seed a pending historical proposal in the exact current schema. The
+    // preceding two-account test exercises issuance via the real vote route.
+    const seed = async (revision: number) => db.prepare(`INSERT INTO calculation_approvals
+      (trip_id,trip_revision,expense_id,proposal,member_id,account_id,approved_at,review_data)
+      VALUES(?,?,?,'synthetic-proposal','alice',?,?,?)`).bind(trip.id, revision, meal.id,
+      fixture.owner.id, new Date().toISOString(), '{"items":[{"name":"private synthetic review"}]}').run();
+    const pending = async () => (await db.prepare('SELECT review_data FROM calculation_approvals WHERE trip_id=? ORDER BY trip_revision').bind(trip.id).all<{ review_data: string | null }>()).results;
+    const action = async (name: string) => {
+      const response = await fixture.request('/api/trip', { method: 'POST', body: JSON.stringify({ action: name, tripId: trip.id, confirmName: trip.name }) });
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json();
+    };
+    await seed(current.revisions[trip.id]);
+    await action('archive');
+    assert.equal(typeof (await pending())[0].review_data, 'string');
+    await action('restore');
+    assert.equal(typeof (await pending())[0].review_data, 'string');
+    await fixture.saveLedger({ trips: [{ ...trip, expenses: [] }] }, current.revision);
+    assert.deepEqual((await pending()).map(row => row.review_data), [null]);
+    let latest = await get();
+    await fixture.saveLedger({ trips: [trip] }, latest.revision);
+    latest = await get();
+    await seed(latest.revisions[trip.id]);
+    assert.equal((await action('delete') as { restorable?: boolean }).restorable, true);
+    assert.deepEqual((await pending()).map(row => row.review_data), [null, null]);
+    const retained = await db.prepare("SELECT json_array_length(data,'$.expenses') n FROM trips WHERE id=?").bind(trip.id).first<{ n: number }>();
+    assert.equal(retained?.n, 1);
+    await action('purge-deleted');
+    assert.deepEqual(await pending(), []);
+    assert.equal(await db.prepare('SELECT id FROM trips WHERE id=?').bind(trip.id).first(), null);
   } finally { await fixture.worker.dispose(); }
 });

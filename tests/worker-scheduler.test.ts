@@ -59,6 +59,7 @@ const workerSource = compile(await readFile(new URL('../build/sites-worker.ts', 
   .replace('"vinext/server/fetch-handler"', JSON.stringify(handlerUrl))
   .replace('"../lib/connector-context"', JSON.stringify(contextUrl))
   .replace('"../lib/receipt-lifecycle"', JSON.stringify(new URL('../lib/receipt-lifecycle.ts', import.meta.url).href))
+  .replace("'../lib/calculation-review-retention'", JSON.stringify(new URL('../lib/calculation-review-retention.ts', import.meta.url).href))
   .replace("'../lib/trip-lifecycle'", JSON.stringify(new URL('../lib/trip-lifecycle.ts', import.meta.url).href))
   .replace("'../lib/notifications'", JSON.stringify(dataUrl('export const flushNotificationDigests=async()=>0;')))
   // R07: the receipt resume runner has its own Miniflare tests (receipt-background.test.ts); here, record its dispatch.
@@ -251,4 +252,59 @@ test('quarter-hour worker releases abandoned quota and revisits a late upload wi
   await dispatch(env);
   assert.equal(objects.size, 0);
   assert.equal(database.sqlite.prepare("SELECT COUNT(*) n FROM activity_events WHERE entity_id=? AND action='delete'").get(id)?.n, 1);
+});
+
+
+test('quarter-hour Worker erases expired proposal bytes in bounded batches without discarding other approvals', async () => {
+  const database = await storage();
+  const insert = database.sqlite.prepare(`INSERT INTO calculation_approvals(trip_id,trip_revision,expense_id,proposal,member_id,account_id,approved_at,review_data)
+    VALUES('quiet-holiday',0,'meal',?,'member','owner',?,?)`);
+  const expired = new Date(scheduledTime - 24 * 60 * 60 * 1000).toISOString();
+  const fresh = new Date(scheduledTime - 1000).toISOString();
+  for (let i = 0; i < 101; i++) insert.run(`expired-${i}`, expired, '{"private":"synthetic"}');
+  insert.run('fresh', fresh, '{"private":"different"}');
+  insert.run('completed', expired, null);
+  const count = () => database.sqlite.prepare('SELECT COUNT(*) n FROM calculation_approvals WHERE review_data IS NOT NULL').get()!.n;
+  const env = { DB: database.asD1(), RECEIPTS: { async delete() {} } };
+  await dispatch(env);
+  assert.equal(count(), 2);
+  await dispatch(env);
+  assert.equal(count(), 1);
+  assert.equal(database.sqlite.prepare("SELECT review_data FROM calculation_approvals WHERE proposal='fresh'").get()!.review_data, '{"private":"different"}');
+  assert.equal(database.sqlite.prepare('SELECT COUNT(*) n FROM calculation_approvals').get()!.n, 103);
+});
+
+
+test('a proposal cleanup failure retries without withholding existing bill/photo purges or receipt resumption', async () => {
+  const database = await storage();
+  database.sqlite.prepare('INSERT INTO trips(id,owner,data) VALUES(?,?,?)').run('expired-bill','deleted:absent-owner',
+    JSON.stringify({ kind: 'bill', expenses: [], drafts: [], deletion: { at: '2026-08-01T00:00:00.000Z' } }));
+  database.sqlite.prepare(`INSERT INTO receipts(id,owner,trip_id,state,created_at,content_type,size_bytes,sha256) VALUES(?,?,?,?,?,?,?,?)`)
+    .run('deleted-bill-image', 'absent-owner', 'expired-bill', '2026-08-01T00:00:00.000Z', 'active', 'image/jpeg', 100, 'a'.repeat(64));
+  database.sqlite.prepare(`INSERT INTO calculation_approvals(trip_id,trip_revision,expense_id,proposal,member_id,account_id,approved_at,review_data)
+    VALUES('quiet-holiday',0,'meal','expired','member','owner','2000-01-01T00:00:00.000Z','{}')`).run();
+  const originalPrepare = database.prepare.bind(database);
+  let fail = true;
+  database.prepare = sql => {
+    if (fail && sql.startsWith('UPDATE calculation_approvals SET review_data')) throw new Error('PRIVATE_PROPOSAL');
+    return originalPrepare(sql);
+  };
+  const deleted: string[] = [];
+  const env = { DB: database.asD1(), RECEIPTS: { async delete(key: string) { deleted.push(key); } } };
+  boundary.resumes = 0;
+  const originalWarn = console.warn, warnings: unknown[][] = [];
+  console.warn = (...values: unknown[]) => { warnings.push(values); };
+  try {
+    await assert.rejects(dispatch(env), /TripTab scheduled receipt cleanup did not complete/);
+    assert.equal(database.sqlite.prepare("SELECT id FROM trips WHERE id='expired-bill'").get(), undefined);
+    assert.equal(database.sqlite.prepare("SELECT id FROM receipts WHERE id='deleted-bill-image'").get(), undefined);
+    assert.ok(deleted.some(key => key.includes('deleted-bill-image')));
+    assert.equal(boundary.resumes, 1);
+    assert.equal(database.sqlite.prepare("SELECT review_data FROM calculation_approvals WHERE proposal='expired'").get()!.review_data, '{}');
+    assert.doesNotMatch(JSON.stringify(warnings), /PRIVATE_PROPOSAL/);
+    fail = false;
+    await dispatch(env);
+    assert.equal(database.sqlite.prepare("SELECT review_data FROM calculation_approvals WHERE proposal='expired'").get()!.review_data, null);
+    assert.equal(boundary.resumes, 2);
+  } finally { console.warn = originalWarn; }
 });

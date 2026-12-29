@@ -6,7 +6,7 @@ type SharedTranspileOptions = TranspileOptions & {
 };
 
 const sharedImports: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(['history-privacy', 'currency-policy', 'default-split', 'bills', 'data-utils', 'receipt-ai-config', 'audit', 'receipt-languages', 'email', 'trip-lifecycle', 'ui-language', 'financial-format', 'receipt-operations', 'request-body', 'bounded-validation'].flatMap(name => {
+  ...Object.fromEntries(['history-privacy', 'currency-policy', 'default-split', 'bills', 'data-utils', 'receipt-ai-config', 'audit', 'receipt-languages', 'email', 'trip-lifecycle', 'ui-language', 'financial-format', 'receipt-operations', 'request-body', 'bounded-validation', 'calculation-consent', 'calculation-approval-store', 'reviewed-allocation'].flatMap(name => {
     const url = new URL(`../../lib/${name}.ts`, import.meta.url).href;
     return [[`./${name}`, url], [`@/lib/${name}`, url]];
   })),

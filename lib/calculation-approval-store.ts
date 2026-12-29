@@ -40,7 +40,7 @@ export async function approveCorrection(database: D1Database, before: Trip, afte
     database.prepare(`INSERT INTO calculation_approvals
       (trip_id, trip_revision, expense_id, proposal, member_id, account_id, approved_at${persistReview ? ', review_data' : ''})
       SELECT ?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')${persistReview ? ', ?' : ''} WHERE ${linked} AND ${auth.condition}
-      ON CONFLICT DO UPDATE SET approved_at=excluded.approved_at`)
+      ON CONFLICT DO UPDATE SET approved_at=excluded.approved_at${persistReview ? ', review_data=excluded.review_data' : ''}`)
       .bind(...ids, voter.member, actor, ...reviewData, ...bindings, ...auth.bindings),
     database.prepare(`SELECT ${approved} AS ready`).bind(participants, ...ids),
   ]);
