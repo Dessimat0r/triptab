@@ -299,3 +299,29 @@ test('partial recording survives a restore, including exact payments, but tombst
   db.close();
   await assert.rejects(run(), /removal history/);
 });
+
+test('restore rehearsal rejects incomplete allocation guards even with unchanged financial results', async t => {
+  const { rehearseRestore } = await import('../scripts/rehearse-restore');
+  for (const [title, damage] of [
+    ['revision order', 'DROP TRIGGER allocation_revision_in_order'],
+    ['immutability on update', `DROP TRIGGER allocation_revision_immutable_update;
+      CREATE TRIGGER allocation_revision_immutable_update BEFORE UPDATE ON allocation_revision_events BEGIN SELECT 1; END`],
+    ['immutability on delete', 'DROP TRIGGER allocation_revision_immutable_delete'],
+    ['latest revision', `DROP VIEW latest_allocation_revision;
+      CREATE VIEW latest_allocation_revision AS SELECT * FROM allocation_revision_events WHERE revision=1`],
+  ]) {
+    await t.test(title, async t => {
+      const { input, output } = setup(t, [['trip', 6, JSON.stringify({ ...trip, expenses: [expense] })]]);
+      const db = new DatabaseSync(input);
+      try {
+        db.exec(readFileSync(new URL('../drizzle/0023_allocation_revision_events.sql', import.meta.url), 'utf8'));
+        db.exec(damage);
+      } finally { db.close(); }
+      captureReconciliationBaseline(input, output, metadata);
+      const before = readFileSync(input);
+      await assert.rejects(rehearseRestore(input, output, 'test-runner', metadata.calculationCommit),
+        /Restore failed allocation storage checks/);
+      assert.deepEqual(readFileSync(input), before);
+    });
+  }
+});
