@@ -538,3 +538,16 @@ test('membership loss during indexed discovery returns forbidden instead of an e
   await assert.rejects(store.readActivity('joined', 'trip', { expenseId: 'dinner' }), error => error instanceof store.RequestError && error.status === 403);
   assert.ok(database.queries.every(sql => !sql.includes('SELECT e.sequence, e.id, e.trip_id')), 'no snapshots materialize after access is lost');
 });
+
+test('legacy same-ID posting is distinct from an unrelated discard in the same revision and minute', async () => {
+  const db = await storage();
+  const receipt = { ...snapshot('scan'), title: 'Passatempo' };
+  event(db, 'discard', 'draft', 'scan', receipt, null);
+  event(db, 'other', 'expense', 'other', null, { ...receipt, id: 'other' });
+  event(db, 'foreign', 'expense', 'scan', null, receipt, 'web', 'secret');
+  const { events } = await page('tripId=trip&limit=50');
+  assert.equal(events.find(row => row.id === 'posted-draft-deleted')?.draftConsumed, true);
+  const discard = events.find(row => row.id === 'discard');
+  assert.ok(discard);
+  assert.equal(discard.draftConsumed, undefined);
+});

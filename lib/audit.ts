@@ -10,6 +10,8 @@ export type ActivityChange = {
 export type ActivityEvent = ActivityChange & {
   id: string; sequence: number; actorId: string; actorName: string;
   createdAt: string; revision: number; source: ActivitySource;
+  /** Derived from the paired expense write, never stored in the snapshots. */
+  draftConsumed?: true;
   /** Large immutable snapshots remain available through a bounded download. */
   snapshotOmitted?: true; snapshotDownload?: string;
 };

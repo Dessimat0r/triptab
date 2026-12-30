@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ModuleKind, ScriptTarget } from 'typescript';
-import { parseLedgerStructure, type Trip } from '../lib/model';
+import { balances, total, parseLedgerStructure, type Trip } from '../lib/model';
 import type { ActivityEvent } from '../lib/store';
 import { receiptMemorySchema } from '../lib/receipt-context';
 import { ledgerEtag, ledgerEtagForSnapshot, readLedgerFreshness } from '../lib/ledger-freshness';
@@ -2405,4 +2405,68 @@ test('request failure does not read ZodError.message and reserves 500 for unexpe
     assert.equal(refused.status, status);
     assert.deepEqual(await refused.json(), { error: 'Safe application error' });
   }
+});
+
+for (const mode of ['same ID', 'different ID', 'existing expense'] as const) {
+  test(`receipt conversion (${mode}) keeps money and snapshots, blocks replay across pages`, async () => {
+    const db = await storage();
+    const holiday = trip();
+    const meal = { ...exactlySharedDinner(), title: 'Passatempo' };
+    const draft = { ...meal, id: mode === 'same ID' ? meal.id : 'scan', status: 'review' as const,
+      ...(mode === 'existing expense' ? { expenseId: meal.id } : {}) };
+    holiday.drafts.push(draft);
+    if (draft.expenseId) holiday.expenses.push(meal);
+    let state = await create(db, holiday);
+    const [before] = state.data.trips[0].drafts.splice(0);
+    state.data.trips[0].expenses = [{ ...meal, sourceDraftId: draft.id }];
+    state = await store.writeLedger(actor, state.data, state.revision);
+    const saved = await store.readLedger(actor);
+    assert.deepEqual(saved.data.trips[0].expenses.map(total), [12346]);
+    assert.deepEqual(balances(saved.data.trips[0]), [6173, -6173]);
+    assert.deepEqual(saved.data.trips[0].drafts, []);
+    const first = await store.readActivity(actor, holiday.id, { limit: 1 });
+    const [change] = first.events;
+    assert.equal(change.action, 'delete');
+    assert.deepEqual(change.before, before);
+    const second = await store.readActivity(actor, holiday.id, { limit: 1, before: first.nextCursor! });
+    assert.equal(second.events[0].action, draft.expenseId ? 'update' : 'create');
+    assert.equal(second.events[0].after?.sourceDraftId, draft.id);
+    assert.deepEqual(await store.readLedger(actor), saved);
+    assert.equal(change.draftConsumed, true);
+    const replay = structuredClone(saved.data);
+    replay.trips[0].drafts.push(before);
+    await assert.rejects(store.writeLedger(actor, replay, state.revision), /already converted/);
+    state.data.trips[0].expenses = [];
+    state = await store.writeLedger(actor, state.data, state.revision);
+    const deleted = lastEntity(await history(), 'expense', meal.id);
+    assert.equal(deleted.action, 'delete');
+    assert.equal(deleted.draftConsumed, undefined);
+    state.data.trips[0].drafts.push(before);
+    await assert.rejects(store.writeLedger(actor, state.data, state.revision), /already converted/);
+    assert.deepEqual((await store.readLedger(actor)).data.trips[0].expenses, []);
+  });
+}
+
+test('a retained draft can be discarded later and restored once despite its linked expense', async () => {
+  const db = await storage();
+  const holiday = trip();
+  const meal = exactlySharedDinner();
+  const draft = { ...meal, id: 'questions', status: 'review' as const };
+  holiday.drafts.push(draft);
+  let state = await create(db, holiday);
+  state.data.trips[0].expenses.push({ ...meal, sourceDraftId: draft.id });
+  state.data.trips[0].drafts = [{ ...draft, expenseId: meal.id, status: 'waiting' }];
+  state = await store.writeLedger(actor, state.data, state.revision);
+  assert.equal(lastEntity(await history(), 'draft', draft.id).action, 'update');
+  const [waiting] = state.data.trips[0].drafts.splice(0);
+  state = await store.writeLedger(actor, state.data, state.revision);
+  const discard = lastEntity(await history(), 'draft', draft.id);
+  assert.equal(discard.action, 'delete');
+  assert.equal(discard.draftConsumed, undefined);
+  state.data.trips[0].drafts.push(waiting);
+  const restored = await store.writeLedger(actor, state.data, state.revision);
+  await assert.rejects(store.writeLedger(actor, state.data, state.revision));
+  assert.deepEqual(await store.readLedger(actor), restored);
+  assert.equal(restored.data.trips[0].drafts.length, 1);
+  assert.deepEqual(balances(restored.data.trips[0]), [6173, -6173]);
 });
