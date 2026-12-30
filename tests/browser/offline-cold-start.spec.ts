@@ -930,6 +930,10 @@ test(mode === 'ui'
     expect(beforeCancel).toEqual(firstDraft);
     let confirmSignOut: ((accept: boolean) => Promise<void>) | undefined;
     if (mode === 'ui') {
+      // Fresh browser context has not opted into push. This is the real
+      // platform permission, never a mocked native subscription service.
+      const permission = await accountPage.evaluate(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+      expect(['default', 'denied', 'unsupported']).toContain(permission);
       await accountPage.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
       const settings = accountPage.getByRole('dialog', { name: 'Profile & app settings', exact: true });
       await expect(settings).toBeVisible();

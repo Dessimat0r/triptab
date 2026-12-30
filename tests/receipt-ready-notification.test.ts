@@ -114,7 +114,7 @@ test('N05: failed or refused readings never notify, even when the preference is 
     await revoked.control('/__test/hooks', { pauseBeforeSpend: true, releaseSpend: false });
     const pending = revoked.process(await revoked.processBody());
     await revoked.waitFor(async () => (await revoked.control('/__test/hooks')).atSpend === true, 'quota preparation');
-    assert.equal((await revoked.request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200);
+    assert.equal((await revoked.request('/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': revoked.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200);
     await revoked.control('/__test/hooks', { releaseSpend: true });
     assert.notEqual((await pending).status, 200);
     await settle();

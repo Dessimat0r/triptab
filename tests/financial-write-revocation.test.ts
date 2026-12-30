@@ -19,7 +19,7 @@ for(const mode of ['whole-ledger','per-trip'] as const)for(const revocation of [
   await f.control('/__test/hooks',{pauseNextCommit:true});
   const pending=f.request('/api/ledger',{method:'POST',body:JSON.stringify(body)});
   await f.waitFor(async()=>(await f.control('/__test/hooks')).atCommit,'ordinary financial commit to be prepared');
-  if(revocation==='logout'){const loggedOut=await f.request('/api/auth',{method:'POST',body:JSON.stringify({action:'logout'})});assert.equal(loggedOut.status,200);}
+  if(revocation==='logout'){const loggedOut=await f.request('/api/auth',{method:'POST',headers:{'X-TripTab-Account':f.owner.id},body:JSON.stringify({action:'logout'})});assert.equal(loggedOut.status,200);}
   else await new Promise(r=>setTimeout(r,Math.max(0,deadline-Date.now())+100));
   assert.equal((await f.request('/api/ledger')).status,401,'the same credential is revoked');
   const before=await f.tripRow(),history=await f.historyCount();
@@ -49,7 +49,7 @@ for (const route of ['import', 'offline', 'delete', 'restore-deleted', 'purge-de
     await f.control('/__test/hooks', { pauseNextCommit: true });
     const pending = f.request(path, { method: 'POST', body: JSON.stringify(body) });
     await f.waitFor(async () => (await f.control('/__test/hooks')).atCommit, `${route} final transaction`);
-    assert.equal((await f.request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200);
+    assert.equal((await f.request('/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200);
     const before = await f.tripRow(), history = await f.historyCount();
     const receipts = (await f.database.prepare('SELECT * FROM receipts ORDER BY id').all()).results;
     await f.control('/__test/hooks', { proceed: true });

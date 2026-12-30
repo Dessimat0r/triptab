@@ -25,7 +25,7 @@ async function held(f: Fixture, who: object, path: string, init: Init, disrupt: 
   const response = await pending;
   return { status: response.status, body: await response.text() };
 }
-const logout = (f: Fixture, who: object) => async () => { assert.equal((await f.requestAs(who, '/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200); };
+const logout = (f: Fixture, who: object) => async () => { assert.equal((await f.requestAs(who, '/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200); };
 const owner = (f: Fixture) => ({ sessionToken: f.sessionToken });
 
 test('F2 upload: a request held while the requester signs out stores nothing and is a 401', async () => {

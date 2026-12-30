@@ -16,6 +16,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   let logoutRequest = false;
+  let logoutAdmitted = false;
   try {
     if (request.headers.get('origin') !== new URL(request.url).origin) throw new AuthError('This account request must come from TripTab.', 403);
     if (request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new AuthError('Send valid account details.', 415);
@@ -27,8 +28,18 @@ export async function POST(request: Request) {
     if (logoutRequest || signsIn) {
       try { previousActor = (await resolveIdentity(request, sitePolicy, db())).id; }
       catch (error) {
-        if (!logoutRequest && (!(error instanceof Error) || error.message !== 'UNAUTHORIZED')) throw error;
+        if (!(error instanceof Error) || error.message !== 'UNAUTHORIZED') throw error;
       }
+    }
+    if (logoutRequest) {
+      // The only current browser caller supplies its rendered account. Older
+      // authenticated clients must reload rather than sign out a new actor in
+      // another tab. Unresolved/expired tokens remain eligible for idempotent
+      // sign-out, but cannot acknowledge an account's local cleanup.
+      if (previousActor && previousActor !== request.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER)) {
+        throw new AuthError('Your account changed. Reopen settings and try again.', 409);
+      }
+      logoutAdmitted = true;
     }
     if (logoutRequest && previousActor) {
       try { await revokeBrowserPush(request, previousActor); }
@@ -51,7 +62,7 @@ export async function POST(request: Request) {
     return Response.json(result.notice ? { ...result.state, notice: result.notice } : result.state, { headers });
   } catch (error) {
     const response = authFailure(error instanceof RequestError ? new AuthError(error.message, error.status) : error);
-    if (logoutRequest) {
+    if (logoutAdmitted) {
       // Preserve a failed revocation's error response while removing browser
       // credentials and disabling provider fallback on this device.
       const result = signedOutAuthResult(request);

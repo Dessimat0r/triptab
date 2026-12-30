@@ -52,7 +52,7 @@ test('two pinned ChatGPT identities preserve linked and legacy accounts without 
       const ledger = await (await f.requestAs(who, '/api/ledger')).json() as {data:{trips:{id:string}[]}};
       assert.deepEqual(ledger.data.trips.map(t => t.id).sort(), (index ? [f.tripId,'private-b'] : [f.tripId]).sort());
       assert.equal((await f.requestAs(who, receipt)).status, 200);
-      assert.equal((await f.requestAs(who, '/api/auth', post('logout'))).status, 200);
+      assert.equal((await f.requestAs(who, '/api/auth', { ...post('logout'), headers: { 'X-TripTab-Account': ids[index] } })).status, 200);
       const headers = { cookie: 'tt_signed_out=1' };
       assert.equal((await f.requestAs(who, '/api/profile', { headers })).status, 401);
       const resume = await f.requestAs(who, '/api/auth', { ...post('chatgpt_login'), headers });
