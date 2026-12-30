@@ -3165,6 +3165,9 @@ export default function Home({ children }: { children: ReactNode }) {
    * validates it as a new draft.
    */
   async function restoreDraft(current: Trip, event: ActivityEvent) {
+    if (event.draftConsumed || current.expenses.some(value => value.sourceDraftId === event.entityId && value.id !== event.before?.expenseId)) {
+      setError(uiText("This receipt draft was already converted to an expense.")); return;
+    }
     if (current.drafts.some(value => value.id === event.entityId) || current.expenses.some(value => value.id === event.entityId)) {
       setError("This receipt draft is already back. Open it from Receipts."); return;
     }

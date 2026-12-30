@@ -4266,6 +4266,42 @@
     "Archivierte Reisen und Rechnungen einbeziehen"
   ],
   [
+    "added expense:",
+    "añadió el gasto:",
+    "a ajouté la dépense :",
+    "hat eine Ausgabe hinzugefügt:"
+  ],
+  [
+    "updated expense:",
+    "actualizó el gasto:",
+    "a modifié la dépense :",
+    "hat eine Ausgabe aktualisiert:"
+  ],
+  [
+    "deleted expense:",
+    "eliminó el gasto:",
+    "a supprimé la dépense :",
+    "hat eine Ausgabe gelöscht:"
+  ],
+  [
+    "converted receipt draft to expense:",
+    "convirtió el borrador del recibo en gasto:",
+    "a converti le brouillon du reçu en dépense :",
+    "hat den Belegentwurf in eine Ausgabe umgewandelt:"
+  ],
+  [
+    "discarded receipt draft:",
+    "descartó el borrador del recibo:",
+    "a supprimé le brouillon du reçu :",
+    "hat den Belegentwurf verworfen:"
+  ],
+  [
+    "This receipt draft was already converted to an expense.",
+    "Este borrador del recibo ya se convirtió en gasto.",
+    "Ce brouillon de reçu a déjà été converti en dépense.",
+    "Dieser Belegentwurf wurde bereits in eine Ausgabe umgewandelt."
+  ],
+  [
     "Restore receipt draft",
     "Restaurar borrador del recibo",
     "Restaurer le brouillon du reçu",

@@ -89,7 +89,23 @@ type StoredTrip = { id: string; owner: string; data: string };
 
 type MembershipRow = { trip_id: string; user_id: string; member_id: string; email: string | null };
 
+// Both History and restoration use the same immutable evidence. Ledger commits
+// increment sync_state once, even if audit rows span multiple insert statements.
+// Look outside the requested page and support older same-ID saves without a source.
+const pairedExpenseSql = `x.trip_id=e.trip_id AND x.entity_type='expense'
+  AND x.revision=e.revision AND x.actor_id=e.actor_id AND x.source=e.source
+  AND (json_extract(e.before_data,'$.expenseId') IS NULL OR json_extract(e.before_data,'$.expenseId')=x.entity_id)`;
+// Separate probes allow SQLite to use the source-draft and entity indexes.
+const draftConsumedSql = `CASE WHEN e.entity_type='draft' AND e.action='delete' THEN EXISTS (
+  SELECT 1 FROM activity_events x WHERE ${pairedExpenseSql}
+    AND x.action IN ('create','update') AND json_extract(x.after_data,'$.sourceDraftId')=e.entity_id
+  UNION ALL
+  SELECT 1 FROM activity_events x WHERE ${pairedExpenseSql}
+    AND x.action='create' AND x.entity_id=e.entity_id AND json_extract(x.after_data,'$.sourceDraftId') IS NULL
+) END`;
+
 type ActivityRow = {
+  draft_consumed: number | null;
   sequence: number; id: string; trip_id: string; actor_id: string; actor_name: string;
   created_at: string; entity_type: ActivityEntity; entity_id: string;
   action: ActivityChange['action']; before_data: string | null; after_data: string | null;
@@ -232,6 +248,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
   const rows = completeIds.length ? await db().prepare(`
     SELECT e.sequence, e.id, e.trip_id, e.actor_id, e.actor_name, e.created_at,
       e.entity_type, e.entity_id, e.action, e.revision, e.source,
+      ${draftConsumedSql} AS draft_consumed,
       ${sharedSnapshot('before_data')} AS before_data, ${sharedSnapshot('after_data')} AS after_data
     FROM activity_events e JOIN trips t ON t.id = e.trip_id
     WHERE e.trip_id = ? AND e.id IN (SELECT value FROM json_each(?))
@@ -242,7 +259,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
   if (omittedIds.length) {
     const metadata = await db().prepare(`
       SELECT e.id, e.sequence, e.trip_id, e.actor_id, e.actor_name, e.created_at,
-        e.entity_type, e.entity_id, e.action, NULL AS before_data, NULL AS after_data, e.revision, e.source
+        e.entity_type, e.entity_id, e.action, NULL AS before_data, NULL AS after_data, e.revision, e.source, ${draftConsumedSql} AS draft_consumed
       FROM activity_events e JOIN trips t ON t.id = e.trip_id
       WHERE e.trip_id = ? AND e.id IN (SELECT value FROM json_each(?))
         ${family ? 'AND t.receipt_link_version = ?' : ''}
@@ -262,6 +279,7 @@ async function readActivityPage(user: string, tripId: string, options: { before?
     // assistant attribution without rewriting either historical snapshot.
     events: rows.results.map(row => {
       let event: ActivityEvent = { id: row.id, sequence: row.sequence, tripId: row.trip_id, actorId: row.actor_id, actorName: row.actor_name, createdAt: row.created_at, entityType: row.entity_type, entityId: row.entity_id, action: row.action, before: row.before_data ? JSON.parse(row.before_data) : null, after: row.after_data ? JSON.parse(row.after_data) : null, revision: row.revision, source: row.source };
+      if (row.draft_consumed) event.draftConsumed = true;
       if (omittedIds.includes(event.id) || responseBytes + new TextEncoder().encode(JSON.stringify(event)).byteLength + 1 > MAX_ACTIVITY_BYTES) event = summary(event);
       responseBytes += new TextEncoder().encode(JSON.stringify(event)).byteLength + 1;
       return event;
@@ -842,14 +860,28 @@ export async function writeLedger(id: string, data: unknown, revision: unknown, 
     for (const kind of ['expenses', 'drafts', 'payments'] as const) {
       const missing = trip[kind].filter(entry => !prior[kind].some(old => old.id === entry.id));
       if (!missing.length) continue;
-      const history = await db().prepare(`SELECT e.entity_id,e.before_data FROM activity_events e
+      const history = await db().prepare(`SELECT e.entity_id, ${draftConsumedSql} AS draft_consumed,
+        CASE WHEN length(CAST(e.before_data AS BLOB))<=json_extract(requested.value,'$.maxBytes') THEN e.before_data END AS before_data
+        FROM activity_events e
         JOIN json_each(?) requested ON e.entity_id=json_extract(requested.value,'$.id')
         WHERE e.trip_id=? AND e.entity_type=?
-          AND length(CAST(e.before_data AS BLOB))<=json_extract(requested.value,'$.maxBytes')
           AND action='delete' AND NOT EXISTS(SELECT 1 FROM activity_events newer
             WHERE newer.trip_id=e.trip_id AND newer.entity_type=e.entity_type AND newer.entity_id=e.entity_id AND newer.sequence>e.sequence)`)
-        .bind(JSON.stringify(missing.map(entry=>({id:entry.id,maxBytes:new TextEncoder().encode(canonical(entry)).byteLength+500}))),trip.id,kind==='expenses'?'expense':kind==='drafts'?'draft':'payment').all<{entity_id:string;before_data:string}>();
+        .bind(JSON.stringify(missing.map(entry=>({id:entry.id,maxBytes:new TextEncoder().encode(canonical(entry)).byteLength+500}))),trip.id,kind==='expenses'?'expense':kind==='drafts'?'draft':'payment').all<{entity_id:string;before_data:string|null;draft_consumed:number|null}>();
+      // Check identity independently of snapshot size/content. The trip revision
+      // gate below rejects a conversion racing this read. A retained draft is
+      // already in prior and a later genuine discard has its own deletion row.
+      if (kind === 'drafts') {
+        const deletions = new Map(history.results.map(row => [row.entity_id, row]));
+        for (const entry of missing) {
+          const deletion = deletions.get(entry.id);
+          if (deletion ? deletion.draft_consumed : prior.expenses.some(expense => expense.id === entry.id || expense.sourceDraftId === entry.id)) {
+            throw new RequestError('This receipt draft was already converted to an expense.', 409);
+          }
+        }
+      }
       for (const row of history.results) {
+        if (!row.before_data) continue;
         const incoming=missing.find(entry=>entry.id===row.entity_id);
         const original=clearAssistantAuthors(JSON.parse(row.before_data));
         if (kind!=='payments' && (!incoming || !('receiptId' in incoming) || !incoming.receiptId)) delete original.receiptId;
