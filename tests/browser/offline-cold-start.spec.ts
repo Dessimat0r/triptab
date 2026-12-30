@@ -32,8 +32,19 @@ const offlineAssets = [
 ].sort();
 
 const syncFailure = 'Synthetic sync failure (503)';
+const otherAccountId = 'offline-test-other';
+const otherTrip: Trip = {
+  ...trip, id: 'offline-other-trip', ownerId: otherAccountId, name: 'Bob synthetic holiday',
+  members: [{ id: 'other-member', name: 'Bob', userId: otherAccountId }],
+};
+type SharedDevice = {
+  actor: string | null;
+  beforeLogout?: () => Promise<void>;
+  logouts: number;
+  refused: number;
+};
 
-function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: boolean) {
+function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: boolean, sharedDevice?: SharedDevice) {
   const current: Trip = structuredClone(trip);
   const posts: { accountId: string; tripId: string; expense: Expense }[] = [];
   const ledgerWrites: string[] = [];
@@ -42,12 +53,36 @@ function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: bool
   let revision = 1;
   async function respond(req: IncomingMessage, res: ServerResponse, path: string) {
     let json: unknown = { events: [], notifications: [], items: [] };
+    const actor = sharedDevice ? sharedDevice.actor : accountId;
+    if (sharedDevice && path === '/api/auth' && req.method === 'POST') {
+      const parts: Buffer[] = [];
+      for await (const chunk of req) parts.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(parts).toString()) as { action?: string };
+      if (actor !== accountId || req.headers['x-triptab-account'] !== actor || body.action !== 'logout') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unexpected synthetic auth request' })); return;
+      }
+      await sharedDevice.beforeLogout?.();
+      sharedDevice.logouts++;
+      sharedDevice.actor = null;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-TripTab-Account': actor });
+      res.end(JSON.stringify({ authenticated: false })); return;
+    }
+    if (sharedDevice && !actor) {
+      res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+      res.end(JSON.stringify({ error: 'Synthetic account signed out' })); return;
+    }
     if (path === '/api/offline-expenses' && req.method === 'POST') {
       const parts: Buffer[] = [];
       for await (const chunk of req) parts.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(parts).toString()) as typeof posts[number];
       posts.push(body);
-      if (failSync) {
+      if (sharedDevice && (body.accountId !== actor || body.tripId !== (actor === accountId ? trip.id : otherTrip.id))) {
+        sharedDevice.refused++;
+        res.writeHead(409, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+        res.end(JSON.stringify({ error: 'Sign in to the account that captured this expense before syncing it.' })); return;
+      }
+      if (sharedDevice || failSync) {
         // Queue reads are ordered by UUID, so either row can be sent first.
         // Keep the control queued without stopping sync before it reaches the photo.
         const photoExpense = body.expense.title === title;
@@ -65,6 +100,15 @@ function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: bool
         : { saved: true, receiptId: (existing ?? body.expense).receiptId };
     } else if (path === '/api/receipt') {
       if (req.method === 'PUT' || req.method === 'DELETE') receiptRequests.push(req.method);
+      if (sharedDevice && (req.method === 'PUT' || req.method === 'DELETE')) {
+        // Keep A's work queued before logout (synthetic transport outage). Refuse
+        // a stale account mismatch before accepting any bytes or assigning an ID.
+        const mismatched = req.headers['x-triptab-account'] !== actor;
+        if (mismatched) sharedDevice.refused++;
+        for await (const _chunk of req) { /* drain only; never retain or upload */ }
+        res.writeHead(mismatched ? 409 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+        res.end(JSON.stringify({ error: mismatched ? 'Synthetic account mismatch' : syncFailure })); return;
+      }
       if (req.method === 'PUT') {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -81,23 +125,23 @@ function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: bool
       json = { receiptId: 'uploaded-photo' };
     } else if (path === '/api/ledger') {
       if (req.method !== 'GET') ledgerWrites.push(req.method ?? '');
-      json = { data: { trips: [current] }, revision };
+      json = { data: { trips: [actor === accountId ? current : otherTrip] }, revision };
     } else if (path === '/api/profile') {
-      json = { id: accountId, displayName: 'Alice', email: 'alice@example.invalid',
+      json = { id: actor, displayName: actor === accountId ? 'Alice' : 'Bob', email: actor === accountId ? 'alice@example.invalid' : 'bob@example.invalid',
         authMethod: 'password', hasPassword: true, emailVerified: true, uiLanguage: 'en' };
     } else if (path === '/api/invite') {
       json = { invitations: [], hasMore: false };
     } else if (path === '/api/trip-language') {
-      json = { accountId, tripId: trip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } };
+      json = { accountId: actor, tripId: actor === accountId ? trip.id : otherTrip.id, revision: 1, preferences: { readingLanguage: 'en', primaryVersion: 'reading', itemVersions: {} } };
     }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
-      ...(path === '/api/ledger' ? { 'X-TripTab-Account': accountId } : {}) });
+      ...(path === '/api/ledger' && actor ? { 'X-TripTab-Account': actor } : {}) });
     res.end(JSON.stringify(json));
   }
   return { posts, ledgerWrites, receiptRequests, uploads, respond, repairAcknowledgement() { malformedAck = false; } };
 }
 
-async function disconnectablePreview(baseURL: string, failSync = false, malformedAck = false, loseUpload = false) {
+async function disconnectablePreview(baseURL: string, failSync = false, malformedAck = false, loseUpload = false, sharedDevice?: SharedDevice) {
   function localUpstream(url: string) {
     const upstream = new URL(url);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstream.hostname))
@@ -105,7 +149,7 @@ async function disconnectablePreview(baseURL: string, failSync = false, malforme
     return upstream;
   }
   let upstream = localUpstream(baseURL);
-  const api = syntheticApi(failSync, malformedAck, loseUpload);
+  const api = syntheticApi(failSync, malformedAck, loseUpload, sharedDevice);
   const server = createServer((incoming, response) => {
     const target = upstream;
     const pathname = new URL(incoming.url ?? '/', target).pathname;
@@ -779,3 +823,191 @@ for (const stage of ['before', 'after'] as const) {
     } finally { await preview.close(); }
   });
 }
+
+
+// OPUS-09 shared-device browser substitute: real built worker/IndexedDB, local
+// synthetic authenticated account transitions; no real SSO or device assertion.
+test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form across a different account', async ({ page: stale, context, baseURL }) => {
+  const session: SharedDevice = { actor: accountId, logouts: 0, refused: 0 };
+  const preview = await disconnectablePreview(baseURL!, false, false, false, session);
+  const approvedTitle = 'A approved synthetic photo';
+  const retainedTitle = 'A concurrent synthetic photo';
+  const retainedChanged = 'A newer queued synthetic photo';
+  const draftTitle = 'A dirty synthetic photo draft';
+  const draftChanged = 'A newer synthetic photo draft';
+  let staleScope: { accountId: string; session: string; trips: string; revision: string } | undefined;
+  const slot = (page: Page) => page.evaluate(async id => {
+    const row = await window.TripTabOffline!.operation<{ revision?: string; draft?: { title?: string; photo?: { bytes: ArrayBuffer; type: string; size: number } } } | undefined>('settings', 'get', 'capture:' + id);
+    if (!row?.draft) return null;
+    const photo = row.draft.photo;
+    const bytes = photo ? await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(new Blob([photo.bytes], { type: photo.type }));
+    }) : '';
+    return { revision: row.revision, title: row.draft.title, size: photo?.size ?? 0, bytes };
+  }, accountId);
+  try {
+    await openOfflineForm(stale, preview);
+    await fillCapture(stale, approvedTitle);
+    await saveCapture(stale);
+    await fillCapture(stale, retainedTitle);
+    await saveCapture(stale);
+    await fillCapture(stale, draftTitle);
+    await expect.poll(() => slot(stale)).toMatchObject({ title: draftTitle, bytes: photoBytes });
+    const firstDraft = await slot(stale);
+    expect(firstDraft!.size).toBeGreaterThan(0);
+    expect((await queued(stale)).map(row => row.expense.title).sort()).toEqual([approvedTitle, retainedTitle].sort());
+    expect((await queued(stale)).every(row => row.photo === photoBytes)).toBe(true);
+    expect(preview.posts).toEqual([]);
+
+    // Keep the installed offline form open while another page reaches the app.
+    await preview.setReachable(true);
+    const accountPage = await context.newPage();
+    await accountPage.goto(preview.url('/expenses'));
+    await expect(accountPage.locator('main')).toContainText(trip.name);
+    await expect(accountPage.getByRole('status').filter({ hasText: syncFailure })).toBeVisible();
+    // Positive control: the same online pending UI is populated for A.
+    const pendingA = accountPage.locator('.offline-capture');
+    await expect(pendingA.getByRole('status').filter({ hasText: '2 pending expenses for this account.' })).toBeVisible();
+    await pendingA.getByText('Review pending entries', { exact: true }).click();
+    await expect(pendingA.locator('li').filter({ hasText: approvedTitle })).toBeVisible();
+    await expect(pendingA.locator('li').filter({ hasText: retainedTitle })).toBeVisible();
+    // The failed transport may have checkpointed prepared photo bytes; freeze
+    // this actual state, not the pre-sync revision, before testing cancellation.
+    const queuedBefore = await queued(stale);
+    expect(queuedBefore).toHaveLength(2);
+    expect(queuedBefore.every(row => row.photo === photoBytes)).toBe(true);
+    const beforeCancel = await slot(stale);
+    expect(beforeCancel).toEqual(firstDraft);
+    await accountPage.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
+    const signOut = accountPage.getByRole('dialog', { name: 'Profile & app settings' }).getByRole('button', { name: 'Sign out', exact: true });
+    const messages: string[] = [];
+    accountPage.once('dialog', async dialog => { messages.push(dialog.message()); await dialog.dismiss(); });
+    await signOut.click();
+    await expect(signOut).toBeEnabled();
+    expect(messages[0]).toContain('Unsynced offline expenses, drafts or photos on this device: 3.');
+    expect(messages[0]).toContain('Continue signing out?');
+    expect(session.logouts).toBe(0);
+    expect(await queued(stale)).toEqual(queuedBefore);
+    expect(await slot(stale)).toEqual(beforeCancel);
+
+    // Simulate a genuine newer storage transaction in A's retained old page
+    // after approval was captured, before synthetic auth acknowledgement.
+    // The other approved row is unchanged and must be removed. The race must
+    // not silently purge a revision the warning could not have authorised.
+    session.beforeLogout = async () => {
+      staleScope = await stale.evaluate(async ({ id, retainedTitle, retainedChanged, draftChanged }) => {
+        const store = window.TripTabOffline!;
+        const rows = await store.operation<OfflineExpense[]>('queue', 'getAll');
+        const row = rows.find(value => value.accountId === id && value.expense.title === retainedTitle);
+        if (!row) throw Error('Concurrent queue fixture missing');
+        await store.replace(row, { ...row, expense: { ...row.expense, title: retainedChanged } });
+        const active = await store.operation<{ accountId: string; session: string }>('settings', 'get', 'active');
+        const scopeContext = await store.operation<{ trips: unknown[] }>('contexts', 'get', id);
+        const current = await store.operation<{ revision: string; draft: { title: string; photo: { bytes: ArrayBuffer; type: string; size: number } } }>('settings', 'get', 'capture:' + id);
+        if (active.accountId !== id || !current.draft.photo.size) throw Error('Concurrent capture fixture missing');
+        const capture = store as typeof store & { capture: (scope: unknown, draft: unknown) => Promise<{ revision: string }> };
+        const scope = { accountId: id, session: active.session, trips: JSON.stringify(scopeContext.trips), revision: current.revision };
+        const changed = await capture.capture(scope,
+          { ...current.draft, title: draftChanged, photo: new Blob([current.draft.photo.bytes], { type: current.draft.photo.type }) });
+        return { ...scope, revision: changed.revision };
+      }, { id: accountId, retainedTitle, retainedChanged, draftChanged });
+    };
+    accountPage.once('dialog', async dialog => { messages.push(dialog.message()); await dialog.accept(); });
+    await signOut.click();
+    await expect.poll(() => session.logouts).toBe(1);
+    await expect(accountPage).toHaveURL(/\/$/);
+    await expect.poll(() => queued(stale)).toHaveLength(1);
+    const retained = await queued(stale);
+    expect(retained[0]).toMatchObject({ accountId, expense: { title: retainedChanged }, photo: photoBytes });
+    const newerDraft = await slot(stale);
+    expect(newerDraft).toMatchObject({ title: draftChanged, size: firstDraft!.size, bytes: firstDraft!.bytes });
+    expect(newerDraft!.revision).not.toBe(firstDraft!.revision);
+    await expect.poll(() => stale.evaluate(id => window.TripTabOffline!.operation('contexts', 'get', id), accountId)).toBeUndefined();
+    await expect.poll(() => stale.evaluate(() => window.TripTabOffline!.operation('settings', 'get', 'active'))).toBeUndefined();
+    expect(session.refused).toBe(0);
+    expect(preview.posts).toEqual([]);
+    expect(preview.uploads).toEqual([]);
+    expect(preview.ledgerWrites).toEqual([]);
+    // Count before B becomes active, so an attempted A upload/POST during
+    // B's very first startup cannot escape the comparison.
+    const writesBefore = { posts: preview.posts.length, uploads: preview.uploads.length, receipts: preview.receiptRequests.length, ledger: preview.ledgerWrites.length, refused: session.refused };
+
+    // Model a successful independent B sign-in by the local synthetic fixture;
+    // not a real authentication session, and no production request.
+    session.actor = otherAccountId;
+    await accountPage.goto(preview.url('/expenses'));
+    await expect(accountPage.locator('main')).toContainText(otherTrip.name);
+    for (const secret of [approvedTitle, retainedTitle, retainedChanged, draftTitle, draftChanged, trip.name]) {
+      await expect(accountPage.locator('body')).not.toContainText(secret);
+    }
+    await accountPage.goto(preview.url('/travellers'));
+    const controlsB = accountPage.locator('.offline-capture');
+    await expect(controlsB.getByRole('heading', { name: 'Offline expense capture' })).toBeVisible();
+    await controlsB.getByRole('button', { name: 'Enable on this device' }).click();
+    await expect(controlsB.getByRole('link', { name: 'Open capture form' })).toBeVisible();
+    await expect(controlsB.getByRole('button', { name: 'Disable on this device' })).toBeEnabled();
+    // This is the actual mounted opt-in/pending panel, after B's opt-in
+    // transaction, not a missing element on another page. The cold capture
+    // below also positively reports its completed account-filtered count.
+    await expect(controlsB.getByText('Review pending entries', { exact: true })).toHaveCount(0);
+    await expect(controlsB.getByRole('status').filter({ hasText: /pending expenses for this account/ })).toHaveCount(0);
+    await expect(controlsB.getByRole('button', { name: 'Sync pending expenses', exact: true })).toHaveCount(0);
+    for (const secret of [approvedTitle, retainedTitle, retainedChanged, draftTitle, draftChanged, trip.name]) {
+      await expect(accountPage.locator('body')).not.toContainText(secret);
+    }
+    await expect.poll(() => stale.evaluate(() => window.TripTabOffline!.operation<{ accountId: string }>('settings', 'get', 'active')))
+      .toMatchObject({ accountId: otherAccountId });
+    await preview.setReachable(false);
+    await accountPage.goto(preview.url('/expenses'));
+    await expect(accountPage.locator('#offline-expense')).toBeVisible();
+    await expect(accountPage.locator('#capture-title')).toHaveValue('');
+    await expect(accountPage.locator('#capture-photo')).toHaveValue('');
+    // The app keeps recovered photos in a closure, not the native file input.
+    // The indicator exists but must remain hidden for B's fresh capture.
+    await expect(accountPage.locator('#capture-shared')).toHaveCount(1);
+    await expect(accountPage.locator('#capture-shared')).toBeHidden();
+    await expect(accountPage.locator('#capture-status')).toHaveText('0 expenses waiting to sync for Bob.');
+    await expect(accountPage.locator('#capture-trip')).toHaveValue(otherTrip.id);
+    // Reconnect, expose old page as if returning from suspension, and attempt
+    // a programmatic stale submit as an extra guard beyond hidden UI controls.
+    await preview.setReachable(true);
+    await stale.bringToFront();
+    await stale.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(stale.locator('#capture-status')).toContainText('Offline details changed');
+    await expect(stale.locator('#offline-expense')).toBeHidden();
+    await expect(stale.getByRole('button', { name: 'Save on this device' })).not.toBeVisible();
+    await stale.evaluate(() => document.getElementById('offline-expense')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    // Directly invoke the actual scoped read/submit operations with the exact
+    // latest A token captured before logout. This is a negative test of the
+    // transaction boundary, not a bypass through the unscoped diagnostic API.
+    expect(staleScope).toBeTruthy();
+    const denied = await stale.evaluate(async scope => {
+      const store = window.TripTabOffline!;
+      const guarded = store as typeof store & {
+        capture: (scope: unknown) => Promise<unknown>;
+        submitCapture: (scope: unknown, row: OfflineExpense) => Promise<unknown>;
+      };
+      const rows = await store.operation<OfflineExpense[]>('queue', 'getAll');
+      const row = rows.find(entry => entry.accountId === scope.accountId);
+      if (!row) throw Error('Retained A fixture missing');
+      const attempt = { ...row, id: 'forbidden-stale-A', expense: { ...row.expense, id: 'forbidden-stale-A' } };
+      const refusal = (action: Promise<unknown>) => action.then(() => 'unexpected success', (error: Error) => error.message);
+      return { read: await refusal(guarded.capture(scope)), submit: await refusal(guarded.submitCapture(scope, attempt)) };
+    }, staleScope!);
+    expect(denied.read).toContain('Offline details changed');
+    expect(denied.submit).toContain('Offline details changed');
+    expect(await queued(stale)).toEqual(retained);
+    expect(await slot(stale)).toEqual(newerDraft);
+    await accountPage.goto(preview.url('/expenses'));
+    await expect(accountPage.locator('main')).toContainText(otherTrip.name);
+    await expect(accountPage.locator('body')).not.toContainText(retainedChanged);
+    await expect(accountPage.locator('body')).not.toContainText(draftChanged);
+    expect({ posts: preview.posts.length, uploads: preview.uploads.length, receipts: preview.receiptRequests.length, ledger: preview.ledgerWrites.length, refused: session.refused }).toEqual(writesBefore);
+    // Retained bytes are still inspectable by same-origin developer tools,
+    // intentionally not claimed encrypted/physically erased. Application B
+    // neither restores them nor attempts a network mutation.
+  } finally { await preview.close(); }
+});
