@@ -28,6 +28,9 @@ class Controls {
   hooks: Hook[] = []; position = 0; layouts: Effect[] = []; effects: Effect[] = [];
   refresh?: () => unknown; refreshScope?: { accountId?: string; enabled?: boolean };
   accountId = 'alice'; tree: unknown; changes = 0;
+  logoutCapture: import('../components/pwa-controls').NotificationLogoutCapture | null = null;
+  onLogoutCapture = (capture: import('../components/pwa-controls').NotificationLogoutCapture | null) => { this.logoutCapture = capture; };
+  capturedAccount() { return this.logoutCapture?.account; }
   state(initial: unknown) {
     const hook = this.hooks[this.position++] ??= { value: initial };
     return [hook.value, (next: unknown) => { hook.value = typeof next === 'function' ? next(hook.value) : next; }];
@@ -45,7 +48,7 @@ class Controls {
   }
   render(updates = false) {
     activate(this); this.position = 0;
-    this.tree = updates ? PwaUpdates() : PwaControls({ accountId: this.accountId, onChanged: () => { this.changes++; } });
+    this.tree = updates ? PwaUpdates() : PwaControls({ accountId: this.accountId, onChanged: () => { this.changes++; }, onLogoutCapture: this.onLogoutCapture });
     for (const effect of [...this.layouts.splice(0), ...this.effects.splice(0)]) {
       effect.hook.cleanup?.(); const cleanup = effect.run(); effect.hook.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
     }
@@ -348,4 +351,19 @@ test('subscribe success without exact actor echo cannot enable or capture the de
   await controls.toggle(); await flush();
   assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false); assert.equal(controls.changes, 0); assert.equal(fixture.unsubscribed, 0);
   controls.dispose();
+});
+
+test('logout proof callback clears synchronously on account layout transition and unmount', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed('alice'); controls.render(); await flush();
+  assert.equal(controls.capturedAccount(), 'alice');
+  const held = deferred<Response>(); fixture.response = () => held.promise;
+  const old = controls.update(); await flush();
+  controls.accountId = 'bob'; fixture.permission = 'denied'; fixture.response = undefined;
+  controls.render(); assert.equal(controls.logoutCapture, null);
+  held.resolve(Response.json({ ownsSubscription: true }, { headers: { 'X-TripTab-Account': 'alice' } }));
+  await old; await flush(); assert.equal(controls.logoutCapture, null);
+  fixture.permission = 'granted'; fixture.setSubscribed('bob'); await controls.update();
+  assert.equal(controls.capturedAccount(), 'bob');
+  controls.dispose(); assert.equal(controls.logoutCapture, null);
 });

@@ -2,7 +2,7 @@
 import { rememberActiveTrip } from "@/lib/active-trip";
 import { t as uiText } from "@/lib/ui-language";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { X, UserRound, LogOut } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
 import PwaControls, { clearConfirmedLogoutNotifications, type NotificationLogoutCapture } from "./pwa-controls";
@@ -67,6 +67,9 @@ export default function AccountPanel({
 }) {
   const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
   const logoutCapture = useRef<NotificationLogoutCapture | null>(null);
+  const onLogoutCapture = useCallback((capture: NotificationLogoutCapture | null) => {
+    logoutCapture.current = capture;
+  }, []);
   const [activityRefresh, setActivityRefresh] = useState(0);
   const refreshActivity = () => setActivityRefresh(value => value + 1);
   const [nameDraft, setName] = useState<string | null>(null),
@@ -168,7 +171,7 @@ export default function AccountPanel({
         {profile && <AccountSecurity key={profile.id} profile={profile} onSaved={onSaved} />}
         {profile && <DataExport key={profile.id} trips={trips} />}
         {profile && <AccountActivityPanel key={profile.id} accountId={profile.id} refreshKey={activityRefresh} />}
-        <PwaControls accountId={profile?.id} onChanged={refreshActivity} logoutCapture={logoutCapture} />
+        <PwaControls accountId={profile?.id} onChanged={refreshActivity} onLogoutCapture={onLogoutCapture} />
         {profile && (
           <div className="account-signout">
             <button

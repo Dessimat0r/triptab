@@ -162,7 +162,7 @@ export function PwaUpdates() {
   return null;
 }
 
-export default function PwaControls({ accountId, onChanged, logoutCapture }: { accountId?: string | null; onChanged?: () => void; logoutCapture?: { current: NotificationLogoutCapture | null } } = {}) {
+export default function PwaControls({ accountId, onChanged, onLogoutCapture }: { accountId?: string | null; onChanged?: () => void; onLogoutCapture?: (capture: NotificationLogoutCapture | null) => void } = {}) {
   const [install, setInstall] = useState<InstallEvent | null>(null),
     [installed, setInstalled] = useState(false),
     [supported, setSupported] = useState(false),
@@ -178,19 +178,19 @@ export default function PwaControls({ accountId, onChanged, logoutCapture }: { a
   const captured = useRef<NotificationLogoutCapture | null>(null);
   const publishCapture = useCallback((capture: NotificationLogoutCapture | null) => {
     captured.current = capture;
-    if (logoutCapture) logoutCapture.current = capture;
-  }, [logoutCapture]);
+    onLogoutCapture?.(capture);
+  }, [onLogoutCapture]);
   const checking = useRef<{ token: number; controller: AbortController; promise: Promise<void> } | null>(null);
   const toggleController = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
-    const requests = generation;
     scope.current = accountId; live.current = true; generation.current++; ownership.current = false;
-    accountEpoch.current++; publishCapture(null); setCleanupAvailable(false);
+    accountEpoch.current++; publishCapture(null);
     checking.current?.controller.abort(); checking.current = null;
     toggleController.current?.abort(); toggleController.current = null; toggling.current = false;
     return () => {
-      live.current = false; requests.current++;
-      accountEpoch.current++; publishCapture(null);
+      // A cleaned-up layout is never current. The next layout advances
+      // both counters before restoring liveness (including Strict Mode).
+      live.current = false; publishCapture(null);
       checking.current?.controller.abort(); checking.current = null;
       toggleController.current?.abort(); toggleController.current = null;
     };
@@ -213,11 +213,12 @@ export default function PwaControls({ accountId, onChanged, logoutCapture }: { a
         if (!isCurrent()) return;
         const previouslyOwned = ownership.current, permitted = hasNotificationPermission();
         const enabledNow = result.owned && permitted;
+        const hasCapture = Boolean(captured.current);
         ownership.current = enabledNow;
         setEnabled(enabledNow); setPublicKey(result.publicKey);
         setStatus(previous => result.reset ? "Notifications are off for this account. Enable them here if you want trip updates."
           : !permitted && (previous.startsWith("Unable to turn off") || previous === "Notifications turned off on this device.") ? previous
-          : !permitted && captured.current
+          : !permitted && hasCapture
             ? "Notification permission is not granted. Turn off notifications here to remove this device registration."
           : previouslyOwned && !enabledNow ? "Notifications are off on this device."
           : typeof Notification !== "undefined" && Notification.permission === "denied"
@@ -294,8 +295,10 @@ export default function PwaControls({ accountId, onChanged, logoutCapture }: { a
         if (!hasNotificationPermission()) { ownership.current = false; setEnabled(false); }
         // Never discover a fresh endpoint to satisfy an explicit removal. Only
         // the proven current account/epoch capture may be removed.
-        if (!known || known.account !== accountId || known.epoch !== epoch)
+        if (!known || known.account !== accountId || known.epoch !== epoch) {
+          ownership.current = false; setEnabled(false); setCleanupAvailable(false);
           throw Error("Unable to turn off notifications because this account’s device registration could not be confirmed.");
+        }
         const r = await boundedNotificationRequest(signal => fetch("/api/push", {
           method: "POST",
           headers: { "Content-Type": "application/json", [accountHeader]: accountId },
