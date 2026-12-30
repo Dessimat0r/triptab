@@ -835,7 +835,7 @@ for (const stage of ['before', 'after'] as const) {
 
 // OPUS-09 shared-device browser substitute: real built worker/IndexedDB, local
 // synthetic authenticated account transitions; no real SSO or device assertion.
-test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form across a different account', async ({ page: stale, context, baseURL }) => {
+test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form across a different account', async ({ page: accountPage, context, baseURL }) => {
   const session: SharedDevice = { actor: accountId, logouts: 0, refused: 0 };
   const preview = await disconnectablePreview(baseURL!, false, false, false, session);
   const approvedTitle = 'A approved synthetic photo';
@@ -857,36 +857,46 @@ test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form ac
     return { revision: row.revision, title: row.draft.title, size: photo?.size ?? 0, bytes };
   }, accountId);
   try {
-    await openOfflineForm(stale, preview);
+    await openOfflineForm(accountPage, preview);
     const saveAndWaitForCommit = async (label: string, expectedTitles: string[]) => {
-      await fillCapture(stale, label);
-      await saveCapture(stale);
+      await fillCapture(accountPage, label);
+      await saveCapture(accountPage);
       // The success toast may still describe the preceding save. Observe the
       // new IndexedDB commit and actual UI reset before starting another edit.
-      await expect.poll(async () => (await queued(stale)).map(row => row.expense.title).sort())
+      await expect.poll(async () => (await queued(accountPage)).map(row => row.expense.title).sort())
         .toEqual([...expectedTitles].sort());
-      const rows = await queued(stale);
+      const rows = await queued(accountPage);
       expect(rows).toHaveLength(expectedTitles.length);
       expect(new Set(rows.map(row => row.id)).size).toBe(expectedTitles.length);
       expect(rows.every(row => row.accountId === accountId && row.photo === photoBytes)).toBe(true);
-      await expect(stale.locator('#capture-title')).toHaveValue('');
-      await expect(stale.locator('#capture-amount')).toHaveValue('');
-      await expect(stale.locator('#capture-photo')).toHaveValue('');
-      await expect(stale.locator('#offline-expense')).toHaveJSProperty('inert', false);
+      await expect(accountPage.locator('#capture-title')).toHaveValue('');
+      await expect(accountPage.locator('#capture-amount')).toHaveValue('');
+      await expect(accountPage.locator('#capture-photo')).toHaveValue('');
+      await expect(accountPage.locator('#offline-expense')).toHaveJSProperty('inert', false);
     };
     await saveAndWaitForCommit(approvedTitle, [approvedTitle]);
     await saveAndWaitForCommit(retainedTitle, [approvedTitle, retainedTitle]);
-    await fillCapture(stale, draftTitle);
-    await expect.poll(() => slot(stale)).toMatchObject({ title: draftTitle, bytes: photoBytes });
-    const firstDraft = await slot(stale);
+    await fillCapture(accountPage, draftTitle);
+    await expect.poll(() => slot(accountPage)).toMatchObject({ title: draftTitle, bytes: photoBytes });
+    const firstDraft = await slot(accountPage);
     expect(firstDraft!.size).toBeGreaterThan(0);
-    expect((await queued(stale)).map(row => row.expense.title).sort()).toEqual([approvedTitle, retainedTitle].sort());
-    expect((await queued(stale)).every(row => row.photo === photoBytes)).toBe(true);
+    expect((await queued(accountPage)).map(row => row.expense.title).sort()).toEqual([approvedTitle, retainedTitle].sort());
+    expect((await queued(accountPage)).every(row => row.photo === photoBytes)).toBe(true);
     expect(preview.posts).toEqual([]);
 
-    // Keep the installed offline form open while another page reaches the app.
+    // Cold-open a second, genuine installed-worker capture while the origin
+    // remains unreachable. Keep that recovered A form alive as the stale
+    // tab; return the original fixture page to the online account UI.
+    const stale = await context.newPage();
+    await stale.goto(preview.url('/expenses'));
+    await expect(stale.locator('#offline-expense')).toBeVisible();
+    await expect(stale.locator('#capture-title')).toHaveValue(draftTitle);
+    await expect(stale.locator('#capture-amount')).toHaveValue('8.50');
+    await expect(stale.locator('#capture-shared')).toBeVisible();
+    expect(await slot(stale)).toEqual(firstDraft);
+    expect(await queued(stale)).toEqual(await queued(accountPage));
     await preview.setReachable(true);
-    const accountPage = await context.newPage();
+    await accountPage.bringToFront();
     await accountPage.goto(preview.url('/expenses'));
     await expect(accountPage.locator('main')).toContainText(trip.name);
     await expect(accountPage.getByRole('status').filter({ hasText: syncFailure })).toBeVisible();
@@ -909,10 +919,19 @@ test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form ac
     const beforeCancel = await slot(accountPage);
     expect(beforeCancel).toEqual(firstDraft);
     await accountPage.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
-    const settings = accountPage.getByRole('dialog', { name: 'Profile & app settings', exact: true });
+    // The WebKit failure trace shows the real dialog mounted, then its first
+    // role-selector command never returned. Use its actual accessibility
+    // linkage and visible name instead of traversing the mounted modal tree.
+    const settings = accountPage.locator('[role="dialog"][aria-labelledby="profile-title"]');
+    await expect(settings).toHaveCount(1);
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('heading', { name: 'Profile & app settings', exact: true })).toBeVisible();
-    const signOut = settings.getByRole('button', { name: 'Sign out', exact: true });
+    await expect(settings).toHaveAttribute('aria-modal', 'true');
+    const heading = settings.locator('h2#profile-title');
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveText('Profile & app settings');
+    const signOut = settings.locator('.account-signout button');
+    await expect(signOut).toHaveCount(1);
+    await expect(signOut).toHaveText('Sign out');
     const confirmSignOut = async (accept: boolean) => {
       await signOut.scrollIntoViewIfNeeded();
       await expect(signOut).toBeVisible();
