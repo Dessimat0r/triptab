@@ -1118,3 +1118,92 @@ test(mode === 'ui'
   } finally { await preview.close(); }
 });
 }
+
+// TEMPORARY OPUS-09 branch-only diagnostic. No production substitutions:
+// use the pinned offline-webkit project, real installed worker/native promise
+// operations and synthetic same-origin account fixture. Keep V5 unchanged.
+async function notificationCanaryPage(page: Page, preview: Awaited<ReturnType<typeof disconnectablePreview>>, cold: boolean) {
+  page.on('console', message => {
+    if (message.text().startsWith('OPUS09_NATIVE:')) console.log(message.text());
+  });
+  if (cold) {
+    await openOfflineForm(page, preview);
+    await preview.setReachable(true);
+  } else {
+    await page.goto(preview.url('/travellers'));
+    await page.getByRole('button', { name: 'Enable on this device' }).click();
+    await expect(page.getByRole('link', { name: 'Open capture form' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  }
+  await page.goto(preview.url('/expenses'));
+  await expect(page.locator('main')).toContainText(trip.name);
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+}
+
+for (const cold of [false, true]) {
+  test('OPUS-09 diagnostic actual installed-worker settings modal ' + (cold ? 'after cold reconnect' : 'without cold reconnect'), async ({ page, baseURL }) => {
+    const shared: SharedDevice = { actor: accountId, logouts: 0, refused: 0 };
+    const preview = await disconnectablePreview(baseURL!, false, false, false, shared);
+    try {
+      await notificationCanaryPage(page, preview, cold);
+      console.log('OPUS09_NATIVE: modal click begin');
+      await page.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
+      console.log('OPUS09_NATIVE: modal click completed');
+      const modal = page.getByRole('dialog', { name: 'Profile & app settings', exact: true });
+      await expect(modal).toBeVisible();
+      await expect(modal.getByRole('heading', { name: 'Profile & app settings', exact: true })).toBeVisible();
+      await modal.getByRole('button', { name: 'Close profile', exact: true }).click();
+      await expect(modal).toHaveCount(0);
+      expect(shared.logouts).toBe(0);
+    } finally { await preview.close(); }
+  });
+}
+
+for (const operation of ['getRegistration', 'getSubscription', 'getNotifications'] as const) {
+  test('OPUS-09 diagnostic actual native ' + operation + ' after cold reconnect', async ({ page, baseURL }) => {
+    const shared: SharedDevice = { actor: accountId, logouts: 0, refused: 0 };
+    const preview = await disconnectablePreview(baseURL!, false, false, false, shared);
+    try {
+      await notificationCanaryPage(page, preview, true);
+      console.log('OPUS09_NATIVE: evaluate ' + operation);
+      const result = await page.evaluate(async operation => {
+        // Log the precise last boundary. Promise identity and platform
+        // behavior are unmodified. An explicit unsupported/settled/rejected
+        // result is evidence, not an installed-device capability claim.
+        const observed = async <T>(name: string, invoke: () => Promise<T>) => {
+          console.info('OPUS09_NATIVE: before ' + name);
+          const pending = invoke();
+          console.info('OPUS09_NATIVE: returned ' + name);
+          let timer: ReturnType<typeof setTimeout>;
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(Error('bounded native wait expired: ' + name)), 8000);
+          });
+          try {
+            const value = await Promise.race([pending, timeout]);
+            console.info('OPUS09_NATIVE: settled ' + name);
+            return value;
+          } catch (error) {
+            console.info('OPUS09_NATIVE: rejected ' + name);
+            throw error;
+          } finally { clearTimeout(timer!); }
+        };
+        const reg = await observed('getRegistration', () => navigator.serviceWorker.getRegistration('/'));
+        if (!reg?.active) throw Error('Actual installed worker registration unavailable');
+        if (operation === 'getRegistration') return 'settled';
+        if (operation === 'getSubscription') {
+          if (!reg.pushManager || typeof reg.pushManager.getSubscription !== 'function') return 'unsupported';
+          await observed('getSubscription', () => reg.pushManager.getSubscription());
+          return 'settled';
+        }
+        if (typeof reg.getNotifications !== 'function') return 'unsupported';
+        await observed('getNotifications', () => reg.getNotifications());
+        return 'settled';
+      }, operation);
+      console.log('OPUS09_NATIVE: result ' + operation + ' ' + result);
+      expect(['settled', 'unsupported']).toContain(result);
+      if (operation === 'getRegistration') expect(result).toBe('settled');
+      expect(shared.logouts).toBe(0);
+      expect(preview.posts).toEqual([]);
+    } finally { await preview.close(); }
+  });
+}

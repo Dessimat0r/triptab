@@ -1,0 +1,56 @@
+name: OPUS-09 temporary diagnostic
+
+on:
+  push:
+    branches: [codex/opus09-pwa-diagnostic-20261230]
+
+permissions:
+  contents: read
+
+env:
+  RECEIPT_AI_OWNER_EMAIL: ci-owner@example.invalid
+
+jobs:
+  focused-offline-webkit:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      options: --ipc=host
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm run install:ci
+      - name: Check the browser image matches the locked Playwright
+        shell: bash
+        run: |
+          locked=$(node -p "require('@playwright/test/package.json').version")
+          grep -q "mcr.microsoft.com/playwright:v${locked}-noble@sha256:" .github/workflows/opus09-diagnostic.yml
+      - name: Build
+        shell: bash
+        run: |
+          inventory="$(mktemp -d)"
+          TRIPTAB_BUNDLE_INVENTORY_DIR="$inventory" npm run build
+          node scripts/verify-zod-api-families.mjs "$inventory"
+      - name: Run real focused offline WebKit cases with traces
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/opus09-diagnostic.json
+        # The existing full CI remains mandatory. This temporary diagnostic
+        # branch uses one worker and runs only the two V5 cases and canaries.
+        run: npm run test:layout -- --project=offline-webkit -g 'OPUS-09' --workers=1 --trace on --reporter=line,json
+      - name: Upload diagnostic traces
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: opus09-native-diagnostic
+          path: test-results/
+          if-no-files-found: error
+          retention-days: 7
