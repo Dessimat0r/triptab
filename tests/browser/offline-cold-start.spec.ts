@@ -129,6 +129,14 @@ function syntheticApi(failSync: boolean, malformedAck: boolean, loseUpload: bool
     } else if (path === '/api/profile') {
       json = { id: actor, displayName: actor === accountId ? 'Alice' : 'Bob', email: actor === accountId ? 'alice@example.invalid' : 'bob@example.invalid',
         authMethod: 'password', hasPassword: true, emailVerified: true, uiLanguage: 'en' };
+    } else if (sharedDevice && ['/api/receipt/ai-status', '/api/receipt/ai-settings'].includes(path) && req.method === 'GET') {
+      json = { configured: false, connected: false, eligible: false, manageable: false, apiConnected: false, provider: 'api', siwcAvailable: false };
+    } else if (sharedDevice && path === '/api/account' && req.method === 'GET') {
+      json = { sessions: [] };
+    } else if (sharedDevice && path === '/api/notification-preferences' && req.method === 'GET') {
+      json = { scope: 'none', delivery: 'none', reminders: false, receiptReady: false };
+    } else if (sharedDevice && path === '/api/account-activity' && req.method === 'GET') {
+      json = { events: [], nextCursor: null };
     } else if (path === '/api/invite') {
       json = { invitations: [], hasMore: false };
     } else if (path === '/api/trip-language') {
@@ -850,10 +858,24 @@ test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form ac
   }, accountId);
   try {
     await openOfflineForm(stale, preview);
-    await fillCapture(stale, approvedTitle);
-    await saveCapture(stale);
-    await fillCapture(stale, retainedTitle);
-    await saveCapture(stale);
+    const saveAndWaitForCommit = async (label: string, expectedTitles: string[]) => {
+      await fillCapture(stale, label);
+      await saveCapture(stale);
+      // The success toast may still describe the preceding save. Observe the
+      // new IndexedDB commit and actual UI reset before starting another edit.
+      await expect.poll(async () => (await queued(stale)).map(row => row.expense.title).sort())
+        .toEqual([...expectedTitles].sort());
+      const rows = await queued(stale);
+      expect(rows).toHaveLength(expectedTitles.length);
+      expect(new Set(rows.map(row => row.id)).size).toBe(expectedTitles.length);
+      expect(rows.every(row => row.accountId === accountId && row.photo === photoBytes)).toBe(true);
+      await expect(stale.locator('#capture-title')).toHaveValue('');
+      await expect(stale.locator('#capture-amount')).toHaveValue('');
+      await expect(stale.locator('#capture-photo')).toHaveValue('');
+      await expect(stale.locator('#offline-expense')).toHaveJSProperty('inert', false);
+    };
+    await saveAndWaitForCommit(approvedTitle, [approvedTitle]);
+    await saveAndWaitForCommit(retainedTitle, [approvedTitle, retainedTitle]);
     await fillCapture(stale, draftTitle);
     await expect.poll(() => slot(stale)).toMatchObject({ title: draftTitle, bytes: photoBytes });
     const firstDraft = await slot(stale);
@@ -876,22 +898,44 @@ test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form ac
     await expect(pendingA.locator('li').filter({ hasText: retainedTitle })).toBeVisible();
     // The failed transport may have checkpointed prepared photo bytes; freeze
     // this actual state, not the pre-sync revision, before testing cancellation.
-    const queuedBefore = await queued(stale);
+    // IndexedDB is same-origin; read through the online foreground page
+    // while leaving A's stale offline page open. Do not select the background
+    // page immediately before opening a native confirmation on this tab.
+    await accountPage.bringToFront();
+    await expect.poll(() => accountPage.evaluate(() => document.visibilityState)).toBe('visible');
+    const queuedBefore = await queued(accountPage);
     expect(queuedBefore).toHaveLength(2);
     expect(queuedBefore.every(row => row.photo === photoBytes)).toBe(true);
-    const beforeCancel = await slot(stale);
+    const beforeCancel = await slot(accountPage);
     expect(beforeCancel).toEqual(firstDraft);
     await accountPage.getByRole('button', { name: 'Profile and app settings', exact: true }).click();
-    const signOut = accountPage.getByRole('dialog', { name: 'Profile & app settings' }).getByRole('button', { name: 'Sign out', exact: true });
-    const messages: string[] = [];
-    accountPage.once('dialog', async dialog => { messages.push(dialog.message()); await dialog.dismiss(); });
-    await signOut.click();
+    const settings = accountPage.getByRole('dialog', { name: 'Profile & app settings', exact: true });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Profile & app settings', exact: true })).toBeVisible();
+    const signOut = settings.getByRole('button', { name: 'Sign out', exact: true });
+    const confirmSignOut = async (accept: boolean) => {
+      await signOut.scrollIntoViewIfNeeded();
+      await expect(signOut).toBeVisible();
+      await expect(signOut).toBeInViewport();
+      await expect(signOut).toBeEnabled();
+      // Attach an awaited handler before the genuine user click. Dismiss or
+      // accept before asserting, so a failed assertion cannot strand a dialog.
+      const confirmation = accountPage.waitForEvent('dialog').then(async dialog => {
+        const observed = { type: dialog.type(), message: dialog.message() };
+        if (accept) await dialog.accept(); else await dialog.dismiss();
+        return observed;
+      });
+      const [observed] = await Promise.all([confirmation, signOut.click()]);
+      expect(observed.type).toBe('confirm');
+      expect(observed.message).toContain('Unsynced offline expenses, drafts or photos on this device: 3.');
+      expect(observed.message).toContain('Continue signing out?');
+    };
+    await confirmSignOut(false);
+    await expect(settings).toBeVisible();
     await expect(signOut).toBeEnabled();
-    expect(messages[0]).toContain('Unsynced offline expenses, drafts or photos on this device: 3.');
-    expect(messages[0]).toContain('Continue signing out?');
     expect(session.logouts).toBe(0);
-    expect(await queued(stale)).toEqual(queuedBefore);
-    expect(await slot(stale)).toEqual(beforeCancel);
+    expect(await queued(accountPage)).toEqual(queuedBefore);
+    expect(await slot(accountPage)).toEqual(beforeCancel);
 
     // Simulate a genuine newer storage transaction in A's retained old page
     // after approval was captured, before synthetic auth acknowledgement.
@@ -915,8 +959,7 @@ test('OPUS-09 sign-out with photo queue and dirty capture fences a stale form ac
         return { ...scope, revision: changed.revision };
       }, { id: accountId, retainedTitle, retainedChanged, draftChanged });
     };
-    accountPage.once('dialog', async dialog => { messages.push(dialog.message()); await dialog.accept(); });
-    await signOut.click();
+    await confirmSignOut(true);
     await expect.poll(() => session.logouts).toBe(1);
     await expect(accountPage).toHaveURL(/\/$/);
     await expect.poll(() => queued(stale)).toHaveLength(1);
