@@ -30,7 +30,12 @@ const required = [
   ],
   [
     'offline-cold-start.spec.ts',
-    'OPUS-09 sign-out with photo queue and dirty capture fences a stale form across a different account',
+    'OPUS-09 real sign-out warning and photo queue isolate a different account',
+    'offline'
+  ],
+  [
+    'offline-cold-start.spec.ts',
+    'OPUS-09 stale offline form rejects prior account after acknowledged sign-out and switch',
     'offline'
   ],
   ...['current', 'previous', 'immediately preceding'].map(label => [
