@@ -3,7 +3,7 @@ import { validateLedger, type Draft, type Expense, type Trip } from '../../lib/m
 
 // F-14 follow-up: a removed receipt draft can be restored from History.
 const members = [{ id: 'gary', name: 'Gary', userId: 'owner' }, { id: 'sam', name: 'Sam' }];
-const draft = (receiptId?: string): Draft => ({ id: 'lunch-draft', title: 'Lunch receipt', status: 'review', currency: 'GBP', date: '2026-11-06', time: '13:00',
+const draft = (receiptId?: string) => ({ id: 'lunch-draft', title: 'Lunch receipt', status: 'review' as const, currency: 'GBP' as const, date: '2026-11-06', time: '13:00',
   timezone: 'Europe/London', payer: 'gary', tax: 0, tip: 0, discount: 0, ...(receiptId ? { receiptId } : {}),
   items: [{ id: 'lunch-item', name: 'Lunch', amount: 900, members: ['gary', 'sam'] }] });
 const holiday = (drafts: Draft[] = [], expenses: Expense[] = []): Trip => ({ id: 'restore-trip', ownerId: 'owner', name: 'Lisbon', currency: 'GBP', members, expenses, payments: [], drafts });
@@ -29,6 +29,7 @@ async function fixtures(page: Page, initial: Trip, deleted: Draft | Expense, opt
       : pathname === '/api/activity' ? { events: options.converted ? [
         { ...deletion(deleted), draftConsumed: true },
         { ...deletion(initial.expenses[0], 'expense'), id: 'expense-event', sequence: 6, action: 'create', before: null, after: initial.expenses[0] },
+        { ...deletion(deleted), id: 'earlier-discard', sequence: 3 },
       ] : [deletion(deleted, options.entityType)], nextCursor: null }
       : { events: [], nextCursor: null, notifications: [], items: [], invitations: [] };
     return route.fulfill({ json, headers: pathname === '/api/ledger' ? { 'X-TripTab-Account': 'owner' } : {} });

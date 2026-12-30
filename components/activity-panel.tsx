@@ -488,7 +488,15 @@ export default function ActivityPanel({ tripId, tripKind, accountId, expenseId, 
   const help = description ?? (scope
     ? "See who changed this receipt, its reviews and images, with the complete details before and after each change."
     : tripKind === "bill" ? "See who changed this bill and the complete details before and after each change. Earlier records remain in the history." : "See who changed this holiday and the complete details before and after each change. Earlier records remain in the history.");
-  // Each event's local day, formatted once; holiday History starts a heading where it changes.
+  // Pages load newest first. An earlier discard may already have been
+  // restored and then converted, even on another page.
+  const latestDraftEvent = useMemo(() => {
+    const latest = new Map<string, string>();
+    for (const event of history.events) {
+      if (event.entityType === "draft" && !latest.has(event.entityId)) latest.set(event.entityId, event.id);
+    }
+    return latest;
+  }, [history.events]);
   const grouped = !scope;
   const days = useMemo(() => grouped ? history.events.map(event => formatInstantDay(event.createdAt)) : null, [grouped, history.events]);
   return <section className={`activity-panel${scope ? " receipt-activity" : ""}`} aria-label={scope ? heading : uiText(tripKind === "bill" ? "Bill activity" : "Holiday activity")} aria-busy={history.loading}>
@@ -510,7 +518,7 @@ export default function ActivityPanel({ tripId, tripKind, accountId, expenseId, 
         <p className="footnote"><time dateTime={event.createdAt}>{scope ? auditTimestamp(event.createdAt) : formatClockTime(event.createdAt)}</time> · {auditSource(event.source)}</p>
         <ActivityEventDetails event={event} currency={currency} tripKind={tripKind} memberNames={memberNames} actorMemberNames={actorMemberNames} />
         {onRestore && event.action === "delete" && event.before && ["expense", "payment"].includes(event.entityType) && <button type="button" className="quiet" disabled={busy} onClick={() => onRestore(event)}>{uiText("Review ")}{event.entityType}{uiText(" to restore")}</button>}
-        {onRestore && event.action === "delete" && event.before && event.entityType === "draft" && !event.draftConsumed && <button type="button" className="quiet" disabled={busy} onClick={() => onRestore(event)}>{uiText("Restore receipt draft")}</button>}
+        {onRestore && event.action === "delete" && event.before && event.entityType === "draft" && !event.draftConsumed && latestDraftEvent.get(event.entityId) === event.id && <button type="button" className="quiet" disabled={busy} onClick={() => onRestore(event)}>{uiText("Restore receipt draft")}</button>}
       </li>;
     })}</ol>
     {history.nextCursor !== null && <button type="button" className="quiet phone-wide" disabled={history.loading} onClick={history.loadOlder}>{history.loading ? uiText("Loading…") : uiText("Load older changes")}</button>}
