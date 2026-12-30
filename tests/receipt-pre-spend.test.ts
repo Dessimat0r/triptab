@@ -25,7 +25,7 @@ for(const cutoff of ['unlink','grant-expiry','logout','account-deleted','key-rem
    const deadline=Date.now()+500;await f.database.prepare('UPDATE receipt_operations SET grant_expires_at=? WHERE trip_id=?').bind(deadline,'pre-spend-trip').run();
    await new Promise(r=>setTimeout(r,Math.max(0,deadline-Date.now())+100));
   }else if(cutoff==='logout'){
-   assert.equal((await f.requestAs(account,'/api/auth',{method:'POST',body:JSON.stringify({action:'logout'})})).status,200);
+   assert.equal((await f.requestAs(account,'/api/auth',{method:'POST',headers:{'X-TripTab-Account':'pre-spend-legacy'},body:JSON.stringify({action:'logout'})})).status,200);
   }else if(cutoff==='account-deleted'){
    await f.database.prepare('UPDATE profiles SET deleted_at=? WHERE id=?').bind(new Date().toISOString(),'pre-spend-legacy').run();
   }else if(cutoff==='key-removed'){

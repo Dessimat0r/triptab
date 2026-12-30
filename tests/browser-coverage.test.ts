@@ -31,6 +31,14 @@ const required = [
   [
     'offline-cold-start.spec.ts',
     'an open old bundle cannot overwrite or discard recovery after a same-origin upgrade',
+  ],
+  [
+    'offline-cold-start.spec.ts',
+    'OPUS-09 real sign-out warning and photo queue isolate a different account',
+  ],
+  [
+    'offline-cold-start.spec.ts',
+    'OPUS-09 stale offline form rejects prior account after acknowledged sign-out and switch',
   ]
 ];
 function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omitTitles: string[] = []) {
@@ -44,7 +52,7 @@ function check(matrix: ReturnType<typeof candidate>[], engine = 'chromium', omit
         if (spec.tests[0].projectName === 'mobile-webkit') return {
           ...spec, file: 'tests/browser/mobile-webkit.spec.ts', title: 'iPhone touch navigation opens and closes the expense editor',
         };
-        const named = i < 3 ? required[i] : i === 398 ? required[3] : sidecarCases[i - 3];
+        const named = i < 3 ? required[i] : i === 398 ? required[3] : i === 399 ? required[4] : i === 400 ? required[5] : sidecarCases[i - 3];
         return named && !omitTitles.includes(named[1]) ? { ...spec, file: 'tests/browser/' + named[0], title: named[1] } : spec;
       }) }] }],
     }));
@@ -102,6 +110,17 @@ test('browser gate requires each format-5 sidecar case on both desktop engines',
       const result = check(matrix(engine), engine, [title]);
       assert.notEqual(result.status, 0);
       assert.ok(result.stderr.includes(`Required browser compatibility case missing: ${engine} / ${title}`), result.stderr);
+    }
+  }
+});
+
+
+test('browser gate requires OPUS-09 shared-device isolation in each offline engine', () => {
+  for (const engine of ['chromium', 'webkit']) {
+    for (const [, title] of required.slice(4)) {
+      const result = check(matrix(engine), engine, [title]);
+      assert.notEqual(result.status, 0);
+      assert.ok(result.stderr.includes(`Required browser compatibility case missing: offline-${engine} / ${title}`), result.stderr);
     }
   }
 });

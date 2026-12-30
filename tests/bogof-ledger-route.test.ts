@@ -70,7 +70,7 @@ for (const op of ['edit', 'delete'] as const) for (const mode of ['whole-ledger'
       await f.control('/__test/hooks', { pauseNextCommit: true });
       const pending = f.request('/api/ledger', { method: 'POST', body: JSON.stringify(request) });
       await f.waitFor(async () => (await f.control('/__test/hooks')).atCommit, 'held commit');
-      assert.equal((await f.request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200);
+      assert.equal((await f.request('/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200);
       const before = await f.tripRow(), history = await f.historyCount();
       const notes = Number((await f.database.prepare('SELECT COUNT(*) AS n FROM notifications').first<{ n: number }>())!.n);
       await f.control('/__test/hooks', { proceed: true });

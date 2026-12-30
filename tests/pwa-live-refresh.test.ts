@@ -28,6 +28,9 @@ class Controls {
   hooks: Hook[] = []; position = 0; layouts: Effect[] = []; effects: Effect[] = [];
   refresh?: () => unknown; refreshScope?: { accountId?: string; enabled?: boolean };
   accountId = 'alice'; tree: unknown; changes = 0;
+  logoutCapture: import('../components/pwa-controls').NotificationLogoutCapture | null = null;
+  onLogoutCapture = (capture: import('../components/pwa-controls').NotificationLogoutCapture | null) => { this.logoutCapture = capture; };
+  capturedAccount() { return this.logoutCapture?.account; }
   state(initial: unknown) {
     const hook = this.hooks[this.position++] ??= { value: initial };
     return [hook.value, (next: unknown) => { hook.value = typeof next === 'function' ? next(hook.value) : next; }];
@@ -45,7 +48,7 @@ class Controls {
   }
   render(updates = false) {
     activate(this); this.position = 0;
-    this.tree = updates ? PwaUpdates() : PwaControls({ accountId: this.accountId, onChanged: () => { this.changes++; } });
+    this.tree = updates ? PwaUpdates() : PwaControls({ accountId: this.accountId, onChanged: () => { this.changes++; }, onLogoutCapture: this.onLogoutCapture });
     for (const effect of [...this.layouts.splice(0), ...this.effects.splice(0)]) {
       effect.hook.cleanup?.(); const cleanup = effect.run(); effect.hook.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
     }
@@ -55,6 +58,7 @@ class Controls {
   get busy() { return this.hooks[4]?.value; }
   get status() { return this.hooks[5]?.value; }
   get publicKey() { return this.hooks[6]?.value; }
+  get cleanupAvailable() { return this.hooks[7]?.value; }
   toggle() {
     this.render();
     const find = (value: unknown): (() => Promise<void>) | undefined => {
@@ -78,15 +82,20 @@ function browser(context: import('node:test').TestContext) {
   let subscription: { endpoint: string; unsubscribe(): Promise<boolean> } | null = null;
   let unsubscribe = 0, subscribe = 0, permissions = 0, calls = 0, updates = 0, reloads = 0;
   const listeners = new Map<string, () => void>();
-  let owned = false, key = 'configured-key', fail = false;
+  let owned = false, key = 'configured-key', fail = false, permission: NotificationPermission = 'granted';
   let response: (() => Promise<Response>) | undefined;
+  const requests: { mode: string; endpoint?: string }[] = [];
   const registration = {
     active: {},
     async update() { updates++; return registration; },
     pushManager: { async getSubscription() { return subscription; }, async subscribe() { subscribe++; subscription = makeSubscription(); return subscription; } },
     async getNotifications() { return []; },
   };
-  function makeSubscription() { return { endpoint: 'https://fcm.googleapis.com/fcm/send/device', async unsubscribe() { unsubscribe++; subscription = null; return true; } }; }
+  function makeSubscription(id = 'device') {
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/' + id,
+      async unsubscribe() { unsubscribe++; if (subscription === sub) subscription = null; return true; } };
+    return sub;
+  }
   const worker = { async getRegistration() { return registration; }, async register() { return registration; }, ready: new Promise<never>(() => {}) };
   const property = (name: string, value: unknown) => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -96,14 +105,15 @@ function browser(context: import('node:test').TestContext) {
   property('navigator', { serviceWorker: worker, onLine: true });
   property('window', { PushManager: {}, Notification: {}, location: { reload() { reloads++; } }, addEventListener(name: string, listener: () => void) { listeners.set(name, listener); }, removeEventListener(name: string) { listeners.delete(name); } });
   property('matchMedia', () => ({ matches: false }));
-  property('Notification', { async requestPermission() { permissions++; return 'granted'; } });
+  property('Notification', { get permission() { return permission; }, async requestPermission() { permissions++; permission = 'granted'; return permission; } });
   context.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
-    calls++; if (response) return response(); if (fail) throw Error('offline');
+    calls++; requests.push(init?.body ? JSON.parse(String(init.body)) : { mode: 'configuration' });
+    if (response) return response(); if (fail) throw Error('offline');
     if (init?.body && JSON.parse(String(init.body)).mode === 'unsubscribe') owned = false;
     if (init?.body && JSON.parse(String(init.body)).mode === 'subscribe') owned = true;
-    return Response.json({ ownsSubscription: owned, publicKey: key });
+    return Response.json({ ownsSubscription: owned, publicKey: key }, { headers: { 'X-TripTab-Account': new Headers(init?.headers).get('X-TripTab-Account') || '' } });
   });
-  return { registration, worker, listeners, get updates() { return updates; }, get reloads() { return reloads; }, setSubscribed() { subscription = makeSubscription(); owned = true; }, set owned(value: boolean) { owned = value; }, set key(value: string) { key = value; }, set fail(value: boolean) { fail = value; }, set response(value: (() => Promise<Response>) | undefined) { response = value; }, get calls() { return calls; }, get unsubscribed() { return unsubscribe; }, get subscribed() { return subscribe; }, get permissions() { return permissions; } };
+  return { registration, worker, listeners, requests, makeSubscription, get updates() { return updates; }, get reloads() { return reloads; }, set permission(value: NotificationPermission) { permission = value; }, setSubscribed(id?: string) { subscription = makeSubscription(id); owned = true; return subscription; }, set owned(value: boolean) { owned = value; }, set key(value: string) { key = value; }, set fail(value: boolean) { fail = value; }, set response(value: (() => Promise<Response>) | undefined) { response = value; }, get calls() { return calls; }, get unsubscribed() { return unsubscribe; }, get subscribed() { return subscribe; }, get permissions() { return permissions; } };
 }
 
 test('PWA updates release an older waiting worker without a banner or page reload', async context => {
@@ -138,7 +148,7 @@ test('overlapping live reads coalesce and failures retry automatically', async c
   const fixture = browser(context), controls = new Controls(); controls.render(); await flush();
   const held = deferred<Response>(); fixture.response = () => held.promise;
   const before = fixture.calls, first = controls.update(), second = controls.update(); await flush();
-  assert.equal(fixture.calls, before + 1); held.resolve(Response.json({ publicKey: 'changed' })); await Promise.all([first, second]);
+  assert.equal(fixture.calls, before + 1); held.resolve(Response.json({ publicKey: 'changed' }, { headers: { 'X-TripTab-Account': 'alice' } })); await Promise.all([first, second]);
   assert.equal(controls.publicKey, 'changed'); fixture.response = undefined; fixture.fail = true;
   await controls.update(); assert.match(String(controls.status), /Checking again automatically/); assert.doesNotMatch(String(controls.status), /refreshing/);
   fixture.fail = false; await controls.update(); assert.equal(controls.status, ''); assert.equal(fixture.permissions, 0); controls.dispose();
@@ -158,7 +168,7 @@ test('an explicit toggle uses the active registration and skips live checks unti
   const fixture = browser(context), controls = new Controls(); fixture.setSubscribed(); controls.render(); await flush();
   const held = deferred<Response>(); fixture.response = () => held.promise; const toggle = controls.toggle(); await flush();
   const before = fixture.calls; await controls.update(); await controls.update(); assert.equal(fixture.calls, before);
-  fixture.response = undefined; fixture.owned = false; held.resolve(Response.json({ ok: true })); await toggle; await flush();
+  fixture.response = undefined; fixture.owned = false; held.resolve(Response.json({ ok: true }, { headers: { 'X-TripTab-Account': 'alice' } })); await toggle; await flush();
   assert.equal(controls.enabled, false); assert.equal(controls.busy, false); assert.equal(fixture.unsubscribed, 1);
   assert.equal(fixture.calls, before + 1, 'one read checks settings after the toggle'); assert.equal(controls.changes, 1);
   assert.equal(fixture.permissions, 0); controls.dispose();
@@ -175,4 +185,185 @@ test('a stalled browser read times out so the next live update can recover', asy
   context.mock.method(fixture.worker, 'getRegistration', async () => fixture.registration);
   await controls.update(); assert.equal(controls.status, ''); held.resolve(fixture.registration); await flush();
   assert.equal(fixture.permissions, 0); assert.equal(fixture.subscribed, 0); controls.dispose();
+});
+
+test('default permission keeps configuration without probing and explicit opt-in grants the actual subscription', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.permission = 'default';
+  let reads = 0;
+  const getSubscription = fixture.registration.pushManager.getSubscription.bind(fixture.registration.pushManager);
+  context.mock.method(fixture.registration.pushManager, 'getSubscription', async () => { reads++; return getSubscription(); });
+  controls.render(); await flush();
+  assert.equal(controls.enabled, false); assert.equal(controls.publicKey, 'configured-key');
+  assert.equal(reads, 0); assert.equal(fixture.permissions, 0); assert.equal(fixture.subscribed, 0);
+  await controls.toggle(); await flush();
+  assert.equal(fixture.permissions, 1); assert.equal(fixture.subscribed, 1);
+  assert.equal(controls.enabled, true); assert.equal(reads, 1);
+  controls.dispose();
+});
+
+test('denied permission cannot query native subscription even after a previously enabled view', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed(); controls.render(); await flush();
+  assert.equal(controls.enabled, true);
+  fixture.permission = 'denied';
+  const native = context.mock.method(fixture.registration.pushManager, 'getSubscription', async () => { throw Error('Unapproved native subscription read'); });
+  // Click before periodic refresh notices permission loss; then reconcile.
+  await controls.toggle(); await flush();
+  assert.equal(native.mock.callCount(), 0);
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false);
+  assert.equal(fixture.subscribed, 0); assert.equal(fixture.permissions, 0);
+  assert.equal(fixture.unsubscribed, 1);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'unsubscribe'),
+    [{ mode: 'unsubscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/device' }]);
+  assert.match(String(controls.status), /Notifications turned off/);
+  controls.dispose();
+});
+
+test('a revoked permission refresh retains only the proven actor registration for explicit removal', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed('own-before-revoke'); controls.render(); await flush();
+  fixture.permission = 'denied';
+  const native = context.mock.method(fixture.registration.pushManager, 'getSubscription', async () => { throw Error('Native query forbidden'); });
+  await controls.update();
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, true);
+  assert.equal(fixture.requests.at(-1)?.mode, 'configuration');
+  await controls.toggle(); await flush();
+  assert.equal(native.mock.callCount(), 0);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'unsubscribe'),
+    [{ mode: 'unsubscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/own-before-revoke' }]);
+  assert.equal(fixture.unsubscribed, 1); assert.equal(controls.cleanupAvailable, false);
+  controls.dispose();
+});
+
+test('unknown or stale account removal is blocked without querying or unsubscribing any device', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed('alice'); controls.render(); await flush();
+  assert.equal(controls.enabled, true);
+  fixture.permission = 'denied';
+  fixture.setSubscribed('bob');
+  const native = context.mock.method(fixture.registration.pushManager, 'getSubscription', async () => { throw Error('Native query forbidden'); });
+  controls.accountId = 'bob'; controls.render();
+  // The old enabled paint can precede the new account's asynchronous refresh.
+  // The layout transition already cleared its capture.
+  await controls.toggle(); await flush();
+  assert.equal(native.mock.callCount(), 0);
+  assert.equal(fixture.unsubscribed, 0);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'unsubscribe'), []);
+  assert.match(String(controls.status), /Unable to turn off notifications/);
+  controls.dispose();
+});
+
+test('a grant return with actual permission revoked does not subscribe or POST', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.permission = 'default'; controls.render(); await flush();
+  context.mock.method(Notification, 'requestPermission', async () => {
+    fixture.permission = 'denied'; return 'granted';
+  });
+  await controls.toggle(); await flush();
+  assert.equal(fixture.subscribed, 0); assert.equal(controls.enabled, false);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'subscribe'), []);
+  controls.dispose();
+});
+
+test('revocation during the native subscribe await prevents an unproven server registration', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.permission = 'default'; controls.render(); await flush();
+  const sub = fixture.makeSubscription('unproven');
+  const held = deferred<typeof sub>();
+  const subscribe = context.mock.method(fixture.registration.pushManager, 'subscribe', () => held.promise);
+  const toggle = controls.toggle(); await flush();
+  assert.equal(subscribe.mock.callCount(), 1);
+  fixture.permission = 'denied'; held.resolve(sub); await toggle; await flush();
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'subscribe'), []);
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false);
+  assert.equal(fixture.unsubscribed, 0, 'unproven endpoint must not be removed');
+  controls.dispose();
+});
+
+test('a successful own server registration during revocation can be removed but never shown enabled', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.permission = 'default'; controls.render(); await flush();
+  const held = deferred<Response>();
+  fixture.response = () => held.promise;
+  const toggle = controls.toggle(); await flush();
+  assert.equal(fixture.requests.at(-1)?.mode, 'subscribe');
+  fixture.permission = 'denied'; fixture.response = undefined; fixture.owned = true;
+  held.resolve(Response.json({ ok: true }, { headers: { 'X-TripTab-Account': 'alice' } })); await toggle; await flush();
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, true);
+  const native = context.mock.method(fixture.registration.pushManager, 'getSubscription', async () => { throw Error('Native query forbidden'); });
+  await controls.toggle(); await flush();
+  assert.equal(native.mock.callCount(), 0);
+  assert.equal(fixture.unsubscribed, 1);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'unsubscribe'),
+    [{ mode: 'unsubscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/device' }]);
+  controls.dispose();
+});
+
+test('revocation while native reconcile is pending uses GET configuration, never stale status POST', async context => {
+  const fixture = browser(context), controls = new Controls();
+  const sub = fixture.setSubscribed('revoking');
+  const held = deferred<typeof sub>();
+  context.mock.method(fixture.registration.pushManager, 'getSubscription', () => held.promise);
+  controls.render(); await flush();
+  fixture.permission = 'denied'; held.resolve(sub); await flush();
+  assert.deepEqual(fixture.requests, [{ mode: 'configuration' }]);
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false);
+  assert.equal(fixture.unsubscribed, 0); controls.dispose();
+});
+
+test('a late successful POST from an earlier account cannot capture or clean the new actor endpoint', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.permission = 'default'; controls.render(); await flush();
+  const held = deferred<Response>(); fixture.response = () => held.promise;
+  const old = controls.toggle(); await flush();
+  assert.equal(fixture.requests.at(-1)?.mode, 'subscribe');
+  controls.accountId = 'bob'; fixture.permission = 'denied'; fixture.response = undefined;
+  fixture.setSubscribed('bob'); controls.render(); await flush();
+  held.resolve(Response.json({ ok: true }, { headers: { 'X-TripTab-Account': 'alice' } })); await old; await flush();
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false);
+  assert.deepEqual(fixture.requests.filter(r => r.mode === 'unsubscribe'), []);
+  assert.equal(fixture.unsubscribed, 0); controls.dispose();
+});
+
+test('stale actor status cannot reset, capture or enable another cookie actor subscription', async context => {
+  const fixture = browser(context), controls = new Controls(); fixture.setSubscribed('bob');
+  for (const response of [() => Promise.resolve(Response.json({ ownsSubscription: false }, { status: 401 })), () => Promise.resolve(Response.json({ ownsSubscription: false }, { status: 409 })), () => Promise.resolve(Response.json({ ownsSubscription: true }, { headers: { 'X-TripTab-Account': 'bob' } })), () => Promise.resolve(Response.json({ ownsSubscription: false }))]) {
+    fixture.response = response; controls.render(); await flush(); await controls.update();
+    assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false); assert.equal(fixture.unsubscribed, 0);
+  }
+  controls.dispose();
+});
+
+test('cookie actor change after capture blocks unsubscribe cleanup even with stale account paint', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed('alice'); controls.render(); await flush(); assert.equal(controls.enabled, true);
+  fixture.setSubscribed('bob'); fixture.permission = 'denied';
+  fixture.response = async () => Response.json({ error: 'changed' }, { status: 409 });
+  await controls.toggle(); await flush();
+  assert.equal(fixture.unsubscribed, 0); assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false);
+  assert.equal(controls.changes, 0); controls.dispose();
+});
+
+test('subscribe success without exact actor echo cannot enable or capture the device', async context => {
+  const fixture = browser(context), controls = new Controls(); fixture.permission = 'default'; controls.render(); await flush();
+  fixture.response = async () => Response.json({ ok: true, ownsSubscription: true }, { headers: { 'X-TripTab-Account': 'bob' } });
+  await controls.toggle(); await flush();
+  assert.equal(controls.enabled, false); assert.equal(controls.cleanupAvailable, false); assert.equal(controls.changes, 0); assert.equal(fixture.unsubscribed, 0);
+  controls.dispose();
+});
+
+test('logout proof callback clears synchronously on account layout transition and unmount', async context => {
+  const fixture = browser(context), controls = new Controls();
+  fixture.setSubscribed('alice'); controls.render(); await flush();
+  assert.equal(controls.capturedAccount(), 'alice');
+  const held = deferred<Response>(); fixture.response = () => held.promise;
+  const old = controls.update(); await flush();
+  controls.accountId = 'bob'; fixture.permission = 'denied'; fixture.response = undefined;
+  controls.render(); assert.equal(controls.logoutCapture, null);
+  held.resolve(Response.json({ ownsSubscription: true }, { headers: { 'X-TripTab-Account': 'alice' } }));
+  await old; await flush(); assert.equal(controls.logoutCapture, null);
+  fixture.permission = 'granted'; fixture.setSubscribed('bob'); await controls.update();
+  assert.equal(controls.capturedAccount(), 'bob');
+  controls.dispose(); assert.equal(controls.logoutCapture, null);
 });

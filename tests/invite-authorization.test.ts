@@ -23,7 +23,7 @@ for (const mode of ['create', 'accept', 'revoke'] as const) test(`N03: prepared 
     const request = mode === 'accept' ? f.requestAs.bind(null, bob) : f.request;
     const pending = request('/api/invite', { method: 'POST', body: JSON.stringify(body) });
     await f.waitFor(async () => (await f.control('/__test/hooks')).atCommit, 'invitation commit preparation');
-    assert.equal((await request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200);
+    assert.equal((await request('/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': mode === 'accept' ? 'invited-bob' : f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200);
     const before = await f.tripRow(), history = await f.historyCount();
     const links = (await f.database.prepare('SELECT * FROM memberships ORDER BY trip_id,user_id').all()).results;
     const invites = (await f.database.prepare('SELECT * FROM invites ORDER BY token_hash').all()).results;

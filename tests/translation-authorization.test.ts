@@ -18,7 +18,7 @@ for (const cutoff of ['logout', 'logout-with-provider', 'expiry', 'leave', 'key-
     }) });
     await f.waitFor(async () => (await f.control('/__test/hooks')).atSpend === true, 'translation quota preparation');
     assert.equal((await f.control('/__test/provider')).calls, 0);
-    if (cutoff === 'logout' || cutoff === 'logout-with-provider') assert.equal((await f.requestAs(reader, '/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200);
+    if (cutoff === 'logout' || cutoff === 'logout-with-provider') assert.equal((await f.requestAs(reader, '/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200);
     if (cutoff === 'expiry') await new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now()) + 100));
     if (cutoff === 'leave') assert.equal((await f.requestAs(reader, '/api/trip', { method: 'POST', body: JSON.stringify({ action: 'leave', tripId: f.tripId }) })).status, 200);
     if (cutoff === 'key-removed') await f.database.prepare("UPDATE receipt_ai_settings SET api_key_encrypted=NULL,version=version+1 WHERE id='shared'").run();

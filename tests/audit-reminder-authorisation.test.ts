@@ -47,7 +47,7 @@ test('reminder control: a live creditor reminds the connected traveller once', a
 });
 
 for (const [name, disrupt] of Object.entries({
-  'the requester signs out': async (f: Fixture) => { assert.equal((await f.request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) })).status, 200); },
+  'the requester signs out': async (f: Fixture) => { assert.equal((await f.request('/api/auth', { method: 'POST', headers: { 'X-TripTab-Account': f.owner.id }, body: JSON.stringify({ action: 'logout' }) })).status, 200); },
   'the requester account is deleted (session row retained)': async (f: Fixture) => { await f.database.prepare("UPDATE profiles SET deleted_at=? WHERE id=?").bind(new Date().toISOString(), f.owner.id).run(); },
   'the recipient turns reminders off': async (f: Fixture) => { await f.database.prepare("INSERT INTO notification_preferences(user_id,reminders) VALUES('bob-user',0) ON CONFLICT(user_id) DO UPDATE SET reminders=0").run(); },
   'the recipient leaves the trip': async (f: Fixture) => { await f.database.prepare("DELETE FROM memberships WHERE trip_id='rem-trip' AND user_id='bob-user'").run(); },

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import vm from 'node:vm';
 import { JsxEmit, ModuleKind, ScriptTarget } from 'typescript';
-import { performAuthAction } from '../lib/auth';
+import { performAuthAction, resolveIdentity } from '../lib/auth';
 import { readAccountActivity } from '../lib/audit';
 
 class Statement {
@@ -44,8 +44,8 @@ const store = {
   db: () => environment.database!.asD1(), RequestError,
   async ensureProfile(request: Request) {
     const id = request.headers.get('x-test-user');
-    if (!id) throw new Error('UNAUTHORIZED');
-    return { id };
+    if (id) return { id };
+    return { id: (await resolveIdentity(request, {}, environment.database!.asD1())).id };
   },
   sameOrigin(request: Request) { if (request.headers.get('origin') !== new URL(request.url).origin) throw new RequestError('Invalid origin', 403); },
   async readBoundedBody(request: Request, maximum: number) { const bytes = new Uint8Array(await request.arrayBuffer()); if (bytes.length > maximum) throw new RequestError('Too large', 413); return bytes; },
@@ -77,8 +77,8 @@ async function storage() {
   return database;
 }
 const endpoint = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`;
-function pushRequest(user: string, mode: string, value = endpoint('browser-a')) {
-  return new Request('https://triptab.test/api/push', { method: 'POST', headers: { origin: 'https://triptab.test', 'content-type': 'application/json', 'x-test-user': user }, body: JSON.stringify({ mode, endpoint: value }) });
+function pushRequest(user: string, mode: string, value = endpoint('browser-a'), expected: string | null = user) {
+  return new Request('https://triptab.test/api/push', { method: 'POST', headers: { origin: 'https://triptab.test', 'content-type': 'application/json', 'x-test-user': user, ...(expected === null ? {} : { 'X-TripTab-Account': expected }) }, body: JSON.stringify({ mode, endpoint: value }) });
 }
 function rows(database: SQLiteD1) { return database.sqlite.prepare('SELECT endpoint,user_id FROM push_subscriptions ORDER BY endpoint').all(); }
 async function deviceEvents(database: SQLiteD1, user: string) { return (await readAccountActivity(database.asD1(), user, { limit: 50 })).events.filter(event => event.entityType === 'notifications'); }
@@ -550,7 +550,7 @@ test('logout revokes only this browser endpoint before clearing its session and 
   await notifications.subscribe(user, endpoint('other-alice-device'));
   await notifications.subscribe('bob', endpoint('bob-device'));
   const cookie = `${account.cookie!.split(';')[0]}; ${(await notifications.browserPushCookie(new Request('https://triptab.test/api/push'), endpoint('browser-a'))).split(';')[0]}`;
-  const response = await authRoute.POST(new Request('https://triptab.test/api/auth', { method: 'POST', headers: { origin: 'https://triptab.test', 'content-type': 'application/json', cookie }, body: JSON.stringify({ action: 'logout' }) }));
+  const response = await authRoute.POST(new Request('https://triptab.test/api/auth', { method: 'POST', headers: { origin: 'https://triptab.test', 'content-type': 'application/json', cookie, 'X-TripTab-Account': user }, body: JSON.stringify({ action: 'logout' }) }));
   assert.equal(response.status, 200);
   assert.equal((await response.json() as { authenticated: boolean }).authenticated, false);
   assert.ok(response.headers.getSetCookie().some(value => /^tt_push=;/.test(value) && /Max-Age=0/.test(value)));
@@ -634,20 +634,26 @@ test('service worker never fetches private notification text for a foreign or lo
   assert.equal(own.shown[0][0], 'Current account update'); assert.equal((own.shown[0][1] as { data: { url: string } }).data.url, '/');
 });
 
-test('account-switch reconciliation resets a foreign native subscription and never opts in automatically', async () => {
+test('account-switch reconciliation resets a foreign native subscription and never opts in automatically', async context => {
+  const originalNotification = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
+  Object.defineProperty(globalThis, 'Notification', { value: { permission: 'granted' }, configurable: true });
+  context.after(() => { if (originalNotification) Object.defineProperty(globalThis, 'Notification', originalNotification); else Reflect.deleteProperty(globalThis, 'Notification'); });
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const originalFetch = globalThis.fetch;
   let unsubscribed = 0; let closed = 0; let subscribed = 0;
   const registration = { pushManager: { async getSubscription() { return { endpoint: endpoint('previous-account'), async unsubscribe() { unsubscribed++; } }; }, async subscribe() { subscribed++; } }, async getNotifications() { return [{ close() { closed++; } }]; } };
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { async getRegistration() { return registration; } } }, configurable: true });
-  globalThis.fetch = async () => Response.json({ ownsSubscription: false, publicKey: 'configured-key' });
+  globalThis.fetch = async () => Response.json({ ownsSubscription: false, publicKey: 'configured-key' }, { headers: { 'X-TripTab-Account': 'alice' } });
   try {
-    const result = await pwa.reconcileBrowserNotifications();
+    const result = await pwa.reconcileBrowserNotifications({ accountId: 'alice' });
     assert.equal(result.owned, false); assert.equal(result.reset, true); assert.equal(unsubscribed, 1); assert.equal(closed, 1); assert.equal(subscribed, 0);
   } finally { globalThis.fetch = originalFetch; if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator); else Reflect.deleteProperty(globalThis, 'navigator'); }
 });
 
-test('a late ownership response cannot unsubscribe a newly approved account subscription', async () => {
+test('a late ownership response cannot unsubscribe a newly approved account subscription', async context => {
+  const originalNotification = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
+  Object.defineProperty(globalThis, 'Notification', { value: { permission: 'granted' }, configurable: true });
+  context.after(() => { if (originalNotification) Object.defineProperty(globalThis, 'Notification', originalNotification); else Reflect.deleteProperty(globalThis, 'Notification'); });
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const originalFetch = globalThis.fetch;
   let oldUnsubscribed = 0; let newUnsubscribed = 0;
@@ -656,9 +662,9 @@ test('a late ownership response cannot unsubscribe a newly approved account subs
   let active = previous;
   const registration = { pushManager: { async getSubscription() { return active; } }, async getNotifications() { return []; } };
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { async getRegistration() { return registration; } } }, configurable: true });
-  globalThis.fetch = async () => { active = current; return Response.json({ ownsSubscription: false }); };
+  globalThis.fetch = async () => { active = current; return Response.json({ ownsSubscription: false }, { headers: { 'X-TripTab-Account': 'alice' } }); };
   try {
-    await pwa.reconcileBrowserNotifications();
+    await pwa.reconcileBrowserNotifications({ accountId: 'alice' });
     assert.equal(oldUnsubscribed, 1); assert.equal(newUnsubscribed, 0);
   } finally { globalThis.fetch = originalFetch; if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator); else Reflect.deleteProperty(globalThis, 'navigator'); }
 });
@@ -847,4 +853,191 @@ test('bill notification titles and bodies use Bill while holiday wording stays c
   assert.match(joined.body, /joined the bill/);
   const holiday = notifications.activityNotification('Alex', [change])!;
   assert.match(holiday.title, /Holiday/);
+});
+
+test('unapproved notification permissions never probe the native subscription but retain opt-in configuration and logout notification cleanup', async context => {
+  const priorNotification = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
+  const priorNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const priorFetch = globalThis.fetch;
+  context.after(() => {
+    if (priorNotification) Object.defineProperty(globalThis, 'Notification', priorNotification); else Reflect.deleteProperty(globalThis, 'Notification');
+    if (priorNavigator) Object.defineProperty(globalThis, 'navigator', priorNavigator); else Reflect.deleteProperty(globalThis, 'navigator');
+    globalThis.fetch = priorFetch;
+  });
+  let registrationReads = 0, registrations = 0, nativeReads = 0, prompts = 0, closed = 0, unsubscribed = 0;
+  const captured = { endpoint: endpoint('previous-account'), async unsubscribe() { unsubscribed++; return true; } };
+  const registration = {
+    pushManager: { async getSubscription() { nativeReads++; throw Error('Must not probe an unapproved native service'); } },
+    async getNotifications() { return [{ close() { closed++; } }]; },
+  };
+  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: {
+    async getRegistration() { registrationReads++; return registration; },
+    async register() { registrations++; return registration; },
+  } }, configurable: true });
+  const calls: RequestInit[] = [];
+  globalThis.fetch = async (_url, init) => { calls.push(init ?? {}); return Response.json({ ownsSubscription: true, publicKey: 'configured-key' }, { headers: { 'X-TripTab-Account': 'alice' } }); };
+  for (const permission of ['default', 'denied', undefined]) {
+    if (permission === undefined) Reflect.deleteProperty(globalThis, 'Notification');
+    else Object.defineProperty(globalThis, 'Notification', { value: { permission, async requestPermission() { prompts++; return permission; } }, configurable: true });
+    const before = registrationReads;
+    const result = await pwa.reconcileBrowserNotifications({ accountId: 'alice' });
+    assert.deepEqual(result, { owned: false, publicKey: 'configured-key', reset: false });
+    assert.equal(registrationReads, before, 'configuration-only read must not enter native worker subscription service');
+    await pwa.clearBrowserNotifications();
+    assert.equal(registrationReads, before + 1, 'logout still closes notifications from actual registration');
+  }
+  assert.equal(registrations, 0); assert.equal(nativeReads, 0); assert.equal(prompts, 0); assert.equal(closed, 3);
+  assert.equal(calls.length, 3); assert.ok(calls.every(call => !call.method && !call.body && call.cache === 'no-store'));
+  // An explicitly captured subscription is still cleaned after permission loss.
+  await pwa.clearBrowserNotifications(registration as unknown as ServiceWorkerRegistration, captured as unknown as PushSubscription);
+  assert.equal(unsubscribed, 1); assert.equal(closed, 4); assert.equal(nativeReads, 0);
+});
+
+test('granted owned native subscription remains reconciled with exact server ownership', async context => {
+  const priorNotification = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
+  const priorNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const priorFetch = globalThis.fetch;
+  context.after(() => {
+    if (priorNotification) Object.defineProperty(globalThis, 'Notification', priorNotification); else Reflect.deleteProperty(globalThis, 'Notification');
+    if (priorNavigator) Object.defineProperty(globalThis, 'navigator', priorNavigator); else Reflect.deleteProperty(globalThis, 'navigator');
+    globalThis.fetch = priorFetch;
+  });
+  Object.defineProperty(globalThis, 'Notification', { value: { permission: 'granted' }, configurable: true });
+  const sub = { endpoint: endpoint('browser-owned'), async unsubscribe() { assert.fail('Owned subscription must not be revoked'); } };
+  let reads = 0;
+  const registration = { pushManager: { async getSubscription() { reads++; return sub; } }, async getNotifications() { assert.fail('Owned notifications must not be cleared'); } };
+  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { async getRegistration() { return registration; } } }, configurable: true });
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, '/api/push'); assert.equal(init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(init?.body)), { mode: 'status', endpoint: sub.endpoint });
+    return Response.json({ ownsSubscription: true, publicKey: 'configured-key' }, { headers: { 'X-TripTab-Account': 'alice' } });
+  };
+  assert.deepEqual(await pwa.reconcileBrowserNotifications({ accountId: 'alice' }), { owned: true, publicKey: 'configured-key', reset: false });
+  assert.equal(reads, 1);
+});
+
+test('stale rendered actor cannot use another cookie actor for push readings or mutations', async () => {
+  const database = await storage();
+  await notifications.subscribe('bob', endpoint('bob-device'));
+  const before = rows(database), events = await deviceEvents(database, 'bob');
+  for (const mode of ['status', 'subscribe', 'unsubscribe']) {
+    const response = await pushRoute.POST(pushRequest('bob', mode, endpoint('bob-device'), 'alice'));
+    assert.equal(response.status, 409);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.headers.get('X-TripTab-Account'), null);
+    assert.deepEqual(await response.json(), { error: 'Your account changed. Reopen settings and try again.' });
+    assert.deepEqual(rows(database), before); assert.deepEqual(await deviceEvents(database, 'bob'), events);
+  }
+  const get = (expected: string | null) => pushRoute.GET(new Request('https://triptab.test/api/push', { headers: {
+    'x-test-user': 'bob', ...(expected === null ? {} : { 'X-TripTab-Account': expected }),
+  } }));
+  for (const expected of ['alice', null]) {
+    const response = await get(expected); assert.equal(response.status, 409);
+    assert.equal(response.headers.get('set-cookie'), null); assert.equal(response.headers.get('X-TripTab-Account'), null);
+  }
+  assert.equal((await get('bob')).headers.get('X-TripTab-Account'), 'bob');
+  for (const mode of ['subscribe', 'unsubscribe']) {
+    const response = await pushRoute.POST(pushRequest('bob', mode, endpoint('bob-device'), null));
+    assert.equal(response.status, 409); assert.equal(response.headers.get('set-cookie'), null);
+    assert.deepEqual(rows(database), before); assert.deepEqual(await deviceEvents(database, 'bob'), events);
+  }
+  for (const [actor, owned] of [['alice', false], ['bob', true]] as const) {
+    const worker = await pushRoute.POST(pushRequest(actor, 'status', endpoint('bob-device'), null));
+    assert.equal(worker.status, 200); assert.deepEqual(await worker.json(), { ownsSubscription: owned });
+    assert.equal(worker.headers.get('set-cookie'), null); assert.equal(worker.headers.get('X-TripTab-Account'), null);
+  }
+  const status = await pushRoute.POST(pushRequest('bob', 'status', endpoint('bob-device')));
+  assert.equal(status.headers.get('X-TripTab-Account'), 'bob');
+  assert.equal((await status.json() as { publicKey: string }).publicKey, environment.VAPID_PUBLIC_KEY);
+  const removed = await pushRoute.POST(pushRequest('bob', 'unsubscribe', endpoint('bob-device')));
+  assert.equal(removed.headers.get('X-TripTab-Account'), 'bob'); assert.deepEqual(rows(database), []);
+});
+
+test('logout native cleanup requires the exact confirmed actor and still-current captured endpoint', async context => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  context.after(() => previous ? Object.defineProperty(globalThis, 'navigator', previous) : Reflect.deleteProperty(globalThis, 'navigator'));
+  let removed = 0, closed = 0;
+  const registration = { async getNotifications() { return [{ close() { closed++; } }]; }, pushManager: { async getSubscription() { assert.fail('No fresh lookup during logout'); } } } as unknown as ServiceWorkerRegistration;
+  const subscription = { endpoint: endpoint('alice'), async unsubscribe() { removed++; return true; } } as unknown as PushSubscription;
+  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { async getRegistration() { assert.fail('No registration lookup'); } } }, configurable: true });
+  const capture = { registration, subscription, account: 'alice', epoch: 1 };
+  for (const response of [Response.json({}), Response.json({}, { headers: { 'X-TripTab-Account': 'bob' } }), Response.json({}, { status: 401, headers: { 'X-TripTab-Account': 'alice' } })]) {
+    await pwa.clearConfirmedLogoutNotifications(response, 'alice', capture, () => true);
+  }
+  const correct = Response.json({}, { headers: { 'X-TripTab-Account': 'alice' } });
+  await pwa.clearConfirmedLogoutNotifications(correct, 'alice', capture, () => false);
+  await pwa.clearConfirmedLogoutNotifications(correct, 'alice', null, () => true);
+  await pwa.clearConfirmedLogoutNotifications(correct, 'alice', { ...capture, account: 'bob' }, () => true);
+  assert.equal(removed, 0); assert.equal(closed, 0);
+  await pwa.clearConfirmedLogoutNotifications(correct, 'alice', capture, () => true);
+  assert.equal(removed, 1); assert.equal(closed, 1);
+});
+
+test('real session cookie B cannot satisfy stale A push actor header', async () => {
+  const database = await storage();
+  const request = new Request('https://triptab.test/api/auth');
+  const password = 'valid testing password';
+  const alice = await performAuthAction(request, { action: 'register', email: 'alice@example.test', displayName: 'Alice', password }, database.asD1());
+  const bob = await performAuthAction(request, { action: 'register', email: 'bob@example.test', displayName: 'Bob', password }, database.asD1());
+  const a = alice.state.profile!.id, b = bob.state.profile!.id;
+  await notifications.subscribe(b, endpoint('bob-cookie-device'));
+  const before = rows(database), events = await deviceEvents(database, b);
+  const cookie = bob.cookie!.split(';')[0];
+  for (const mode of ['status', 'subscribe', 'unsubscribe']) {
+    const response = await pushRoute.POST(new Request('https://triptab.test/api/push', {method: 'POST', headers: {
+      origin: 'https://triptab.test', 'content-type': 'application/json', cookie, 'X-TripTab-Account': a,
+    }, body: JSON.stringify({ mode, endpoint: endpoint('bob-cookie-device') }) }));
+    assert.equal(response.status, 409); assert.equal(response.headers.get('Set-Cookie'), null);
+    assert.equal(response.headers.get('X-TripTab-Account'), null);
+    assert.deepEqual(rows(database), before); assert.deepEqual(await deviceEvents(database, b), events);
+  }
+  const stale = await pushRoute.GET(new Request('https://triptab.test/api/push', { headers: { cookie, 'X-TripTab-Account': a } }));
+  assert.equal(stale.status, 409); assert.equal(stale.headers.get('Set-Cookie'), null);
+  const correct = await pushRoute.GET(new Request('https://triptab.test/api/push', { headers: { cookie, 'X-TripTab-Account': b } }));
+  assert.equal(correct.status, 200); assert.equal(correct.headers.get('X-TripTab-Account'), b);
+});
+
+test('stale A logout with real B session and browser push cookie refuses every side effect', async () => {
+  const database = await storage();
+  const req = new Request('https://triptab.test/api/auth');
+  const password = 'valid testing password';
+  const alice = await performAuthAction(req, { action: 'register', email: 'alice@example.test', displayName: 'Alice', password }, database.asD1());
+  const bob = await performAuthAction(req, { action: 'register', email: 'bob@example.test', displayName: 'Bob', password }, database.asD1());
+  const a = alice.state.profile!.id, b = bob.state.profile!.id;
+  const device = endpoint('bob-logout-device');
+  await notifications.subscribe(b, device);
+  await notifications.subscribe(b, endpoint('bob-other-device'));
+  const cookie = bob.cookie!.split(';')[0] + '; ' + (await notifications.browserPushCookie(req, device)).split(';')[0];
+  const snapshot = () => ({
+    rows: rows(database),
+    sessions: database.sqlite.prepare('SELECT token_hash,user_id FROM auth_sessions ORDER BY token_hash').all(),
+    audit: database.sqlite.prepare('SELECT COUNT(*) AS n FROM account_activity_events').get(),
+  });
+  const before = snapshot();
+  const logout = (expected: string | null, browserCookie = cookie) => authRoute.POST(new Request('https://triptab.test/api/auth', { method: 'POST', headers: {
+    origin: 'https://triptab.test', 'content-type': 'application/json', cookie: browserCookie,
+    ...(expected === null ? {} : { 'X-TripTab-Account': expected }),
+  }, body: JSON.stringify({ action: 'logout' }) }));
+  for (const stale of [a, null]) {
+    const response = await logout(stale);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'Your account changed. Reopen settings and try again.' });
+    assert.equal(response.headers.getSetCookie().length, 0);
+    assert.equal(response.headers.get('X-TripTab-Account'), null);
+    assert.deepEqual(snapshot(), before);
+    assert.equal((await resolveIdentity(new Request(req, { headers: { cookie } }), {}, database.asD1())).id, b);
+  }
+  const correct = await logout(b);
+  assert.equal(correct.status, 200); assert.equal(correct.headers.get('X-TripTab-Account'), b);
+  assert.ok(correct.headers.getSetCookie().some(v => /^tt_push=;/.test(v)));
+  assert.equal(await notifications.ownsSubscription(b, device), false);
+  assert.equal(await notifications.ownsSubscription(b, endpoint('bob-other-device')), true);
+  assert.equal(database.sqlite.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n, 1);
+  const after = snapshot();
+  const repeated = await logout(b);
+  assert.equal(repeated.status, 200); assert.equal(repeated.headers.get('X-TripTab-Account'), null);
+  assert.deepEqual(snapshot(), after);
+  const anonymous = await logout(null, '');
+  assert.equal(anonymous.status, 200); assert.equal(anonymous.headers.get('X-TripTab-Account'), null);
+  assert.deepEqual(snapshot(), after);
 });

@@ -223,7 +223,7 @@ test('browser logout keeps revocation independent of optional notification failu
   const warnings: unknown[][] = [], originalWarn = console.warn;
   try {
     console.warn = (...values) => { warnings.push(values); };
-    const response = await route.POST(logoutPost(local.cookie));
+    const response = await route.POST(logoutPost(local.cookie, 'https://triptab.test', local.state.profile!.id));
     assert.equal(response.status, 200);
     assert.equal((await response.json() as { authenticated: boolean }).authenticated, false);
     assert.equal(database.sqlite.prepare('SELECT token_hash FROM auth_sessions').get(), undefined);
@@ -265,7 +265,7 @@ test('failed audited logout revokes copied tokens and clears browser credentials
   try {
     console.error = (...values) => { errors.push(values); };
     console.warn = (...values) => { warnings.push(values); };
-    const response = await route.POST(logoutPost(local.cookie));
+    const response = await route.POST(logoutPost(local.cookie, 'https://triptab.test', local.state.profile!.id));
     assert.equal(response.status, 503, 'a failed server revocation is not reported as success');
     assert.doesNotMatch(await response.text(), /PRIVATE_AUDIT_STORAGE/);
     assert.equal(await sessionIdentity(sessionRequest(local.cookie!), database.asD1()), null, 'a copied credential cannot survive failed audit storage');
@@ -692,7 +692,41 @@ test('logout acknowledges local payment cleanup only for an exact resolved accou
   assert.equal(expired.status, 200);
   assert.equal(expired.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
   const other = await register(database, 'other@example.test');
-  const mismatch = await route.POST(logoutPost(other.cookie, 'https://triptab.test', id));
-  assert.equal(mismatch.status, 200);
-  assert.equal(mismatch.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
+  const before = auditCount(database);
+  for (const expected of [id, undefined]) {
+    const mismatch = await route.POST(logoutPost(other.cookie, 'https://triptab.test', expected));
+    assert.equal(mismatch.status, 409);
+    assert.equal(mismatch.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
+    assert.equal(mismatch.headers.getSetCookie().length, 0);
+    assert.equal(await sessionIdentity(sessionRequest(other.cookie!), database.asD1()) !== null, true);
+    assert.equal(auditCount(database), before);
+  }
+  const anonymous = await route.POST(logoutPost());
+  assert.equal(anonymous.status, 200);
+  assert.equal(anonymous.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
+  assert.equal((await anonymous.json() as { authenticated: boolean }).authenticated, false);
+});
+
+test('logout admission cannot clear a credential when its actor cannot be resolved safely', async () => {
+  const database = await storage();
+  const local = await register(database);
+  let revokes = 0;
+  const route = await logoutRoute(database, async () => { revokes++; });
+  const original = database.prepare.bind(database), before = auditCount(database);
+  const errors: unknown[][] = [], log = console.error;
+  try {
+    database.prepare = (sql: string) => {
+      if (sql.includes('LEFT JOIN auth_sessions s')) throw Error('PRIVATE_IDENTITY_STORAGE_FAILURE');
+      return original(sql);
+    };
+    console.error = (...values) => { errors.push(values); };
+    const response = await route.POST(logoutPost(local.cookie, 'https://triptab.test', local.state.profile!.id));
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.getSetCookie().length, 0);
+    assert.equal(response.headers.get(PAYMENT_LOGOUT_ACCOUNT_HEADER), null);
+    assert.doesNotMatch(await response.text(), /PRIVATE_IDENTITY_STORAGE_FAILURE/);
+    assert.equal(database.sqlite.prepare('SELECT COUNT(*) AS n FROM auth_sessions').get()!.n, 1);
+    assert.equal(auditCount(database), before); assert.equal(revokes, 0);
+    assert.deepEqual(errors, [['TripTab authentication failed', { kind: 'Error' }]]);
+  } finally { console.error = log; database.prepare = original; }
 });

@@ -28,6 +28,16 @@ const required = [
     'an open old bundle cannot overwrite or discard recovery after a same-origin upgrade',
     'offline'
   ],
+  [
+    'offline-cold-start.spec.ts',
+    'OPUS-09 real sign-out warning and photo queue isolate a different account',
+    'offline'
+  ],
+  [
+    'offline-cold-start.spec.ts',
+    'OPUS-09 stale offline form rejects prior account after acknowledged sign-out and switch',
+    'offline'
+  ],
   ...['current', 'previous', 'immediately preceding'].map(label => [
     'cached-client.spec.ts',
     `the ${label} format-5 client can read and edit metadata with an allocation sidecar present`,

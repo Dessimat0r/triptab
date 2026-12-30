@@ -2,10 +2,10 @@
 import { rememberActiveTrip } from "@/lib/active-trip";
 import { t as uiText } from "@/lib/ui-language";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { X, UserRound, LogOut } from "lucide-react";
 import ModalA11y from "./modal-accessibility";
-import PwaControls, { clearBrowserNotifications } from "./pwa-controls";
+import PwaControls, { clearConfirmedLogoutNotifications, type NotificationLogoutCapture } from "./pwa-controls";
 import AccountSecurity from "./account-security";
 import { clearOfflineContext, inspectOfflineWork } from "@/lib/offline-store";
 import { PAYMENT_LOGOUT_ACCOUNT_HEADER } from "@/lib/payment-logout-account";
@@ -66,6 +66,10 @@ export default function AccountPanel({
   capturePaymentDraftSessionGuard: (accountId: string) => () => boolean;
 }) {
   const chatgptLinkHref = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?connect=chatgpt");
+  const logoutCapture = useRef<NotificationLogoutCapture | null>(null);
+  const onLogoutCapture = useCallback((capture: NotificationLogoutCapture | null) => {
+    logoutCapture.current = capture;
+  }, []);
   const [activityRefresh, setActivityRefresh] = useState(0);
   const refreshActivity = () => setActivityRefresh(value => value + 1);
   const [nameDraft, setName] = useState<string | null>(null),
@@ -167,7 +171,7 @@ export default function AccountPanel({
         {profile && <AccountSecurity key={profile.id} profile={profile} onSaved={onSaved} />}
         {profile && <DataExport key={profile.id} trips={trips} />}
         {profile && <AccountActivityPanel key={profile.id} accountId={profile.id} refreshKey={activityRefresh} />}
-        <PwaControls accountId={profile?.id} onChanged={refreshActivity} />
+        <PwaControls accountId={profile?.id} onChanged={refreshActivity} onLogoutCapture={onLogoutCapture} />
         {profile && (
           <div className="account-signout">
             <button
@@ -196,6 +200,7 @@ export default function AccountPanel({
                     return;
                   }
                   if (!current()) throw Error("Your account changed before signing out. Reopen settings and try again.");
+                  const notificationCapture = logoutCapture.current;
                   const response = await fetch("/api/auth", {
                     method: "POST",
                     headers: {
@@ -204,6 +209,7 @@ export default function AccountPanel({
                     },
                     body: JSON.stringify({ action: "logout" }),
                   });
+                  if (response.status === 409) throw Error("Your account changed before signing out. Reopen settings and try again.");
                   if (!response.ok) throw Error("Unable to sign out.");
                   // Start exact-epoch cleanup before locally fencing the old editor session.
                   const paymentCleanup = cleanup?.(response);
@@ -214,7 +220,11 @@ export default function AccountPanel({
                     clearAccountManualRecoveryCopies(profile.id,manualCopies);
                   }
                   await paymentCleanup;
-                  await clearBrowserNotifications().catch(() => {});
+                  // The confirmed sign-out above intentionally advances the saved-edit
+                  // epoch. The PWA capture has its own account/layout lifetime;
+                  // do not mistake our own draft fence for an account switch.
+                  await clearConfirmedLogoutNotifications(response, profile.id, notificationCapture,
+                    () => confirmed && logoutCapture.current === notificationCapture).catch(() => {});
                   await clearOfflineContext(profile.id, confirmed && offline ? offline : { entries: [], photos: [] }).catch(() => {});
                   const destination =
                     profile.chatgptAvailable || profile.authMethod === "chatgpt"
